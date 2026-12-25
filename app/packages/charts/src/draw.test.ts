@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { flowLayout } from './flow.ts';
 import type { Chart, DotChart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
-import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, pointsAxis, reachOf, slopeWay, calledBy, factorLayout, twoLines, onLines, under, beside } from './draw.ts';
+import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, pointsAxis, reachOf, slopeWay, calledBy, factorLayout, twoLines, onLines, under, beside, clearerOn } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
 const palette: ChartTheme = {
@@ -397,6 +397,17 @@ describe('charts', () => {
     const c: Chart = { kind: 'heat', title: 'Confusion', rows: ['a', 'b'], cols: ['a', 'b'], values: [[90, 10], [20, 80]], min: 0, max: 100, decimals: 0, scale: 'sequential' };
     const fills = [...build(c, palette, 500).plot!.querySelectorAll('rect')].map((r) => r.getAttribute('fill'));
     expect(fills).not.toContain(palette.diverge[0]);
+  });
+
+  it('writes a figure on a coloured cell in whichever colour is easier to read there', () => {
+    const light = { ink: '#1b1c1f', surface: '#ffffff' };
+    expect(clearerOn('rgb(110, 155, 218)', light)).toBe(light.ink); // the middle blue, on which white was hard to read
+    expect(clearerOn('#2a6fc9', light)).toBe(light.surface);
+    expect(clearerOn('rgb(42, 43, 47)', { ink: '#f0f0ee', surface: '#17181b' })).toBe('#f0f0ee');
+    const c: Chart = { kind: 'heat', title: 'Shifts', rows: ['Mon'], cols: ['Early', 'Late', 'Off'], values: [[1, 62, 100]], min: 0, max: 100, decimals: 0, scale: 'sequential' };
+    const theme = { ...palette, ...light, diverge: ['#c8423f', '#efefec', '#2a6fc9'] as [string, string, string] };
+    const written = [...build(c, theme, 500).plot!.querySelectorAll('text')].filter((t) => ['1', '62', '100'].includes(t.textContent ?? '')).map((t) => t.getAttribute('fill') ?? t.parentElement?.getAttribute('fill'));
+    expect(written).toEqual([light.ink, light.ink, light.surface]);
   });
 
   it('keeps a dashed reference line out of the series colours', () => {

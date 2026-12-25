@@ -94,10 +94,10 @@ HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(
 
 # Things that are added up across the rows of a list: what a fund-raiser, a shop or a payroll keeps. A rate or a price is not, and
 # neither is a person's pay or age, which is a fact about each.
-_ADDS_UP = re.compile(r"\b(amounts?|budget(ed)?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours|(days|hours|shifts|fte) (lost|absent|off)|kwh|units used)\b|^\W*total\b.*[£$€]", re.I)
-_NOT_ADDED = re.compile(r"%|/|\b(rates?|price|per|average|mean|median|each|hourly|scores?|balance|share|percent\w*|salary|pay|wages?|income|age|index|ratio)\b", re.I)
+_ADDS_UP = re.compile(r"\b(amounts?|budget(ed)?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|votes|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours|(days|hours|shifts|fte) (lost|absent|off)|kwh|units used)\b|^\W*total\b.*[£$€]", re.I)
+_NOT_ADDED = re.compile(r"%|/|\b(rates?|price|unit (cost|value)|cost (each|price)|per|average|mean|median|each|hourly|scores?|balance|share|percent\w*|salary|pay|wages?|income|age|index|ratio)\b", re.I)
 # Counts of things, by a heading that is no more than their name: Nights, Guests, Visits
-_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|beds|baths|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity|days|hours)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|lost|absent|off|in total|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$", re.I | re.M)
+_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|beds|baths|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity|stock|days|hours)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|lost|absent|off|in total|(on|in) (hand|stock|order)|left|ordered|delivered|returned|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$", re.I | re.M)
 
 
 def a_count(said: str) -> bool:
@@ -901,8 +901,28 @@ def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
     lost = seen[out.isna()].tolist()
     if weight[out.notna()].sum() < 0.95 * len(have):
         return None, "", []
+    if way == "either" and (settled := _by_the_clock(out.dropna(), len(have))):
+        way = settled
+        if way == "month":
+            out = swap_day_and_month(out)
     made = s.astype("object").map(dict(zip(seen, out)))
     return pd.to_datetime(made), way, lost
+
+
+def _by_the_clock(when: pd.Series, n: int) -> str:
+    """Which way round readings through the day were written, where nothing
+    past the 12th says: one way they are a run of days, and the other the
+    11th of every month and nothing between."""
+    if n < 20 or (when == when.dt.normalize()).all():
+        return ""
+
+    def gaps(days: pd.Series) -> pd.Series:
+        return pd.Series(days.dt.normalize().unique()).sort_values().diff().dropna().dt.days
+
+    as_day, as_month = gaps(when), gaps(swap_day_and_month(when))
+    if len(as_day) < 2 or len(as_month) < 2 or n < 3 * (len(as_day) + 1):
+        return ""
+    return "day" if as_day.max() <= 7 and as_month.min() >= 27 else "month" if as_month.max() <= 7 and as_day.min() >= 27 else ""
 
 
 FIRST_DAY = pd.Timestamp(1899, 12, 30)      # what Excel counts its days from

@@ -238,6 +238,11 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         found = fitting(meta, goal, slots, counter(files, meta) if meta else None)
         if goal == "series":
             in_seasons(found, files, meta, slots)
+        if goal == "describe":
+            parts_of_a_whole(found, files, meta, slots)
+            same_choices(found, files, meta, slots)
+        if goal in ("describe", "repeated"):
+            put_in_order(found, files, meta, slots, "vars" if goal == "describe" else "measures")
         if goal == "relate":
             share_of_yes(found, files, meta, slots)
         if not found or cases_worked_on(files, meta) > TRY_CASES:
@@ -658,7 +663,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if len(items) >= 2:
             add("reliability", "Cronbach's alpha says how well the items hang together, and what each one adds.", {"items": items})
             add("question_grid", "To see how people answered them: one table with a line for each question, and one chart.", {"vars": items})
-        if len(items) >= 6:
+        if len(items) >= 6 and max(levels(n) for n in items) > 2:           # the same mark all the way down is a good candidate, or a poor one
             add("careless", "Did anyone give the same answer all the way down, or leave most of them blank? Look before you rely on the scale.", {"vars": items, "time": []})
         if len(items) >= 3:
             add("factor", "Factor analysis asks whether the items measure one thing or several.", {"vars": items}, {"method": "paf", "rotation": "oblimin"})
@@ -768,7 +773,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             if n not in variables or n in names:
                 continue
             names.append(n)
-            said = "" if r["id"] == "time" or goal in ("population", "missing") or to_be_cut(variables[n], r["id"], goal) else case_number(variables[n], r["id"], goal)
+            said = "" if r["id"] == "time" or goal in ("population", "missing") or to_be_cut(variables[n], r["id"], goal) else case_number(variables[n], r["id"], goal, [variables[x] for x in given if x != n and x in variables])
             grouped = r["id"] in (*GROUP_ROLES, "allow") and (variables[n].get("stats") or {}).get("distinct", 0) <= 12          # 0, 100 and 200 kg to the hectare are the groups that were wanted
             words = said_in_words(files, meta, variables[n]) if goal not in ("population", "missing") and not grouped else None
             if words:
@@ -1078,6 +1083,97 @@ def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:
             s["slots"] = {**s["slots"], "rows": pair[1:], "cols": pair[:1]}
 
 
+def same_choices(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """Questions answered from one list of choices, such as the shift worked
+    on each day: one table holds them all, before a table and a chart each."""
+    from .procedures.grid import MOST_CHOICES
+
+    names = list(dict.fromkeys(as_list(slots.get("vars"))))
+    variables = {v["name"]: v for v in meta.get("variables", [])}
+    if len(names) < 3 or as_list(slots.get("by")) or not found or found[0]["procedure"] != "frequencies" or any(s["procedure"] == "question_grid" for s in found):
+        return
+    if any(n not in variables or variables[n]["type"] != "text" or not 3 <= (variables[n].get("stats") or {}).get("distinct", 0) <= MOST_CHOICES for n in names):
+        return
+    try:
+        df = files.read_frame(meta, names)
+    except Exception:       # noqa: BLE001 — a table each says the same
+        return
+    given = [set(df[n].dropna().unique()) for n in names]
+    every = set().union(*given)
+    if len(every) > MOST_CHOICES or any(len(g) < 0.6 * len(every) for g in given):
+        return
+    proc = load_all()["question_grid"]
+    found.insert(0, {**found[0], "procedure": proc.id, "title": proc.title, "why": "These questions share the same answers, so one table and one chart can hold them all.", "slots": {"vars": names, "by": []}, "options": {}})
+
+
+def put_in_order(found: list[dict], files, meta: dict, slots: dict, role: str) -> None:
+    """Things that people ranked: in nearly every case the answers are 1, 2, 3
+    and so on, each of them once. An average of a place says something, and
+    "answers tended to be highest" says the opposite of what it seems to."""
+    names = list(dict.fromkeys(as_list(slots.get(role))))
+    variables = {v["name"]: v for v in meta.get("variables", [])}
+    ends = [(variables[n].get("stats") or {}) for n in names if n in variables and variables[n]["type"] == "number"]
+    if not found or len(names) < 3 or len(ends) < len(names) or any(not isinstance(s.get("min"), (int, float)) or s["min"] < 1 or s["max"] > len(names) for s in ends) or max(s["max"] for s in ends) < 3:
+        return
+    try:
+        rows = files.read_frame(meta, names).astype("float64").dropna(how="all").to_numpy()
+    except Exception:       # noqa: BLE001 — a table each still counts them
+        return
+    once = [sorted(x for x in r if x == x) for r in rows]
+    if len(rows) < 10 or sum(r == list(range(1, len(r) + 1)) for r in once) < 0.9 * len(rows) or sum(len(r) > 2 for r in once) < 0.5 * len(rows):
+        return
+    proc, by = load_all()["question_grid"], as_list(slots.get("by") or slots.get("groups"))
+    found[:] = [s for s in found if s["procedure"] not in ("question_grid", "multiple_response")]
+    found.insert(0, {**found[0], "procedure": proc.id, "title": proc.title, "why": "People put these in order, 1 for first, so this gives the average place of each, how often it came first, and whether people agree.", "slots": {"vars": names, "by": by}, "options": {"places": True}})
+    found[0].pop("refused", None)
+
+
+MOST_TOTALS = 60            # other numbers looked at for a total
+_NO_PARTS = re.compile(r"%|\b(scores?|marks?|points?|grades?|ratings?|averages?|means?|percent\w*|rates?|index|min(imum)?|max(imum)?)\b", re.I)
+
+
+def parts_of_a_whole(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """Columns that add up to another in every row, such as votes for each
+    party beside Total votes: what people ask of those is how much there is
+    of each, and what share of it all. The total itself, picked with them,
+    is what they are shares of."""
+    names = list(dict.fromkeys(as_list(slots.get("vars"))))
+    variables = {v["name"]: v for v in meta.get("variables", [])}
+    first = next((s for s in found if s["procedure"] == "descriptives"), None)
+    if first is None or len(names) < 2 or as_list(slots.get("by")) or design_of_file(meta)["weight"]:
+        return
+    amount = lambda v: v["type"] == "number" and v.get("measure") == "scale" and not _NO_PARTS.search(f"{v['name']} {v.get('label') or ''}".replace("_", " "))
+    if not all(n in variables and amount(variables[n]) for n in names):
+        return
+    others = [n for n, v in variables.items() if n not in names and amount(v)]
+    if len(names) + len(others) > MOST_TOTALS:
+        others = [n for n in others if re.search(r"total|all\b", f"{n} {variables[n].get('label') or ''}".replace("_", " "), re.I)][:MOST_TOTALS]
+    try:
+        df = files.read_frame(meta, [*names, *others]).astype("float64")
+    except Exception:       # noqa: BLE001 — the averages stand without it
+        return
+    if (df[names].min() < 0).any():
+        return
+
+    def makes(parts: list[str], whole: str) -> bool:
+        rows = df[[*parts, whole]].dropna(subset=[whole])
+        rows = rows[rows[whole] != 0]                                   # nought is the sum of any columns left empty
+        if rows[whole].nunique() < 3 or (rows[parts].fillna(0) != 0).sum(axis=1).ge(2).sum() < 3 or not (rows[parts].fillna(0) != 0).any().all():
+            return False
+        gap = (rows[parts].sum(axis=1) - rows[whole]).abs()             # each may be rounded, though never by much of the whole
+        return bool((gap <= (0.005 * rows[whole].abs()).clip(upper=0.02 * len(parts))).mean() >= 0.95)
+    whole = next((n for n in others if makes(names, n)), None)
+    if whole is None and len(names) > 2:
+        whole = next((n for n in names if makes([p for p in names if p != n], n)), None)
+    if whole is None:
+        return
+    parts = [n for n in names if n != whole]
+    said = variables[whole].get("label") or whole
+    found.remove(first)
+    found.insert(0, {**first, "why": f"These add up to {said} in each case, so this gives what each comes to, its share of them all, and its average.",
+                     "slots": {**first["slots"], "vars": parts}, "options": {**first["options"], "parts": True}})
+
+
 def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
     """A season is 12 periods until someone says otherwise, which is right for
     months and wrong for days: the dates say what the periods are. And a short
@@ -1236,9 +1332,17 @@ MOST_LIKE_NUMBERS = 20          # with fewer cases than this, all different says
 _KNOWN_BY = re.compile(r"(^|[^a-z])(id|no|num|number|ref|reference|code|sku|barcode|isbn|upn|uprn|urn)$", re.I)          # Staff no, Order number, Account ref
 
 
-def case_number(v: dict, role_id: str, goal: str = "") -> str:
+def _as_large(v: dict, high: float) -> bool:
+    """Whether a number runs to about as much as another that runs to high."""
+    top = (v.get("stats") or {}).get("max")
+    return v["type"] == "number" and isinstance(top, (int, float)) and 0.5 <= top / high <= 2
+
+
+def case_number(v: dict, role_id: str, goal: str = "", beside: list[dict] = ()) -> str:
     """What to say of a variable that numbers or names the cases instead of
-    saying something about them, chosen by a slip; empty for any other."""
+    saying something about them, chosen by a slip; empty for any other.
+    beside: what was chosen with it. Ref among Con, Lab and Green, all of
+    them thousands, is a party and no reference."""
     stats, name = v.get("stats") or {}, v.get("label") or v["name"]
     stats = stats.get("said") or stats
     valid, distinct = stats.get("valid", 0), stats.get("distinct", 0)
@@ -1258,7 +1362,7 @@ def case_number(v: dict, role_id: str, goal: str = "") -> str:
             "Cut it into bands first (Data, Change, Cut into bands), or choose the variable that says which group each case is in." if v["type"] == "number" else "Choose the variable that says which group each case is in.")
     if whole and distinct == valid and low in (0, 1) and high - low + 1 == distinct:
         return f"{name} counts up from {low:g} to {high:,.0f} with {every}, so it looks like a case number, not something you measured."
-    if whole and distinct == valid and low >= 100 and _KNOWN_BY.search(name.replace("_", " ").rstrip("?:. ")):
+    if whole and distinct == valid and low >= 100 and _KNOWN_BY.search(name.replace("_", " ").rstrip("?:. ")) and sum(_as_large(x, high) for x in beside) < 2:
         return f"{name} has {every}, and its name says that it is what each one is known by. An average of it, or a link with it, would mean nothing."
     return ""
 

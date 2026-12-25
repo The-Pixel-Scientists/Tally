@@ -607,3 +607,30 @@ def test_a_few_doses_are_groups_and_many_amounts_are_not(files, study):
     kinds = lambda **slots: [c["kind"] for c in chooser.cautions(files, s.meta, "groups", {"outcome": ["y"], **slots})]
     assert "numbers_as_text" not in kinds(groups=["dose"])
     assert "numbers_as_text" in kinds(groups=["rent"])
+
+
+def test_columns_that_add_up_to_a_total_are_told_as_totals_and_shares(study):
+    rng = np.random.default_rng(4)
+    df = pd.DataFrame(rng.integers(500, 9000, (60, 3)), columns=["Red", "Blue", "Green"]).astype(float)
+    df["Red"] *= 2
+    df["All votes"] = df.sum(axis=1)
+    df["Seats"] = rng.integers(1, 400, 60).astype(float)
+    s = study(df)
+    first = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["Red", "Blue", "Green"]})[0]
+    assert first["procedure"] == "descriptives" and first["options"]["parts"] and "All votes" in first["why"]
+    out = s.run("descriptives", first["options"], **first["slots"])
+    rows = next(b for b in out.result["blocks"] if b["type"] == "table")["rows"]
+    assert rows[-1]["sum"] == df["All votes"].sum() and sum(r["share"] for r in rows[:-1]) == pytest.approx(100)
+    whole = next(v["name"] for v in s.meta["variables"] if v.get("label") == "All votes" or v["name"] == "All votes" or v["name"] == "All_votes")
+    with_it = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["Red", "Blue", "Green", whole]})[0]
+    assert with_it["slots"]["vars"] == ["Red", "Blue", "Green"], "the total is what they are shares of"
+    for names in (["Red", "Blue"], ["Red", "Seats"]):
+        assert "parts" not in chooser.suggest_tried(s.files, s.meta, "describe", {"vars": names})[0]["options"], names
+
+
+def test_ref_among_parties_is_a_party_and_no_reference(files):
+    rng = np.random.default_rng(5)
+    votes = lambda: rng.choice(np.arange(500, 20000), 60, replace=False)
+    s = Study(files, pd.DataFrame({"Con": votes(), "Lab": votes(), "Ref": votes()}))
+    assert "case_number" not in kinds(s, "describe", {"vars": ["Con", "Lab", "Ref"]})
+    assert "case_number" in kinds(s, "describe", {"vars": ["Ref"]})

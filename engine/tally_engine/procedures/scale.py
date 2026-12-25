@@ -156,14 +156,23 @@ def reliability(ctx, slots, o):
         if a_del is not None and a_del > alpha + 0.005:
             worse.append((a_del, name))
     turn = against(S, n)
+    # Marks cannot be worded the other way round: a question that good candidates get wrong is hard to follow, or has the wrong key.
+    marks = all({str(x).casefold() for x in (ctx.var(v).get("values") or {}).values()} in ({"right", "wrong"}, {"correct", "incorrect"}) for v in names)
     for j in turn:
-        res.notice(f"{names[j]} runs against the rest of the scale: cases high on it are low on the others. If it is worded the other way round, reverse-score it under Options.", "warn")
+        res.notice(f"{names[j]} runs against the rest: those who got it right tended to get the others wrong. Check its answer key, and whether the question could be misread." if marks else
+                   f"{names[j]} runs against the rest of the scale: cases high on it are low on the others. If it is worded the other way round, reverse-score it under Options.", "warn")
     res.table("What each item adds", [col("item", "", "text"), col("mean", "Mean"), col("sd", "Std. deviation"), col("r", "Correlation with the rest", "num3"), col("alpha", "Alpha if item deleted")], rows, ["An item whose correlation with the rest is below about 0.3 adds little to the scale."])
     text = f"The {k} items formed a scale of {alpha_word(alpha)} reliability, Cronbach's α = {fmt_num(alpha)}, 95% CI [{fmt_num(lo)}, {fmt_num(hi)}]."
     if worse:
         best = max(worse)
         text += f" Leaving out {ctx.short(best[1], 40)} would raise it to {fmt_num(best[0])}."
-    if turn:                            # a question worded the other way round is one to turn, not to throw away
+    if turn and marks:
+        them = [ctx.short(names[j], 40) for j in turn]
+        text += f" {_and(them)} {'runs' if len(turn) == 1 else 'run'} against the rest, so check the answer key."
+        res.plain(f"{_and(them)} {'goes' if len(turn) == 1 else 'go'} against the rest: those who did well on the others tended to get {'it' if len(turn) == 1 else 'them'} wrong. Check the answer key, and whether {'the question' if len(turn) == 1 else 'those questions'} could be misread.")
+        if len(names) - len(turn) >= 2:
+            res.then(f"Leave {'it' if len(turn) == 1 else 'them'} out and look again", slots={"items": [v for j, v in enumerate(names) if j not in turn]})
+    elif turn:                          # a question worded the other way round is one to turn, not to throw away
         them = [ctx.short(names[j], 40) for j in turn]
         text += f" {_and(them)} {'runs' if len(turn) == 1 else 'run'} against the rest: if worded the other way round, reverse {'it' if len(turn) == 1 else 'them'} first and look again."
         res.plain(f"{_and(them)} {'runs' if len(turn) == 1 else 'run'} against the other questions. Reverse {'it' if len(turn) == 1 else 'them'} first if {'it is' if len(turn) == 1 else 'they are'} worded the other way round, and then see how well the {k} items hang together.")

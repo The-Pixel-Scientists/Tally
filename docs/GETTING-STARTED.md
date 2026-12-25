@@ -227,6 +227,12 @@ thing in different words, such as eight on how satisfied people are.
 Then run [Reliability analysis](guide/scales-and-structure.md#reliability-analysis)
 on the same questions, to see whether they belong together.
 
+### Marking a quiz
+
+A quiz or a test often comes with its answer key as the first row, with KEY or Answers where a name would be. The data check finds it, as it would otherwise count as somebody's paper. Press **Mark the answers** and Tally adds whether each question was right and how many each person got right, keeps what they answered, and takes the key out. An answer left blank is marked wrong.
+
+To see which questions were hardest, choose **Describe my data** and pick the new variables: one table and one chart give the share who got each right. **Check a set of questions** points out any question that those who did well on the rest got wrong, which is often a slip in the key.
+
 ### Questions where people choose all that apply
 
 Microsoft Forms and Google Forms put everything one person chose in one cell,
@@ -250,6 +256,10 @@ no. The **Data check** offers to **Keep it together** as one question: columns o
 
 The multiple response sets in an SPSS file come with it, and are offered as one
 question too. A set that counts a word and not a number is left out.
+
+### Questions where people put things in order
+
+A ranking question gives a column for each thing, with 1 for the first choice. Choose **Describe my data** and pick them all. Tally sees that people put them in order, and gives the average place of each, how often it came first, and whether people agree on the order. Where people named only their top three, what they left out shares the places that were left.
 
 ### Sorting answers given in people's own words
 

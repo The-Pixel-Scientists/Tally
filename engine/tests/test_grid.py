@@ -10,6 +10,7 @@ from scipy import stats
 from test_compare import KNOWN, close
 from test_design import DESIGN, R
 
+from tally_engine import chooser
 from tally_engine.datasets import Problem
 from tally_engine.models import holm
 
@@ -174,8 +175,8 @@ def test_questions_that_are_not_a_set_are_refused_in_words(study):
         study(d, known=turned).run("question_grid", vars=["q1", "q2"])
     with pytest.raises(Problem, match="up to 11 answers"):
         study(d, known=agreed()).run("question_grid", vars=["q1", "age"])
-    with pytest.raises(Problem, match="transport is text"):
-        study(d, known=agreed()).run("question_grid", vars=["transport"])
+    with pytest.raises(Problem, match="holds words"):
+        study(d, known=agreed()).run("question_grid", vars=["q1", "transport"])
     d["same"] = 1
     with pytest.raises(Problem, match="same answer"):
         study(d, known=KNOWN).run("question_grid", vars=["same"])
@@ -191,3 +192,79 @@ def test_the_guide_offers_a_grid_for_questions_asked_as_a_set(study):
     assert chooser.suggest(meta, "describe", {"vars": ["q1", "q2"]})[0]["procedure"] == "frequencies"
     assert chooser.suggest(meta, "describe", {"vars": [*ITEMS, "region"]})[0]["procedure"] == "frequencies"
     assert [s["procedure"] for s in chooser.suggest(meta, "scale", {"items": ITEMS})][:2] == ["reliability", "question_grid"]
+
+
+def test_choices_with_no_order_have_their_shares_and_nothing_high_or_low(study):
+    rng = np.random.default_rng(8)
+    days = ["Mon", "Tue", "Wed"]
+    df = pd.DataFrame({d: rng.choice(["Early", "Late", "Night", "Off"], 200, p=p) for d, p in zip(days, ([.4, .2, .1, .3], [.4, .3, .1, .2], [.1, .2, .1, .6]))})
+    df.loc[:9, "Tue"] = None
+    df["wt"], df["ward"] = rng.uniform(0.5, 2, 200), rng.choice(["A", "B"], 200)
+    s = study(df)
+    out = s.run("question_grid", vars=days, by=["ward"])
+    table = out.tables()[0]
+    heads = {c["label"]: c["key"] for c in table["columns"]}
+    assert not any(h.startswith(("Low", "High", "Mean")) for h in heads)
+    for d, row in zip(days, table["rows"]):
+        assert row["n"] == df[d].notna().sum() and all(row[heads[a]] == pytest.approx(100 * (df[d] == a).sum() / df[d].notna().sum()) for a in ("Early", "Late", "Night", "Off"))
+    said = str(out.result["blocks"])
+    assert "“Off” for Wed" in said and "Crosstabs" in said
+    heavy = study(df, weight="wt", design={"kind": "survey", "strata": None, "cluster": None}).run("question_grid", vars=days).tables()[0]
+    assert heavy["rows"][0][heads["Off"]] == pytest.approx(100 * df.wt[df.Mon == "Off"].sum() / df.wt.sum())
+    assert chooser.suggest_tried(s.files, s.meta, "describe", {"vars": days})[0]["procedure"] == "question_grid"
+    codes = {"Early": 1.0, "Late": 2.0, "Night": 3.0, "Off": 4.0}
+    numbered = study(df[days].apply(lambda c: c.map(codes)), known={d: {"measure": "nominal", "values": {str(int(n)): w for w, n in codes.items()}} for d in days}).run("question_grid", vars=days).tables()[0]
+    assert [[r[f"a{j}"] for j in range(4)] for r in numbered["rows"]] == [[pytest.approx(r[heads[a]]) for a in codes] for r in table["rows"]]
+
+
+def test_a_grid_of_words_needs_questions_that_share_them(study):
+    n = 60
+    df = pd.DataFrame({"a": ["Tea", "Water", "Juice"] * 20, "b": ["Bus", "Car", "Train"] * 20, "c": ["Agree", "Disagree", "Neither"] * 20, "many": ["ABCDEFGHIJKLMNOPQRST"[i % 20] + "ville" for i in range(n)]})
+    s = study(df)
+    for names, said in ((["a", "b"], "do not share"), (["c"], "Number its answers"), (["many"], "different answers")):
+        with pytest.raises(Problem, match=said):
+            s.run("question_grid", vars=names)
+
+
+def ranked(n=80, most=4, seed=6):
+    """Four things put in order, Price oftenest first; most: how many places each person gave."""
+    rng = np.random.default_rng(seed)
+    worth = np.array([1.2, 0.5, 0.0, -0.8]) + rng.gumbel(size=(n, 4))
+    places = (stats.rankdata(-worth, axis=1)).astype(float)
+    places[places > most] = np.nan
+    return pd.DataFrame(places, columns=["Price", "Quality", "Speed", "Service"]).assign(sex=rng.choice(["F", "M"], n), wt=rng.uniform(0.5, 2, n))
+
+
+THINGS = ["Price", "Quality", "Speed", "Service"]
+
+
+def test_things_put_in_order_have_their_average_place_and_the_test_of_agreement(study):
+    d = ranked()
+    s = study(d)
+    for goal, role in (("describe", "vars"), ("repeated", "measures")):
+        first = chooser.suggest_tried(s.files, s.meta, goal, {role: THINGS})[0]
+        assert (first["procedure"], first["options"]["places"]) == ("question_grid", True), goal
+    out = s.run("question_grid", {"places": True}, vars=THINGS, by=["sex"])
+    places, agree, groups = out.tables()[:3]
+    best = d[THINGS].mean().sort_values()
+    assert [r["question"] for r in places["rows"]] == list(best.index) and [r["mean"] for r in places["rows"]] == [pytest.approx(x) for x in best]
+    assert places["rows"][0]["p1"] == pytest.approx(100 * (d[best.index[0]] == 1).mean()) and "none" not in places["rows"][0]
+    t = stats.friedmanchisquare(*[d[x] for x in THINGS])
+    assert (agree["rows"][0]["chi"], agree["rows"][0]["p"]) == (pytest.approx(t.statistic), pytest.approx(t.pvalue))
+    assert groups["rows"][0]["g0"] == pytest.approx(d[d.sex == "F"][best.index[0]].mean())
+    assert "placed highest" in str(out.result["blocks"])
+    heavy = study(d, weight="wt", design={"kind": "survey", "strata": None, "cluster": None}).run("question_grid", {"places": True}, vars=THINGS).tables()
+    assert {r["question"]: r["mean"] for r in heavy[0]["rows"]} == {x: pytest.approx(np.average(d[x], weights=d.wt)) for x in THINGS} and len(heavy) == 1
+
+
+def test_what_was_left_out_of_a_ranking_shares_the_places_left(study):
+    d = ranked(most=2)
+    s = study(d)
+    rows = {r["question"]: r for r in s.run("question_grid", {"places": True}, vars=THINGS).tables()[0]["rows"]}
+    for x in THINGS:                                                # the 3rd and 4th places, 3.5 each
+        assert rows[x]["mean"] == pytest.approx(d[x].fillna(3.5).mean()) and rows[x]["none"] == pytest.approx(100 * d[x].isna().mean())
+    with pytest.raises(Problem, match="whole number from 1 to 2"):
+        study(ranked()).run("question_grid", {"places": True}, vars=["Price", "Quality"])
+    rated = pd.DataFrame(np.random.default_rng(2).integers(1, 5, (80, 4)).astype(float), columns=THINGS)
+    r = study(rated)
+    assert all(not x["options"].get("places") for x in chooser.suggest_tried(r.files, r.meta, "describe", {"vars": THINGS})), "marks out of 4 are no ranking"

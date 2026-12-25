@@ -23,6 +23,8 @@ CASES = json.loads((Path(__file__).resolve().parents[2] / "app" / "e2e" / "cases
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c["procedure"])
 def test_every_analysis_has_a_chart(files, case):
     options = {o.id: True for o in load_all()[case["procedure"]].options if o.type == "check"} | case["options"]
+    if case["procedure"] == "question_grid":
+        options["places"] = False                   # ratings are no ranking, and are refused as one: test_grid draws those
     meta = Study(files, data(case["file"].removesuffix(".csv")), known=KNOWN if case["known"] else None, weight=case["weight"]).meta if case["file"] else None
     charts = [b["chart"] for b in run_procedure(case["procedure"], {"slots": case["slots"], "options": options}, files, meta)["blocks"] if b["type"] == "chart"]
     assert charts, "no chart, with every option on"

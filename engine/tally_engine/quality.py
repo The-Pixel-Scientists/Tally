@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, split_
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 17
+RULES = 18
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -968,6 +968,25 @@ def _sections(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
         cases=len(at), fix={"label": "Make the headings a variable", "op": "section_names", "args": {"var": first}})]
 
 
+def _answer_key(df: Columns, variables: list[dict]) -> list[dict]:
+    """The right answers to a quiz, kept as a row of it."""
+    from . import quiz
+    from .transforms import missing_mask
+
+    info = {v["name"]: v for v in variables}
+    read = lambda n: (col := df.one(n)).mask(missing_mask(col, info[n]))
+    found = quiz.key_row(read, variables, len(df))
+    asked = quiz.questions(read, variables, *found) if found else []
+    if not asked:
+        return []
+    at, said = found
+    return [_finding(
+        "answer_key", "fix", "The answer key counts as a case",
+        f"Row {at + 1:,} holds the right answers, not somebody's. Mark the {len(asked):,} questions by it, and Tally adds whether each was right and how many each case got right, and takes the key out.",
+        [{"name": said, "note": f"row {at + 1:,} is {_show(str(read(said).iloc[at])[:40])}"}],
+        cases=1, fix={"label": "Mark the answers", "op": "mark_answers", "args": {}})]
+
+
 def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     """Every finding for a file, the heaviest first. df: the file's table,
     or a Columns that reads it a batch of variables at a time."""
@@ -979,7 +998,7 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     named = [] if waiting else _on_its_side(df, variables) or _named_once(df, variables)
     parts = [] if waiting or named else _sections(df, meta, variables)
     apart = {v["name"] for f in added + named for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
-    findings = [] if waiting else _opening(meta) + added + named + parts + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
+    findings = [] if waiting else _opening(meta) + added + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))
     counts = {level: sum(1 for f in findings if f["level"] == level) for level in LEVELS}
     return {"signature": signature(meta), "rules": RULES, "cases": int(len(df)), "variables": len(variables), "counts": counts, "findings": findings}

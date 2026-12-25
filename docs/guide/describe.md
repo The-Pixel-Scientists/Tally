@@ -60,6 +60,7 @@ Its options:
 - **Show**: any of “N”, “Mean”, “Std. error”, “Std. deviation”, “Variance”, “Minimum”, “Maximum”, “Range”, “Sum”, “Median”, “25th percentile”, “75th percentile”, “Skewness” and “Kurtosis”; to start with, “N”, “Mean”, “Std. error”, “Std. deviation”, “Minimum” and “Maximum”.
 - **95% confidence interval for the mean**: off to start with.
 - **Dot plot of the means with their 95% intervals**: off to start with. One axis for all of them, so it suits measures on the same scale, such as the items of a questionnaire.
+- **What each adds up to, and its share of them all**: off to start with. For variables that are parts of one whole, such as votes for each party or what was spent each quarter. The chart then shows the totals.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
@@ -203,11 +204,11 @@ With a weight on, it gives weighted figures, with standard errors that follow th
 
 *How did people answer a set of questions that share the same answers?*
 
-One table with a line for each question and a column for each answer, the high and low answers added up, and one chart centred on the middle answer. With groups, a second table sets them side by side for every question.
+One table with a line for each question and a column for each answer, the high and low answers added up, and one chart centred on the middle answer. With groups, a second table sets them side by side for every question. Answers with no order, such as shops or kinds of shift, have the table and a chart of their shares.
 
 What goes in its boxes:
 
-- **Questions with the same answers** (one to 60): any measure, numbers only. Such as statements rated from “Strongly disagree” to “Strongly agree”.
+- **Questions with the same answers** (one to 60): any measure, numbers or text. Such as statements rated from “Strongly disagree” to “Strongly agree”.
 - **Compare groups** (optional): nominal or ordinal measures, numbers or text.
 
 Its options:
@@ -217,6 +218,7 @@ Its options:
 - **95% confidence interval for the share of high answers**: off to start with.
 - **Order of the questions**: “As you listed them” (to start with) or “Most high answers first”.
 - **Compare the groups by**: “Their share of high answers” (to start with), “Their mean answer” or “Both”.
+- **The answers are places in an order, with 1 for first**: off to start with. For things people were asked to rank. The table then runs from the best placed to the worst, and none is added up as high or low.
 - **Charts**: on to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
