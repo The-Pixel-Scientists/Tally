@@ -306,3 +306,11 @@ def test_twenty_groups_are_compared_quickly(study, posthoc):
     out = s.run("anova_oneway", {"posthoc": posthoc}, vars=["y"], by=["g"])
     assert len(out.table("Post hoc")["rows"]) == 190
     assert time.perf_counter() - start < 20           # run twice here, and it took over a minute
+
+
+def test_a_total_says_what_belongs_to_no_group(study):
+    df = pd.DataFrame({"fund": ["Roof", "Roof", None, "Books", None, None], "gift": [10.0, 5.5, 20.25, 3.0, np.nan, 4.0]})
+    out = study(df).run("means", {"total": True}, vars=["gift"], by=["fund"])
+    assert "2 more cases have a value for gift and none for fund. They add up to 24.25, which is not in the table." in out.notices()
+    assert not any("more case" in n for n in study(df.dropna()).run("means", {"total": True}, vars=["gift"], by=["fund"]).notices())
+    assert not any("more case" in n for n in study(df).run("means", vars=["gift"], by=["fund"]).notices()), "a mean is of the cases that have a group"

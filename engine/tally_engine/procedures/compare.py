@@ -100,6 +100,13 @@ def means(ctx, slots, o):
         if shares:
             for r in (*rows, tot):
                 r["share"] = 100 * (r.get("sum") or 0) / whole
+        if o["total"]:                          # money with no name beside it is money all the same
+            every = ctx.frame([name])
+            nameless = every[~every.index.isin(df.index)]
+            if len(nameless):
+                add = float((nameless[name].astype("float64") * (ctx.w(nameless) if ctx.weighted else 1.0)).sum())
+                res.notice(f"{fmt_n(len(nameless))} more case{'' if len(nameless) == 1 else 's'} {'has' if len(nameless) == 1 else 'have'} a value for {ctx.short(name)} and none for {' or '.join(ctx.short(b) for b in by)}. "
+                           f"{'It adds' if len(nameless) == 1 else 'They add'} up to {fmt_num(add, 0 if add.is_integer() else 2)}, which is not in the table.")
         rows.append({"g0": "Total", **tot, "_total": True})
         cols = ([col(f"g{i}", ctx.short(b), "text", merge=(i == 0 and len(by) > 1)) for i, b in enumerate(by)] + [col("n", "N", "int")] + ([col("eff", "Effective n", "int")] if ctx.weighted else [])
                 + ([col("sum", "Adds up to", "auto")] if o["total"] else []) + ([col("share", "Share of the whole", "pct")] if shares else []) + [col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error"), col("median", "Median"), col("min", "Minimum", "auto"), col("max", "Maximum", "auto")])
