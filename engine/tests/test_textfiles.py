@@ -150,8 +150,10 @@ def test_a_row_too_long_is_refused_with_its_line(tmp_path, title, line):
 
 
 def test_an_extra_value_in_the_first_row_is_kept_and_said(opened):
+    got, meta = opened("id,c,v\n1,Good,3,7\n2,Bad,4\n3,Fine,5\n")
+    assert got["id"] == [1, 2, 3] and got["column_4"] == [7, None, None] and "no heading" in notes(meta)
     got, meta = opened("id,c,v\n1,Good, thanks,3\n2,Bad,4\n3,Fine,5\n")
-    assert got["id"] == [1, 2, 3] and got["column_4"] == [3, None, None] and "no heading" in notes(meta)
+    assert got["c"] == ["Good, thanks", "Bad", "Fine"] and got["v"] == [3, 4, 5] and "put back together" in notes(meta)
 
 
 @pytest.mark.parametrize("text, expect", [
@@ -785,3 +787,30 @@ def test_each_period_is_given_two_dates(study):
     assert said["kind"] == "period_dates" and said["becomes"] == "Period_from"
     meta = transforms.apply(s.files, s.meta["id"], found["fix"]["op"], found["fix"]["args"])["meta"]
     assert [(v["name"], v["type"]) for v in meta["variables"]][:3] == [("Period", "text"), ("Period_from", "date"), ("Period_to", "date")]
+
+
+MEMBERS = "".join(f"P{i},{20 + i},Leeds,{'Yes' if i % 2 else 'No'},fine\n" for i in range(20))
+
+
+@pytest.mark.parametrize("row, there", [
+    ("Smith, John,40,Hull,Yes,good", ("Name", "Smith, John")),
+    ("P21,40,Hull,Yes,good, but slow", ("Comment", "good, but slow")),
+    ("P21,40,Hull,Yes,good,but slow,and dear", ("Comment", "good,but slow,and dear")),
+    ("P21,40,Hull,Yes,,", ("City", "Hull"))])
+def test_a_comma_with_no_quotation_marks_round_the_answer(row, there):
+    """Everything else in the row fits only one way, wherever in the file it is."""
+    for text in (f"{row}\n{MEMBERS}", f"{MEMBERS}{row}\n"):
+        table = textfiles.look_at_text(f"Name,Age,City,Member,Comment\n{text}")
+        df = table.read()
+        assert len(df) == 21 and list(df.columns) == ["Name", "Age", "City", "Member", "Comment"] and there[1] in df[there[0]].tolist()
+        assert "," not in there[1] or any(f"“{there[1]}” in “{there[0]}”" in n for n in table.notes)
+
+
+def test_a_comma_among_the_thousands_with_no_quotation_marks():
+    table = textfiles.look_at_text("Name,Spent,Visits\n" + "".join(f"P{i},{200 + i},{i}\n" for i in range(12)) + "P13,1,200,4\n")
+    assert table.read()["Spent"].tolist()[-1] == 1200
+
+
+def test_a_row_that_could_be_read_two_ways_is_refused():
+    with pytest.raises(textfiles.ReadError, match="Line 14 of that file has 4 values where the others have 3"):
+        textfiles.look_at_text("Name,Town,Note\n" + "".join(f"P{i},Town{i},n{i}\n" for i in range(12)) + "P13,a,b,c\n").read()

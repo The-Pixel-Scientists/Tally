@@ -661,6 +661,7 @@ class Table:
     under: list[int] = field(default_factory=list)       # rows under the headings that hold no case
     known: dict = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    mended: bool = False
 
     def _pass(self, names: list[str] | None, **more) -> pd.DataFrame:
         with self.open_() as f:
@@ -670,7 +671,58 @@ class Table:
                 return pd.read_csv(f, sep=self.sep, engine="c", names=self.header, header=0 if self.headed else None, skiprows=self.under or None,
                                    usecols=names, keep_default_na=False, na_values=NEVER, **more)
             except pd.errors.ParserError as e:
-                raise ReadError(_uneven(str(e), self.skip)) from None
+                said = _uneven(str(e), self.skip)
+        if self.mended or (made := self._mend()) is None:
+            raise ReadError(said)
+        self.mended, self.open_ = True, lambda: io.StringIO(made)
+        return self._pass(names, **more)
+
+    def _mend(self) -> str | None:
+        """The file with each row that has a value too many put right, where
+        a comma in an answer without quotation marks is all it can be: only
+        one way of joining the values leaves a number under every number, a
+        date under every date and one of the few answers under the rest.
+        None where one row or more could be read two ways."""
+        with self.open_() as f:
+            above = [f.readline() for _ in range(self.skip)]
+            rows = list(csv.reader(f, delimiter=self.sep))
+        want, first = len(self.header), int(self.headed) + len(self.under)
+        long = [i for i in range(first, len(rows)) if len(rows[i]) > want]
+        good = [r for r in rows[first:] if len(r) == want]
+        if not long or len(long) > len(good):
+            return None
+        kinds = [_what_fits([r[j].strip() for r in good[:2000]]) for j in range(want)]
+        a_word = [fits is None or isinstance(fits, _Few) for fits in kinds]
+        rest_fits = lambda row: all(fits is None or not c.strip() or fits(c.strip()) for fits, c in zip(kinds, row))
+        joined: dict[int, list[str]] = {}
+        for i in long:
+            row, more = rows[i], len(rows[i]) - want
+            whole = lambda j: self.sep.join(row[j:j + more + 1])
+            thousands = lambda j: self.sep == "," and bool(_WITH_COMMAS.fullmatch(whole(j).strip()))
+            ways = [j for j in range(want) if all(c.strip() for c in row[j:j + more + 1]) and (thousands(j) or a_word[j] and all(c[:1] == " " or _number(c) is None for c in row[j + 1:j + more + 1])) and rest_fits([*row[:j], "", *row[j + more + 1:]])]
+            ways = [j for j in ways if not isinstance(kinds[j], _Few)] or ways          # a sentence, and not Yes or No
+            if len(ways) > 1:                   # Smith, John or 1,200: a comma in a sentence has a space after it, and one between values has none
+                spaced = not any(c[:1] == " " for r in good[:200] for c in r[1:])
+                ways = [j for j in ways if thousands(j) or spaced and all(c[:1] == " " for c in row[j + 1:j + more + 1])]
+            sure = len(ways) == 1 and all(c[:1] == " " for c in row[ways[0] + 1:ways[0] + more + 1])
+            if not sure and not any(c.strip() for c in row[want:]):          # commas at the end, and nothing after them
+                rows[i] = row[:want]
+                continue
+            if len(ways) != 1:
+                return None
+            j = ways[0]
+            one = whole(j).replace(",", "") if not a_word[j] and whole(j).strip()[0].isdigit() else whole(j)
+            rows[i] = [*row[:j], one, *row[j + more + 1:]]
+            joined.setdefault(j, []).append(whole(j).strip())
+        if joined:
+            j = max(joined, key=lambda j: len(joined[j]))
+            many = sum(map(len, joined.values()))
+            self.notes.append(f"{many:,} row{'s' if many != 1 else ''} had a comma in an answer with no quotation marks round it. Everything else in {'those rows' if many != 1 else 'that row'} fits only if it was one answer, "
+                              f"so it was put back together, such as “{_start(joined[j][0], 60)}” in “{self.header[j]}”.")
+        out = io.StringIO()
+        out.writelines(above)
+        csv.writer(out, delimiter=self.sep, lineterminator="\n").writerows(rows)
+        return out.getvalue()
 
     def _padded(self, read: pd.DataFrame) -> list[str]:
         """Those of these columns of numbers that may be codes with noughts
@@ -789,6 +841,28 @@ def again_note(df: pd.DataFrame, known: dict[str, dict]) -> list[str]:
     if not out:
         return []
     return [f"Some headings are there more than once, and the later ones have a number after them. {'. '.join(out[:4])}{f', and {len(out) - 4:,} more' if len(out) > 4 else ''}."]
+
+
+class _Few(frozenset):
+    """The few answers of a column, called to ask whether another is one of them."""
+    __call__ = frozenset.__contains__
+
+
+_A_FIGURE = re.compile(r"[-+(]?[£$€]?\s?-?(?:\d[\d,]*)?\.?\d+(?:e[-+]?\d+)?\s?%?\)?", re.I)
+_WITH_COMMAS = re.compile(r"-?[£$€]?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
+
+
+def _what_fits(cells: list[str]) -> Callable | None:
+    """What a column's answers are like, as a test of another: numbers,
+    dates, or one of a few. None where they are words that could be anything."""
+    said = [c for c in cells if c and c not in BLANKS + NONE]
+    if not said:
+        return None
+    for test in (lambda c: bool(_A_FIGURE.fullmatch(c)) or c in BLANKS + NONE, lambda c: bool(DATE.match(c)) or c in BLANKS + NONE):
+        if sum(map(test, said)) >= 0.95 * len(said):
+            return test
+    few = set(said)
+    return _Few(few) if 2 <= len(few) <= 12 and len(said) >= 5 * len(few) else None
 
 
 def _uneven(said: str, above: int) -> str:
@@ -925,6 +999,8 @@ def look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
         if over == 1 and header[0] != "Unnamed: 0" and all(len(r) == len(header) + 1 and r[-1].strip() for r in body) and len({r[0] for r in body}) == len(body):
             table.header = ["Unnamed: 0", *header]
             table.columns = list(table.header)
+        elif (made := table._mend()) is not None:
+            table.mended, table.open_ = True, lambda: io.StringIO(made)
         else:
             extra = [f"Unnamed: {len(header) + i}" for i in range(over)]
             table.header = header + extra
