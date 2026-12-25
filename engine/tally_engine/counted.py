@@ -53,6 +53,10 @@ def look(df, variables: list[dict], meta: dict) -> dict | None:
     beside = [v for v in variables if v not in number]
     if not number or not beside or any(v["type"] == "date" for v in beside):
         return None
+    if len(number) > 1:
+        counts = [v["name"] for v in number if IS_COUNT.search(said_as(v))]
+        again = _shares({v["name"]: df.one(v["name"]) for v in number}, counts, [v["name"] for v in number if NOT_COUNTS.search(said_as(v)) and v["name"] not in counts])
+        number = [v for v in number if v["name"] not in again]
     keys = pd.DataFrame({v["name"]: df.one(v["name"]) for v in beside})
     if keys.isna().any().any() or keys.duplicated().any():
         return None                     # two rows for the same people are cases, and so is a row with no name to it
@@ -91,7 +95,28 @@ def rated(words: list[str]) -> bool:
 
 
 def yes_and_no(words: list[str]) -> bool:
-    return {w.strip().lower() for w in words} == {"yes", "no"}
+    """Yes and No, or a thing and its opposite: Infected and Not infected."""
+    said = [w.strip().lower() for w in words]
+    if len(said) != 2:
+        return False
+    a, b = sorted(said, key=len)
+    return {a, b} == {"yes", "no"} or bool(re.fullmatch(rf"(?:not|no|non|never|did ?n[o']t|did not|un|without)[ -]?{re.escape(a)}", b))
+
+
+def _shares(columns: dict[str, pd.Series], counts: list[str], others: list[str]) -> set[str]:
+    """Which of the others only say a count again, as a share of its total:
+    Percent beside Count, and Cumulative percent beside that."""
+    out = set()
+    for m in counts:
+        of = pd.to_numeric(columns[m], errors="coerce").to_numpy(dtype="float64")
+        if not np.isfinite(of).all() or of.sum() <= 0:
+            continue
+        share = of / of.sum()
+        for n in others:
+            x = pd.to_numeric(columns[n], errors="coerce").to_numpy(dtype="float64")
+            if np.isfinite(x).all() and any(np.abs(x - said * out_of).max() <= 0.0051 * out_of for out_of in (100, 1) for said in (share, share.cumsum())):
+                out.add(n)
+    return out
 
 
 def finding(df, variables: list[dict], meta: dict) -> dict | None:

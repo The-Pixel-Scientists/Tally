@@ -161,6 +161,77 @@ def places_of_small(v: float) -> int:
     return 2 - math.floor(math.log10(abs(v))) if 1e-5 <= abs(v) < 0.01 else 0
 
 
+def places_of_pct(v: float) -> int:
+    """The decimals of a percentage: one, and more for a share so small, or
+    so nearly all, that one would say none or everybody: 0.04% and 99.96%."""
+    off = min(abs(v), abs(100 - v))
+    return math.ceil(-math.log10(off) - 1e-9) if 1e-5 <= off < 0.05 else 1
+
+
+def few_pct(*given: float) -> str | list[str]:
+    """Shares (0 to 1) that stand beside each other in a sentence, as whole
+    percentages, or with the places it takes to tell rare ones apart: 0.75%
+    against 0.04%."""
+    out = []
+    for x in given:
+        v = 100 * x
+        places = 0 if v < 1e-4 or v >= 3 else 1 if v >= 1 else 1 - math.floor(math.log10(v))
+        out.append(f"{f'{v:.{places}f}'.rstrip('0') if places > 1 else f'{v:.{places}f}'}%")
+    return out[0] if len(out) == 1 else out
+
+
+RARE = 0.05             # an answer given by no more than this in any group is rare: a gap of a point can still be many times over
+
+
+def rare_gap(share, names: list[str]) -> tuple[int, int, int] | None:
+    """An answer that is rare in every group and yet far more common in one
+    than another (0.75% against 0.04%), which its gap in points hides: which
+    answer, where most and where least. share: answers down, groups across,
+    0 to 1, with those not to be told missing."""
+    import numpy as np
+
+    best = None
+    for i, line in enumerate(np.asarray(share, dtype="float64")):
+        if np.isfinite(line).sum() < 2 or not 0 < np.nanmax(line) <= RARE or not str(names[i]).strip():
+            continue
+        hi, lo = int(np.nanargmax(line)), int(np.nanargmin(line))
+        if line[hi] >= 1.5 * line[lo] and (best is None or line[hi] - line[lo] > best[0]):
+            best = line[hi] - line[lo], i, hi, lo
+    return best and best[1:]
+
+
+def rare_in_words(answer: str, most: float, least: float, at_most: str, at_least: str) -> str:
+    """"“Infected” was rare, but about 20 times as common among “Placebo”
+    (0.75%) as among “Vaccine” (0.037%)."""
+    if least == 0:
+        return f"“{answer}” was rare: {few_pct(most)} among “{at_most}”, and none among “{at_least}”."
+    high, low = few_pct(most, least)
+    return f"“{answer}” was rare, but {_times(most / least)} as common among “{at_most}” ({high}) as among “{at_least}” ({low})."
+
+
+def _times(ratio: float) -> str:
+    return f"about {ratio:,.0f} times" if ratio >= 9.5 else "about twice" if 1.95 <= ratio < 2.05 else f"{ratio:.1f} times"
+
+
+def rare_chart(chart: dict, answer: str, groups: list[str], values, ends=None) -> dict:
+    """The chart of a rare answer that has only one other beside it: a bar
+    for each group and that answer alone, as bars of 0.7% and 0.04% cannot
+    be told apart next to 99%. values and ends: percentages."""
+    hi, lo = (pick(range(len(values)), key=lambda g: values[g]) for pick in (max, min))
+    smallest = min(v for v in values if v > 0)
+    out = {**chart, "categories": [str(g) for g in groups], "series": [{"name": answer, "values": list(values)}], "horizontal": max(len(str(g)) for g in groups) > 18, "x_label": "",
+           "y_label": f"% answering “{answer}”", "decimals": 1 if smallest >= 1 else max(2, places_of_pct(smallest))}
+    out.pop("errors", None)
+    if ends:
+        out["errors"] = [list(ends)]
+    least = values[lo]
+    out["headline"] = f"“{answer}” was {f'{_times(values[hi] / least)} as common among “{groups[hi]}” as among “{groups[lo]}”' if least else f'found among “{groups[hi]}” and not among “{groups[lo]}”'}"
+    out["description"] = f"A bar for each of {len(groups)} groups: the % answering “{answer}”, from {format_value(least, 'pct')} among “{groups[lo]}” to {format_value(values[hi], 'pct')} among “{groups[hi]}”. The other answer, given by nearly everybody, is left out."
+    if "studio" in out:
+        out["studio"] = {**out["studio"], "orientation": "horizontal" if out["horizontal"] else "vertical"}
+    return out
+
+
 def format_value(v, fmt: str = "num") -> str:
     """A table cell as the page shows it. The interface must follow the
     same rules, so the page, Word and Excel agree."""
@@ -185,7 +256,7 @@ def format_value(v, fmt: str = "num") -> str:
     if fmt == "n":
         return f"{v:,.0f}" if whole or abs(v) >= COUNT_WHOLE_FROM else f"{v:,.1f}"
     if fmt == "pct":
-        return f"{v:.1f}%"
+        return f"{v:.{places_of_pct(v)}f}%"
     if fmt == "p":
         return "<.001" if v < 0.001 else f"{v:.3f}".lstrip("0") if v < 1 else "1.000"
     if fmt == "num3":

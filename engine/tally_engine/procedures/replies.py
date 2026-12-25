@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 
 from ..datasets import Problem
+from ..happened import answered_of
 from ..models import build_design, fit_glm
 from ..results import Result, bar_chart, col, fmt_num, in_step, told
 from . import Opt, Slot, procedure
@@ -58,7 +59,7 @@ def grouped(chance: np.ndarray, answered: np.ndarray, base: np.ndarray, wanted: 
            Slot("factors", "Known about everybody: groups", measures=("nominal", "ordinal"), types=("number", "text"), min=0, max=12, hint="Such as region or type of customer, from the list the sample was drawn from."),
            Slot("covariates", "Known about everybody: measures", measures=("scale", "ordinal"), min=0, max=12, hint="Such as age, or years as a customer."),
            Slot("start", "Weight to start from", measures=("scale", "ordinal", "nominal"), min=0, hint="A design weight, when some people were more likely to be chosen than others. Empty: everybody starts equal.")],
-    options=[Opt("event", "Category that means they answered (empty: the higher one)", "text", "", levels_of="answered"),
+    options=[Opt("event", "Category that means they answered (empty: read from the words, or the higher one)", "text", "", levels_of="answered"),
              Opt("method", "Weight by", "select", "groups", (("groups", "Groups of people with a similar chance of answering"), ("each", "Each person's own chance of answering")), hint="Groups keep a few unlikely people from counting for a great deal."),
              Opt("groups", "How many groups", "number", 5, min=2, max=20, show_if={"method": "groups"}),
              Opt("keep", "Add the weight to the file", "check", True), Opt("name", "Name of the weight", "text", "reply_weight", show_if={"keep": True}), Opt("use", "Weight the file by it from now on", "check", True, show_if={"keep": True}),
@@ -81,7 +82,7 @@ def nonresponse(ctx, slots, o):
     df, base, gaps = df[complete], base[complete], whole - int(complete.sum())
     if not len(df):
         raise Problem("Nobody has an answer to every one of these.")
-    y, yes, no = binary_outcome(plain, df, name, o["event"])
+    y, yes, no = binary_outcome(plain, df, name, o["event"], answered_of)
     answered, n = y.astype(bool), len(df)
     r = int(answered.sum())
     if min(r, n - r) < LEAST:
@@ -189,7 +190,7 @@ def nonresponse(ctx, slots, o):
         + (f"d = d[d[{start!r}] > 0]\n" if start else "")
         + f"d['answered'] = (d[{name!r}] == {target(df[name], answered)}).astype(int)\n"
         f"d['base'] = {f'd[{start!r}] / d[{start!r}].mean()' if start else '1.0'}\n"
-        f"d['chance'] = smf.glm('answered ~ {terms(covs, factors)}', d, family=sm.families.Binomial(), freq_weights=d['base']).fit().predict().round({FIGURES})\n"
+        f"d['chance'] = smf.glm('answered ~ {terms(covs, factors, plain.against)}', d, family=sm.families.Binomial(), freq_weights=d['base']).fit().predict().round({FIGURES})\n"
         + (f"edges = d['chance'].quantile([k / {int(o['groups'])} for k in range(1, {int(o['groups'])})]).round({FIGURES}).drop_duplicates()\n"
            "d['group'] = edges.searchsorted(d['chance'], side='left')\n"
            + (f"# This leaves out the joining of groups in which fewer than {LEAST} answered, so its weights are not quite the ones here. Copy script gives the ones here.\n" if joined else "")

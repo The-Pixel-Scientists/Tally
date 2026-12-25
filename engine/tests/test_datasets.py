@@ -57,3 +57,18 @@ def test_a_tick_box_is_read_in_the_words_it_was_typed_in(files, tmp_path):
     df, known, details = datasets.read_upload(str(tmp_path / "t.xlsx"), "t.xlsx")
     v, _, both = files.adopt("t", df, known, {"kind": "upload", **details})["variables"]
     assert v["values"] == {"1": "True", "0": "False"} and v["stats"]["valid"] == 6 and not both["values"]
+
+
+@pytest.mark.parametrize("said, values, measure", [
+    ("Before", [12, 9, 14, 8, 11, 10, 7], "scale"),
+    ("GD", [16, 9, 2, -3, -24], "scale"),
+    ("Year", [2019, 2020, 2021, 2022, 2023], "ordinal"),
+    ("Week", list(range(4, 14)), "ordinal"),
+    ("Rating", [1, 2, 3, 4, 5], "ordinal"),
+    ("Region code", [11, 25, 37, 42, 58], "ordinal"),
+])
+def test_a_few_amounts_all_different_are_numbers(said, values, measure):
+    from tally_engine.datasets import guess_measure
+
+    got = guess_measure(pd.Series(values), "number", 0, said=said)
+    assert (got == "scale") == (measure == "scale")

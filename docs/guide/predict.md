@@ -31,7 +31,7 @@ What goes in its boxes:
 
 - **Outcome (a measure)** (one): ordinal or scale measures, numbers only.
 - **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
-- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
+- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its control, such as Placebo or Never, or else its first group.
 - **Cluster for the standard errors** (optional): any measure, numbers or text. Cases from one cluster are alike, such as pupils in a school or people in a country. The standard errors then allow for it.
 - **Fixed effects** (optional, up to three): any measure, numbers or text. Groups whose own level is taken out, such as country or year. Each group gets its own intercept, which is not listed.
 
@@ -56,13 +56,13 @@ What goes in its boxes:
 
 - **Outcome (two categories)** (one): any measure, numbers or text.
 - **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
-- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
+- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its control, such as Placebo or Never, or else its first group.
 - **Cluster for the standard errors** (optional): any measure, numbers or text. Cases from one cluster are alike, such as pupils in a school or people in a country. The standard errors then allow for it.
 - **Fixed effects** (optional, up to three): any measure, numbers or text. Groups whose own level is taken out, such as country or year. Each group gets its own intercept, which is not listed.
 
 Its options:
 
-- **Category to predict (empty: the higher one)**: text.
+- **Category to predict (empty: read from the words, or the higher one)**: text.
 - **Charts: odds ratios and ROC curve**: on to start with.
 - **Predicted chances across each measure, with 95% bands**: off to start with. For up to three predictors that are measures: what the model predicts across the range of each, with every other predictor held at its average, and a shaded 95% confidence band. Not with fixed effects.
 - **Save predicted values and residuals as new variables**: off to start with. Two variables at the end of the file, for a chart, a check or another analysis: what the model says of each case, and the outcome less that.
@@ -79,7 +79,7 @@ What goes in its boxes:
 
 - **Outcome** (one): any measure, numbers only.
 - **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
-- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
+- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its control, such as Placebo or Never, or else its first group.
 - **Exposure (for counts)** (optional): scale measure, numbers only. Such as population or time at risk; rates are modelled.
 - **Cluster for the standard errors** (optional): any measure, numbers or text. Cases from one cluster are alike, such as pupils in a school or people in a country. The standard errors then allow for it.
 - **Fixed effects** (optional, up to three): any measure, numbers or text. Groups whose own level is taken out, such as country or year. Each group gets its own intercept, which is not listed.
@@ -103,11 +103,11 @@ What goes in its boxes:
 
 - **Outcome (categories)** (one): nominal or ordinal measures, numbers or text.
 - **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
-- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
+- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its control, such as Placebo or Never, or else its first group.
 
 Its options:
 
-- **Reference category (empty: the first)**: text.
+- **Reference category (empty: one such as None or Placebo, or the first)**: text.
 - **Chart of the relative risk ratios**: on to start with.
 - **Predicted chance of each category across each measure, with 95% bands**: off to start with. For up to three predictors that are measures: what the model predicts across the range of each, with every other predictor held at its average, and a shaded 95% confidence band. For an outcome of up to eight categories.
 
@@ -123,7 +123,7 @@ What goes in its boxes:
 
 - **Outcome (ordered categories)** (one): any measure, numbers only.
 - **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
-- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
+- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its control, such as Placebo or Never, or else its first group.
 
 Its options:
 
@@ -143,14 +143,14 @@ What goes in its boxes:
 
 - **Outcome** (one): any measure, numbers or text. A measure, a yes-or-no answer or a count.
 - **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
-- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
+- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its control, such as Placebo or Never, or else its first group.
 - **Cluster (what the cases are grouped in)** (one): any measure, numbers or text.
 - **Predictor whose effect varies between clusters** (optional): ordinal or scale measures, numbers only.
 
 Its options:
 
 - **Kind of outcome**: “What suits it” (to start with), “An ordinary measure”, “Yes or no”, “A count (Poisson)” or “A count with extra spread (negative binomial)”. What suits it is yes or no for groups, and an ordinary measure for numbers.
-- **Category to predict (empty: the higher one)**: text.
+- **Category to predict (empty: read from the words, or the higher one)**: text.
 - **Estimate by REML (the usual choice)**: on to start with. For an ordinary measure.
 - **Chart of the fixed effects**: on to start with.
 - **Save predicted values and residuals as new variables**: off to start with. Two variables at the end of the file, for a chart, a check or another analysis: what the model says of each case, and the outcome less that. The predicted value takes in how the case's cluster differs from the average one.
@@ -167,7 +167,7 @@ What goes in its boxes:
 
 - **Outcome** (one): any measure, numbers only.
 - **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
-- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
+- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its control, such as Placebo or Never, or else its first group.
 - **Person or cluster** (one): any measure, numbers or text.
 
 Its options:

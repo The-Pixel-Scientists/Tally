@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import re
 
 import numpy as np
 import pandas as pd
@@ -11,10 +12,11 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem
+from ..ratings import calendar, in_order
 from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
-from ..results import Result, bar_chart, chance, col, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, in_a_line, in_step, line_chart, listed, significant, size_word, slope_chart, told
+from ..results import Result, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, in_a_line, in_step, line_chart, listed, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
-from .describe import describe_numbers, small_base_notice, weights_note
+from .describe import describe_numbers, scale_words, small_base_notice, weights_note
 
 CAT = ("nominal", "ordinal")
 MEASURE = ("scale", "ordinal")
@@ -71,6 +73,72 @@ def direction(m1, m2):
 
 # ---------------------------------------------------------------- means
 
+def shared_out(d: pd.DataFrame, names: list[str]) -> bool:
+    """Percentages that share each row out between them: Agree 40, Neither
+    15, Disagree 45."""
+    x = d[names].to_numpy(dtype="float64")
+    return len(names) > 1 and len(x) > 0 and bool(np.isfinite(x).all() and (x >= 0).all()) and any(np.abs(x.sum(axis=1) - whole).max() <= 0.01 * whole * max(1.0, len(names) / 3) for whole in (100, 1))
+
+
+def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
+    """Several figures for each of a few cases, such as the sales of three
+    years for each branch: one table and one chart, where a chart for each
+    figure would leave the reader to put them together. False where they
+    are not of a kind, or a group has more than one case."""
+    if ctx.weighted or not 2 <= len(names) <= 8:
+        return False
+    df = ctx.frame([by, *names], numeric=names, drop=False).dropna(subset=[by])
+    df = df[df[names].notna().any(axis=1)]
+    if not 2 <= len(df) <= 40 or df[by].duplicated().any():
+        return False
+    short = [ctx.short(n, 40) for n in names]
+    whole = shared_out(df, names)
+    typical = [float(df[n].abs().median()) for n in names]
+    if not whole and not 0 < max(typical) <= 10 * min(typical):          # an age beside an income: one axis cannot hold both
+        return False
+    units = {(m[1] or m[2]) if (m := re.search(r"(?:\(([^()]*)\)|(%))\s*$", s)) else "" for s in short}
+    if len(units) > 1:                  # kilograms beside centimetres
+        return False
+    unit = units.pop()
+    series = [re.sub(r"\s*(?:\([^()]*\)|%)\s*$", "", s) or s for s in short] if unit else short
+    order = in_order(series) if whole else None
+    rated = bool(order and order.rating and not order.beside and len(order.steps) == len(series) > 2)
+    if rated:
+        steps, k = [names[series.index(s)] for s in order.steps], len(series)
+        upper = slice(k // 2 + k % 2, k)
+    if o["order"] == "mean":            # by the first of them, or by all the answers above the middle
+        df = df.loc[(df[steps[upper]].sum(axis=1) if rated else df[names[0]]).sort_values(ascending=False, kind="stable", na_position="last").index]
+    else:
+        df = df.set_index(by).loc[[v for v in ctx.levels(by, df[by])]].reset_index()
+    rows = [{"g0": ctx.vlabel(by, r[by]), **{f"v{i}": None if pd.isna(r[n]) else float(r[n]) for i, n in enumerate(names)}} for r in df.to_dict("records")]
+    res.table(f"{in_a_line(series) if len(series) < 4 else f'{len(series)} figures'} by {ctx.short(by)}", [col("g0", ctx.short(by), "text")] + [col(f"v{i}", s, "auto") for i, s in enumerate(short)], rows, [])
+    gaps = [float(df[n].max() - df[n].min()) for n in names]
+    at = int(np.argmax(gaps))
+    figures = df[names].to_numpy(dtype="float64")
+    places, own = (0 if np.nanmax(np.abs(x - np.round(x))) < 1e-9 else 1 if whole else 2 for x in (figures, figures[:, at]))
+    say = lambda v: f"{fmt_num(v, own)}{'%' if unit == '%' else ''}"
+    low, high = (df.loc[df[names[at]].idxmin()], df.loc[df[names[at]].idxmax()])
+    if rated:
+        scale = 1 if float(np.nansum(figures[0])) > 2 else 100
+        items = [(ctx.vlabel(by, g), [float(v) * scale for v in line]) for g, line in zip(df[by], df[steps].to_numpy(dtype="float64"))]
+        lean = sorted(((sum(v[upper]), n) for n, v in items), reverse=True)
+    res.plain(f"Each {ctx.short(by)} is a single case, so there is nothing to average or test. " + (
+        f"“{lean[0][1]}” had the most answers of {' or '.join(f'“{s}”' for s in order.steps[upper])} ({fmt_num(lean[0][0], 0)}%) and “{lean[-1][1]}” the fewest ({fmt_num(lean[-1][0], 0)}%)." if rated and lean[0][0] > lean[-1][0] else
+        f"They differ most on “{series[at]}”: {say(low[names[at]])} for “{ctx.vlabel(by, low[by])}” and {say(high[names[at]])} for “{ctx.vlabel(by, high[by])}”." if gaps[at] > 0 else "They are all the same."))
+    if o["chart"]:
+        if rated:
+            res.chart(told(diverging_chart(f"Answers for each {ctx.short(by)}", list(order.steps), [{"name": n, "values": v} for n, v in items], neutral=k // 2 if k % 2 else None, x_label="%"), **scale_words(items, list(order.steps))))
+        else:
+            labels, title = [r["g0"] for r in rows], f"{'Shares' if whole else in_a_line(series) if len(series) < 4 else 'Figures'} for each {ctx.short(by)}"
+            lines = [{"name": s, "values": [r[f"v{i}"] for r in rows]} for i, s in enumerate(series)]
+            along = not whole and len(rows) > 3 and calendar([str(v) for v in labels])          # a month after a month is a line
+            res.chart(told(line_chart(title, labels, lines, y_label=unit, decimals=places) if along else
+                           bar_chart(title, labels, lines, y_label="%" if whole else unit, stacked=whole, percent_stack=whole, horizontal=max(len(x) for x in labels) > 18 or len(labels) > 8, suffix="%" if unit == "%" else "", decimals=places),
+                           headline=f"{series[at]} ran from {say(low[names[at]])} for “{ctx.vlabel(by, low[by])}” to {say(high[names[at]])} for “{ctx.vlabel(by, high[by])}”" if gaps[at] > 0 else "The figures are the same for all",
+                           description=f"{'Bars split into' if whole else 'A line each for' if along else 'Bars side by side for'} {in_a_line(series)}, over the {len(rows)} cases of {ctx.short(by)}.", n=len(rows)))
+    return True
+
+
 @procedure(
     "means", "compare", "Means", "What is the average of a measure in each group?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups", measures=CAT, types=("number", "text"), max=2, hint="A second one nests inside the first")],
@@ -82,6 +150,9 @@ def direction(m1, m2):
 def means(ctx, slots, o):
     res = Result("Totals and means" if o["total"] else "Means")
     by = slots["by"]
+    if len(by) == 1 and not o["total"] and not o["anova"] and _side_by_side(ctx, res, slots["vars"], by[0], o):
+        res.code = ctx.code_intro(slots["vars"] + by) + f"print(df.set_index({by[0]!r})[{slots['vars']!r}])\n"
+        return res
     for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name] + by, numeric=[name])
         rows = []

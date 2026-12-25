@@ -295,6 +295,7 @@ class Ctx:
         self._extra = extra_mask
         self.group_note = group_note
         self.group = group                            # one group of a split file: the split variables and their values here
+        self.against: dict = {}                       # the group a model compares a factor's others with, where it is not the first (models.build_design)
         self.worded: dict[str, list] = {}             # text whose answers were put in the order they run in (levels)
         self._met: dict[str, set] = {}                # every answer levels() was given of such a variable, a layer or a group at a time
         self._cache: dict[tuple, pd.DataFrame] = {}

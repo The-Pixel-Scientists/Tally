@@ -162,7 +162,7 @@ _SCORE = re.compile(r"^(\d{1,3})\s*[-\u2013:]\s*(\d{1,3})$")
 _SCORED = re.compile(r"(?<![a-z])(scores?|results?|ft|ht|full[ -]?time|half[ -]?time|goals|sets|gf\W*ga|for\W*against)(?![a-z])", re.I)
 
 
-_BOTH = re.compile(r"(?<![a-z])([a-z]{2,})\s?/\s?([a-z]{2,})(?![a-z])|(?<![a-z])([lwhd])\s?[x×*]\s?([lwhd])(?![a-z])", re.I)          # Temp max/min, Size (L x W)
+_BOTH = re.compile(r"(?<![a-z])([a-z]{2,})(?:\s?/\s?|\s[x×*]\s)([a-z]{2,})(?![a-z])|(?<![a-z])([lwhd])\s?[x×*]\s?([lwhd])(?![a-z])", re.I)          # Temp max/min, Size (L x W)
 _ON_TWO_SIDES = re.compile(r"(?<![a-z:])([a-z]+):([a-z]+)(?![a-z:])", re.I)            # GF:GA
 _OF_A_CLOCK = re.compile(r"(hh?|ss?|mm?|mins?|minutes?|secs?|seconds?|hours?|hrs?)$", re.I)
 _IN_A_DATE = re.compile(r"(days?|months?|years?|dates?|dd|mm|yy(yy)?|and|or|yes|no)$", re.I)
@@ -233,11 +233,23 @@ def two_names(label: str, others=(), answers=()) -> tuple[str, str]:
     if _SCORED.search(label.replace("_", " ")) and not _PRESSURE.search(label.replace("_", " ")):
         sides = [str(n).lower().split("_")[0] for n in others if re.match(r"(home|away)(_?(team|side|club))?$", str(n), re.I)]
         return ("home", "away") if sides == ["home", "away"] else ("first", "second")
-    return ("systolic", "diastolic") if _PRESSURE.search(label.replace("_", " ")) else ("first number", "second number")
+    return ("systolic", "diastolic") if _PRESSURE.search(label.replace("_", " ")) or _like_pressures(answers) else ("first number", "second number")
+
+
+def _like_pressures(answers) -> bool:
+    """140/90 and 128/76, whatever the heading: a blood pressure before and
+    after is headed Before and After."""
+    two = [(float(m[1]), float(m[3])) for a in answers if (m := _ANY_TWO.match(str(a).strip())) and m[2] == "/"]
+    return len(two) >= FEWEST and len(two) >= 0.9 * len(answers) and all(80 <= a <= 260 and 40 <= b <= 150 and 15 <= a - b <= 130 for a, b in two)
+
+
+_OF_BOTH = re.compile(r"(.*?)((?:n|no|number|count|freq|frequency|mean|median|average|m))[,.]?\s*\((%|sd|se|iqr|percent|range)\)", re.I)
 
 
 def one_of_the_two(label: str, what: str) -> str:
-    """Temp max for the first of Temp max/min."""
+    """Temp max for the first of Temp max/min, and Drug n and Drug (%) for the two of Drug n (%)."""
+    if m := _OF_BOTH.fullmatch(label.strip()):
+        return f"{m[1]}{m[2]}" if what in ("number", "figure") else f"{m[1]}({m[3]})" if m[3] == "%" else f"{m[1]}{m[3]}"
     both = _BOTH.search(label) or _ON_TWO_SIDES.search(label)
     return f"{label[:both.start()]}{what}{label[both.end():]}" if both and _headed(label) else f"{label} ({what})"
 
@@ -650,6 +662,27 @@ def _read_by(ways, plain: list[str], label: str):
     return max(found, key=lambda f: len(f[1])) if found else None
 
 
+_ON_EARTH = re.compile(r"^(\d{1,3}(?:\.\d+)?)\s*(°|deg(?:rees)?)?\s*([NSEW])$")
+_IN_PARTS = re.compile(r"^(\d{1,3})\s*°\s*(\d{1,2}(?:\.\d+)?)\s*['\u2019\u2032]\s*(?:(\d{1,2}(?:\.\d+)?)\s*(?:[\"\u201d\u2033]|''|\u2032\u2032)\s*)?([NSEW])$")
+
+
+def _on_earth(answers: list[str]):
+    """53.5299° N and 1.1437° W, or 51°30'26"N: degrees, below nought to the south and the west."""
+    out, ways = {}, set()
+    for a in answers:
+        if m := _IN_PARTS.match(a):
+            n, way = int(m[1]) + _number(m[2]) / 60 + (_number(m[3]) / 3600 if m[3] else 0), m[4]
+        elif (m := _ON_EARTH.match(a)) and (m[2] or "." in m[1]):
+            n, way = _number(m[1]), m[3]
+        else:
+            continue
+        if n > (90 if way in "NS" else 180):
+            return None
+        ways.add(way)
+        out[a] = round(-n if way in "SW" else n, 6)
+    return (out, "degrees") if out and (ways <= {"N", "S"} or ways <= {"E", "W"}) else None
+
+
 def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out. label:
@@ -659,7 +692,7 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() or c in "★⭐🌟✓✔" for a in plain[:50] for c in a):
         return None
-    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike)
+    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike)
     # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
     if _FAR.search(label) and not FOR_MONEY.search(label) and not any(c in a for a in plain for c in "£$€"):
         ways = (_kilometres, *(w for w in ways if w is not _money))
@@ -704,8 +737,10 @@ def roughly(answers, label: str) -> dict[str, float]:
     if re.search(r"\b(issues?|volumes?|vol|pages?|chapters?)$|^(weeks?|room|route|bus)( no| number)?$", label):          # issue 3-4 of a journal is one issue
         return {}
     plain, out, ranges, over = set(), {}, set(), {}
+    signs = {m[1] for a in answers if (m := _SIGN.match(str(a)))}
+    signed = signs.pop() if len(signs) == 1 and all(_SIGN.match(str(a)) for a in answers if any(c.isdigit() for c in str(a))) else ""          # £25-30 beside £12
     for a in answers:
-        said = parts_as_decimals(" ".join(str(a).lower().replace("\u2212", "-").split())).rstrip(".!")
+        said = parts_as_decimals(" ".join((str(a).replace(signed, "") if signed else str(a)).lower().replace("\u2212", "-").split())).rstrip(".!")
         if _BARE.match(said):
             plain.add(_number(said))
             continue
@@ -727,7 +762,8 @@ def roughly(answers, label: str) -> dict[str, float]:
                 ranges.add(said)
         elif (m := _DECADE.match(said)) and re.search(r"\b(age[ds]?|old)\b", label):
             out[a] = float(m[2]) + {"early": 2, "late": 8}.get(m[1], 5)
-    return out | over if out and len(plain) >= 5 and len(ranges) <= len(plain) / 2 else {}
+    enough = 3 if signed or re.search(r"\bhow (many|much|long|often|far|old)\b|\bnumber of\b", label) else 5
+    return out | over if out and len(plain) >= enough and len(ranges) <= len(plain) / 2 else {}
 
 
 def named(label: str, unit: str, answers=()) -> str:

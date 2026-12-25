@@ -22,7 +22,11 @@ export function formatValue(v: Cell | boolean | undefined, format: ColumnFormat 
   if (f === 'int') return commas(fixed(v, 0));
   if (f === 'year') return fixed(v, whole ? 0 : 2);
   if (f === 'n') return commas(fixed(v, whole || Math.abs(v) >= 100 ? 0 : 1));
-  if (f === 'pct') return `${fixed(v, 1)}%`;
+  if (f === 'pct') {
+    // One place, and more for a share so small, or so nearly all, that one would say none or everybody: 0.04% and 99.96%.
+    const off = Math.min(Math.abs(v), Math.abs(100 - v));
+    return `${fixed(v, off >= 1e-5 && off < 0.05 ? Math.ceil(-Math.log10(off) - 1e-9) : 1)}%`;
+  }
   if (f === 'p') return v < 0.001 ? '<.001' : v < 1 ? fixed(v, 3).replace(/^0+/, '') : '1.000';
   if (f === 'num3') {
     // A share of 1, a correlation or an effect size: always three places, so that -0.001 sits beside 0.003,

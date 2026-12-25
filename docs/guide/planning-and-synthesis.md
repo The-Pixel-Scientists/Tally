@@ -76,7 +76,7 @@ What goes in its boxes:
 
 Its options:
 
-- **Category that is “treated” (empty: the higher one)**: text.
+- **Category that is “treated” (empty: read from the words, or the higher one)**: text.
 - **Closest match allowed, in standard deviations of the score (0 for any)**: a number from 0 to 5; 0.2 to start with.
 - **Make a new file of the matched cases**: off to start with.
 - **Chart of balance before and after**: on to start with.
@@ -126,7 +126,7 @@ What goes in its boxes:
 
 Its options:
 
-- **Category that means they answered (empty: the higher one)**: text.
+- **Category that means they answered (empty: read from the words, or the higher one)**: text.
 - **Weight by**: “Groups of people with a similar chance of answering” (to start with) or “Each person's own chance of answering”. Groups keep a few unlikely people from counting for a great deal.
 - **How many groups**: a number from 2 to 20; 5 to start with.
 - **Add the weight to the file**: on to start with.

@@ -314,3 +314,40 @@ def test_a_total_says_what_belongs_to_no_group(study):
     assert "2 more cases have a value for gift and none for fund. They add up to 24.25, which is not in the table." in out.notices()
     assert not any("more case" in n for n in study(df.dropna()).run("means", {"total": True}, vars=["gift"], by=["fund"]).notices())
     assert not any("more case" in n for n in study(df).run("means", vars=["gift"], by=["fund"]).notices()), "a mean is of the cases that have a group"
+
+
+def test_figures_with_a_row_for_each_thing_are_one_table_and_one_chart(study):
+    """Three years of sales for each month made three charts of twelve bars, in order of size."""
+    months = ["Jan", "Feb", "Mar", "Apr", "May"]
+    s = study(pd.DataFrame({"Month": months, "y2023": [100, 113, 126, 102, 115], "y2024": [120, 137, 154, 130, None], "Staff_kg": [1.0, 2, 3, 4, 5]}))
+    out = s.run("means", vars=["y2023", "y2024"], by=["Month"])
+    (chart,), (table,) = out.charts(), [b for b in out.result["blocks"] if b["type"] == "table"]
+    assert chart["kind"] == "line" and chart["x"] == months and [x["values"][4] for x in chart["series"]] == [115, None]
+    assert [c["label"] for c in table["columns"]] == ["Month", "y2023", "y2024"] and len(table["rows"]) == 5
+    assert out.plain() == ["Each Month is a single case, so there is nothing to average or test. They differ most on “y2024”: 120 for “Jan” and 154 for “Mar”."]
+    assert len(s.run("means", vars=["y2023", "Staff_kg"], by=["Month"]).charts()) == 2          # no one axis holds both
+
+
+def test_percentages_that_share_out_each_question_are_told_as_a_scale(study):
+    from tally_engine.chooser import suggest_tried
+
+    answers = ["Strongly agree", "Agree", "Neither", "Disagree", "Strongly disagree"]
+    s = study(pd.DataFrame({"Question": ["Paid fairly", "Like my job", "Listened to"], **dict(zip([a.replace(" ", "_") for a in answers], [[8, 25, 18], [22, 40, 35], [20, 15, 22], [30, 12, 15], [20, 8, 10]]))}))
+    names = [v["name"] for v in s.meta["variables"][1:]]
+    for v in s.meta["variables"][1:]:
+        v["measure"], v["label"] = "scale", v["name"].replace("_", " ")
+    first = suggest_tried(s.files, s.meta, "describe", {"vars": names, "by": []})[0]
+    assert (first["procedure"], first["slots"]["by"]) == ("means", ["Question"])
+    out = s.run("means", first["options"], vars=names, by=["Question"])
+    chart = out.charts()[0]
+    assert chart["kind"] == "diverging" and chart["categories"] == [a.replace(" ", "_") for a in answers[::-1]] and [i["name"] for i in chart["items"]] == ["Like my job", "Listened to", "Paid fairly"]
+    assert out.plain()[0].endswith("“Like my job” had the most answers of “Agree” or “Strongly_agree” (65%) and “Paid fairly” the fewest (30%).")
+
+
+def test_a_row_for_each_round_is_not_the_waves_of_a_survey(study):
+    from tally_engine.chooser import cautions, suggest_tried
+
+    s = study(pd.DataFrame({"Round": [1, 2, 3, 4, 5], "Team_A": [8, 6, 10, 7, 9], "Team_B": [7, 9, 8, 6, 9]}))
+    given = {"vars": ["Team_A", "Team_B"], "by": ["Round"]}
+    first = suggest_tried(s.files, s.meta, "describe", given)[0]
+    assert (first["procedure"], first["options"]["order"]) == ("means", "coded") and not cautions(s.files, s.meta, "describe", given)

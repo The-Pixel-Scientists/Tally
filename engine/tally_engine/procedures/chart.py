@@ -8,12 +8,15 @@ Crosstabs give."""
 
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 
 from .. import survey
 from ..datasets import Problem
 from ..published import across_two, through_a_day
+from ..ratings import one_after_another
 from ..results import Result, bar_chart, box_chart, col, date_in_words, fmt_n, histogram, in_step, line_chart, listed, rain_chart, scatter_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, of_years, procedure
 from .describe import CAT, describe_numbers, logit_ci, proportion_ci, small_base_notice, weights_note
@@ -274,14 +277,15 @@ def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bo
             high, low = max(held, key=lambda h: h[1]), min(held, key=lambda h: h[1])
             res.plain(f"{ctx.short(show) if alone else f'The average of {ctx.short(show)}'} was highest at {high[0]} ({fig(high[1])}) and lowest at {low[0]} ({fig(low[1])}).")
         return
-    if not dated and not of_years(ctx.meta, [along]) and not across_two(ctx.var(along)):
+    if not dated and not of_years(ctx.meta, [along]) and not across_two(ctx.var(along)) and not one_after_another([str(at) for _, at in places]):
         return
-    at_ = "on" if dated and len(str(places[0][0])) > 7 else "in"
+    at_ = "on" if dated and len(str(places[0][0])) > 7 or not dated and re.match(r"\d{1,2}\D", str(places[0][1])) else "in"
     ends = []
     for (_, name), row in zip(colours, cells):
         held = [(pd.Timestamp(f"{at}-01").strftime("%B %Y") if dated and len(str(at)) == 7 else date_in_words(at) if dated else str(at), r["v"]) for (_, at), r in zip(places, row) if r["v"] is not None and r["v"] == r["v"]]
         if len(held) > 1:
             ends.append((str(name), held[0], held[-1], held[-1][1] - held[0][1]))
+        on_the_way = held[1:-1]
     if not ends:
         return
     spread = float(np.std([v for _, a, b, _ in ends for v in (a[1], b[1])])) or 1.0
@@ -290,7 +294,11 @@ def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bo
     went = lambda by, a, b: f"{'rose' if by > 0 else 'fell'} from {fig(a[1])} {at_} {a[0]} to {fig(b[1])} {at_} {b[0]}" if fig(a[1]) != fig(b[1]) else f"was {fig(a[1])} both {at_} {a[0]} and {at_} {b[0]}"
     if len(ends) == 1:
         _, a, b, by = ends[0]
-        res.plain(f"{what} {went(by, a, b)}.")
+        # A line that dipped and came back is not told by its two ends.
+        high, low = (f(on_the_way, key=lambda h: h[1], default=a) for f in (max, min))
+        far = (max(high[1], a[1], b[1]) - min(low[1], a[1], b[1])) / 10
+        turned = [f"{word} {at_} {h[0]} ({fig(h[1])})" for word, h, past in (("highest", high, high[1] - max(a[1], b[1])), ("lowest", low, min(a[1], b[1]) - low[1])) if past > far and fig(h[1]) not in (fig(a[1]), fig(b[1]))]
+        res.plain(f"{what} {went(by, a, b)}." + (f" It was {' and '.join(turned)}." if turned else ""))
         return
     up, down = max(ends, key=lambda e: e[3]), min(ends, key=lambda e: e[3])
     if fig(up[3]) == fig(down[3]):

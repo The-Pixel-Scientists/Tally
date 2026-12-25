@@ -597,6 +597,9 @@ def test_a_series_with_no_dates_counts_its_periods(study):
 def test_a_small_figure_in_a_table_is_written_out_on_the_page_and_in_excel():
     for v, text in ((0.0003484, "0.000348"), (-0.003124, "-0.00312"), (0.0123, "0.012"), (0.00000234, "2.34e-06"), (0.0, "0.000"), (1.5, "1.500")):
         assert results.format_value(v) == text
+    for v, text in ((0.0368, "0.04%"), (0.00461, "0.005%"), (99.963, "99.96%"), (0.0, "0.0%"), (100.0, "100.0%"), (1e-13, "0.0%"), (12.34, "12.3%")):
+        assert results.format_value(v, "pct") == text
+    assert results.few_pct(0.00746, 0.000368, 0.013, 0.41, 0.0) == ["0.75%", "0.037%", "1.3%", "41%", "0%"]
     made = results.Result("T").table("Coefficients", [results.col("t", "", "text"), results.col("b", "B")], [{"t": "(Intercept)", "b": 2.0}, {"t": "age", "b": 0.0003484}]).to_dict()
     book = load_workbook(io.BytesIO(export.to_xlsx([made], {"name": "x"})))
     assert next(c.number_format for ws in book for row in ws.iter_rows() for c in row if c.value == 0.0003484) == "0.000000"

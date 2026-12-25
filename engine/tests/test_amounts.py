@@ -313,6 +313,7 @@ def test_a_laboratorys_words_for_past_the_limit():
     assert past_limits([*figures, "Not detected"], "Lead") == {"Not detected": (1.5, True)}, "half the lowest reading, where no limit is given"
     assert past_limits([*figures, "ND"], "Lead") == {}, "it may be short for no data"
     assert past_limits(["1", "2", "3", "trace"], "Protein") == {}
+    assert past_limits(["0.4", "0", "12.6", "tr"], "Rain mm") == {"tr": (0.2, True)}
 
 
 def test_numbers_typed_as_people_say_them():
@@ -500,3 +501,37 @@ def test_how_long_the_way_people_say_it():
 
 def test_ticks_that_are_counted():
     assert amounts.read(["✓", "✓✓", "✓✓✓"], "Homework") == ({"✓": 1, "✓✓": 2, "✓✓✓": 3}, "ticks") and amounts.read(["✓", "✗"], "Done") is None
+
+
+def test_a_place_on_the_earth_is_in_degrees():
+    assert amounts.read(["53.5299° N", "53.1° N", "2.5° S"], "Lat") == ({"53.5299° N": 53.5299, "53.1° N": 53.1, "2.5° S": -2.5}, "degrees")
+    assert amounts.read(["51°30'26\"N", "51° 30' N", "52°10'N", "53° 1.5' S"], "Lat")[0]["51°30'26\"N"] == 51.507222
+    assert amounts.read(["0.1437 W", "1.5 E", "2.2W"], "Long")[0]["2.2W"] == -2.2
+    assert amounts.read(["5E", "6N", "7W", "5N"], "Class") is None, "classes, and no places"
+    assert amounts.read(["91.5° N", "53.1° N", "52.5° N"], "Lat") is None
+
+
+def test_hours_of_sleep_by_hand_with_few_different_numbers():
+    near = amounts.roughly(["6-7", "6 or 7", "5", "9ish", "seven", "8", "7", "7.5", "8 hours"], "How many hours do you sleep on a typical night?")
+    assert near == {"6-7": 6.5, "6 or 7": 6.5, "9ish": 9, "seven": 7, "8 hours": 8}
+    assert not amounts.roughly(["1-2", "3-4", "5", "6-7", "8"], "Hours"), "bands"
+
+
+def test_blood_pressures_are_known_by_their_size():
+    from tally_engine.amounts import two_names
+
+    assert two_names("Before", (), ["140/90", "150/95", "128/76"]) == ("systolic", "diastolic")
+    assert two_names("Pair", (), ["14/9", "15/20", "12/7"]) == ("first number", "second number")
+
+
+def test_prices_typed_with_their_sign_and_a_range():
+    assert amounts.roughly(["£25-30", "£12", "£80+", "£18", "£40", "£15"], "Price") == {"£25-30": 27.5, "£80+": 80}
+    assert amounts.roughly(["£0-10", "£11-20", "£21-30", "£31+"], "Price") == {}
+
+
+def test_the_two_halves_of_n_and_percent_are_named_by_their_heading():
+    from tally_engine.amounts import one_of_the_two
+
+    assert [one_of_the_two("Drug n (%)", w) for w in ("number", "percent")] == ["Drug n", "Drug (%)"]
+    assert [one_of_the_two("Age mean (SD)", w) for w in ("figure", "bracketed")] == ["Age mean", "Age SD"]
+    assert one_of_the_two("Rating", "reviews") == "Rating (reviews)"

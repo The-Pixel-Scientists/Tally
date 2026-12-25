@@ -59,3 +59,21 @@ def test_answers_that_the_legend_does_not_speak_of(tmp_path):
 def test_a_name_with_no_answers():
     df, notes = legend.read(pd.DataFrame({"Sex (1=Male, 2=Female)": [None, None]}, dtype="float64"), {})
     assert notes == [] and [*df.columns] == ["Sex (1=Male, 2=Female)"]
+
+
+def test_t_and_f_from_a_database_and_an_overdrawn_account(tmp_path):
+    path = tmp_path / "a.csv"
+    path.write_text("Superhost,Balance,Gender\n" + "t,£120.50,t\nf,£68.41 OD,f\nt,\"£1,200.00\",f\nt,£3.20 od,t\n", encoding="utf-8")
+    df, known, _ = read_upload(str(path), "a.csv")
+    df, variables = adopt_frame(df, known)
+    values = {v["name"]: v.get("values") for v in variables}
+    assert values["Superhost"] == {"t": "True", "f": "False"} and not values["Gender"]
+    assert df["Balance"].tolist() == [120.5, -68.41, 1200, -3.2]
+
+
+def test_a_few_amounts_that_are_all_different_are_no_ratings():
+    from tally_engine.datasets import guess_measure
+
+    guess = lambda values, said="": guess_measure(pd.Series(values, dtype="float64"), "number", 0, said=said)
+    assert guess([2218, 885, 1099, 2735, 6937], "Rent") == guess([71, 50, 30, 100], "Freq") == "scale"
+    assert guess([4, 5, 3, 1, 2], "Rating") == guess([2019, 2020, 2022, 2025], "Year") == guess([110, 240, 330, 510], "Area code") == guess([20, 40, 60] * 5, "Mark") == "ordinal"

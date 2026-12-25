@@ -11,7 +11,7 @@ import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
-from ..results import Result, bar_chart, chance, box_chart, col, dot_chart, fmt_n, fmt_num, in_step, fmt_p, histogram, line_chart, listed, significant, size_word, slope_chart, told
+from ..results import Result, bar_chart, chance, box_chart, col, diverging_chart, dot_chart, fmt_n, fmt_num, in_a_line, in_step, fmt_p, histogram, line_chart, listed, significant, size_word, slope_chart, told
 from . import Opt, Slot, plain_code, procedure
 from .compare import two_groups
 from .describe import proportion_ci, shape
@@ -100,6 +100,31 @@ def parse_numbers(text: str) -> list[float]:
 
 
 # ---------------------------------------------------------------- one sample
+
+FEW_ANSWERS = 7
+
+
+def answers_chart(ctx, name: str, by: str, groups: list[tuple[str, np.ndarray]]) -> dict | None:
+    """The share of each group giving each answer, where there are a few and
+    each has a name. A box plot of five answers is a box from one to another:
+    it hides how many chose which."""
+    from ..ratings import no_answer
+
+    words = {float(c): w for c, w in ctx.words(name).items()}
+    codes = sorted(words)
+    if not 3 <= len(codes) <= FEW_ANSWERS or len(groups) > 12 or any(no_answer(w) for w in words.values()) or not all(np.isin(x, codes).all() for _, x in groups):
+        return None
+    k = len(codes)
+    return diverging_chart(f"{ctx.short(name)} by {ctx.short(by)}", [words[c] for c in codes],
+                           [{"name": label, "values": [100 * float((x == c).mean()) for c in codes], "n": len(x)} for label, x in groups], neutral=k // 2 if k % 2 else None, x_label="% of cases with an answer")
+
+
+def answers_told(chart: dict) -> str:
+    of = chart["categories"]
+    half = len(of) // 2 + len(of) % 2
+    return (f"A bar for each of {len(chart['items'])} groups, split into the answers {in_a_line([f'“{w}”' for w in of])}, lowest to the left. Answers {'above the middle' if len(of) % 2 else 'in the upper half'}: "
+            + listed([(g["name"], sum(g["values"][half:])) for g in chart["items"]], most=len(chart["items"])))
+
 
 @procedure(
     "chisquare_gof", "nonparametric", "Chi-square goodness of fit", "Do the categories of one variable occur as often as expected?",
@@ -343,10 +368,11 @@ def mann_whitney(ctx, slots, o):
         else:
             res.sentence(f"There was no significant difference in {ctx.short(name)} between “{la}” (Mdn = {fig(m1)}) and “{lb}” (Mdn = {fig(m2)}), U = {fmt_num(u, 0)}, z = {fmt_num(z)}, {fmt_p(float(t.pvalue))}, r = {fmt_num(r)}.")
         if o["chart"]:
-            res.chart(told(box_chart(f"{ctx.short(name)} by {ctx.short(by)}", [(la, x1), (lb, x2)], y_label=ctx.short(name), x_label=ctx.short(by), words=ctx.words(name)),
+            answers = answers_chart(ctx, name, by, [(la, x1), (lb, x2)])
+            res.chart(told(answers or box_chart(f"{ctx.short(name)} by {ctx.short(by)}", [(la, x1), (lb, x2)], y_label=ctx.short(name), x_label=ctx.short(by), words=ctx.words(name)),
                            headline=(f"{ctx.short(name)} was {'higher' if ranks[:n1].mean() > ranks[n1:].mean() else 'lower'} for “{la}” than for “{lb}”" if significant(t.pvalue)
                                      else f"No clear difference in {ctx.short(name)} between “{la}” and “{lb}”"),
-                           description=f"Two box plots of {ctx.short(name)}: the median is {fig(m1)} for “{la}” and {fig(m2)} for “{lb}”; each box spans the middle half of the cases ({fmt_p(float(t.pvalue))}).",
+                           description=f"{answers_told(answers)} ({fmt_p(float(t.pvalue))})." if answers else f"Two box plots of {ctx.short(name)}: the median is {fig(m1)} for “{la}” and {fig(m2)} for “{lb}”; each box spans the middle half of the cases ({fmt_p(float(t.pvalue))}).",
                            n=n1 + n2))
         if o["medians"] and (c := medians_chart(ctx, name, by, group_rows, p=float(t.pvalue))):
             res.chart(c)
@@ -417,7 +443,9 @@ def kruskal_wallis(ctx, slots, o):
                       [{"a": labels[x["i"]], "b": labels[x["j"]], **{k_: x[k_] for k_ in ("diff", "z", "p_raw", "p")}} for x in pairs], ["Adjusted by Bonferroni's method for the number of comparisons."])
         top, bottom = max(group_rows, key=lambda r: r["mean_rank"]), min(group_rows, key=lambda r: r["mean_rank"])
         fig = in_step([r["q3"] - r["q1"] for r in group_rows], [r["median"] for r in group_rows])
-        medians = f" (medians {fig(top['median'])} and {fig(bottom['median'])})" if fig(top["median"]) != fig(bottom["median"]) else ""
+        said = {float(c): f"“{w}”" for c, w in ctx.words(name).items()}
+        middle = [said.get(r["median"], fig(r["median"])) for r in (top, bottom)]
+        medians = f" (medians {middle[0]} and {middle[1]})" if fig(top["median"]) != fig(bottom["median"]) else ""
         res.plain(f"Of the {k} groups of {ctx.short(by)}, “{top['group']}” tended to give the highest {ctx.short(name)} and “{bottom['group']}” the lowest{medians}. {chance(p)}")
         if significant(p):
             sig = [f"“{labels[x['i']]}” and “{labels[x['j']]}”" for x in sorted(pairs, key=lambda x: x["p"]) if significant(x["p"])]
@@ -426,9 +454,10 @@ def kruskal_wallis(ctx, slots, o):
         else:
             res.sentence(f"{ctx.short(name)} did not differ significantly between the groups of {ctx.short(by)}, H({k - 1}) = {fmt_num(H)}, {fmt_p(p)}.")
         if o["chart"] and k <= 30:
-            res.chart(told(box_chart(f"{ctx.short(name)} by {ctx.short(by)}", list(zip(labels, groups)), y_label=ctx.short(name), x_label=ctx.short(by), words=ctx.words(name)),
+            answers = answers_chart(ctx, name, by, list(zip(labels, groups)))
+            res.chart(told(answers or box_chart(f"{ctx.short(name)} by {ctx.short(by)}", list(zip(labels, groups)), y_label=ctx.short(name), x_label=ctx.short(by), words=ctx.words(name)),
                            headline=(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}" if significant(p) else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by)}"),
-                           description=f"Box plots of {ctx.short(name)} for each of {k} groups of {ctx.short(by)}: each box spans the middle half of the group's cases, with a line at its median ({fmt_p(p)}).",
+                           description=f"{answers_told(answers)} ({fmt_p(p)})." if answers else f"Box plots of {ctx.short(name)} for each of {k} groups of {ctx.short(by)}: each box spans the middle half of the group's cases, with a line at its median ({fmt_p(p)}).",
                            n=sum(len(g) for g in groups)))
         if o["medians"] and k <= 30:
             sig = [f"“{labels[x['i']]}” and “{labels[x['j']]}”" for x in sorted(pairs, key=lambda x: x["p"]) if significant(x["p"])]

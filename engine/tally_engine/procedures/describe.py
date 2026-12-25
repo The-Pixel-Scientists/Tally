@@ -11,9 +11,10 @@ import pandas as pd
 from scipy import stats
 
 from .. import survey
+from ..happened import control_of, happened_of, told_of
 from ..datasets import Problem, code_key, missing_mask
 from ..ratings import ends_in_words
-from ..results import (Result, in_step, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, histogram, listed, rain_chart, scatter_chart, significant, size_word, told)
+from ..results import (Result, in_step, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, listed, rain_chart, rare_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure
 from .small import HIDE, STAR, hidden_in, hidden_in_banner, note as small_note, to_hide
 
@@ -975,6 +976,7 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
     rs = survey.rao_scott(None, ri, ci, w, R, C) if ctx.weighted else None
     exact = R == 2 and C == 2 and small and not ctx.weighted
     p_main = rs["p"] if ctx.weighted else float(stats.fisher_exact(table)[1]) if exact else chi["p"]      # the test the words go by
+    rare = None
     if o["chi"]:
         test_rows = []
         if ctx.weighted:
@@ -1019,7 +1021,12 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             hi, lo = int(np.nanargmax(seen[i])), int(np.nanargmin(seen[i]))
             about = f"For {ctx.short(what)}{f' ({layer_note})' if layer_note else ''}"
             most, least = (fmt_num(100 * share[i, at], 0) for at in (hi, lo))
+            if not quiet and significant(p_main) and np.nanmax(gaps) < 0.03:
+                rare = rare_gap(seen, al)          # half a point apart, and twenty times over
+            if rare:
+                i, hi, lo = rare
             res.plain(f"{about}, every answer has the same share in each group." if np.nanmax(gaps) < 1e-9 and ok[groups > 0].all() else
+                      f"{about}, {rare_in_words(al[i], share[i, hi], share[i, lo], gl[hi], gl[lo])} {chance(p_main)}" if rare else
                       # a point apart, and there is nothing to point at
                       f"{about}, every answer's share is about the same in each group{'' if ok[groups > 0].all() else f' of {SMALL_BASE} cases or more'}: “{al[i]}” was given by {least if least == most else f'{least}% to {most}'}%. {chance(p_main)}" if np.nanmax(gaps) < 0.015 else
                       f"{about}, the share answering “{al[i]}” {'differs most' if len(al) > 2 else 'goes furthest apart' if ok.sum() > 2 else 'differs'}: {most}% among “{gl[hi]}” against {least}% among “{gl[lo]}”. {chance(p_main)}")
@@ -1027,7 +1034,7 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         told_p = "p < .05" if quiet else f"{stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)} (a {strength} association)"
         if significant(p_main) and example:
             res.sentence(f"{within}{ctx.short(what)} differed by {ctx.short(by_)}, {told_p}. "
-                         f"For example, “{al[i]}” was {fmt_num(100 * share[i, hi], 1)}% among “{gl[hi]}” and {fmt_num(100 * share[i, lo], 1)}% among “{gl[lo]}”.")
+                         f"For example, “{al[i]}” was {format_value(100 * share[i, hi], 'pct')} among “{gl[hi]}” and {format_value(100 * share[i, lo], 'pct')} among “{gl[lo]}”.")
         elif significant(p_main):
             res.sentence(f"{within}{ctx.short(what)} differed by {ctx.short(by_)}, {told_p}.")
         else:
@@ -1065,20 +1072,28 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         res.table(f"{title}: strength of association", cols_m, m_rows, ["Cramér's V: about 0.1 is small, 0.3 moderate, 0.5 strong."] if "nominal" in o["measures"] else [])
     if "risk" in o["measures"]:
         if R == 2 and C == 2 and (table > 0).all():
-            a, b, c, d = table[0, 0], table[0, 1], table[1, 0], table[1, 1]
+            # The groups are those the percentages are within. What is asked of them comes first, and the control last.
+            by_rows = within_rows or "col" not in o["percentages"]
+            of, (gname, gl), (aname, al) = (table, (rname, rl), (cname, cl)) if by_rows else (table.T, (cname, cl), (rname, rl))
+            g, h = (1, 0) if control_of(gl) == 0 else (0, 1)
+            what = happened_of(ctx.label(aname), al)
+            asked = [what, 1 - what] if what is not None else [0, 1]
+            a, b, c, d = of[g, asked[0]], of[g, asked[1]], of[h, asked[0]], of[h, asked[1]]
             scale = len(df) / table.sum() if ctx.weighted else 1.0   # weighted: spread as if n cases (approximate)
             def ci(est, se):
                 return math.exp(math.log(est) - 1.96 * se), math.exp(math.log(est) + 1.96 * se)
             orr = a * d / (b * c)
             se_or = math.sqrt(sum(1 / (x * scale) for x in (a, b, c, d)))
-            rr_rows = [{"measure": f"Odds ratio for {ctx.short(rname, 24)} ({rl[0]} / {rl[1]})", "value": orr, "lo": ci(orr, se_or)[0], "hi": ci(orr, se_or)[1]}]
-            for j in (0, 1):
-                x1, x2 = table[0, j], table[1, j]
+            against = f"{gl[g]} / {gl[h]}"
+            rr_rows = [{"measure": f"Odds ratio of {ctx.short(aname, 24)} = {al[asked[0]]} ({against})", "value": orr, "lo": ci(orr, se_or)[0], "hi": ci(orr, se_or)[1]}]
+            for j in asked:
+                x1, x2 = of[g, j], of[h, j]
                 rr = (x1 / (a + b)) / (x2 / (c + d))
                 se = math.sqrt((1 / x1 - 1 / (a + b) + 1 / x2 - 1 / (c + d)) / scale)
-                rr_rows.append({"measure": f"Relative risk of {ctx.short(cname, 24)} = {cl[j]}", "value": rr, "lo": ci(rr, se)[0], "hi": ci(rr, se)[1]})
+                rr_rows.append({"measure": f"Relative risk of {ctx.short(aname, 24)} = {al[j]} ({against})", "value": rr, "lo": ci(rr, se)[0], "hi": ci(rr, se)[1]})
             res.table(f"{title}: risk estimates", [col("measure", "", "text"), col("value", "Value"), col("lo", "95% CI from"), col("hi", "to")], rr_rows,
-                      ["With a weight on, the intervals are approximate (they treat the weighted table as if it had the unweighted number of cases)."] if ctx.weighted else [])
+                      [f"The groups compared are those of {ctx.short(gname)}. 1 would mean no difference between them."]
+                      + (["With a weight on, the intervals are approximate (they treat the weighted table as if it had the unweighted number of cases)."] if ctx.weighted else []))
         else:
             res.notice("Odds ratios and relative risks need a 2 by 2 table with a case in every cell.")
     if "mcnemar" in o["measures"]:
@@ -1106,8 +1121,13 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             return float(share[a, g]), [100 * ends[0][a, g], 100 * ends[1][a, g]] if o.get("ci") else None      # design-based with a weight on
         by_answer = G <= 8              # the answers along the axis and a bar for each group; or, with many groups, the other way about
         along, names, bars = (al, gl, [[bar(a, g) for a in range(A)] for g in range(G)]) if by_answer else (gl, al, [[bar(a, g) for g in range(G)] for a in range(A)])
-        res.chart(told(bar_chart(title, along, [{"name": n, "values": [v for v, _ in line]} for n, line in zip(names, bars)], y_label=f"% within {ctx.short(by, 30)}", suffix="%",
-                                 horizontal=max(len(x) for x in along) > 18, errors=[[e for _, e in line] for line in bars] if o.get("ci") else None), **words))
+        chart = told(bar_chart(title, along, [{"name": n, "values": [v for v, _ in line]} for n, line in zip(names, bars)], y_label=f"% within {ctx.short(by, 30)}", suffix="%",
+                               horizontal=max(len(x) for x in along) > 18, errors=[[e for _, e in line] for line in bars] if o.get("ci") else None), **words)
+        if rare and A == 2 and np.isfinite(share).all() and (cases >= SMALL_BASE).all():
+            ends_of = [bar(rare[0], g) for g in range(G)]
+            chart = rare_chart(chart, al[rare[0]], gl, [v for v, _ in ends_of], [e for _, e in ends_of] if o.get("ci") else None)
+            chart["headline"] += f" ({layer_note})" if layer_note else ""
+        res.chart(chart)
     if o.get("mosaic") and A <= 8 and G <= 12 and table.sum() > 0:
         widths = [float(100 * s / table.sum()) for s in size]
         heights = [[float(share[a, g]) if size[g] > 0 else 0.0 for a in range(A)] for g in range(G)]
@@ -1170,6 +1190,8 @@ def answer_told(gaps, answers: list[str]) -> int:
         for i in (0, 1):
             if said[i] in YES or said[1 - i] in NO:
                 return i
+        if (i := told_of(answers)) is not None:
+            return i
     return int(np.nanargmax(gaps))
 
 
@@ -1187,7 +1209,7 @@ def crosstab_words(share, rl: list[str], cl: list[str], rname: str, cname: str, 
         i = answer_told(spread, rl)
         hi, lo = int(np.nanargmax(seen[i])), int(np.nanargmin(seen[i]))
         out["headline"] = f"The share answering “{rl[i]}” was highest among “{cl[hi]}” and lowest among “{cl[lo]}”" if significant(p) else f"No clear difference in {rname} between the groups of {cname}"
-        out["description"] += f" The biggest difference is for “{rl[i]}”: {fmt_num(float(share[i, hi]), 1)}% among “{cl[hi]}” against {fmt_num(float(share[i, lo]), 1)}% among “{cl[lo]}”."
+        out["description"] += f" The biggest difference is for “{rl[i]}”: {format_value(float(share[i, hi]), 'pct')} among “{cl[hi]}” against {format_value(float(share[i, lo]), 'pct')} among “{cl[lo]}”."
     return out
 
 

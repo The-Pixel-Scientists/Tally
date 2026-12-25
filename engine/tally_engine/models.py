@@ -33,6 +33,7 @@ from scipy import stats
 
 from . import survey
 from .datasets import Problem
+from .happened import control_of
 
 
 @dataclass
@@ -117,7 +118,10 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
         d.factors[f] = levels
         d.labels[f] = {l: ctx.vlabel(f, l) for l in levels}
         d.short[f] = ctx.short(f, 40)
-        d.reference[f] = levels[-1] if reference == "last" else levels[0]
+        first = control_of([d.labels[f][l] for l in levels]) or 0
+        d.reference[f] = levels[-1] if reference == "last" else levels[first]
+        if first and coding == "treatment":
+            ctx.against[f] = levels[first]
         codes = df[f].map({l: i for i, l in enumerate(levels)}).to_numpy()
         k = len(levels)
         if f not in many:

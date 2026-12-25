@@ -350,6 +350,9 @@ def answers_named(var: dict) -> int:
     return len(without_codes(codes, var)) if len(codes) else 0
 
 
+_CODED = re.compile(r"(^|[^a-z])(ids?|codes?|no|nr|num|number|ref|years?|yr|date|class|grade|level|group|type|category|zone|sic|soc)([^a-z]|$)", re.I)
+
+
 def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | None = None, said: str = "") -> str:
     """labelled: how many answers have a label. An income with a word for its
     top code alone, or an age with "90 or over", is still a number.
@@ -371,6 +374,9 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
         return "ordinal"
     if labelled >= distinct / 2:
         return "nominal"
+    in_a_row = whole and valid.max() - valid.min() + 1 <= distinct * (1.5 if valid.min() in (0, 1) else 1) or whole and valid.min() >= 1900 and valid.max() <= 2100
+    if whole and valid.max() > 10 and distinct >= 0.7 * len(valid) and not in_a_row and not _CODED.search(said.replace("_", " ")):
+        return "scale"                  # what ten things cost, or how many live in five towns: hardly two the same, and no codes
     if whole and distinct <= 10 and not textfiles.a_count(said) and (valid.max() <= 10 or not re.search("[£$€%]", said) and not textfiles.amounts_to_add(said)):
         return "ordinal"
     return "scale"
@@ -1274,11 +1280,13 @@ def measured(s: pd.Series, name: str, info: dict) -> pd.Series:
     """Lengths of time, as Excel's [h]:mm:ss and Parquet hold them, as
     numbers: whole days where all of them are, and minutes where not. The
     label then says which. TRUE and FALSE, as a tick box in a sheet comes
-    out, are kept as 1 and 0 and go on being read in those words. Any other
-    column as it is."""
+    out, are kept as 1 and 0 and go on being read in those words, and so are
+    t and f, as a database writes them. Any other column as it is."""
     if not pd.api.types.is_timedelta64_dtype(s):
         if not info.get("values") and (s.dtype == bool or s.dtype == "boolean" or s.dtype == object and pd.api.types.infer_dtype(s, skipna=True) == "boolean"):
             info["values"] = dict(TICK_BOX)
+        elif not info.get("values") and len(s) and s.iloc[0] in ("t", "f") and set(s.dropna().unique()) == {"t", "f"} and not re.search(r"sex|gender", f"{name} {info.get('label') or ''}", re.I):
+            info["values"] = {"t": "True", "f": "False"}            # as a database writes them out
         return s
     days = s / pd.Timedelta(days=1)
     whole = days.notna().any() and bool((days.dropna() % 1 == 0).all())

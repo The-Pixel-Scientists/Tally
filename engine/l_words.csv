@@ -1,0 +1,161 @@
+ID,Arm,Satisfaction,Response,Pain,Wind,Age
+1,Drug,Dissatisfied,SD,Moderate,NE,62
+2,Drug,Neutral,SD,Mild,NE,63
+3,Drug,Very dissatisfied,PD,Severe,NE,68
+4,Drug,Very dissatisfied,PD,Severe,N,52
+5,Drug,Dissatisfied,SD,Moderate,N,52
+6,Drug,Satisfied,SD,Mild,N,39
+7,Drug,Very satisfied,PR,None,N,49
+8,Placebo,Very satisfied,CR,None,W,64
+9,Placebo,Dissatisfied,PD,Severe,N,70
+10,Drug,Very satisfied,CR,None,N,28
+11,Placebo,Dissatisfied,SD,Moderate,NE,44
+12,Placebo,Neutral,SD,Mild,NE,39
+13,Drug,Dissatisfied,PD,Severe,SW,51
+14,Drug,Dissatisfied,PD,Severe,W,67
+15,Drug,Neutral,SD,Moderate,W,36
+16,Placebo,Dissatisfied,PD,Severe,NE,50
+17,Drug,Satisfied,SD,Mild,N,36
+18,Drug,Neutral,SD,Moderate,SW,25
+19,Placebo,Very satisfied,PR,None,NE,26
+20,Drug,Satisfied,PR,Mild,SW,60
+21,Placebo,Neutral,SD,Mild,W,45
+22,Drug,Very satisfied,CR,None,NE,74
+23,Placebo,Satisfied,PR,Mild,NE,21
+24,Placebo,Neutral,SD,Mild,W,30
+25,Drug,Satisfied,SD,Mild,W,27
+26,Placebo,Neutral,SD,Mild,N,75
+27,Placebo,Satisfied,PR,None,SW,47
+28,Drug,Very satisfied,PR,None,NE,20
+29,Drug,Satisfied,PR,Mild,W,67
+30,Drug,Very satisfied,PR,None,NE,77
+31,Drug,Neutral,SD,Mild,NE,68
+32,Placebo,Satisfied,PR,Mild,SW,56
+33,Drug,Dissatisfied,PD,Severe,W,21
+34,Drug,Very satisfied,CR,None,SW,35
+35,Drug,Satisfied,PR,Mild,W,75
+36,Drug,Satisfied,PR,Mild,N,29
+37,Drug,Satisfied,PR,Mild,W,60
+38,Placebo,Neutral,SD,Mild,N,46
+39,Placebo,Neutral,SD,Moderate,SW,70
+40,Drug,Very satisfied,CR,None,N,45
+41,Placebo,Neutral,SD,Mild,N,59
+42,Drug,Dissatisfied,SD,Moderate,NE,50
+43,Placebo,Satisfied,PR,Mild,W,62
+44,Drug,Very dissatisfied,PD,Severe,W,51
+45,Placebo,Very satisfied,CR,None,NE,77
+46,Drug,Neutral,SD,Mild,SW,25
+47,Placebo,Neutral,SD,Mild,W,34
+48,Placebo,Very satisfied,CR,None,W,34
+49,Drug,Very satisfied,CR,None,N,36
+50,Placebo,Neutral,SD,Mild,NE,28
+51,Placebo,Satisfied,PR,Mild,N,20
+52,Placebo,Satisfied,PR,None,NE,69
+53,Drug,Very satisfied,CR,None,N,67
+54,Drug,Neutral,SD,Mild,N,29
+55,Placebo,Neutral,SD,Mild,N,25
+56,Drug,Very satisfied,CR,None,W,59
+57,Drug,Satisfied,PR,Mild,W,29
+58,Placebo,Satisfied,PR,Mild,W,25
+59,Placebo,Satisfied,PR,Mild,NE,29
+60,Placebo,Dissatisfied,PD,Severe,W,59
+61,Placebo,Dissatisfied,PD,Moderate,NE,79
+62,Drug,Very dissatisfied,PD,Severe,SW,46
+63,Drug,Neutral,SD,Mild,SW,58
+64,Drug,Very satisfied,CR,None,W,50
+65,Drug,Dissatisfied,SD,Moderate,NE,20
+66,Drug,Very satisfied,CR,None,SW,64
+67,Drug,Very satisfied,CR,None,N,23
+68,Drug,Satisfied,SD,Mild,W,38
+69,Placebo,Neutral,SD,Mild,SW,36
+70,Placebo,Neutral,SD,Mild,NE,61
+71,Drug,Dissatisfied,SD,Moderate,W,23
+72,Drug,Neutral,SD,Mild,W,74
+73,Placebo,Neutral,SD,Mild,NE,62
+74,Placebo,Satisfied,PR,Mild,W,64
+75,Placebo,Satisfied,PR,Mild,NE,32
+76,Drug,Neutral,SD,Moderate,SW,55
+77,Placebo,Satisfied,PR,Mild,W,40
+78,Placebo,Dissatisfied,SD,Moderate,W,61
+79,Placebo,Neutral,SD,Mild,W,60
+80,Placebo,Satisfied,SD,Mild,SW,73
+81,Drug,Satisfied,SD,Mild,W,57
+82,Drug,Neutral,SD,Mild,N,21
+83,Placebo,Neutral,SD,Mild,N,31
+84,Drug,Neutral,SD,Mild,N,79
+85,Drug,Neutral,SD,Moderate,SW,66
+86,Placebo,Neutral,SD,Moderate,NE,48
+87,Drug,Very satisfied,CR,None,N,43
+88,Placebo,Neutral,SD,Mild,N,73
+89,Placebo,Very satisfied,CR,None,SW,28
+90,Placebo,Neutral,SD,Mild,W,23
+91,Drug,Very dissatisfied,PD,Severe,SW,62
+92,Placebo,Dissatisfied,SD,Moderate,SW,37
+93,Drug,Very satisfied,CR,None,W,56
+94,Placebo,Neutral,SD,Mild,SW,53
+95,Drug,Neutral,SD,Mild,N,60
+96,Drug,Dissatisfied,SD,Moderate,W,54
+97,Placebo,Very satisfied,CR,None,NE,65
+98,Drug,Very satisfied,CR,None,W,76
+99,Placebo,Satisfied,PR,Mild,NE,55
+100,Placebo,Satisfied,PR,Mild,W,38
+101,Drug,Very satisfied,CR,None,N,22
+102,Drug,Very satisfied,PR,None,SW,34
+103,Placebo,Very dissatisfied,PD,Severe,N,60
+104,Placebo,Satisfied,PR,Mild,W,58
+105,Placebo,Neutral,SD,Mild,NE,44
+106,Drug,Neutral,SD,Mild,W,29
+107,Placebo,Satisfied,PR,Mild,W,78
+108,Drug,Satisfied,PR,Mild,NE,74
+109,Placebo,Very dissatisfied,PD,Severe,W,61
+110,Drug,Very satisfied,CR,None,SW,33
+111,Drug,Very satisfied,CR,None,W,49
+112,Placebo,Neutral,SD,Mild,W,20
+113,Drug,Neutral,SD,Mild,NE,39
+114,Placebo,Neutral,SD,Mild,N,57
+115,Placebo,Very dissatisfied,PD,Severe,N,79
+116,Placebo,Satisfied,SD,Mild,N,33
+117,Placebo,Neutral,SD,Moderate,W,47
+118,Drug,Neutral,SD,Mild,NE,74
+119,Placebo,Dissatisfied,PD,Moderate,SW,75
+120,Placebo,Dissatisfied,SD,Moderate,W,26
+121,Drug,Very satisfied,CR,None,W,67
+122,Placebo,Very satisfied,CR,None,SW,50
+123,Placebo,Satisfied,PR,Mild,N,51
+124,Drug,Satisfied,SD,Mild,N,56
+125,Drug,Dissatisfied,SD,Moderate,NE,79
+126,Drug,Very satisfied,PR,None,W,49
+127,Placebo,Very satisfied,CR,None,W,50
+128,Placebo,Very dissatisfied,PD,Severe,NE,23
+129,Placebo,Very satisfied,PR,None,N,37
+130,Placebo,Very dissatisfied,PD,Severe,NE,51
+131,Placebo,Neutral,SD,Moderate,NE,31
+132,Drug,Satisfied,PR,Mild,N,27
+133,Drug,Dissatisfied,PD,Moderate,N,51
+134,Placebo,Very dissatisfied,PD,Severe,NE,22
+135,Placebo,Neutral,SD,Mild,N,78
+136,Placebo,Satisfied,PR,Mild,W,74
+137,Drug,Neutral,SD,Mild,SW,52
+138,Drug,Very satisfied,CR,None,NE,35
+139,Placebo,Dissatisfied,SD,Moderate,W,35
+140,Drug,Very satisfied,CR,None,W,24
+141,Placebo,Neutral,SD,Mild,NE,67
+142,Placebo,Neutral,SD,Mild,W,20
+143,Drug,Satisfied,PR,None,SW,23
+144,Placebo,Satisfied,SD,Mild,N,71
+145,Placebo,Very satisfied,CR,None,N,79
+146,Drug,Very satisfied,CR,None,SW,71
+147,Placebo,Satisfied,PR,Mild,N,45
+148,Drug,Neutral,SD,Mild,N,64
+149,Placebo,Dissatisfied,PD,Severe,W,44
+150,Placebo,Dissatisfied,SD,Moderate,SW,67
+151,Placebo,Neutral,SD,Mild,SW,24
+152,Drug,Neutral,SD,Mild,W,36
+153,Placebo,Neutral,SD,Mild,SW,63
+154,Placebo,Neutral,SD,Mild,NE,54
+155,Drug,Satisfied,PR,Mild,W,73
+156,Drug,Dissatisfied,PD,Moderate,SW,64
+157,Placebo,Dissatisfied,PD,Severe,W,72
+158,Drug,Very satisfied,CR,None,NE,34
+159,Drug,Very satisfied,PR,None,N,69
+160,Drug,Neutral,SD,Mild,SW,63

@@ -320,24 +320,25 @@ def _with_sign(label: str, sign: str) -> str:
     return label if sign in label else f"{label} ({sign})"
 
 
-_SIGN_AFTER = re.compile(rf"(?P<sign>[£$€])?\s?(?P<n>{_WHOLE}(?:\.\d+)?)\s?(?P<end>[-\u2212]|cr\.?|dr\.?)?", re.I)
+_SIGN_AFTER = re.compile(rf"(?P<sign>[£$€])?\s?(?P<n>{_WHOLE}(?:\.\d+)?)\s?(?P<end>[-\u2212]|cr\.?|dr\.?|o/?d\.?|overdrawn)?", re.I)
 
 
 def _sign_after(s: pd.Series) -> tuple[pd.Series, str, str] | None:
     """13.00- as accounts packages write what is below nought, and 1,054.00 CR
     beside 45.20 DR as banks do: as numbers, with the currency sign and what
     to say. What is owed is below nought: DR, or where nothing is marked DR
-    and some have no mark, as on a credit card, what is CR."""
+    and some have no mark, as on a credit card, what is CR. OD is overdrawn."""
     said = s.dropna()
     if len(said) < 3 or not isinstance(first := said.iloc[0], str) or not _SIGN_AFTER.fullmatch(first.strip()) or len(kinds := said.unique()) < 3:
         return None
     found = {a: m for a in kinds if isinstance(a, str) and (m := _SIGN_AFTER.fullmatch(a.strip()))}
-    ends = {(m["end"] or "").lower().rstrip(".").replace("\u2212", "-") for m in found.values()}
+    end = lambda m: {"o/d": "dr", "od": "dr", "overdrawn": "dr"}.get(e := (m["end"] or "").lower().rstrip(".").replace("\u2212", "-"), e)
+    ends = {end(m) for m in found.values()}
     signs = {m["sign"] for m in found.values() if m["sign"]}
     if len(found) < len(kinds) or not ends - {""} or "-" in ends and len(ends - {""}) > 1 or len(signs) > 1:
         return None
     below = "-" if "-" in ends else "dr" if "dr" in ends else "cr" if "" in ends else ""
-    whose = lambda m: (m["end"] or "").lower().rstrip(".").replace("\u2212", "-") == below and below
+    whose = lambda m: end(m) == below and below
     read = {a: float(m["n"].replace(",", "")) * (-1 if whose(m) else 1) for a, m in found.items()}
     such = next((a for a, m in found.items() if whose(m) and read[a]), None)
     return s.map(read).astype("float64"), signs.pop() if signs else "", f"so {such.strip()} is {read[such]:,.10g}" if such else "with the CR left off"
@@ -386,6 +387,27 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> lis
             about = known.setdefault(name, {})
             about["label"] = _with_sign(str(about.get("label") or name), sign)
             told.setdefault(sign, []).append(f"“{name}”")
+    for i, name in enumerate(df.columns):               # £17.88 and £28.60, and nothing in the other rows
+        if len(df) > 2 and (pd.api.types.is_object_dtype(df.dtypes.iloc[i]) or pd.api.types.is_string_dtype(df.dtypes.iloc[i])):
+            have = df.iloc[:, i].dropna()
+            if 0 < len(have) < 3 and all(isinstance(a, str) and re.fullmatch(r"([£$])\s?\d{1,3}(,?\d{3})*(\.\d\d)?", a.strip()) for a in have) and len(sign := {a.strip()[0] for a in have}) == 1:
+                df.isetitem(i, df.iloc[:, i].map(lambda a: float(re.sub(r"[£$,\s]", "", a)) if isinstance(a, str) else np.nan).astype("float64"))
+                about = known.setdefault(name, {})
+                about["label"] = _with_sign(str(about.get("label") or name), next(iter(sign)))
+                about.setdefault("measure", "scale")
+                told.setdefault(next(iter(sign)), []).append(f"“{name}”")
+    for i, name in enumerate(df.columns):               # 41% and 44%, too few to be told by themselves, in a table of percentages
+        if "%" in told and (pd.api.types.is_object_dtype(df.dtypes.iloc[i]) or pd.api.types.is_string_dtype(df.dtypes.iloc[i])):
+            have = df.iloc[:, i].dropna()
+            if 0 < len(have) < 3 and all(isinstance(a, str) and re.fullmatch(r"\d+(\.\d+)?\s*%", a.strip()) for a in have):
+                df.isetitem(i, df.iloc[:, i].map(lambda a: float(a.strip().rstrip("% ")) if isinstance(a, str) else np.nan).astype("float64"))
+                about = known.setdefault(name, {})
+                about["label"] = _with_sign(str(about.get("label") or name), "%")
+                told["%"].append(f"“{name}”")
+    if len(told.get("%", ())) > 2:                      # one with a few different ones is no group for that
+        for name in df.columns:
+            if f"“{name}”" in told["%"]:
+                known[name].setdefault("measure", "scale")
     some = lambda names: ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
     out = [f"{some(names)} {'was' if len(names) == 1 else 'were'} read as numbers, with the {sign} kept in the label." for sign, names in told.items()]
     if after:

@@ -113,7 +113,7 @@ What goes in its boxes:
 
 Its options:
 
-- **Category the score should pick out (empty: the higher one)**: text.
+- **Category the score should pick out (empty: read from the words, or the higher one)**: text.
 - **ROC curve**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.

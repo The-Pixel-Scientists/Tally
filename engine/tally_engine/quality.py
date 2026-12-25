@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, so_man
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 26
+RULES = 27
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -51,7 +51,10 @@ NO_ANSWER_HIGH = (77, 88, 96, 97, 98, 99, 777, 888, 996, 997, 998, 999, 9996, 99
 NO_ANSWER_LOW = (-1, -2, -3, -7, -8, -9, -77, -88, -97, -98, -99, -777, -888, -997, -998, -999, -9999)
 NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\bn/?a\b|no answer|no response|prefer not|missing|not stated|not asked", re.I)
 # What a spreadsheet leaves in a cell that has no answer.
-NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "null", "none", "nan", "nil", "-", "--", ".", "..", "?", "missing"}
+NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "null", "none", "nan", "nil", "-", "--", ".", "..", "?", "missing", "#div/0!", "#value!", "#ref!", "#name?", "#num!", "#null!"}
+# Beside numbers, what says why there is none. As answers to a question they are answers, so they count for nothing elsewhere.
+_WHY_NO_FIGURE = re.compile(r"undetermined|indeterminate|errors?|err|invalid|void|insufficient( sample)?|qns|h[ae]+molysed|failed|lost|broken|spoil(t|ed)|not (done|tested|recorded|measured|taken|available|known|reported|collected|weighed|stated)|"
+                            r"unknown|unk|absent|refused|declined|dna|did not attend|pending|awaiting( result)?|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|no (reading|sample|result|data|record)", re.I)
 # Nobody left these out: they have no allergies, or need no help.
 NONE_IS_AN_ANSWER = re.compile(r"(^|[^a-z])(dietary|diet|allerg(y|ies)|requirements?|(access|support|special|additional|other) needs|needs|adjustments?|conditions?|disabilit(y|ies)|impairments?|medications?|medicines?|illness(es)?|symptoms?|side effects?|restrictions?|injur(y|ies)|complaints?|qualifications?|religion|faith|pets?|benefits?)($|[^a-z])", re.I)
 # What everybody has one of, so that None there is a gap: a town, a gender. Under any other question with a few answers
@@ -184,6 +187,11 @@ _TOO_MANY = re.compile(r"tntc|too numerous( to count)?|too many( to count)?|conf
 OF_AGE = re.compile(r"(^|[^a-z])(age[ds]?|old)($|[^a-z])", re.I)
 
 
+def _with_unit(x: float, unit: str) -> str:
+    """7.33 hours, and 1 day."""
+    return f"{_show(x)}{f' {unit[:-1] if x == 1 and unit in amounts._LONG else unit}' if unit else ''}"
+
+
 def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tuple[float, bool]]:
     """Readings given only as past what could be measured, "<0.5" and
     ">200", as {answer: (the number it is read as, whether it is a low one)}:
@@ -199,7 +207,7 @@ def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tup
             low = bool(m[1]) and m[1].lower() in ("<", "<=", "≤", "less than", "under", "below")
             out[a] = (at / 2 if low and at > 0 and not OF_AGE.search(label) else at, low)
     figures = {x for a in answers if (x := _as_number(a, comma)) is not None}
-    if len(figures) < MANY:
+    if len(figures) < (3 if not out and any(x != int(x) for x in figures) else MANY):            # trace beside 0.4 and 12.6 is rain; beside 1, 2 and 3 it is a test strip
         return {}
     for words, low in ((_TOO_LITTLE, True), (_TOO_MANY, False)):            # a laboratory's own words for past the limit
         if said := [a for a in answers if a not in out and (words.fullmatch(str(a).strip()) and (len(str(a).strip()) > 2 or out) or low and text_key(a) == "tr" and _RAIN.search(label))]:
@@ -536,6 +544,18 @@ def _weight(df: Columns, meta: dict) -> list[dict]:
     return out
 
 
+_MAY_FALL = re.compile(r"(?<![a-z])(chang\w*|diff|difference\w*|net|balance|swing|variance|gains?|growth|gd|delta|movement|moved|profit|temp|temperature|progress|versus|vs)(?![a-z])", re.I)
+
+
+def _stands_apart(var: dict, x: float, low: float, high: float) -> bool:
+    """A usual code well clear of every real answer: 99 on a scale of 1 to
+    5, but not 99 among ages up to 95, nor 88 out of 100 beside 71 and 78.
+    A change of -1 is a change."""
+    if x in NO_ANSWER_HIGH:
+        return x - high >= max(3.0, 0.5 * (high - low), 0.25 * high)
+    return low >= 0 and not (x > -10 and _MAY_FALL.search(f"{var.get('name') or ''} {var.get('label') or ''}".replace("_", " ")))
+
+
 def _no_answer_codes(var: dict, s: pd.Series, distinct: int | None = None) -> list:
     """Values of a number variable that look like "no answer" codes and are
     not marked as missing. `s` already has the marked ones taken out.
@@ -559,14 +579,12 @@ def _no_answer_codes(var: dict, s: pd.Series, distinct: int | None = None) -> li
     rest = [x for x in values if x not in codes and x not in found]
     if maybe and len(rest) >= 2:
         low, high = min(rest), max(rest)
-        clear = max(3.0, 0.5 * (high - low))
         # in a measure with many values, one stray case proves nothing: the code has to come up more than once
         often = 2 if len(values) > 20 else 1
         for x in maybe:
             if counts[x] < often:
                 continue
-            # a code well clear of every real answer: 99 on a scale of 1 to 5, but not 99 among ages up to 95
-            if (x in NO_ANSWER_HIGH and x - high >= clear) or (x in NO_ANSWER_LOW and low >= 0):
+            if _stands_apart(var, x, low, high):
                 found.append(x)
     return sorted(found)
 
@@ -624,11 +642,10 @@ def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
     rest = s[~_among(s, codes | set(found))]
     if maybe and len(rest) and rest.min() < rest.max():          # at least two different values besides the codes
         low, high = float(rest.min()), float(rest.max())
-        clear = max(3.0, 0.5 * (high - low))
         for x in maybe:
             if present[x] < 2:                                     # many values: a code has to come up more than once
                 continue
-            if (x in NO_ANSWER_HIGH and x - high >= clear) or (x in NO_ANSWER_LOW and low >= 0):
+            if _stands_apart(var, x, low, high):
                 found.append(x)
     return sorted(found)
 
@@ -812,7 +829,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                                     "note": (f", with {_list([_show(x) for x in sorted(no_time)[:4]])} missing" if no_time else "")
                                     + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x)]) else "")
                                     + (f", and {_show(bare[0])} with no unit as {_show(round(read[0][bare[0]], 2))}" if (bare := [spell[i] for i in real_at if nums[i] and spell[i] in read[0] and abs(read[0][spell[i]] - nums[i]) > 1e-9]) else "")})
-            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if a_count(f"{name}\n{v.get('label') or ''}") or amounts.in_units_of_time(about) else 10)):
+            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if a_count(f"{name}\n{v.get('label') or ''}") or amounts.in_units_of_time(about) else 10)
+                                                or ok / real >= 0.5 and all(_WHY_NO_FIGURE.fullmatch(keys[i]) for i in real_at if nums[i] is None)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
                 zero = f"with {', '.join(_show(x) for x in sorted(free))} read as 0" if free else ""
@@ -900,7 +918,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             as_text, fix={"label": "Read them as numbers" + ("" if all(i["note"] == ALL_NUMBERS or i["note"].startswith("with ") for i in as_text) else " (anything that is not a number becomes missing)"), "op": "as_numbers", "args": {"vars": [i["name"] for i in as_text]}}))
     if measured_in:
         units = amounts.in_one_unit({i["name"]: i["_unit"] for i in measured_in}, {i["name"]: i["_about"] for i in measured_in})
-        measured_in = [{"name": i["name"], "note": f"such as {_show(i['_like'])}, read as {_show(round(i['_read'] * units[i['name']][1], 2))}{' ' + units[i['name']][0] if units[i['name']][0] else ''}{i['note']}"} for i in measured_in]
+        measured_in = [{"name": i["name"], "note": f"such as {_show(i['_like'])}, read as {_with_unit(round(i['_read'] * units[i['name']][1], 2), units[i['name']][0])}{i['note']}"} for i in measured_in]
         one = len(measured_in) == 1
         out.append(_finding(
             "amounts_as_text", "fix", "Amounts typed with their units",
