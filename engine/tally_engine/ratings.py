@@ -684,13 +684,19 @@ _WHEN = re.compile(r"before|after|\bpre|\bpost|baseline|follow|start|begin|\bend
                    r"\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)[a-z]*\b", re.I)
 
 
+_FIGURE_AND_TIME = re.compile(r"\b\d+ ?(h|hrs?|d|w|wks?|m|mths?|mos?|yrs?|y|mins?|s|secs?)\b|\b(t|w|wk|d|v|m|q|y|p|s|r|h|yr|fu)\d+\b|\b(19|20)\d\d\b|\d$", re.I)
+
+
 def side_by_side(words: list[str]) -> bool:
     """Red and Blue, or Labour, Conservative and Green: things set beside one
     another for the same cases, where nothing in the names says when."""
     said = [re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w).replace("_", " ") for w in words]
     if found := taken_again(words):                             # WT 1 to WT 3 beside KO 1 to KO 3
         return side_by_side(list(found))
-    return len(set(said)) > 1 and not any(any(c.isdigit() for c in w) or _WHEN.search(w) for w in said) and not one_after_another(said) and in_order(tuple(said)) is None
+    # H4K12ac is a name with figures in it. T1 and T2, 3m and 6m, or Score 1 and Score 2 may be times.
+    apart = {re.sub(r"[\d\W_]+", "", w).casefold() for w in said}
+    numbered = any(any(c.isdigit() for c in w) for w in said) and (len(apart) < len(said) or "" in apart or any(_FIGURE_AND_TIME.search(w) for w in said))
+    return len(set(said)) > 1 and not numbered and not any(_WHEN.search(w) for w in said) and not one_after_another(said) and in_order(tuple(said)) is None
 
 
 _READING = re.compile(r"(.*?[^\W\d_])[\s_.\-]*(?:\b|_)(?:rep(?:licate|eat)?|reading|run|attempt|measurement)?[\s_.\-]*#?(\d{1,2})", re.I)
