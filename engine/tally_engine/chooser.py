@@ -1017,7 +1017,7 @@ def _since(files, meta: dict, v: dict) -> dict | None:
     from .transforms import time_between
 
     said = {x["name"]: f"{x.get('label') or ''} {x['name']}" for x in meta["variables"] if x["type"] == "text"}
-    said = {n: s for n, s in said.items() if n == v["name"] or amounts.STARTS.search(s.replace("_", " "))}
+    said = {n: s for n, s in said.items() if n == v["name"] or amounts.STARTS.search(s.replace("_", " ")) or amounts.SETS_OFF.search(s.replace("_", " "))}
     frame = files.read_frame(meta, list(said))
     shift = amounts.start_and_finish({n: s for n, s in said.items() if n == v["name"] or amounts.hours_on(frame[n].dropna().unique().tolist())})
     if not shift or shift[1] != v["name"]:

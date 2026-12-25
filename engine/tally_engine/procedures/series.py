@@ -169,7 +169,7 @@ def gaps_in_time(res, ctx, slots) -> None:
             if unit in THROUGH_THE_DAY:
                 res.notice(f"{n:,} reading{'s' if n != 1 else ''} between the first and the last {'are' if n != 1 else 'is'} missing: there is one for each {unit} otherwise. Those either side of a gap are taken as next to one another, so a season may slip. Fill in the periods a series leaves out, under Data, makes a copy without gaps.", "warn")
                 continue
-            res.notice(f"{n:,} {unit}{'s' if n != 1 else ''} between the first and the last {'have' if n != 1 else 'has'} no row in the file. The {unit}s either side of a gap are taken as next to one another, so a season may slip. "
+            res.notice(f"{n:,} {unit}{'s' if n != 1 else ''} between the first and the last {'have' if n != 1 else 'has'} no figure in the file. The {unit}s either side of a gap are taken as next to one another, so a season may slip. "
                        "Fill in the periods a series leaves out, under Data, makes a copy without gaps.", "warn")
 
 

@@ -18,7 +18,7 @@ _IT_HAS = re.compile(r"\b(event|happened|died|dead|death|deceased|left|leavers?|
                      r"default\w*|broken|broke|expired|dropped|progress(ed|ion)|readmi\w*|sold|withdr\w*|lapsed|exited|gone|ended|terminated|dismissed|former|past)\b", re.I)
 _THE_OTHER_WAY = re.compile(r"(^|[^a-z])(censored|survived|surviving|alive|active|retained|still .*|in (post|work|remission|use))\W*$", re.I)
 _WENT_WELL = re.compile(r"\b(pass\w*|succe\w*|won|win|correct|met|achieved|qualified)\b", re.I)
-_YES, _NO = ("1", "1.0", "yes", "y", "true", "t"), ("0", "0.0", "no", "n", "false", "f")
+_YES, _NO = ("1", "1.0", "yes", "y", "true", "t", "✓", "✔", "✅", "☑", "√"), ("0", "0.0", "no", "n", "false", "f", "✗", "✘", "❌", "☒", "×")
 
 
 def _said(answers: list) -> list[str]:

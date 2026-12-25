@@ -685,3 +685,10 @@ def test_a_gap_in_pay_is_told_as_a_percentage(files):
     names = [v["name"] for v in s.meta["variables"]]
     pay, score, bonus = (s.run("ttest_independent", vars=[x], by=["sex"]).plain()[0] for x in names[1:])
     assert re.search(r", which is 10% less for “Women”\. This difference is unlikely", pay) and "%" not in score and "%" not in bonus
+
+
+def test_a_register_counts_those_who_came(files):
+    """✗ comes after ✓ in a computer's order, so the share who were not there was what was told."""
+    f = pd.DataFrame({m: ["✓"] * a + ["✗"] * (40 - a) for m, a in (("Sept", 36), ("Oct", 28), ("Nov", 15))})
+    said = Study(files, f).run("cochran_q", measures=["Sept", "Oct", "Nov"])
+    assert "highest for Sept (90% “✓”) and lowest for Nov" in said.plain()[0]

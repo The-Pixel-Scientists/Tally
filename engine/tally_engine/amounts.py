@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 import statistics
 
-from .textfiles import a_count, currency_said
+from .textfiles import SCHOOL_AGE, a_count, currency_said
 
 LOOK = 200              # answers looked at first
 FEWEST = 3              # different amounts, below which a column is a few answers that begin with a number
@@ -345,14 +345,22 @@ def _worked(answers: list[str]):
     return (found, "hours") if found else None
 
 
-STARTS, _FINISHES = (re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for words in ("start(?:s|ed|ing)?|beg[ai]n|from|arriv(?:ed|al)|received|called|logged|reported|booked in|checked in|triaged|in|on|opens?|opening|bed ?time|(?:went |go )?to (?:bed|sleep)|asleep|lights out", "finish(?:es|ed|ing)?|end(?:s|ed|ing)?|until|till?|to|left|depart(?:ed|ure)|out|off|close[sd]?|closing|w[ao]ke(?:n|s)?|(?:got|get) up|wake ?up|awake|seen|discharged|served|answered|treated|resolved|delivered|collected|admitted"))
+STARTS, _FINISHES = (re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for words in ("start(?:s|ed|ing)?|beg[ai]n|from|arriv(?:es?|ed|al|ing)|received|called|logged|reported|booked in|checked in|triaged|in|on|opens?|opening|bed ?time|(?:went |go )?to (?:bed|sleep)|asleep|lights out", "finish(?:es|ed|ing)?|end(?:s|ed|ing)?|until|till?|to|left|depart(?:s|ed|ure|ing)?|leaves?|out|off|close[sd]?|closing|w[ao]ke(?:n|s)?|(?:got|get) up|wake ?up|awake|seen|discharged|served|answered|treated|resolved|delivered|collected|admitted"))
+
+
+SETS_OFF = re.compile(r"(?<![a-z])(?:depart(?:s|ed|ure|ing)?|left|leaves?|set off|took off|take[- ]?off)(?![a-z])", re.I)
+_GETS_THERE = re.compile(r"(?<![a-z])(?:arriv(?:es?|ed|al|ing)|land(?:s|ed|ing)|got (?:there|in|home))(?![a-z])", re.I)
 
 
 def start_and_finish(labels: dict[str, str]) -> tuple[str, str] | None:
     """Of the variables that hold times of day, in the order of the file, the
-    one that says when something began and the next that says when it ended."""
-    began = None
+    one that says when something began and the next that says when it ended:
+    Arrived and then Left is a stay, and Depart and then Arrive a journey."""
+    began = off = None
     for name, label in labels.items():
+        if off and _GETS_THERE.search(label.replace("_", " ")):
+            return off, name
+        off = name if SETS_OFF.search(label.replace("_", " ")) else off
         starts, ends = bool(STARTS.search(label.replace("_", " "))), bool(_FINISHES.search(re.sub(r"_|\bto (?=bed|sleep)", " ", label)))
         if starts and not ends:
             began = name
@@ -549,11 +557,13 @@ def _pace(answers: list[str]):
     return {a: int(m[1]) + int(m[2]) / 60 for a, m in found.items()}, f"minutes per {each.pop()}" if each else "minutes"
 
 
-_SCHOOL_AGE = re.compile(r"\b(reading|spelling|maths|comprehension|chronological|actual|real) age\b", re.I)
-
-
 def _years_months(answers: list[str]):
-    """10:11 as schools write a reading age: ten years and eleven months."""
+    """10:11 as schools write a reading age: ten years and eleven months.
+    With points, 10.11 is too where there is an 8.10, which no decimal is."""
+    if any(re.match(r"^\d{1,2}\.10$", a) for a in answers) and all(re.match(r"^\d{1,2}(\.\d{1,2})?$", a) for a in answers):
+        answers = {a: a.replace(".", ":") if "." in a else f"{a}:0" for a in answers}
+        months = _years_months(list(answers.values()))
+        return months and ({a: months[0][t] for a, t in answers.items() if t in months[0]}, "months")
     found = {a: (int(m[1]), int(m[2])) for a in answers if (m := re.match(r"^(\d{1,2}):(\d{1,2})$", a))}
     return ({a: 12.0 * y + m for a, (y, m) in found.items()}, "months") if found and all(m < 12 and 4 <= y <= 19 for y, m in found.values()) else None
 
@@ -843,7 +853,7 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (_millions, *(w for w in ways if w is not _money))
     if _DONE.search(label):
         ways = (*ways, _share_of)
-    if _SCHOOL_AGE.search(label):
+    if SCHOOL_AGE.search(label):
         ways = (_years_months, *(w for w in ways if w is not _clock))
     if _PACED.search(label) or any(re.search(r":\d\d\s*(min\w*)?\s*(/|per)", a) for a in plain[:20]):
         ways = (_pace, *(w for w in ways if w is not _clock))

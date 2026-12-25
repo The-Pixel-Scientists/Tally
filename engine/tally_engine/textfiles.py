@@ -62,6 +62,7 @@ def short_codes(name: str, answers) -> bool:
     return bool(answers) and fit >= 0.9 * len(answers) and (len(answers) >= 5 or bool(_COUNTRY.search(str(name))))
 
 
+SCHOOL_AGE = re.compile(r"(?<![a-z])(reading|spelling|maths|comprehension|chronological|actual|real)[ _]age(?![a-z])", re.I)
 _A_CODE = re.compile(r"(^|[^a-z])(codes?|fips|zip|postcodes?|ident(ifier)?)($|[^a-z])", re.I)
 
 
@@ -829,8 +830,12 @@ class Table:
                     s = s.str.strip()
                 df[col] = s
         coded = self._padded(df[[c for c in names if c not in again + long and pd.api.types.is_numeric_dtype(df[c].dtype) and not pd.api.types.is_bool_dtype(df[c].dtype)]])
-        if again or long or coded:
-            text = self._pass(again + long + coded, dtype=str)
+        aged = [c for c in names if c not in again + long + coded and SCHOOL_AGE.search(str(c)) and pd.api.types.is_float_dtype(df[c].dtype)]
+        if again or long or coded or aged:
+            text = self._pass(again + long + coded + aged, dtype=str)
+            for col in aged:                    # 8.10 of a reading age is eight years and ten months, and as a number it would be 8.1
+                if (said := text[col].dropna().str.strip()).str.fullmatch(r"\d{1,2}\.10").any() and said.str.fullmatch(r"\d{1,2}(\.(\d|10|11))?").all():
+                    df[col] = text[col].str.strip()
             for col in coded:
                 said = text[col].mask(text[col].isin(BLANKS + NONE) | text[col].str.strip().eq(""))
                 if padded(said.dropna(), col):

@@ -206,6 +206,12 @@ def test_a_wait_is_in_minutes_and_may_be_below_nothing(study):
     assert [v["name"] for v in found["vars"]] == ["Arrived", "Seen"]
 
 
+def test_a_journey_starts_when_it_departs_and_a_stay_when_they_arrive():
+    said = lambda *names: amounts.start_and_finish({n: n for n in names})
+    assert said("Depart", "Arrive") == ("Depart", "Arrive") and said("Arrived", "Left") == ("Arrived", "Left") and said("Left_home", "Got there") == ("Left_home", "Got there")
+    assert said("Arrival time", "Seen", "Departure time") == ("Arrival time", "Seen") and said("Arrive") is None
+
+
 def test_dates_that_hold_a_time_can_be_counted_in_minutes(study):
     at = pd.Timestamp("2026-01-05 10:00")
     s = study(pd.DataFrame({"Logged": [at, at, at], "Answered": [at + pd.Timedelta(minutes=m) for m in (3, 40, 95)]}))
@@ -501,6 +507,15 @@ def test_numbers_with_a_times_sign_between_them(label, said, found, names):
     if names and "Dim" in label:
         from tally_engine import ticks
         assert amounts.one_of_the_two(label, names[0]) == "Dimensions (length in cm)" and ticks.so_many(said) is None
+
+
+def test_a_reading_age_of_eight_years_and_ten_months(tmp_path):
+    """8.10 in a school's file was read as 8.1, the same as eight years and one month."""
+    (tmp_path / "ages.csv").write_text("Child,Reading age,Score\n" + "".join(f"{i},{a},{a}\n" for i, a in enumerate(["8.10", "8.1", "7.11", "9", "10.4", "6.2"])))
+    df, known, details = datasets.read_upload(str(tmp_path / "ages.csv"), "ages.csv")
+    assert df.iloc[:, 1].tolist() == ["8.10", "8.1", "7.11", "9", "10.4", "6.2"] and df.iloc[0, 2] == 8.1
+    assert amounts.read(df.iloc[:, 1].tolist(), "Reading age") == ({"8.10": 106, "8.1": 97, "7.11": 95, "9": 108, "10.4": 124, "6.2": 74}, "months")
+    assert amounts.read(["8.1", "7.4", "9.9"], "Reading age") is None
 
 
 def test_what_a_computer_writes_and_two_scales_of_heat():
