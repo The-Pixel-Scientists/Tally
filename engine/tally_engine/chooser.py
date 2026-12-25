@@ -224,7 +224,7 @@ def as_in_use(files, meta: dict, slots: dict) -> dict:
     """The file's description, with what is said of the chosen variables
     counted on the cases in use. Once the rows for Persons are set aside, Sex
     has two groups and not three, and a different test fits. What is said of
-    the others is still of the whole file, so rows_in_file goes with it."""""
+    the others is still of the whole file, so rows_in_file goes with it."""
     if not ((meta or {}).get("filter") or {}).get("expr"):
         return meta
     from . import repeats
@@ -282,6 +282,7 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             parts_of_a_whole(found, files, meta, slots)
             same_choices(found, files, meta, slots)
             along_the_years(found, files, meta, slots)
+            one_row_each(found, files, meta, slots)
         if goal in ("describe", "repeated"):
             put_in_order(found, files, meta, slots, "vars" if goal == "describe" else "measures")
         if goal == "relate":
@@ -506,7 +507,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             add("careless", "Before you rely on the answers: did anyone give the same one all the way down, or leave most of them blank?", {"vars": rated, "time": []})
         if by and waves(variables[by[0]]):
             add("wave_change", f"{label(by[0])} looks like the waves of a survey, so this sets them side by side and tests what changed since the one before.", {"vars": vs, "by": by})
-        alone = bool(by and num) and not weighted and 3 <= levels(by[0]) <= 60 and all(levels(by[0]) == (variables[n].get("stats") or {}).get("valid") for n in num)
+        alone = bool(by and num) and not weighted and 3 <= levels(by[0]) <= 60 and max((variables[n].get("stats") or {}).get("valid") or 0 for n in num) == levels(by[0])
         if alone:                               # a row for each: a budget, a league table
             add("means", f"Each {label(by[0])} is one case, so this sets them side by side, from the most to the least.", {"vars": num, "by": by}, {"order": "mean"})
         if len(vs) > 1 and (by or cat and num) and not one:
@@ -1512,6 +1513,36 @@ def parts_of_a_whole(found: list[dict], files, meta: dict, slots: dict) -> None:
     found.remove(first)
     found.insert(0, {**first, "why": f"These add up to {said} in each case, so this gives what each comes to, its share of them all, and its average.",
                      "slots": {**first["slots"], "vars": parts}, "options": {**first["options"], "parts": True}})
+
+
+def one_row_each(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """A row for each thing: months are set side by side as they come and not
+    from the most to the least, and percentages that share each row out
+    (Agree 40, Disagree 60, for each question) are told row by row, as their
+    average over the questions says little."""
+    from .procedures.compare import shared_out
+
+    names, by = list(dict.fromkeys(as_list(slots.get("vars")))), as_list(slots.get("by"))
+    variables = {v["name"]: v for v in meta.get("variables", [])}
+    if not {*names, *by} <= variables.keys() or not 2 <= int(meta.get("rows") or 0) <= 60:
+        return
+    try:
+        if by:
+            beside = next((s for s in found if s["procedure"] == "means" and s.get("options", {}).get("order") == "mean"), None)
+            words = [str(x) for x in files.read_frame(meta, by[:1])[by[0]].dropna().unique()] if beside and variables[by[0]]["type"] == "text" else []
+            if len(words) > 2 and in_order(tuple(words)):
+                beside.update(why=beside["why"].replace("from the most to the least", "in their order"), options={**beside["options"], "order": "coded"})
+            return
+        if len(names) < 3 or design_of_file(meta)["weight"] or any(variables[n]["type"] != "number" for n in names) or any(s["procedure"] == "means" for s in found):
+            return
+        called = next((v["name"] for v in variables.values() if v["type"] == "text" and (v.get("stats") or {}).get("distinct") == meta["rows"]), None)
+        if not called or not shared_out(files.read_frame(meta, names), names):
+            return
+    except Exception:       # noqa: BLE001 — the averages stand without it
+        return
+    said = variables[called].get("label") or called
+    found.insert(0, {"procedure": "means", "title": load_all()["means"].title, "why": f"These share out each {said} between them, so this sets one {said} beside the next.", "best": False,
+                     "slots": {"vars": names, "by": [called]}, "options": {"order": "coded" if in_order(tuple(str(x) for x in files.read_frame(meta, [called])[called])) else "mean"}})
 
 
 def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
