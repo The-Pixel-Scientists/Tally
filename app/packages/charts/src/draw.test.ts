@@ -468,6 +468,9 @@ describe('charts', () => {
     expect(logTicks(0.02, 40)).toEqual([0.1, 1, 10]);
     expect(logTicks(0.9, 1.3).length).toBeGreaterThanOrEqual(3);
     expect(logTicks(0.9, 1.3).every((t) => t >= 0.9 && t <= 1.3)).toBe(true);
+    const wide = { kind: 'forest', title: 'Trials', x_label: 'Risk ratio', rows: [{ label: 'Gamma', est: 0.2, lo: 0.04, hi: 3 }, { label: 'Alpha', est: 0.6, lo: 0.3, hi: 1.1 }], ref: 1, log: true } as Chart;
+    const said = [...build(wide, palette, 600).plot!.querySelectorAll('[aria-label="x-axis tick label"] text')].map((t) => t.textContent);
+    expect(said).toEqual(['0.05', '0.1', '0.2', '0.5', '1', '2']);
   });
 
   it('draws into a document it is given, and names the chart for screen readers', () => {

@@ -57,6 +57,7 @@ Its options:
 
 - **Model**: “Random effects (REML): studies estimate different true effects” (to start with), “Random effects (DerSimonian-Laird)” or “Common effect: one true effect”.
 - **The effects are logs of ratios (odds, risk or hazard ratios): show the ratios**: off to start with.
+- **The effects are Fisher's z: show the correlations**: off to start with.
 - **Forest and funnel plots**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.

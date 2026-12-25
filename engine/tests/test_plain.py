@@ -78,6 +78,7 @@ def test_more_analyses_open_with_plain_words(study):
         ("anova_repeated", {}, {"measures": ["score1", "score2", "score3"], "between": []}),
         ("regression_linear", {}, {"dependent": ["score1"], "covariates": ["age", "income"], "factors": ["region"]}),
         ("regression_logistic", {}, {"dependent": ["satisfied"], "covariates": ["age", "score1"], "factors": ["gender"]}),
+        ("agreement", {}, {"raters": ["q1", "q2"]}),
         ("reliability", {}, {"items": ["q1", "q2", "q3"]})]}
     for proc, words in said.items():
         assert len(words) == 1, proc

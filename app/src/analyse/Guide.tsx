@@ -358,8 +358,21 @@ function useSuggestions(goal: Goal): { found: Suggestion[] | null; wrong: string
     // Planning needs no variables: offer its analyses as they are.
     if (goal.roles.length === 0) {
       const plan = (catalogue?.procedures ?? []).filter((p) => p.family === goal.id);
-      setFound(plan.map((p, i) => ({ procedure: p.id, title: p.title, why: p.about, slots: {}, options: {}, best: i === 0 })));
-      return;
+      const asTheyAre = plan.map((p, i) => ({ procedure: p.id, title: p.title, why: p.about, slots: {}, options: {}, best: i === 0 }));
+      setFound(asTheyAre);
+      if (!engine || !file) return;
+      // A file of studies with their effects worked out is one that Meta-analysis can start from.
+      let live = true;
+      engine.suggest(file.id, goal.id, {}).then(
+        (s) => {
+          const filled = s.filter((x) => !x.refused && Object.values(x.slots).some((names) => names.length > 0));
+          if (live && filled.length > 0) setFound([...filled.map((x, i) => ({ ...x, best: i === 0 })), ...asTheyAre.filter((x) => !filled.some((f) => f.procedure === x.procedure)).map((x) => ({ ...x, best: false }))]);
+        },
+        () => undefined,
+      );
+      return () => {
+        live = false;
+      };
     }
     if (!engine || !file) return;
     let live = true;
@@ -406,7 +419,7 @@ function useCautions(goal: Goal): Caution[] {
   const [found, setFound] = useState<Caution[]>([]);
   const key = JSON.stringify([goal.id, guide.slots, file?.id, fileVersion(file)]);
   useEffect(() => {
-    if (!engine || !file || goal.roles.length === 0) return;
+    if (!engine || !file) return;
     let live = true;
     engine.cautions(file.id, goal.id, guide.slots).then(
       (c) => live && setFound(c),
@@ -422,7 +435,7 @@ function useCautions(goal: Goal): Caution[] {
 }
 
 // The finding of the data check that says the same as a caution of the guide's own.
-const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', two_readings: 'two_readings', for_everybody: 'for_everybody', period_dates: 'period_dates', years_typed: 'years_typed', no_answer_codes: 'no_answer_codes', order_unused: 'ratings_as_words' };
+const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', two_readings: 'two_readings', for_everybody: 'for_everybody', period_dates: 'period_dates', years_typed: 'years_typed', no_answer_codes: 'no_answer_codes', order_unused: 'ratings_as_words', studies: 'studies' };
 
 const CAUTION_TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
@@ -445,6 +458,7 @@ const CAUTION_TITLES: Record<string, string> = {
   gaps_or_none: msg('One answer, and gaps'),
   ratings_as_words: msg('Ratings held as words'),
   order_unused: msg('Answers that have an order'),
+  studies: msg('Studies that can be put together'),
   two_readings: msg('Two numbers in one answer'),
   clock_hours: msg('A time of day'),
   period_dates: msg('Two dates in one answer'),
@@ -490,7 +504,7 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
       {cautions.map((c) => (
         <Notice
           key={`${c.kind}:${c.variable ?? ''}`}
-          tone={c.kind === 'time_order' ? 'info' : 'warning'}
+          tone={['time_order', 'studies'].includes(c.kind) ? 'info' : 'warning'}
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
           action={
             (c.fix || c.goal || c.change || c.fills) && c.fix_label ? (
@@ -502,7 +516,7 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
             ) : undefined
           }
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'time_order'].includes(c.kind) && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'time_order', 'studies'].includes(c.kind) && t('You can still go on.')}
         </Notice>
       ))}
       {change && file && (

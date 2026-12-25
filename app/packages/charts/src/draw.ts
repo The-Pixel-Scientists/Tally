@@ -780,7 +780,8 @@ function forest(c: ForestChart, p: ChartTheme, width: number): Built {
     marginRight: sum > 0 ? 64 : undefined,
     marginTop: sum > 0 ? 28 : undefined,
     style: { color: p.muted, background: 'transparent' },
-    x: { type: c.log ? 'log' : 'linear', label: axisLabel(c.x_label), nice: !c.log, tickFormat: c.log ? '~g' : undefined, ticks },
+    x: { type: c.log ? 'log' : 'linear', label: axisLabel(c.x_label), nice: !c.log, // A format given as a word would have the axis leave out 0.5 and 5, though logTicks chose no more than can be read.
+      tickFormat: c.log ? (v: number) => String(v) : undefined, ticks },
     y: { domain: rows.map((r) => r.key), tickFormat: (k: string) => left.label(label.get(k) ?? ''), label: null, tickSize: 0, padding: 0.4 },
     marks,
   });

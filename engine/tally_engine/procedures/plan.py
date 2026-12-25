@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from scipy import optimize, stats
 
+from .. import studies
 from ..datasets import Problem
 from ..happened import treated_of
 from ..models import build_design, fit_glm, must_vary
@@ -245,7 +246,7 @@ def egger(y: np.ndarray, v: np.ndarray) -> dict | None:
     "meta_analysis", "plan", "Meta-analysis", "What do several studies say when put together?",
     slots=[Slot("effect", "Each study's effect size", measures=("scale",)), Slot("se", "Its standard error", measures=("scale",)), Slot("study", "Study name", measures=("nominal", "ordinal", "scale"), types=("text", "number", "date"), min=0)],
     options=[Opt("model", "Model", "select", "reml", (("reml", "Random effects (REML): studies estimate different true effects"), ("dl", "Random effects (DerSimonian-Laird)"), ("fixed", "Common effect: one true effect"))),
-             Opt("exp", "The effects are logs of ratios (odds, risk or hazard ratios): show the ratios", "check", False), Opt("chart", "Forest and funnel plots", "check", True)],
+             Opt("exp", "The effects are logs of ratios (odds, risk or hazard ratios): show the ratios", "check", False), Opt("corr", "The effects are Fisher's z: show the correlations", "check", False), Opt("chart", "Forest and funnel plots", "check", True)],
     weights="ignored", split=False,
     about="One row per study. Pools the effects by inverse-variance weighting, measures how much the studies disagree (Q, I squared, tau squared) and checks the funnel plot for asymmetry.",
 )
@@ -267,10 +268,15 @@ def meta_analysis(ctx, slots, o):
     m = meta(y, v, o["model"])
     if o["exp"] and max(float(np.max(np.abs(y) + 2 * se)), *(abs(m.get(x, 0.0)) for x in ("lo", "hi", "pi_lo", "pi_hi"))) > 700:
         raise Problem(f"{ctx.short(e_name)} is too large to be the log of a ratio. Turn off “show the ratios”, or take its log first with Compute a variable under Change.")
-    tr = (lambda x: math.exp(x)) if o["exp"] else (lambda x: x)
-    unit = "Ratio" if o["exp"] else "Effect"
+    if o["exp"] and o["corr"]:
+        raise Problem("The effects are logs of ratios or they are Fisher's z, and not both. Untick one.")
+    tr = (lambda x: math.exp(x)) if o["exp"] else (lambda x: math.tanh(x)) if o["corr"] else (lambda x: x)
+    named = studies.on_their_own_scale(ctx.label(e_name))
+    unit = (named if named and "ratio" in named else "ratio").capitalize() if o["exp"] else "Correlation" if o["corr"] else named.capitalize() if named and "ratio" not in named and named != "correlation" else "Effect"
     srows = [{"study": labels[i], "est": tr(y[i]), "lo": tr(y[i] - 1.959964 * se[i]), "hi": tr(y[i] + 1.959964 * se[i]), "w": float(m["weights"][i])} for i in range(k)]
     res.table("Studies", [col("study", "", "text"), col("est", unit), col("lo", "95% CI from"), col("hi", "to"), col("w", "Weight", "pct")], srows if k <= 200 else srows[:200], [f"{k} studies." + (" The first 200 are listed." if k > 200 else "")])
+    if not o["exp"] and named and "ratio" in named:
+        res.notice(f"{ctx.short(e_name)} is on a scale of logs, where 0 is no difference. Tick “show the ratios” to have {named}s, where 1 is.")
     model_name = {"reml": "Random effects (REML)", "dl": "Random effects (DerSimonian-Laird)", "fixed": "Common effect"}[o["model"]]
     prow = {"model": model_name, "est": tr(m["est"]), "lo": tr(m["lo"]), "hi": tr(m["hi"]), "z": m["z"], "p": m["p"]}
     pcols = [col("model", "", "text"), col("est", f"Pooled {unit.lower()}"), col("lo", "95% CI from"), col("hi", "to"), col("z", "z"), col("p", "p", "p")]
@@ -286,7 +292,7 @@ def meta_analysis(ctx, slots, o):
     elif eg:
         res.notice("Egger's test for funnel-plot asymmetry needs about ten studies to mean anything, so it is not shown.")
     hetero = "low" if m["I2"] < 40 else "moderate" if m["I2"] < 60 else "substantial" if m["I2"] < 75 else "considerable"
-    res.plain(f"Put together, the {fmt_n(k)} studies point to {'a ratio' if o['exp'] else 'an effect'} of {fmt_num(tr(m['est']))}, and it could be anything from {fmt_num(tr(m['lo']))} to {fmt_num(tr(m['hi']))}. {chance(m['p'], 'effect')} "
+    res.plain(f"Put together, the {fmt_n(k)} studies point to {'an' if unit[0] in 'AEIOU' else 'a'} {unit.lower()} of {fmt_num(tr(m['est']))}, and it could be anything from {fmt_num(tr(m['lo']))} to {fmt_num(tr(m['hi']))}. {chance(m['p'], 'effect')} "
               + ("The studies agree well with one another." if hetero == "low" else "The studies differ among themselves by more than chance would give." if significant(m["Q_p"]) else "The studies differ somewhat among themselves."))
     res.sentence(f"Across {k} studies the pooled {unit.lower()} was {fmt_num(tr(m['est']))} (95% CI {fmt_num(tr(m['lo']))} to {fmt_num(tr(m['hi']))}), z = {fmt_num(m['z'])}, {fmt_p(m['p'])}"
                  f"{', a significant effect' if significant(m['p']) else ', not significant'}. Disagreement between studies was {hetero} (I² = {m['I2']:.0f}%, Q({m['Q_df']}) = {fmt_num(m['Q'])}, {fmt_p(m['Q_p'])}).")
@@ -306,7 +312,7 @@ def meta_analysis(ctx, slots, o):
     tau = {"fixed": "", "dl": "w = 1 / v\nq = (w * (y - (w * y).sum() / w.sum()) ** 2).sum()\ntau2 = max(0, (q - len(y) + 1) / (w.sum() - (w ** 2).sum() / w.sum()))  # DerSimonian and Laird\n",
            "reml": "for _ in range(500):  # REML\n    w = 1 / (v + tau2)\n    pooled = (w * y).sum() / w.sum()\n    tau2 = max(0, (w ** 2 * ((y - pooled) ** 2 - v)).sum() / (w ** 2).sum() + 1 / w.sum())\n"}[o["model"]]
     res.code = ctx.code_intro([e_name, s_name]) + (f"d = df[[{e_name!r}, {s_name!r}]].dropna()\ny, v = d[{e_name!r}], d[{s_name!r}] ** 2\ntau2 = 0.0  # how much the true effects vary between studies\n{tau}"
-                                                   "w = 1 / (v + tau2)\nprint('pooled effect', (w * y).sum() / w.sum(), 'standard error', w.sum() ** -0.5, 'tau squared', tau2)\n") + ("print('as a ratio', np.exp((w * y).sum() / w.sum()))\n" if o["exp"] else "")
+                                                   "w = 1 / (v + tau2)\nprint('pooled effect', (w * y).sum() / w.sum(), 'standard error', w.sum() ** -0.5, 'tau squared', tau2)\n") + ("print('as a ratio', np.exp((w * y).sum() / w.sum()))\n" if o["exp"] else "print('as a correlation', np.tanh((w * y).sum() / w.sum()))\n" if o["corr"] else "")
     return res
 
 

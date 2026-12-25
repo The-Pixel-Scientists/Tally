@@ -18,7 +18,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import amounts, cells, counted, dated, duck, later, opentext, published, survey, syntax, textfiles, ticks, waves
+from . import amounts, cells, counted, dated, duck, later, opentext, published, studies, survey, syntax, textfiles, ticks, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -1854,7 +1854,7 @@ def split_pair(meta, df, o):
     names, info = _need(meta, o.get("vars")), _vars(meta)
     if not names or any(info[n]["type"] != "text" for n in names):
         raise Problem("Choose the text variables that hold two numbers or two dates in each answer, such as 120/80 or Jan 24 - Feb 24.")
-    out, known, made = df.copy(), {}, []
+    out, known, made, lost = df.copy(), {}, [], 0
     for n in names:
         label = info[n].get("label") or n
         typed = df[n].dropna().unique().tolist()
@@ -1869,8 +1869,8 @@ def split_pair(meta, df, o):
             out.insert(list(out.columns).index(n) + 1 + i, new, df[n].map({a: pair[i] for a, pair in halves.items()}).astype("datetime64[ns]" if dated else "float64"))
             known[new] = {"label": clean_name(amounts.one_of_the_two(label, what), 400), "measure": "scale"}
             made.append(new)
-    lost = sum(int((out[m].isna() & df[n].notna()).sum()) for m, n in zip(made[::2], names))
-    return {"df": out, "known": known, "say": f"{' and '.join(made[:2])}{f' and {len(made) - 2} more' if len(made) > 2 else ''} made." + (f" {_plural(lost, 'answer')} without both {'is' if lost == 1 else 'are'} missing in both." if lost else "")}
+            lost += int((out[new].isna() & df[n].notna()).sum()) if i == 0 else 0
+    return {"df": out, "known": known, "say": f"{_listed(made, 'and') if len(made) == 3 else ' and '.join(made[:2])}{f' and {len(made) - 2} more' if len(made) > 3 else ''} made." + (f" {_plural(lost, 'answer')} without both {'is' if lost == 1 else 'are'} missing in both." if lost else "")}
 
 
 def one_date(meta, df, o):
@@ -1903,6 +1903,51 @@ def one_date(meta, df, o):
     lost = int((made.isna() & df[list(held.values())].notna().all(axis=1)).sum())
     return {"df": out, "known": {name: {"label": name.replace("_", " "), "measure": "scale"}},
             "say": f"{name} made from {_listed(list(held.values()), 'and')}{'' if 'day' in held else ', as the first of each month'}." + (f" {_plural(lost, 'case')} had no such day in the calendar, and {'has' if lost == 1 else 'have'} no date." if lost else "")}
+
+
+def study_effects(meta, df, o):
+    """Each study's effect and standard error, for Meta-analysis, from what
+    the studies report: {"gives", "measure", and the variable for each part
+    (studies.SHAPES), "confidence" of the intervals, "into"}."""
+    info = _vars(meta)
+    gives = o.get("gives")
+    if gives not in studies.SHAPES:
+        raise Problem("Say what the studies give: means, events, correlation, interval or variance.")
+    parts = studies.SHAPES[gives]
+    if gives == "events" and not (o.get("n1") and o.get("n2")) and o.get("without1") and o.get("without2"):
+        parts = ("events1", "without1", "events2", "without2")
+    held = {k: _one(meta, o.get(k), f"Choose the variable for {studies.PARTS[k]}.") for k in parts}
+    for k, n in held.items():
+        if info[n]["type"] != "number":
+            raise Problem(f"{n} does not hold numbers, and {studies.PARTS[k]} has to be one.")
+    if len(set(held.values())) < len(held):
+        raise Problem("The same variable is in two places. Each figure is in one of its own.")
+    measure = o.get("measure") or studies.usual(gives, info[held["estimate"]].get("label") or held["estimate"] if "estimate" in held else "")
+    if measure not in studies.TAKES[gives]:
+        raise Problem(f"From {studies.GIVEN[gives]}, the effect can be {_listed([studies.mid(studies.MEASURES[m]) for m in studies.TAKES[gives]], 'or')}.")
+    heading = (info[held["estimate"]].get("label") or held["estimate"]).replace("_", " ") if "estimate" in held else ""
+    level = float(o.get("confidence") or 100 * studies.confidence(" ".join([heading, *((info[held[k]].get("label") or "") for k in ("low", "high") if k in held)]))) / 100
+    if not 0.5 <= level < 1:
+        raise Problem("The confidence of the intervals is a percentage from 50 to 99.9, such as 95.")
+    seen = apply_missing(df[list(held.values())], meta)
+    effect, se, left = studies.effects(gives, measure, {k: seen[n] for k, n in held.items()}, level)
+    done = int(effect.notna().sum())
+    if not done:
+        raise Problem("Those give no study an effect" + (f": {_listed([f'{n} {why}' for why, n in left.items()], 'and')}" if left else ". Check that each figure is in its place") + ".")
+    taken = [*df.columns, *info]
+    name = _name(o["into"], {*df.columns, *info}) if o.get("into") else free_name("Effect", taken)
+    error = free_name(f"{name[:58]}_se", [*taken, name])
+    label = heading or "Effect" if measure == "same" else studies.called(measure, heading)
+    out = df.copy()
+    out[name], out[error] = effect, se
+    known = {name: {"label": label, "measure": "scale"}, error: {"label": f"Standard error of the {studies.mid(label)}", "measure": "scale"}}
+    gone = int(seen.isna().any(axis=1).sum())
+    say = f"{name} and {error} made for {_plural(done, 'study', 'studies')}, for Meta-analysis under Plan or combine studies."
+    first = next((held[k] for k in ("mean1", "events1") if k in held), None)
+    if first:
+        say += f" It is {info[first].get('label') or first} set against {info[held[('mean2' if gives == 'means' else 'events2')]].get('label') or held['mean2' if gives == 'means' else 'events2']}."
+    say += "".join(f" {_plural(n, 'study', 'studies')} {why} {'is' if n == 1 else 'are'} left out." for why, n in left.items()) + (f" {_plural(gone, 'study', 'studies')} without all the figures {'has' if gone == 1 else 'have'} none." if gone else "")
+    return {"df": out, "known": known, "say": say}
 
 
 def clock_hours(meta, df, o):
@@ -2272,7 +2317,7 @@ OPS = {
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure, "fill_periods": fill_periods,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "clock_hours": clock_hours, "date_groups": date_groups, "time_between": time_between, "age": age,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "clock_hours": clock_hours, "study_effects": study_effects, "date_groups": date_groups, "time_between": time_between, "age": age,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,

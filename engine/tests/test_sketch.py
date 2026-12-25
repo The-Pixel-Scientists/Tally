@@ -71,6 +71,7 @@ RUNS = {
     "bayes_proportion": {"vars": ["satisfied"]},
     "bayes_regression": {"dependent": ["score1"], "covariates": ["age"]},
     "reliability": ({"items": ITEMS[:3]}, {"reverse": "q2"}),
+    "agreement": {"raters": ITEMS[:2]},
     "factor": ({"vars": ITEMS}, {"method": "paf", "rotation": "oblimin", "count": "fixed", "n": 2, "hide": 0}),
     "correspondence": {"row": ["region"], "column": ["transport"]},
     "kmeans": {"vars": SCORES},

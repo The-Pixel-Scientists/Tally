@@ -20,6 +20,7 @@ NOBODY = "No case has a value for all of these"
 
 
 @pytest.mark.parametrize("analysis, slots", [
+    ("agreement", {"raters": ["a", "b", "c"]}),
     ("cochran_q", {"measures": ["a", "b", "c"]}),
     ("mcnemar", {"first": ["a"], "second": ["c"]}),
     ("kaplan_meier", {"time": ["x"], "event": ["a"], "by": ["c"]}),

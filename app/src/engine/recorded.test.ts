@@ -12,10 +12,10 @@ const engine = () => recordedEngine(sample);
 const FILE = sample.file.id;
 
 describe('recorded engine', () => {
-  it('lists the sample file and its 77 analyses', async () => {
+  it('lists the sample file and its 78 analyses', async () => {
     const e = engine();
     expect((await e.files()).map((f) => f.name)).toEqual(['Sample survey']);
-    expect((await e.catalogue()).procedures).toHaveLength(77);
+    expect((await e.catalogue()).procedures).toHaveLength(78);
   });
 
   it('pages through cases, repeating the hundred it recorded', async () => {

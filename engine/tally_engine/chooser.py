@@ -28,7 +28,7 @@ import re
 import threading
 from collections import OrderedDict
 
-from . import amounts, counted
+from . import amounts, counted, studies
 from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
@@ -56,6 +56,8 @@ GOALS = [
      "roles": [role("outcome", "The outcome", 1, 1), role("predictors", "What might predict it"), role("cluster", "Cases come in clusters of", 0, 1, "Such as school, country or person")]},
     {"id": "scale", "label": "Check a set of questions", "about": "Do survey items hang together as one scale?",
      "roles": [role("items", "The items", 2)]},
+    {"id": "agree", "label": "Check whether raters or readings agree", "about": "Do two people, or two ways of measuring, say the same of the same things?",
+     "roles": [role("raters", "The raters or readings", 2, 30, "A column for each, with a row for each thing they judged or measured")]},
     {"id": "structure", "label": "Find groups or themes", "about": "Sort cases into clusters, or variables into underlying themes.",
      "roles": [role("vars", "Variables to use", 2)]},
     {"id": "survival", "label": "Time until something happens", "about": "How long until an event, when some cases have not got there yet?",
@@ -306,6 +308,8 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             put_in_order(found, files, meta, slots, "vars" if goal == "describe" else "measures")
         if goal == "relate":
             share_of_yes(found, files, meta, slots)
+        if goal in ("relate", "repeated"):
+            do_they_agree(found, files, meta, goal, slots)
         if not found or cases_worked_on(files, meta) > TRY_CASES:
             return ranked(found)
         enough = threading.Event()
@@ -822,9 +826,24 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if cats:
             add("rake", ("You give the shares you know, and raking weights the cases until the sample has all of them." if len(cats) > 1 else f"You give the population's shares for {label(cats[0])}, and each case is weighted so that the sample has them.")
                 + (f" It starts from the weight now on the file ({design['weight']})." if weighted else ""), {"vars": cats, "start": [design["weight"]] if weighted and design["weight"] not in cats else []})
+    elif goal == "agree":
+        numbers = any(kind(n) == "scale" and variables[n]["type"] == "number" for n in got["raters"])
+        add("agreement", "Shows how far apart two readings of the same thing are, whether one reads higher than another, and how much of the difference between readings is real." if numbers
+            else "Shows how often they give the same answer, and how much of that is more than chance would give.", {"raters": got["raters"]})
+        if numbers and len(got["raters"]) == 2:
+            add("equivalence_paired", "Checks whether their averages are close enough to count as the same. You say how close is close enough.", {"first": got["raters"][:1], "second": got["raters"][1:2]}, {"units": "raw"})
+            out[-1]["ask"] = {"option": "margin", "text": MARGIN_ASKED}
     elif goal == "plan":
+        said = {n: v.get("label") or n for n, v in variables.items()}
+        held = studies.ready(said, [n for n, v in variables.items() if v["type"] == "number"])
+        named = studies.study_name(said, [n for n, v in variables.items() if v["type"] == "text"])
+        pool = ("meta_analysis", "Pools the effects of several studies, one row a study.", {}) if held is None else (
+            "meta_analysis", f"Pools the effects of the studies ({studies.mid(label(held[0]))}) into one, and says how far they agree.", {"effect": [held[0]], "se": [held[1]], "study": [named] if named else []}, {"exp": True} if held[2] else {"corr": True} if label(held[0]) == studies.MEASURES["z"] else {})
+        if held:
+            add(*pool)
         add("power", "How many cases a study needs, or what it could detect. Needs no data.", {})
-        add("meta_analysis", "Pools the effects of several studies, one row a study.", {})
+        if not held:
+            add(*pool)
         add("propensity", "Pairs each treated case with a similar untreated one.", {})
     # With a survey weight on, what can use it comes before what cannot (each keeping its order).
     if any(not s["_unweighted"] for s in out):
@@ -867,6 +886,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     roles = next((g["roles"] for g in GOALS if g["id"] == goal), None)
     if roles is None:
         return []
+    if goal == "plan":
+        return studies_to_pool(meta)
     names: list[str] = []
     numbered: list[dict] = []
     for r in roles:
@@ -1257,11 +1278,12 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
                 "text": f"{label} is a time of day, held as words, so there is no average or trend of it. As hours after midnight it is a number: {like} is {f'{clock[like]:.2f}'.rstrip('0').rstrip('.')}.",
                 "fix": {"op": "clock_hours", "vars": [v["name"]]}, "fix_label": f"Make {label} a number of hours"}
     if pairs:
-        first, second = amounts.two_names(f"{label} {v['name']}", [x["name"] for x in meta["variables"]], list(pairs))
+        first, *rest = amounts.two_names(f"{label} {v['name']}", [x["name"] for x in meta["variables"]], list(pairs))
         stem, taken = f"{v['name'][:50]}_{first.split()[0]}", {x["name"].lower() for x in meta["variables"]}
         into = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
         return {"kind": "two_readings", "variable": v["name"], "becomes": into,
-                "text": f"{label} holds two numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the {second if second != 'bracketed' else 'one in brackets'} is beside it in the file.",
+                "text": f"{label} holds two numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the {rest[0] if rest[0] != 'bracketed' else 'one in brackets'} is beside it in the file." if len(rest) == 1 else
+                        f"{label} holds a figure and the two it lies between, such as {next(iter(pairs))}. Give each a variable of its own, and they can be compared and pooled. {into} is used here, and its interval is beside it in the file.",
                 "fix": {"op": "split_pair", "vars": [v["name"]]}, "fix_label": f"Give each number in {label} its own variable"}
     if not found and (years := years_typed(answers.dropna().unique())) and in_order(tuple(answers.dropna().unique())) is None:
         into = free_name(f"{v['name'][:50]}_year", [x["name"] for x in meta["variables"]])
@@ -1457,6 +1479,48 @@ def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:
     for s in found:
         if s["procedure"] in ("crosstabs", "bayes_crosstab") and s["slots"].get("rows") == pair[:1] and s["slots"].get("cols") == pair[1:]:
             s["slots"] = {**s["slots"], "rows": pair[1:], "cols": pair[:1]}
+
+
+# Rater 1 and Rater 2, Judge A and Judge B, First reader and Second reader: one thing told by several, whose number or letter is all that differs.
+_WHO_JUDGED = re.compile(r"\b(rater|coder|judge|observer|reader|reviewer|assessor|examiner|grader|annotator|scorer|reading|replicate|rep|repeat|measurement|method|device|meter|instrument|scan|assay)[ _-]*(?:no\.? ?)?(\d{1,2}|[a-h])\b"
+                         r"|\b(first|second|third|fourth|1st|2nd|3rd|4th) (rater|coder|judge|observer|reader|reviewer|assessor|examiner|grader|annotator|scorer|marker|reading)\b", re.I)
+
+
+def judged_the_same(variables: list[dict]) -> bool:
+    """Whether the headings say that these are several raters, or several
+    readings, of the same things."""
+    said = [str(v.get("label") or v["name"]).replace("_", " ").strip() for v in variables]
+    bare = {_WHO_JUDGED.sub(lambda m: (m[1] or m[4]).casefold(), s).casefold() for s in said}
+    return len(said) > 1 and len(bare) == 1 and len(set(said)) == len(said) and all(_WHO_JUDGED.search(s) for s in said)
+
+
+def do_they_agree(found: list[dict], files, meta: dict, goal: str, slots: dict) -> None:
+    """Several raters, or several readings of the same things, are asked
+    first whether they agree. That two sets of answers go together, or that
+    their averages are alike, does not say so."""
+    names = list(dict.fromkeys(as_list(slots.get("vars" if goal == "relate" else "measures"))))
+    variables = {v["name"]: v for v in meta.get("variables", [])}
+    these = [variables[n] for n in names if n in variables]
+    if not 2 <= len(these) == len(names) <= 30 or as_list(slots.get("allow" if goal == "relate" else "groups")) or len({v["type"] for v in these}) > 1 or these[0]["type"] == "date":
+        return
+    proc, named = load_all()["agreement"], judged_the_same(these)
+    numbers = these[0]["type"] == "number" and all(v.get("measure") != "nominal" for v in these)
+    if not numbers and not named:
+        try:
+            given = [set((v.get("values") or {}).values()) or set(files.read_frame(meta, [n])[n].dropna().unique()) for n, v in zip(names, these) if (v.get("stats") or {}).get("distinct", 0) <= 30]
+        except Exception:       # noqa: BLE001 — then nothing is said of it
+            return
+        every = set().union(*given)
+        if len(given) < len(names) or len(every) < (3 if goal == "relate" else 2) or any(len(g) < 0.6 * len(every) for g in given):
+            return
+    elif not named and (goal == "relate" or len(these) > 2 or any(_OCCASION.search(str(v.get("label") or v["name"]).replace("_", " ")) for v in these)):
+        return
+    how = ("how far apart two readings of the same thing are" if any(v.get("measure") == "scale" for v in these) else "how often they agree, and how much of that is more than chance would give") if numbers else "how often they give the same answer, and how much of that is more than chance would give"
+    why = (f"These look like several raters or readings of the same things, so this says {how}." if named
+           else f"If these are two {'ways of measuring' if numbers else 'opinions of'} the same things, this says {how}." if len(these) == 2 else f"If these are several opinions of the same things, this says {how}.")
+    step = {"procedure": proc.id, "title": proc.title, "why": why, "slots": {"raters": names}, "options": {}, "best": False, "_unweighted": bool(found and found[0].get("_unweighted"))}
+    at = 0 if named else next((i for i, s in enumerate(found) if s["procedure"].startswith("bayes_")), len(found))
+    found.insert(at, step)
 
 
 def same_choices(found: list[dict], files, meta: dict, slots: dict) -> None:
@@ -1795,6 +1859,13 @@ def _numbers_with_ends(files, meta: dict, v: dict) -> bool:
         return False
     said = [str(a).strip() for a in files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique()]
     return sum(a.isdigit() for a in said) >= len(said) / 2 and sum(not re.match(r"\d{1,2}\b", a) for a in said) < 2                # and Don't know
+
+
+def studies_to_pool(meta: dict) -> list[dict]:
+    """A file with a row for each study, before there is an effect of each to pool."""
+    from . import quality
+
+    return [{"kind": "studies", "text": f["detail"], "fix": {"op": f["fix"]["op"], **f["fix"]["args"]}, "fix_label": f["fix"]["label"]} for f in quality._studies(meta or {}, (meta or {}).get("variables", []))]
 
 
 def order_unused(files, meta: dict, goal: str, variables: dict, slots: dict) -> list[dict]:

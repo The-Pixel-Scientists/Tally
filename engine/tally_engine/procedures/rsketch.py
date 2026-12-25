@@ -711,6 +711,33 @@ def reliability(c: Lines):
           "print(alpha(items), digits = 4)")
 
 
+@maker("agreement")
+def agreement(c: Lines):
+    from .agree import _answers, as_numbers
+
+    vs = c.slots["raters"]
+    c.complete(*vs)
+    if as_numbers(c.ctx, vs, c.o):
+        c.use("psych")
+        c.add(f"print(ICC(df[{vector(vs)}], lmer = FALSE)$results, digits = 7)  # ICC(A,1) is ICC2 here, and ICC(C,1) is ICC3")
+        if len(vs) == 2:
+            c.add(f"gap <- df${name(vs[0])} - df${name(vs[1])}", "print(t.test(gap))", "print(mean(gap) + c(lower = -1, upper = 1) * qnorm(0.975) * sd(gap))  # the limits of agreement")
+        return None
+    _, _, ordered, held, another = _answers(c.ctx, vs, c.ctx.frame(vs, drop=False))
+    if another:                         # one answer written in two ways, which these lines would take for two
+        return False
+    c.add(f"answers <- {vector(held)}")
+    if len(vs) == 2:
+        c.use("vcd")
+        c.add(f"t <- table(factor(df${name(vs[0])}, answers), factor(df${name(vs[1])}, answers)); print(t)", "k <- Kappa(t, weights = \"Equal-Spacing\"); print(k); print(confint(k))")
+        if ordered:
+            c.add("k <- Kappa(t, weights = \"Fleiss-Cohen\"); print(k); print(confint(k))")
+    else:                               # Fleiss' kappa, which is a line or two and needs no package
+        c.add(f"n <- t(apply(df[{vector(vs)}], 1, function(x) table(factor(x, answers))))", "r <- sum(n[1, ])",
+              "same <- mean((rowSums(n^2) - r) / (r * (r - 1))); chance <- sum((colSums(n) / sum(n))^2)", "print(c(same = 100 * same, kappa = (same - chance) / (1 - chance)), digits = 7)")
+    return None
+
+
 @maker("factor")
 def factor(c: Lines):
     if c.o.get("count") != "fixed":

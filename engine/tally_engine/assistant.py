@@ -99,6 +99,7 @@ CHANGES = {
     "split_pair": ("Two numbers or two dates in one answer (blood pressure as 120/80, or Jan 24 - Feb 24), each in a variable of its own", {"vars": ["pressure"]}),
     "one_date": ("A date from the year in one variable, the month in another and, if there is one, the day in a third; or a date and the time of day beside it, as {date, time}", {"year": "year", "month": "month"}),
     "clock_hours": ("Times of day (23:30, 5.30 pm) as hours after midnight in a new variable, to be averaged; times that run through the night go on past 24", {"vars": ["bedtime"]}),
+    "study_effects": ("Each study's effect and standard error for a meta-analysis, from what papers report. gives: means (n1, mean1, sd1, n2, mean2, sd2), events (events1, n1, events2, n2), correlation (r, n), interval (estimate, low, high) or variance (estimate, variance). measure: smd or md; rr, or or rd; z; ratio or difference", {"gives": "events", "measure": "rr", "events1": "died_drug", "n1": "n_drug", "events2": "died_placebo", "n2": "n_placebo"}),
     "swap_dates": ("Swap day and month in dates read the wrong way round", {"vars": ["seen"]}),
     "variable": ("A variable's label, measure (nominal, ordinal, scale), value labels or missing codes", {"name": "age", "label": "Age in years", "measure": "scale", "missing": [99]}),
     "variables": ("The same measure, value labels, missing codes or folder for several variables, or with like the value labels and missing codes of another", {"vars": ["q2", "q3"], "like": "q1"}),
