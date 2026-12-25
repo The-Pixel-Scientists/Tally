@@ -981,6 +981,32 @@ _WHICH_YEAR = re.compile(r"\b(19|20)\d\d\b|\D['’ /-]\d\d\b")
 _COUNTED = re.compile(r"^(year|month|week|day|quarter|period|time)s?([_ ]?(no|num|number))?$", re.I)
 
 
+def _since(files, meta: dict, v: dict) -> dict | None:
+    """Seen, beside when each arrived: how long it took says more than the
+    time of day it happened at."""
+    from .transforms import time_between
+
+    said = {x["name"]: f"{x.get('label') or ''} {x['name']}" for x in meta["variables"] if x["type"] == "text"}
+    said = {n: s for n, s in said.items() if n == v["name"] or amounts.STARTS.search(s.replace("_", " "))}
+    frame = files.read_frame(meta, list(said))
+    shift = amounts.start_and_finish({n: s for n, s in said.items() if n == v["name"] or amounts.hours_on(frame[n].dropna().unique().tolist())})
+    if not shift or shift[1] != v["name"]:
+        return None
+    made = time_between({**meta, "variables": [x for x in meta["variables"] if x["name"] in shift]}, frame[list(shift)], {"start": shift[0], "end": shift[1]})
+    into, = made["known"]
+    if into in {x["name"] for x in meta["variables"]}:
+        return None
+    first, last = (next(x.get("label") or n for x in meta["variables"] if x["name"] == n) for n in shift)
+    unit = into.split("_")[0]
+    return {"kind": "clock_hours", "variable": v["name"], "becomes": into,
+            "text": f"{last} is a time of day, held as words, so there is no average or trend of it. The {unit} from {first} to {last} are a number, {_plain(made['df'][into].min())} to {_plain(made['df'][into].max())} here.",
+            "fix": {"op": "time_between", "start": shift[0], "end": shift[1], "unit": unit, "into": into}, "fix_label": f"Work out the {unit} from {first} to {last}"}
+
+
+def _plain(x: float) -> str:
+    return f"{x:,.2f}".rstrip("0").rstrip(".")
+
+
 def _date_in_parts(files, meta: dict) -> dict | None:
     from . import dated
     from .transforms import free_name
@@ -1171,7 +1197,7 @@ def how_long(files, meta: dict, variables: dict[str, dict], slots: dict) -> list
     said = lambda n: variables[n].get("label") or n
     frame = files.read_frame(meta, [first, last])
     gap = (pd.to_datetime(frame[last]) - pd.to_datetime(frame[first])).dropna()
-    unit = "hours" if gap.abs().median() < pd.Timedelta(days=3) and any((frame[n].dropna() != frame[n].dropna().dt.normalize()).any() for n in (first, last)) else "days"
+    unit = ("minutes" if gap.abs().median() < pd.Timedelta(hours=2) else "hours") if gap.abs().median() < pd.Timedelta(days=3) and any((frame[n].dropna() != frame[n].dropna().dt.normalize()).any() for n in (first, last)) else "days"
     into = into.replace("days_to_", f"{unit}_to_", 1) if into.replace("days_to_", f"{unit}_to_", 1) not in variables else into
     open_ = int((frame[first].notna() & frame[last].isna()).sum())
     return [{"kind": "dates_to_time", "variable": given[0], "fills": {"outcome": [into if n == given[0] else n for n in as_list(slots["outcome"])]},
@@ -1281,6 +1307,8 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
                 "text": f"{label} holds the first and last date of each period, such as {next(iter(spans))}, as words. Give each a variable of its own, and they are dates in their order. {into} is used here, and when each ended is beside it in the file.",
                 "fix": {"op": "split_pair", "vars": [v["name"]]}, "fix_label": f"Make dates of {label}"}
     if clock:
+        if since := _since(files, meta, v):
+            return since
         like = max(clock, key=clock.get)
         return {"kind": "clock_hours", "variable": v["name"], "becomes": free_name(f"{v['name'][:52]}_hours", [x["name"] for x in meta["variables"]]),
                 "text": f"{label} is a time of day, held as words, so there is no average or trend of it. As hours after midnight it is a number: {like} is {f'{clock[like]:.2f}'.rstrip('0').rstrip('.')}.",

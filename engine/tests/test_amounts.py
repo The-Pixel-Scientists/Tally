@@ -191,6 +191,39 @@ def test_a_time_of_day_is_hours_after_midnight(said, hours):
     assert amounts.time_of_day(said) == (hours if hours is None else pytest.approx(hours))
 
 
+def test_a_wait_is_in_minutes_and_may_be_below_nothing(study):
+    """In a clinic most are seen within the hour, and one seen a little early did not wait 23 hours."""
+    from tally_engine import chooser
+
+    s = study(pd.DataFrame({"Due": ["10:00", "10:15", "10:30", "23:50"] * 5, "Arrived": ["09:55", "10:15", "10:33", "00:05"] * 5, "Seen": ["10:20", "10:25", "11:10", "00:30"] * 5, "GP": ["Shah", "Jones"] * 10}))
+    df = s.files.read_frame(s.meta)
+    late = transforms.time_between(s.meta, df, {"start": "Due", "end": "Arrived", "unit": "days"})
+    assert late["df"]["minutes_to_Arrived"].tolist()[:4] == [-5, 0, 3, 15] and "5 cases have Arrived a little before Due, so those are below 0. 5 cases end earlier" in late["say"]
+    assert transforms.time_between(s.meta, df, {"start": "Arrived", "end": "Seen", "unit": "hours"})["df"]["hours_to_Seen"].tolist()[:2] == [0.42, 0.17]
+    (said,) = [c for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Seen"], "groups": ["GP"]}) if c["kind"] == "clock_hours"]
+    assert said["fix"] == {"op": "time_between", "start": "Arrived", "end": "Seen", "unit": "minutes", "into": "minutes_to_Seen"} and said["becomes"] == "minutes_to_Seen"
+    found = {f["id"]: f for f in quality.check(s.meta, df)["findings"]}["start_and_finish"]
+    assert [v["name"] for v in found["vars"]] == ["Arrived", "Seen"]
+
+
+def test_dates_that_hold_a_time_can_be_counted_in_minutes(study):
+    at = pd.Timestamp("2026-01-05 10:00")
+    s = study(pd.DataFrame({"Logged": [at, at, at], "Answered": [at + pd.Timedelta(minutes=m) for m in (3, 40, 95)]}))
+    made = transforms.time_between(s.meta, s.files.read_frame(s.meta), {"start": "Logged", "end": "Answered", "unit": "minutes", "open": "leave"})
+    assert made["df"]["minutes_to_Answered"].tolist() == [3, 40, 95]
+
+
+def test_birds_that_were_there_and_not_counted(study):
+    """c.20, 10+ and X among the counts of a survey, and a studio among flats."""
+    counts = ["1", "2", "3", "4", "7", "12", "15", "c20", "10+", "present", "X"] * 4
+    s = study(pd.DataFrame({"Count": counts, "Beds": ["1", "2", "3", "Studio"] * 11}))
+    df = s.files.read_frame(s.meta)
+    found = {v["name"]: f for f in quality.check(s.meta, df)["findings"] for v in f["vars"]}
+    assert found["Count"]["id"] == "typed_by_hand" and found["Beds"]["id"] == "numbers_as_text"
+    made = transforms.as_numbers(s.meta, df, {"vars": ["Count", "Beds"]})["df"]
+    assert made["Count"].fillna(-1).tolist()[:11] == [1, 2, 3, 4, 7, 12, 15, 20, 10, -1, -1] and made["Beds"].tolist()[:4] == [1, 2, 3, 0]
+
+
 def test_the_hours_between_two_times_of_day(study):
     """A timesheet's Start and Finish, and a sleep diary's nights, had no way to a length of time."""
     s = study(pd.DataFrame({"Start": ["9:05", "8:30 am", "22:15", None, "7:00", "10 pm"], "Finish": ["5:30 pm", "12 noon", "07:00", "17:00", "7:00", "6am"], "Day": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]}))

@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 import statistics
 
-from .textfiles import currency_said
+from .textfiles import a_count, currency_said
 
 LOOK = 200              # answers looked at first
 FEWEST = 3              # different amounts, below which a column is a few answers that begin with a number
@@ -345,7 +345,7 @@ def _worked(answers: list[str]):
     return (found, "hours") if found else None
 
 
-_STARTS, _FINISHES = (re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for words in ("start(?:s|ed|ing)?|beg[ai]n|from|arriv(?:ed|al)|in|on|opens?|opening|bed ?time|(?:went |go )?to (?:bed|sleep)|asleep|lights out", "finish(?:es|ed|ing)?|end(?:s|ed|ing)?|until|till?|to|left|depart(?:ed|ure)|out|off|close[sd]?|closing|w[ao]ke(?:n|s)?|(?:got|get) up|wake ?up|awake"))
+STARTS, _FINISHES = (re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for words in ("start(?:s|ed|ing)?|beg[ai]n|from|arriv(?:ed|al)|received|called|logged|reported|booked in|checked in|triaged|in|on|opens?|opening|bed ?time|(?:went |go )?to (?:bed|sleep)|asleep|lights out", "finish(?:es|ed|ing)?|end(?:s|ed|ing)?|until|till?|to|left|depart(?:ed|ure)|out|off|close[sd]?|closing|w[ao]ke(?:n|s)?|(?:got|get) up|wake ?up|awake|seen|discharged|served|answered|treated|resolved|delivered|collected|admitted"))
 
 
 def start_and_finish(labels: dict[str, str]) -> tuple[str, str] | None:
@@ -353,7 +353,7 @@ def start_and_finish(labels: dict[str, str]) -> tuple[str, str] | None:
     one that says when something began and the next that says when it ended."""
     began = None
     for name, label in labels.items():
-        starts, ends = bool(_STARTS.search(label.replace("_", " "))), bool(_FINISHES.search(re.sub(r"_|\bto (?=bed|sleep)", " ", label)))
+        starts, ends = bool(STARTS.search(label.replace("_", " "))), bool(_FINISHES.search(re.sub(r"_|\bto (?=bed|sleep)", " ", label)))
         if starts and not ends:
             began = name
         elif ends and not starts and began:
@@ -816,6 +816,7 @@ def roughly(answers, label: str) -> dict[str, float]:
     label = " ".join(label.replace("_", " ").lower().split())
     if re.search(r"\b(issues?|volumes?|vol|pages?|chapters?)$|^(weeks?|room|route|bus)( no| number)?$", label):          # issue 3-4 of a journal is one issue
         return {}
+    counted = a_count(label) or a_count(label[: len(label) // 2].strip())            # the heading may be said twice, as label and name
     plain, out, ranges, over = set(), {}, set(), {}
     signs = {m[1] for a in answers if (m := _SIGN.match(str(a)))}
     signed = signs.pop() if len(signs) == 1 and all(_SIGN.match(str(a)) for a in answers if any(c.isdigit() for c in str(a))) else ""          # £25-30 beside £12
@@ -827,7 +828,7 @@ def roughly(answers, label: str) -> dict[str, float]:
         if m := _OR_MORE.match(said):
             over[a] = _number(m[1] or m[2])
             continue
-        said = _OR_SO.sub("", _ABOUT.sub("", said))
+        said = _OR_SO.sub("", _ABOUT.sub("", re.sub(r"^c(?=\d)", "", said) if counted else said))          # c20 birds, but c168 is the name of a station
         if m := re.match(r"^(.*?\S)\s?([a-z]{3,})(?: old)?$", said):                    # units under How many units?
             if re.search(rf"\b{re.escape(m[2].rstrip('s'))}", label) or re.match(r"(years?|yrs?)$", m[2]) and _SAID["years"].search(label):
                 said = m[1]
@@ -842,7 +843,7 @@ def roughly(answers, label: str) -> dict[str, float]:
                 ranges.add(said)
         elif (m := _DECADE.match(said)) and re.search(r"\b(age[ds]?|old)\b", label):
             out[a] = float(m[2]) + {"early": 2, "late": 8}.get(m[1], 5)
-    enough = 3 if signed or re.search(r"\bhow (many|much|long|often|far|old)\b|\bnumber of\b", label) else 5
+    enough = 3 if signed or re.search(r"\bhow (many|much|long|often|far|old)\b|\bnumber of\b", label) or counted else 5
     return out | over if out and len(plain) >= enough and len(ranges) <= len(plain) / 2 else {}
 
 

@@ -55,6 +55,8 @@ NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "null", "none", "nan", "nil", "-"
 # Beside numbers, what says why there is none. As answers to a question they are answers, so they count for nothing elsewhere.
 _WHY_NO_FIGURE = re.compile(r"undetermined|indeterminate|errors?|err|invalid|void|insufficient( sample)?|qns|h[ae]+molysed|failed|lost|broken|spoil(t|ed)|not (done|tested|recorded|measured|taken|available|known|reported|collected|weighed|stated)|"
                             r"(unknown|unk)( ?\d{1,3})?|absent|refused|declined|dna|did not attend|pending|awaiting( result)?|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|no (reading|sample|result|data|record)", re.I)
+# In a count of birds or of plants: there, and nobody said how many.
+_NOT_COUNTED = re.compile(r"x|p|\+|present|seen|heard|recorded|some|several|many|lots|numerous|uncounted|not counted|too many", re.I)
 # Nobody left these out: they have no allergies, or need no help.
 NONE_IS_AN_ANSWER = re.compile(r"(^|[^a-z])(dietary|diet|allerg(y|ies)|requirements?|(access|support|special|additional|other) needs|needs|adjustments?|conditions?|disabilit(y|ies)|impairments?|medications?|medicines?|illness(es)?|symptoms?|side effects?|restrictions?|injur(y|ies)|complaints?|qualifications?|religion|faith|pets?|benefits?)($|[^a-z])", re.I)
 # What everybody has one of, so that None there is a gap: a town, a gender. Under any other question with a few answers
@@ -231,8 +233,12 @@ def nil_is_nought(answers) -> bool:
 _FREE = {"free", "no charge", "free of charge", "foc", "gratis", "complimentary", "nothing", "waived", "no fee", "no fine"}
 
 
-def words_for_nought(answers) -> set[str]:
-    """Free among £2.50 and £3.00, and E or Even among -4 and +3 to par: answers that are nought."""
+_BEDROOMS = re.compile(r"(?<![a-z])(bed(room)?s?|br|bdrms?)(?![a-z])", re.I)
+
+
+def words_for_nought(answers, about: str = "") -> set[str]:
+    """Free among £2.50 and £3.00, E or Even among -4 and +3 to par, and a
+    Studio among flats with 1 and 2 bedrooms: answers that are nought."""
     said = list(map(str, answers))
     figures = [a for a in said if _as_number(a) is not None]
     if len(figures) < 2:
@@ -240,6 +246,8 @@ def words_for_nought(answers) -> set[str]:
     out = {a for a in said if text_key(a) in _FREE} if any(re.search(r"[£$€]", a) for a in figures) else set()
     if all(re.match(r"\s*(?:[-+\u2212]\s?\d|0\s*$)", a) for a in figures) and any("+" in a for a in figures):
         out |= {a for a in said if text_key(a) in ("e", "even", "level", "par", "ev")}
+    if _BEDROOMS.search(about):
+        out |= {a for a in said if text_key(a) in ("studio", "bedsit", "studio flat", "studio apartment")}
     return out
 
 
@@ -788,9 +796,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             comma = comma_is_decimal([spell[i] for i in real_at])
             if real >= 3 and all(amounts.time_of_day(spell[i]) is not None for i in real_at):
                 clocks.append(name)
-            free = words_for_nought([spell[i] for i in real_at])
+            free = words_for_nought([spell[i] for i in real_at], about)
             nums = {i: 0.0 if keys[i] in ("none", "nil") or spell[i] in free else _as_number(spell[i], comma) for i in real_at}
             ok = sum(cases[i] for i in real_at if nums[i] is not None)
+            how_many = a_count(f"{name}\n{v.get('label') or ''}")
+            no_figure = {i for i in real_at if nums[i] is None and (_WHY_NO_FIGURE.fullmatch(keys[i]) or how_many and _NOT_COUNTED.fullmatch(keys[i] or spell[i].strip()))}
+            stated = real - sum(cases[i] for i in no_figure)
             # "007" and "01234 567890" are codes that happen to be digits: read as numbers they would lose their zeros
             coded = _is_id(v) or any(_LEADING_ZERO.match(spell[i].strip()) for i in real_at)
             between = separator_in([spell[i] for i in real_at], [cases[i] for i in real_at]) if len(real_at) > 2 else None
@@ -823,11 +834,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     paired.append({"name": name, "note": f"such as {_show(like)}, {x:g} between {low:g} and {high:g}"})
                 else:
                     paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g}' + ('' if what in ('figure', 'number', 'bracketed') else f' {what}') for x, what in zip(halves[like], amounts.two_names(about, by_name, list(halves))))}"})
-            elif real and not coded and AMOUNTS * real / 2 <= ok < real and (near := amounts.roughly([spell[i] for i in real_at], about)) and ok + (guessed := sum(cases[i] for i in real_at if nums[i] is None and spell[i] in near)) >= AMOUNTS * real:
+            elif real and not coded and stated >= real / 2 and AMOUNTS * stated / 2 <= ok < real and (near := amounts.roughly([spell[i] for i in real_at], about)) and ok + (guessed := sum(cases[i] for i in real_at if nums[i] is None and spell[i] in near)) >= AMOUNTS * stated:
                 most = sorted((i for i in real_at if nums[i] is None and spell[i] in near), key=lambda i: -cases[i])
                 left = [spell[i] for i in real_at if nums[i] is None and spell[i] not in near]
                 by_hand.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(near[spell[i]])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(guessed, 'case')}, {100 * guessed / real:.0f}%)" + (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")})
-            elif real and not coded and real / 4 <= ok < real and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * real:
+            elif real and not coded and stated >= real / 2 and stated / 4 <= ok < real and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * stated:
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
                 limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)"})
             elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0] or keys[i] == "nil")) >= AMOUNTS * (real - sum(cases[i] for i in real_at if spell[i] in (no_time := amounts.without_a_time(spell, read[1]) | _said_instead(spell, cases, real_at, read[0], covered / real)))) and covered > ok:
@@ -837,8 +848,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                                     "note": (f", with {_list([_show(x) for x in sorted(no_time)[:4]])} missing" if no_time else "")
                                     + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x)]) else "")
                                     + (f", and {_show(bare[0])} with no unit as {_show(round(read[0][bare[0]], 2))}" if (bare := [spell[i] for i in real_at if nums[i] and spell[i] in read[0] and abs(read[0][spell[i]] - nums[i]) > 1e-9]) else "")})
-            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if a_count(f"{name}\n{v.get('label') or ''}") or amounts.in_units_of_time(about) else 10)
-                                                or ok / real >= 0.5 and all(_WHY_NO_FIGURE.fullmatch(keys[i]) for i in real_at if nums[i] is None)):
+            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if how_many or amounts.in_units_of_time(about) else 10)
+                                                or ok / real >= 0.5 and all(i in no_figure for i in real_at if nums[i] is None)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
                 zero = f"with {', '.join(_show(x) for x in sorted(free))} read as 0" if free else ""
@@ -963,12 +974,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "untidy_text", "fix", "The same answer spelt more than one way",
             f"{_n(len(untidy), 'variable')} {'has' if len(untidy) == 1 else 'have'} answers that differ only in how they were typed: capitals, spaces, a full stop or a hyphen, or M for Male. Each spelling is counted as a separate group.",
             untidy, fix={"label": "Use one spelling for each answer", "op": "tidy_text", "args": {"vars": [i["name"] for i in untidy]}}))
-    if (shift := amounts.start_and_finish({n: f"{by_name[n].get('label') or ''} {n}" for n in clocks})) and f"hours_to_{shift[1]}"[:60] not in by_name:
+    if (shift := amounts.start_and_finish({n: f"{by_name[n].get('label') or ''} {n}" for n in clocks})) and not {f"{unit}_to_{shift[1]}"[:60] for unit in ("hours", "minutes")} & set(by_name):
         start, end = shift
         out.append(_finding(
             "start_and_finish", "look", "A start and a finish time",
-            f"{start} and {end} are times of day. The time from one to the other can be a variable of its own, in hours, and a finish earlier on the clock than the start is taken to be the next day.",
-            [{"name": n, "note": "a time of day"} for n in shift], fix={"label": f"Work out the hours from {start} to {end}", "op": "time_between", "args": {"start": start, "end": end}}))
+            f"{start} and {end} are times of day. The time from one to the other can be a variable of its own, in hours, or in minutes where most are under an hour. A finish earlier on the clock than the start is taken to be the next day, unless it is only a little early.",
+            [{"name": n, "note": "a time of day"} for n in shift], fix={"label": f"Work out the time from {start} to {end}", "op": "time_between", "args": {"start": start, "end": end}}))
     if rated:
         one = len(rated) == 1
         out.append(_finding(

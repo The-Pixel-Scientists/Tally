@@ -164,7 +164,7 @@ export const CHANGES: Change[] = [
     op: 'time_between',
     title: msg('Time between two dates or times'),
     group: 'Variables',
-    about: msg('Works out how long it was from one date to another, such as from when a case was opened to when it was closed, and which cases are not there yet. Two times of day, such as 09:05 and 5:30 pm, give the hours between them.'),
+    about: msg('Works out how long it was from one date to another, such as from when a case was opened to when it was closed, and which cases are not there yet. Two times of day, such as 09:05 and 5:30 pm, give the hours between them, or the minutes where most are under an hour.'),
     start: { unit: 'days', open: 'so_far' },
     fields: [
       { kind: 'vars', id: 'start', label: msg('From'), min: 1, max: 1, types: ['date', 'text'] },
@@ -179,6 +179,7 @@ export const CHANGES: Change[] = [
           { value: 'months', label: msg('Months') },
           { value: 'years', label: msg('Years') },
           { value: 'hours', label: msg('Hours'), hint: msg('For dates that hold a time.') },
+          { value: 'minutes', label: msg('Minutes'), hint: msg('For dates that hold a time.') },
         ],
       },
       {

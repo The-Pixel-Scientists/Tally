@@ -1788,7 +1788,7 @@ def as_numbers(meta, df, o):
         if nums.isna().sum() > df[n].isna().sum() and (near := amounts.roughly(answers, said)):
             by_hand.update(df[n][nums.isna() & df[n].isin(list(near))].tolist())
             nums = nums.where(nums.notna(), df[n].map(near))
-        if free := words_for_nought(answers):
+        if free := words_for_nought(answers, said):
             nums = nums.where(nums.notna(), df[n].map(lambda a: 0.0 if a in free else np.nan))
         if none_is_nought(answers, said):
             nums = nums.where(nums.notna(), df[n].map(lambda a: 0.0 if isinstance(a, str) and text_key(a) == "none" else np.nan))
@@ -2062,7 +2062,7 @@ def date_groups(meta, df, o):
             "say": f"{name} made: {n} by {word}, in {_plural(made, 'group')}."}
 
 
-SPANS = {"hours": 1 / 24, "days": 1.0, "weeks": 7.0, "months": 365.25 / 12, "years": 365.25}
+SPANS = {"minutes": 1 / 1440, "hours": 1 / 24, "days": 1.0, "weeks": 7.0, "months": 365.25 / 12, "years": 365.25}
 
 
 def _day(d: pd.Timestamp) -> str:
@@ -2085,12 +2085,13 @@ def time_between(meta, df, o):
         raise Problem("Choose two different dates.")
     unit, so_far = str(o.get("unit") or "days"), str(o.get("open") or "so_far") != "leave"
     if unit not in SPANS:
-        raise Problem("The time can be in hours, days, weeks, months or years.")
+        raise Problem("The time can be in minutes, hours, days, weeks, months or years.")
     a, b = (pd.to_datetime(df[n], errors="coerce") for n in (start, end))
     timed = any((x.dropna() != x.dropna().dt.normalize()).any() for x in (a, b))
-    if unit == "hours" and not timed:
+    by_clock = unit in ("minutes", "hours")
+    if by_clock and not timed:
         raise Problem(f"{start} and {end} hold days with no time of day, so count in days or longer.")
-    if unit != "hours":                     # days as a calendar counts them: Monday evening to Tuesday morning is one
+    if not by_clock:                        # days as a calendar counts them: Monday evening to Tuesday morning is one
         a, b = a.dt.normalize(), b.dt.normalize()
     if not (a.notna() & b.notna()).any():
         raise Problem(f"No case has both {start} and {end}.")
@@ -2100,7 +2101,7 @@ def time_between(meta, df, o):
         given = pd.to_datetime(str(o["until"]), errors="coerce", format="ISO8601")
         if pd.isna(given):
             raise Problem("Give the date to count to as a day, such as 2025-06-30, or leave it empty.")
-        last = given + pd.Timedelta(hours=24, seconds=-1) if unit == "hours" and given == given.normalize() and ":" not in str(o["until"]) else given        # to the end of the day named
+        last = given + pd.Timedelta(hours=24, seconds=-1) if by_clock and given == given.normalize() and ":" not in str(o["until"]) else given        # to the end of the day named
     taken = {t.lower() for t in [*df.columns, *info]}
 
     def named(asked, stem):
@@ -2116,7 +2117,7 @@ def time_between(meta, df, o):
     spent = (counted_to - a).dt.total_seconds() / 86400 / SPANS[unit]
     back = spent < 0
     spent = spent.mask(back)
-    if unit not in ("days", "hours") or timed and unit == "hours":
+    if unit != "days":
         spent = spent.round(2)
     label = lambda n: info[n].get("label") or n
     out, known = df.copy(), {}
@@ -2185,10 +2186,15 @@ def age(meta, df, o):
     return {"df": out, "known": {name: {"label": clean_name(f"Age {on}", 400), "measure": "scale", "decimals": 0}}, "say": " ".join(say), "settled": settled}
 
 
+SHORT = 3               # hours: where most are shorter than this, one that seems to end the next day may only be early
+
+
 def _between_times(meta, df, o, start: str, end: str):
     """From one time of day to another, in hours: 09:05 to 5.30 pm is a
     shift, and 22:30 to 07:15 a night. One that ends earlier on the clock
-    than it began ends the next day."""
+    than it began ends the next day. Waits, most of them under an hour, are
+    in minutes, and someone seen five minutes before they were due waited
+    minus five, not most of a day."""
     info = _vars(meta)
     read = {}
     for n in (start, end):
@@ -2199,24 +2205,35 @@ def _between_times(meta, df, o, start: str, end: str):
             raise Problem(f"Choose two dates, or two times of day such as 09:05 and 5:30 pm. {n} holds answers such as “{str(other)[:40]}”.")
     pairs = [(a, b) if isinstance(a, str) and isinstance(b, str) else None for a, b in zip(df[start], df[end])]
     long_ = amounts.hours_between({p for p in pairs if p})
-    spent = pd.Series([long_[p][0] if p in long_ else np.nan for p in pairs], index=df.index, dtype="float64").round(2)
+    spent = pd.Series([long_[p][0] if p in long_ else np.nan for p in pairs], index=df.index, dtype="float64")
     if not spent.notna().any():
         raise Problem(f"No case has both {start} and {end}.")
     turned = [long_[p][1] for p in pairs if p in long_]
+    early = 0
+    night = pd.Series([p in long_ and long_[p][1] == "night" for p in pairs], index=df.index)
+    if (usual := spent.where(~night, np.minimum(spent, 24 - spent)).median()) < SHORT:
+        soon = night & (24 - spent <= SHORT)
+        spent, early = spent.where(~soon, spent - 24), int(soon.sum())
+    unit = o.get("unit") if o.get("unit") in ("minutes", "hours") else "minutes" if usual < 1 else "hours"
+    if unit == "minutes":
+        spent = spent * 60
+    spent = spent.round(2)
     out = df.copy()
     taken = {t.lower() for t in [*df.columns, *info]}
-    stem = f"hours_to_{end}"[:60]
+    stem = f"{unit}_to_{end}"[:60]
     long = _name(o["into"], set(df.columns) | set(info)) if o.get("into") else next(x for x in (stem, *(f"{stem}{i}" for i in range(2, 10_000))) if x.lower() not in taken)
     out[long] = spent
     label = lambda n: info[n].get("label") or n
-    say = [f"{long} made: the hours from {start} to {end}, {_figure(spent.min())} to {_figure(spent.max())}."]
+    say = [f"{long} made: the {unit} from {start} to {end}, {_figure(spent.min())} to {_figure(spent.max())}."]
     if halves := turned.count("half"):
         say.append(f"{_cases(halves)} {'has' if halves == 1 else 'have'} no am or pm and {'ends' if halves == 1 else 'end'} earlier on the clock than {'it starts' if halves == 1 else 'they start'}, as 9:00 to 5:30 does, so the shorter time between the two was taken.")
-    if nights := turned.count("night"):
+    if early:
+        say.append(f"{_cases(early)} {'has' if early == 1 else 'have'} {label(end)} a little before {label(start)}, so {'that is' if early == 1 else 'those are'} below 0.")
+    if nights := turned.count("night") - early:
         say.append(f"{_cases(nights)} {'ends' if nights == 1 else 'end'} earlier on the clock than {'it starts' if nights == 1 else 'they start'}, so {'it is' if nights == 1 else 'they are'} taken to end the next day.")
     if lost := sum(int((read[n].isna() & df[n].notna()).sum()) for n in (start, end)):
         say.append(f"{_plural(lost, 'answer')} could not be read as a time of day.")
-    return {"df": out, "known": {long: {"label": clean_name(f"Hours from {label(start)} to {label(end)}", 400), "measure": "scale", "decimals": 2}}, "say": " ".join(say)}
+    return {"df": out, "known": {long: {"label": clean_name(f"{unit.capitalize()} from {label(start)} to {label(end)}", 400), "measure": "scale", "decimals": 0 if unit == "minutes" and (spent.dropna() % 1 == 0).all() else 2}}, "say": " ".join(say)}
 
 
 def _figure(x: float) -> str:
