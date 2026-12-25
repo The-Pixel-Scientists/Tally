@@ -22,7 +22,7 @@ ENOUGH = 5              # people, before the same ones coming back is more than 
 # Who a row is about, said more strictly than WHO: a customer's orders or an employee's shifts are often meant to be counted one by one.
 _A_PERSON = re.compile(r"(^|[^a-z])(participant|patient|pupil|student|subject|respondent|person|volunteer|child|animal|rat|mouse|plot|cage|cow|ewe|tree)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)|^(id|pid|ppt|subj|ptid|(pot|tank) ?(id|no|num|number|code))$", re.I)
 _ABOUT_THEM = re.compile(r"(^|[^a-z])(age|sex|gender|type|group|count|number of|score|status|notes?|comments?|feedback)([^a-z]|$)", re.I)
-_A_PLACE = re.compile(r"(^|[^a-z])(school|class|classroom|family|household|litter|pair|centre|center|site|clinic|hospital|ward|team|village|cluster|cage)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)", re.I)
+_A_PLACE = re.compile(r"(^|[^a-z])(school|class|classroom|family|household|litter|pair|centre|center|site|clinic|hospital|ward|team|village|cluster|cage|city|town|area|region|country|branch|store)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)", re.I)
 A_TIME = re.compile(r"(^|[^a-z])(year|quarter|month|week|day|date|season|age)([^a-z]|$)", re.I)          # a year with four quarters is nobody who comes back
 WHO = re.compile(r"(^|[^a-z])(participant|person|patient|pupil|student|member|subject|customer|employee|respondent|case|e-?mail|email address)([^a-z]|$)", re.I)
 
@@ -61,7 +61,7 @@ def who_comes_back(files, meta: dict, variables: dict[str, dict], when: str, oth
     whose name says so will do; otherwise one that fits will."""
     from .chooser import groups_in
 
-    rows, times = int(meta.get("rows") or 0), groups_in(variables[when])
+    rows, times = int(meta.get("rows_in_file") or meta.get("rows") or 0), groups_in(variables[when])
     if not ENOUGH < rows <= MOST_ROWS or times < 2:
         return None
 
@@ -83,6 +83,48 @@ def who_comes_back(files, meta: dict, variables: dict[str, dict], when: str, oth
     return None
 
 
+def their_rows(files, meta: dict, variables: dict[str, dict], names: list[str], group: str | None = None):
+    """Each variable that says whose row it is, where a few people have many
+    rows between them, with the rows that count and how many each has."""
+    rows = int(meta.get("rows_in_file") or meta.get("rows") or 0)
+    distinct = lambda v: (v.get("stats") or {}).get("distinct", 0)
+    by = [group] if group else []
+    people = [n for n, v in variables.items() if n not in (*names, group) and v["type"] != "date" and ENOUGH <= distinct(v) <= rows / 1.5
+              and any(_A_PERSON.search(said) for said in (n.replace("_", " "), v.get("label") or "")) and not _ABOUT_THEM.search(n.replace("_", " "))]
+    if not people or not ENOUGH < rows <= MOST_ROWS:
+        return
+    places = [n for n, v in variables.items() if n not in people and distinct(v) > 1 and _A_PLACE.search(n.replace("_", " "))]
+    frame = in_use(files, meta, list(dict.fromkeys([*people, *names, *by, *places]))).dropna(subset=[*names, *by])
+    for who in people:
+        d = frame[frame[who].notna()]
+        sizes = d.groupby([who, *by], observed=True).size()
+        if len(d) < 0.8 * len(frame) or len(sizes) < ENOUGH or len(d) < 1.5 * len(sizes) or (sizes > 1).mean() < 0.5:
+            continue
+        if any((d.groupby(who, observed=True)[p].nunique() > 1).mean() > 0.5 for p in places):          # pupil 1 of every school is somebody else in each
+            continue
+        yield who, d
+
+
+def allowed_for(files, meta: dict, variables: dict[str, dict], slots: dict[str, list[str]]) -> dict | None:
+    """A model of many rows from a few people, with nothing chosen to say that
+    their rows go together."""
+    from .chooser import groups_in
+
+    y, others = slots.get("outcome") or [], slots.get("predictors") or []
+    if not y or not others or slots.get("cluster") or meta.get("weight") or variables[y[0]]["type"] == "date":
+        return None
+    if groups_in(variables[y[0]]) != 2 and (variables[y[0]]["type"] != "number" or variables[y[0]].get("measure") == "nominal"):          # no model of several groups takes them
+        return None
+    said = lambda n: variables[n].get("label") or n
+    for who, d in their_rows(files, meta, variables, list(dict.fromkeys([y[0], *others]))):
+        if int(d.groupby(who, observed=True)[y[0]].nunique().max()) > 1:
+            return {"kind": "several_each", "variable": who, "fills": {"cluster": [who]},
+                    "text": f"By {said(who)}, these {len(d):,} rows come from only {d[who].nunique():,}, several from each. Rows from the same one are alike, and a model that takes every row for a separate one is surer than it should be. "
+                            f"Tally can allow for which rows go together.",
+                    "fix_label": f"Allow for {said(who)}"}
+    return None
+
+
 def several_each(files, meta: dict, goal: str, variables: dict[str, dict], names: list[str], group: str | None) -> dict | None:
     """What to say where the tests would take many readings of a few people
     for as many people: trials in an experiment, or visits by a patient. For
@@ -91,23 +133,10 @@ def several_each(files, meta: dict, goal: str, variables: dict[str, dict], names
     from .procedures import design_of_file
     from .transforms import aggregate_measure, count_name
 
-    rows = int(meta.get("rows") or 0)
-    if not ENOUGH < rows <= MOST_ROWS or design_of_file(meta)["weight"] or any(variables[n]["type"] != "number" for n in names):
+    if design_of_file(meta)["weight"] or any(variables[n]["type"] != "number" for n in names):
         return None
     distinct = lambda v: (v.get("stats") or {}).get("distinct", 0)
-    people = [n for n, v in variables.items() if n not in (*names, group) and v["type"] != "date" and ENOUGH <= distinct(v) <= rows / 1.5
-              and _A_PERSON.search(f"{n.replace('_', ' ')} {v.get('label') or ''}") and not _ABOUT_THEM.search(n.replace("_", " "))]
-    if not people:
-        return None
-    places = [n for n, v in variables.items() if n not in people and distinct(v) > 1 and _A_PLACE.search(n.replace("_", " "))]
-    frame = in_use(files, meta, [*people, *names, *([group] if group else []), *places]).dropna(subset=[*names, *([group] if group else [])])
-    for who in people:
-        d = frame[frame[who].notna()]
-        sizes = d.groupby([who, *([group] if group else [])], observed=True).size()
-        if len(d) < 0.8 * len(frame) or len(sizes) < ENOUGH or len(d) < 1.5 * len(sizes) or (sizes > 1).mean() < 0.5:
-            continue
-        if any((d.groupby(who, observed=True)[p].nunique() > 1).mean() > 0.5 for p in places):          # pupil 1 of every school is somebody else in each
-            continue
+    for who, d in their_rows(files, meta, variables, names, group):
         spread = [int(d.groupby(who, observed=True)[n].nunique().max()) for n in names]
         if not group and min(spread) > 1 or max(spread) == 1:            # within each person there is a link to find; or every row says the same
             continue
@@ -196,4 +225,6 @@ def caution(files, meta: dict, goal: str, variables: dict[str, dict], slots: dic
                 "fix_label": "Compare each with themselves"}
     if goal == "relate" and len(slots.get("vars") or []) == 2:
         return checked(several_each(files, meta, goal, variables, slots["vars"], None), slots.get("allow"))
+    if goal == "predict":
+        return allowed_for(files, meta, variables, slots)
     return None

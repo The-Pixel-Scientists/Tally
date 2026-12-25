@@ -223,7 +223,8 @@ def cases_worked_on(files, meta: dict) -> float:
 def as_in_use(files, meta: dict, slots: dict) -> dict:
     """The file's description, with what is said of the chosen variables
     counted on the cases in use. Once the rows for Persons are set aside, Sex
-    has two groups and not three, and a different test fits."""
+    has two groups and not three, and a different test fits. What is said of
+    the others is still of the whole file, so rows_in_file goes with it."""""
     if not ((meta or {}).get("filter") or {}).get("expr"):
         return meta
     from . import repeats
@@ -244,7 +245,7 @@ def as_in_use(files, meta: dict, slots: dict) -> dict:
             count_answers(v)
             says(v, frame[v["name"]])
         out.append(v)
-    return {**meta, "variables": out, "rows": len(frame)}
+    return {**meta, "variables": out, "rows": len(frame), "rows_in_file": meta.get("rows")}
 
 
 def counts_in_use(files, meta: dict, names: list[str]) -> dict | None:
@@ -892,6 +893,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return one                      # until there is a time, nothing else about these can be judged
     if goal not in ("population", "plan") and (one := codes_for_none(files, meta, [variables[n] for r in roles if r["id"] not in (*GROUP_ROLES, "event") for n in dict.fromkeys(as_list(slots.get(r["id"]))) if n in variables and (goal != "describe" or variables[n].get("measure") == "scale")])):
         numbered.insert(0, one)
+    if goal == "predict" and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
+        numbered.append(one)
     out = dates + bands + numbered + out_of + about_together(files, meta, names)
     if any(c["kind"] != "few_cases" for c in out):
         return out                      # what is wrong has been said, and in plainer words than a refusal
@@ -938,7 +941,7 @@ def time_order(files, meta: dict, slots: dict) -> dict | None:
         return None
     from .ratings import MOST_IN_TURN, in_order
 
-    rows, found = int(meta.get("rows") or 0), []
+    rows, found = int(meta.get("rows_in_file") or meta.get("rows") or 0), []
     for v in meta["variables"]:
         held = v.get("stats") or {}
         if v["name"] in as_list(slots["series"]) or (held.get("valid") or 0) < rows or (held.get("distinct") or 0) < FEW_PERIODS:

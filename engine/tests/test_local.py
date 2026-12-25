@@ -419,7 +419,8 @@ CHANGES = [("compute", o) for o in COMPUTES] + [
     ("dummies", {"var": "gender"}),
     ("tidy_text", {"vars": ["transport"]}),
     ("fill_down", {"vars": ["income"]}),
-    ("as_numbers", {"vars": ["word"]}),
+    ("compute", {"target": "typed", "expr": "concat(age, ' years')"}),
+    ("as_numbers", {"vars": ["typed"]}),
     ("recode", {"vars": ["q3"], "into": ["age"], "rules": [{"from": "else", "to": "copy"}]}),     # a name already taken: refused alike
 ]
 

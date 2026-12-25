@@ -153,3 +153,19 @@ def test_plots_and_trees_are_cases_too_but_the_size_of_a_tank_is_not(files):
         s = Study(files, d.assign(Plot=value).rename(columns={"Plot": heading}))
         found = [c["kind"] for c in chooser.cautions(files, s.meta, "groups", {"outcome": ["Height"], "groups": ["Treatment"]})]
         assert ("several_each" in found) == told
+
+
+@pytest.mark.parametrize("heading", ["id", "subj", "PID", "Participant"])
+def test_who_it_is_by_any_of_the_usual_short_names(study, heading):
+    one, = said(study(trials().rename(columns={"Participant": heading})), "groups", outcome=["Time_ms"], groups=["Card"])
+    assert one["kind"] == "several_each" and one["variable"] == heading
+
+
+def test_a_model_of_many_goes_by_a_few_people_allows_for_who(study):
+    s = study(trials())
+    one, = said(s, "predict", outcome=["Time_ms"], predictors=["Card", "Go"])
+    assert one["kind"] == "several_each" and one["fills"] == {"cluster": ["Participant"]} and "fix" not in one and one["fix_label"] == "Allow for Participant"
+    filled = {"outcome": ["Time_ms"], "predictors": ["Card", "Go"], **one["fills"]}
+    assert not said(s, "predict", **filled) and chooser.suggest(s.meta, "predict", filled)[0]["procedure"] == "mixed"
+    assert not said(s, "predict", outcome=["Age"], predictors=["Sex"]), "every row of a person says the same, which is for another caution to judge"
+    assert not said(study(marks().drop_duplicates("Pupil ID")), "predict", outcome=["Mark"], predictors=["Sex"])
