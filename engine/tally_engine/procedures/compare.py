@@ -13,7 +13,7 @@ from scipy import stats
 from .. import survey
 from ..counted import got_through
 from ..datasets import Problem
-from ..ratings import calendar, in_order
+from ..ratings import calendar, in_order, side_by_side
 from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
 from ..results import Result, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
@@ -501,8 +501,12 @@ def ttest_paired(ctx, slots, o):
     up, down = int((diff < 0).sum()), int((diff > 0).sum())
     first, second = ctx.short_pair(a, b)
     fig = in_step([da["sd"], db["sd"]], [da["mean"], db["mean"]])
-    res.plain(f"For the same {fmt_n(len(diff))} cases, the average went from {of_which(fig(da['mean']), first)} to {of_which(fig(db['mean']), second)}: "
-              f"{fmt_n(up)} went up, {fmt_n(down)} went down and {fmt_n(len(diff) - up - down)} stayed the same. {chance(p, slight=abs(dz) < D_CUTS[0])}")
+    if side_by_side([ctx.short(a), ctx.short(b)]):          # nobody went from tea to coffee
+        res.plain(f"For the same {fmt_n(len(diff))} cases, the average was {fig(da['mean'])} for {first} and {fig(db['mean'])} for {second}: "
+                  f"{second} was higher for {fmt_n(up)}, {first} for {fmt_n(down)}, and they were the same for {fmt_n(len(diff) - up - down)}. {chance(p, slight=abs(dz) < D_CUTS[0])}")
+    else:
+        res.plain(f"For the same {fmt_n(len(diff))} cases, the average went from {of_which(fig(da['mean']), first)} to {of_which(fig(db['mean']), second)}: "
+                  f"{fmt_n(up)} went up, {fmt_n(down)} went down and {fmt_n(len(diff) - up - down)} stayed the same. {chance(p, slight=abs(dz) < D_CUTS[0])}")
     if significant(p):
         res.sentence(f"{ctx.short(a)} (M = {fig(da['mean'])}, SD = {fig(da['sd'])}) was significantly {direction(da['mean'], db['mean'])} {ctx.short(b)} (M = {fig(db['mean'])}, SD = {fig(db['sd'])}), "
                      f"t({dfree}) = {fmt_num(t)}, {fmt_p(p)}, d = {fmt_num(dz)} (a {size_word(dz, D_CUTS)} difference).")
@@ -944,6 +948,8 @@ def anova_repeated(ctx, slots, o):
     names = slots["measures"]
     bname = slots["between"][0] if slots["between"] else None
     fac = (o["factor"] or "Time").strip()[:40] or "Time"
+    beside = fac == "Time" and side_by_side([ctx.short(n) for n in names])          # four parties in each ward are not four occasions
+    fac = "Measure" if beside else fac
     df = ctx.frame(names + ([bname] if bname else []), numeric=names)
     glev = ctx.levels(bname, df[bname]) if bname else []
     if len(glev) > 1:
@@ -992,7 +998,7 @@ def anova_repeated(ctx, slots, o):
     pick = lambda F, df1: float(stats.f.sf(F, df1 * eps, r["df_err"] * eps))
     p_time = pick(r["F_time"], r["df_time"])
     dfs = lambda df1: f"{fmt_num(df1 * eps, 2)}, {fmt_num(r['df_err'] * eps, 2)}" if violated else f"{int(df1)}, {int(r['df_err'])}"
-    text = f"{'Scores changed' if significant(p_time) else 'Scores did not change significantly'} across {fac.lower()}, F({dfs(r['df_time'])}) = {fmt_num(r['F_time'])}, {fmt_p(p_time)}, partial η² = {fmt_num(eta_time)}" + (" (Greenhouse-Geisser corrected)" if violated else "") + "."
+    text = f"{'The averages differed' if beside and significant(p_time) else 'The averages did not differ significantly' if beside else 'Scores changed' if significant(p_time) else 'Scores did not change significantly'} {f'between the {k} measures' if beside else f'across {fac.lower()}'}, F({dfs(r['df_time'])}) = {fmt_num(r['F_time'])}, {fmt_p(p_time)}, partial η² = {fmt_num(eta_time)}" + (" (Greenhouse-Geisser corrected)" if violated else "") + "."
     if bname:
         p_int = pick(r["F_int"], r["df_int"])
         p_b = float(stats.f.sf(r["F_between"], r["df_between"], r["df_between_err"]))
@@ -1000,7 +1006,7 @@ def anova_repeated(ctx, slots, o):
         res.table("Tests of between-subjects effects", ANOVA_COLS, [
             {"source": ctx.short(bname), "ss": r["ss_between"], "df": r["df_between"], "ms": r["ss_between"] / r["df_between"], "F": r["F_between"], "p": p_b, "eta": eta_b},
             {"source": "Error", "ss": r["ss_between_err"], "df": r["df_between_err"], "ms": r["ss_between_err"] / r["df_between_err"]}])
-        text += f" The change {'differed' if significant(p_int) else 'did not differ significantly'} between the groups of {ctx.short(bname)}, F({dfs(r['df_int'])}) = {fmt_num(r['F_int'])}, {fmt_p(p_int)}, partial η² = {fmt_num(eta_int)}; "
+        text += f" {'How they compared' if beside else 'The change'} {'differed' if significant(p_int) else 'did not differ significantly'} between the groups of {ctx.short(bname)}, F({dfs(r['df_int'])}) = {fmt_num(r['F_int'])}, {fmt_p(p_int)}, partial η² = {fmt_num(eta_int)}; "
         text += f"and overall the groups {'differed' if significant(p_b) else 'did not differ significantly'}, F({r['df_between']}, {r['df_between_err']}) = {fmt_num(r['F_between'])}, {fmt_p(p_b)}."
     res.sentence(text)
     means = Y.mean(axis=0)
@@ -1009,13 +1015,16 @@ def anova_repeated(ctx, slots, o):
     steady = {low, high} == {0, k - 1} or low == high       # otherwise it rose and fell, and the two ends say nothing of that
     plain = (f"For the same {fmt_n(n)} cases, the average went from {of_which(fig(means[0]), labels[0])} to {of_which(fig(means[-1]), labels[-1])}" + (f" across {k} occasions" if k > 2 else "") if steady else
              f"For the same {fmt_n(n)} cases over {k} occasions, the average was lowest at {fig(means[low])} ({labels[low]}) and highest at {fig(means[high])} ({labels[high]})")
-    plain += f". {chance(p_time, 'change' if steady else 'difference')}"
+    if beside:
+        plain = f"For the same {fmt_n(n)} cases, the average was highest for {labels[high]} ({fig(means[high])}) and lowest for {labels[low]} ({fig(means[low])})" + (f", of the {k}" if k > 2 else "") if low != high else f"For the same {fmt_n(n)} cases, the average was {fig(means[0])} for each of the {k}"
+    plain += f". {chance(p_time, 'change' if steady and not beside else 'difference')}"
     if bname:
         # over more occasions the groups may part in the middle, where the two ends do not show it
         grew = {l: float(Y[groups == l, -1].mean() - Y[groups == l, 0].mean()) for l in glev}
         least, most = min(grew, key=grew.get), max(grew, key=grew.get)
         by = lambda d: "no change" if fig(abs(d)) == fig(0.0) else f"{'up' if d > 0 else 'down'} {fig(abs(d))}"
-        plain += (f" There is no clear sign that the change differed between the groups of {ctx.short(bname)}." if not significant(p_int) else
+        plain += (f" {'How they compare was' if significant(p_int) else 'There is no clear sign that how they compare is'} not the same in every group of {ctx.short(bname)}." if beside else
+                  f" There is no clear sign that the change differed between the groups of {ctx.short(bname)}." if not significant(p_int) else
                   f" The change was not the same in every group of {ctx.short(bname)}" + (f": {by(grew[most])} for “{ctx.vlabel(bname, most)}” and {by(grew[least])} for “{ctx.vlabel(bname, least)}”." if k == 2 else "."))
     res.plain(plain)
     if o["posthoc"] and not bname and 2 < k <= 10:
@@ -1033,10 +1042,16 @@ def anova_repeated(ctx, slots, o):
             series = [{"name": ctx.vlabel(bname, l), "values": [float(Y[groups == l, i].mean()) for i in range(k)]} for l in glev]
         else:
             series = [{"name": "Mean", "values": [float(Y[:, i].mean()) for i in range(k)]}]
-        res.chart(told(line_chart(f"Means across {fac.lower()}", labels, series, x_label=fac, y_label="Mean"),
-                       headline=(f"Scores changed across {fac.lower()}" if significant(p_time) else f"No clear change in scores across {fac.lower()}"),
-                       description=f"A line of the mean score on each of the {k} occasions ({fac})" + (f", one line for each group of {ctx.short(bname)}" if bname else "") + f", for the same {fmt_n(n)} cases ({fmt_p(p_time)}).",
-                       n=n))
+        if beside:
+            res.chart(told(bar_chart(f"Means of the {k} measures", labels, series, y_label="Mean", decimals=2),
+                           headline=(f"{labels[high]} was highest on average, and {labels[low]} lowest" if significant(p_time) else f"No clear difference between the {k} averages"),
+                           description=f"Bars for the mean of {listed([(s, float(m)) for s, m in zip(labels, means)], suffix='', fig=fig)}" + (f", for each group of {ctx.short(bname)}" if bname else "") + f", for the same {fmt_n(n)} cases ({fmt_p(p_time)}).",
+                           n=n))
+        else:
+            res.chart(told(line_chart(f"Means across {fac.lower()}", labels, series, x_label=fac, y_label="Mean"),
+                           headline=(f"Scores changed across {fac.lower()}" if significant(p_time) else f"No clear change in scores across {fac.lower()}"),
+                           description=f"A line of the mean score on each of the {k} occasions ({fac})" + (f", one line for each group of {ctx.short(bname)}" if bname else "") + f", for the same {fmt_n(n)} cases ({fmt_p(p_time)}).",
+                           n=n))
     res.code = ctx.code_intro(names) + f"from statsmodels.stats.anova import AnovaRM\nwide = df[{names!r}].dropna().reset_index(names='person')\nlong = wide.melt(id_vars='person', var_name='occasion', value_name='score')\nprint(AnovaRM(long, 'score', 'person', within=['occasion']).fit())  # sphericity assumed\n"
     return res
 

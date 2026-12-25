@@ -675,6 +675,18 @@ def one_after_another(words: list[str]) -> bool:
     return len(words) > 1 and all(_PERIOD.fullmatch(w.strip()) for w in words) and in_order(tuple(words)) is not None
 
 
+_WHEN = re.compile(r"before|after|\bpre|\bpost|baseline|follow|start|begin|\bend|first|second|third|last|again|\bnow\b|\bthen\b|week|month|\bday|daily|year|hour|minute|morning|noon|evening|night|spring|summer|autumn|winter|visit|wave|round|time|trial|session|"
+                   r"occasion|stage|phase|final|\bmid|initial|earl(y|ier)|late(r|st)?\b|\bold\b|\bnew\b|current|previous|past|present|today|yesterday|\btest|\bre-?\w*test|term|quarter|entry|exit|admission|discharge|arriv|depart|intake|outcome|\bin(put)?\b|\bout(put)?\b|"
+                   r"\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)[a-z]*\b", re.I)
+
+
+def side_by_side(words: list[str]) -> bool:
+    """Red and Blue, or Labour, Conservative and Green: things set beside one
+    another for the same cases, where nothing in the names says when."""
+    said = [re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w).replace("_", " ") for w in words]
+    return len(set(said)) > 1 and not any(any(c.isdigit() for c in w) or _WHEN.search(w) for w in said) and not one_after_another(said) and in_order(tuple(said)) is None
+
+
 SCALE_SAID = re.compile(r"[(\[]\s*(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s*[)\]]|\b(?:from|scale of)\s+(\d{1,2})\s+to\s+(\d{1,2})\b|\b(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s+scale\b", re.IGNORECASE)
 
 
