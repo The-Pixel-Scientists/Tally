@@ -908,6 +908,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
     if goal in ("groups", "relate", "predict") and not numbered:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("outcome", "vars") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables and _numbers_with_ends(files, meta, variables[n])], False)
+    if goal in ("groups", "relate", "predict") and not numbered and not (design_of_file(meta)["weight"] and design_of_file(meta)["kind"] == "survey"):
+        numbered += order_unused(files, meta, goal, variables, slots)
     if goal == "repeated" and not numbered:
         numbered += unlike([variables[n] for n in dict.fromkeys(as_list(slots.get("measures"))) if n in variables])
     if goal == "series" and not numbered and (at := as_list(slots.get("time"))) and variables.get(at[0], {}).get("type") == "date" and (variables[at[0]].get("stats") or {}).get("distinct", 0) < int(meta.get("rows") or 0) \
@@ -1793,6 +1795,23 @@ def _numbers_with_ends(files, meta: dict, v: dict) -> bool:
         return False
     said = [str(a).strip() for a in files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique()]
     return sum(a.isdigit() for a in said) >= len(said) / 2 and sum(not re.match(r"\d{1,2}\b", a) for a in said) < 2                # and Don't know
+
+
+def order_unused(files, meta: dict, goal: str, variables: dict, slots: dict) -> list[dict]:
+    """Dissatisfied to Satisfied, typed as words, are compared as if they were
+    so many brands: a table of percentages takes no notice of their order, and
+    can miss what a test that does would find."""
+    given = [variables[n] for r in ("outcome", "vars") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables]
+    words = [v for v in given if v["type"] == "text" and 3 <= groups_in(v) <= 12]
+    if not words or goal == "relate" and any(v["type"] == "text" and v not in words for v in given):
+        return []
+    found = ratings_in_words(files, meta, words, False)
+    named = as_list(found[0]["fix"].get("vars")) if found else []
+    if not named or goal == "relate" and len(named) < len(words):          # beside brands, a table of percentages is the test
+        return []
+    called = in_a_line([variables[n].get("label") or n for n in named])
+    return [{**found[0], "kind": "order_unused", "text": f"The answers to {called} run from low to high, and are held as words, so the test here would take no notice of that order. "
+                                 f"Number them, with the words kept as labels, and a test that uses it is recommended, which is likelier to find a real {'difference' if goal == 'groups' else 'link'}."}]
 
 
 def ratings_in_words(files, meta: dict, these: list[dict], scale: bool) -> list[dict]:

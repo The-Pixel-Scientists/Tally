@@ -69,6 +69,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "😡|😠|🤬;🙁|☹|☹️|😞|😟|😢|😕;😐|😑;🙂|😊|☺|☺️;😀|😃|😄|😁|😍",
     "worst;terrible|awful|dreadful|horrible;extremely poor|extremely bad;very poor|very bad;poor|bad;below average;fair|average|ok|okay|acceptable|adequate|satisfactory|so-so|neither good nor bad|neither good nor poor|neutral;above average;good;very good|great|really good;excellent|outstanding|extremely good|exceptional|brilliant|amazing|fantastic;best",
     "hated it|hate it|hated|hate;didn't like it|did not like it|disliked it|dislike it|disliked;it was ok|it was okay|ok|okay|it was alright|neutral|indifferent;liked it|like it|liked;really liked it;loved it|love it|loved|love",
+    "pd|progressive disease;sd|stable disease;pr|partial response;cr|complete response",
     "no pain|no pain at all|none;mild|mild pain;moderate|moderate pain;severe|severe pain;very severe|very severe pain;worst pain|worst|worst pain imaginable|worst possible pain|worst imaginable|worst possible|worst imaginable pain|extreme pain",
     "not at all|none|nothing|none at all;hardly any|very little|hardly at all;a little|slightly|a small amount|a little bit|not very much|not much|to a small extent;some|somewhat|to some extent;a moderate amount|moderately|to a moderate extent;a fair amount|quite a bit|quite a lot;"
     "a lot|very much|a great deal|a large amount|to a great extent|to a large extent;extremely|completely|to a very great extent|an extreme amount",

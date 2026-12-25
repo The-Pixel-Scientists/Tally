@@ -870,3 +870,36 @@ def test_a_line_that_dips_and_comes_back_says_when(files):
     assert said(["1 Dec", "2 Dec", "3 Dec", "4 Dec"], [8.2, 4.9, 7.7, 10.3]) == ["Max rose from 8.20 on 1 Dec to 10.30 on 4 Dec. It was lowest on 2 Dec (4.90)."]
     assert said(["Week 9", "Week 10", "Week 11"], [3.0, 5.0, 9.0]) == ["Max rose from 3.00 in Week 9 to 9.00 in Week 11."]
     assert said(["North", "South", "West"], [3.0, 5.0, 9.0]) == [], "places are in no order"
+
+
+def test_answers_in_words_that_have_an_order_can_be_tested_in_it(files):
+    r = np.random.default_rng(4)
+    arm = r.choice(["Placebo", "Drug"], 160)
+    at = r.normal(0, 1, 160) + 0.4 * (arm == "Drug")
+    s = Study(files, pd.DataFrame({
+        "Arm": arm, "Response": np.array(["PD", "SD", "PR", "CR"])[np.digitize(at, [-0.8, 0.4, 1.3])],
+        "Pain": np.array(["Severe", "Moderate", "Mild", "None"])[np.digitize(at, [-1, 0.2, 1])], "Brand": r.choice(["Acme", "Bolt", "Crow"], 160)}))
+    for goal, slots, best in (("groups", {"outcome": ["Response"], "groups": ["Arm"]}, "mann_whitney"), ("relate", {"vars": ["Response", "Pain"]}, "correlations"),
+                              ("predict", {"outcome": ["Pain"], "predictors": ["Arm"]}, "regression_ordinal")):
+        s = Study(files, files.read_frame(s.meta))
+        c = next(c for c in chooser.cautions(files, s.meta, goal, slots) if c["kind"] == "order_unused")
+        assert chooser.suggest(after(files, s.meta, c), goal, slots)[0]["procedure"] == best
+    s = Study(files, files.read_frame(s.meta))
+    for goal, slots in (("groups", {"outcome": ["Brand"], "groups": ["Arm"]}), ("relate", {"vars": ["Response", "Brand"]}), ("relate", {"vars": ["Pain", "Arm"]})):
+        assert "order_unused" not in kinds(s, goal, slots)
+
+
+def test_a_rank_test_of_a_few_named_answers_draws_the_share_giving_each(files):
+    r = np.random.default_rng(3)
+    group = r.choice(list("ABC"), 200)
+    words = {"1": "Very poor", "2": "Poor", "3": "Fair", "4": "Good", "5": "Very good"}
+    s = Study(files, pd.DataFrame({"Group": group, "Rating": np.clip(np.round(r.normal(3, 1, 200) + (group == "B") * 0.8), 1, 5), "Half": r.choice(["x", "y"], 200), "Wait": r.exponential(10, 200)}),
+              known={"Rating": {"name": "Rating", "label": "Rating", "measure": "ordinal", "values": words}})
+    out = s.run("kruskal_wallis", vars=["Rating"], by=["Group"])
+    chart = out.charts()[0]
+    assert (chart["kind"], chart["categories"], [g["name"] for g in chart["items"]]) == ("diverging", list(words.values()), ["A", "B", "C"])
+    for g in chart["items"]:
+        assert g["values"] == pytest.approx([100 * (s.files.read_frame(s.meta).query(f"Group == '{g['name']}'")["Rating"] == c).mean() for c in range(1, 6)])
+    assert "medians “Good” and “Fair”" in out.plain()[0]
+    assert s.run("mann_whitney", vars=["Rating"], by=["Half"]).charts()[0]["kind"] == "diverging"
+    assert s.run("mann_whitney", vars=["Wait"], by=["Half"]).charts()[0]["kind"] == "box"
