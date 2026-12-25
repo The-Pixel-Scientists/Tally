@@ -74,14 +74,17 @@ def test_a_lasting_change_is_said_first_and_new_limits_are_offered(chart):
     assert told(out).startswith("Falls has done more than go up and down as chance would have it. Every figure from Jan-24 on, 10 in all, is above the average")
     assert out.charts()[0]["headline"] == "Falls rose at about Jan-24, from an average of 50.2 to 60.7"
     assert "The change seems to have come at about Jan-24: the average was 50.2 until then and 60.7 since." in told(out)
-    assert any("new limits from Jan-24" in n for n in out.notices())
+    assert any("with new ones from Jan-24" in n for n in out.notices())
     for said in ("Jan-24", "jan-24"):
         again = chart(y, {"since": said})
         np.testing.assert_allclose([r["mid"] for r in again.tables()[0]["rows"]], [np.mean(y[:12]), np.mean(y[12:])])
-        assert "no pattern" in told(again)
+        assert told(again) == "The average of Falls was 50.2 until Dec-23, then 60.7 from Jan-24. That is a bigger step than its usual ups and downs would make. Within each of those times nothing else stands out."
+    same = chart([50, 53, 49, 51, 52, 48, 50, 51, 49, 52, 50, 48, 51, 50, 52, 49], {"since": "Sep-23"})
+    assert "could easily come of its usual ups and downs" in told(same) and same.charts()[0]["headline"] == "Falls was much the same before and after Sep-23"
+    assert out.result["next"][0]["options"] == {"since": "Jan-24"}
     before = chart(y, {"first": 12})
     np.testing.assert_allclose(before.tables()[0]["rows"][0]["mid"], np.mean(y[:12]))
-    assert not any("new limits from" in n for n in before.notices())
+    assert not any("with new ones from" in n for n in before.notices())
 
 
 @pytest.mark.parametrize("v, what", [

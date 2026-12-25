@@ -14,7 +14,7 @@ The rest of this guide is in the [index](README.md).
 - A control chart tells a real change from the ups and downs that any figure has. Its limits are three standard deviations either side of the average, from the average gap between one figure and the next (XmR), or from a count (c), a share (p) or a rate (u). Choose what the counts are out of, such as patients or bed days, and Tally judges which of the last two fits. Where shares or rates vary more than chance alone would have them, their limits are widened to match (Laney's p′ and u′).
 - It points out four things: a figure outside the limits; eight in a row on one side of the average (you can set from 6 to 12); six rises or falls in a row; and two of three close to the same limit. Even with nothing going on, about 1 chart in 8 of 24 points shows one of these, so take one as a reason to ask and not as proof.
 - Where one lasting change is all there was, it says about when it came and what the average was before and since. The date is where the running sum of the gaps from the average is furthest from nought, which is nearer the mark than the start of a run. A figure that climbs or falls the whole way is said to do that: a control chart is for one that should hold steady.
-- When something was done differently, give the period it began under "Work out new limits from", and the time before and the time after are each judged by their own limits.
+- When something was done differently, press "Work out new limits from" below the result, or give the period it began under that name in the options, and the time before and the time after are each judged by their own limits.
 - With a weight on, these run unweighted and say so.
 
 ## The analyses

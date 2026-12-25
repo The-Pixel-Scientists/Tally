@@ -213,14 +213,17 @@ def control_chart(ctx, slots, o):
     way = 0 if once or not found or abs(along) < 0.85 else 1 if along > 0 else -1               # it climbs, or falls, the whole way
     change = (seen[at], fig(judged[0][0][0]), fig(judged[1][0][0]), judged[1][0][0] > judged[0][0][0],
               [(part.start or 0) + i for (part, _), (m, l, h, _) in zip(sides, judged) for i in np.flatnonzero((values[part] < l) | (values[part] > h) | (np.abs(values[part] - m) > (hi - mid)[part]))]) if once else None
-    res.plain(_in_words(called, found, seen, values, mid, lo, hi, fig, own, level, len(y), change, way))
+    steps = _steps(parts, drawn, seen, fig, called) if len(parts) > 1 else ("", "")
+    words = _in_words(called, found, seen, values, mid, lo, hi, fig, own, level, len(y), change, way)
+    res.plain(f"{steps[0]} {words if found else 'Within each of those times nothing else stands out.'}" if steps[0] else words)
     out = [s for s in found if s["what"] in ("above", "below")]
     res.sentence(f"The {ctx.short(name, 40)} control chart ({KINDS[kind].split('(')[1].rstrip(')')}, {fmt_n(len(y))} points) had a mean of {', then '.join(fig(float(d[0][0])) for d in drawn)}{of_so_many}" + (f" and limits of {fig(lo[0])} to {fig(hi[0])}" if level else "")
                  + (f", with {len(out) or 'no'} {'point' if len(out) == 1 else 'points'} outside the limits and {len(found) - len(out) or 'no'} other {'signal' if len(found) - len(out) == 1 else 'signals'} of a change." if found else ", and no sign of a change."))
     if len(y) < 12:
         res.notice(f"With only {len(y)} points the limits are rough. They settle at about 20.", "warn")
     if once:
-        res.notice(f"To judge the time before the change and the time after by limits of their own, run this again with new limits from {date_in_words(labels[at])}.")
+        res.notice(f"The limits here are of the whole time. The time before the change and the time after can each be judged by limits of their own, with new ones from {date_in_words(labels[at])}.")
+        res.then(f"Work out new limits from {date_in_words(labels[at])}", options={"since": labels[at]})
     lean = like_the_last(values) if len(y) >= 20 else 0.0
     cuts = sorted({0, len(y), *(i for s in lasting for i in (s["from"], s["to"] + 1))})
     if lean > 0.6 and not way and kind == "xmr" and like_the_last(np.concatenate([values[a:b] - values[a:b].mean() for a, b in zip(cuts, cuts[1:])])) > 0.3:        # a change of level by itself would do as much
@@ -232,12 +235,26 @@ def control_chart(ctx, slots, o):
               {"name": "Average", "values": [per * float(m) for m in mid], "lo": [per * float(l) for l in lo], "hi": [per * float(h) for h in hi], "dashed": True, "step": len(parts) > 1, "bands": ["Between the limits"]}]
     res.chart(told(line_chart(f"{what} over time{', with an open dot where it stands out' if marked else ''}", labels, series, x_label=ctx.short(slots["time"][0], 40) if slots["time"] else "Point", y_label=what, suffix=pct, studio=False,
                               points=[{"series": what, "x": labels[i], "y": per * float(values[i]), "label": f"{seen[i]}, {own(values[i])}" if i in named else "", "open": True} for i in sorted(marked)]),
-                   _headline(called, found, seen, own, values, change, way),
+                   steps[1] or _headline(called, found, seen, own, values, change, way),
                    f"A line of {what} over {fmt_n(len(y))} points, with the average dashed, the limits shaded and a dot at each point that stands out" + (f", {fig(lo[0])} to {fig(hi[0])}" if level else "") + ". "
                    + ("What stands out: " + "; ".join(f"{place(s)}, {told_as(s)[0].lower()}{told_as(s)[1:]}" for s in found[:6]) + (" and more" if len(found) > 6 else "") + "." if found else "Every point is inside the limits, in no pattern."),
                    n=len(y), n_label="points"))
     res.code = _script(ctx, name, base if n is not None else None, slots["time"], kind, parts, first, wide > 1)
     return res
+
+
+def _steps(parts, drawn, seen, fig, called) -> tuple[str, str]:
+    """What the average was in each of the times that have limits of their
+    own, and whether the step from one to the next is more than chance."""
+    each = [float(d[0][0]) for d in drawn]
+    said = f"The average of {called} was " + ", then ".join(f"{fig(m)} from {seen[a]}" if a else f"{fig(m)} until {seen[b - 1]}" for (a, b), m in zip(parts, each)) + "."
+    if len(parts) > 2:
+        return said, f"{called} had an average of {', then '.join(map(fig, each))}"
+    spread = [float((d[2] - d[0]).mean()) / 3 for d in drawn]
+    apart = abs(each[1] - each[0]) > 3 * math.sqrt(sum(s ** 2 / (b - a) for s, (a, b) in zip(spread, parts)))
+    if not apart:
+        return said + " A step of that size could easily come of its usual ups and downs.", f"{called} was much the same before and after {seen[parts[1][0]]}"
+    return said + " That is a bigger step than its usual ups and downs would make.", f"{called} {'rose' if each[1] > each[0] else 'fell'} from an average of {fig(each[0])} to {fig(each[1])} from {seen[parts[1][0]]}"
 
 
 def _script(ctx, name: str, base: str | None, time: list[str], kind: str, parts: list[tuple[int, int]], first: int, wider: bool) -> str:
