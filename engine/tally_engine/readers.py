@@ -183,14 +183,14 @@ def _ods_name(table: ET.Element, i: int) -> str:
     return table.get(f"{{{T}}}name") or f"Sheet{i + 1}"
 
 
-def ods_merged(tables: list[ET.Element]) -> dict[str, list[tuple[int, int, int, int]]]:
-    """The cells merged over more than one row in each sheet, as
-    layout.looks_in_sheet gives an Excel sheet's. A sheet of more cells than
+def ods_looks(tables: list[ET.Element]) -> dict[str, tuple[list[tuple[int, int, int, int]], list[int]]]:
+    """The cells merged over more than one row in each sheet, and its hidden
+    rows, as layout.looks_in_sheet gives an Excel sheet's. A sheet of more cells than
     Tally can hold, which a few words can ask for by saying to repeat one,
     is refused here, before it is written out."""
-    out: dict[str, list[tuple[int, int, int, int]]] = {}
+    out: dict[str, tuple[list[tuple[int, int, int, int]], list[int]]] = {}
     for i, table in enumerate(tables):
-        held, at, widest, last = out.setdefault(_ods_name(table, i), []), 1, 0, 0
+        (held, hidden), at, widest, last = out.setdefault(_ods_name(table, i), ([], [])), 1, 0, 0
         for row in table.iter(f"{{{T}}}table-row"):
             left, again = 1, int(row.get(f"{{{T}}}number-rows-repeated") or 1)
             for cell in row:
@@ -200,6 +200,8 @@ def ods_merged(tables: list[ET.Element]) -> dict[str, list[tuple[int, int, int, 
                 left += int(cell.get(f"{{{T}}}number-columns-repeated") or 1)
                 if len(cell) or cell.get(f"{{{O}}}value-type"):         # a cell with something in it, which may be only in its attributes
                     widest, last = max(widest, left - 1), at + again - 1
+            if row.get(f"{{{T}}}visibility") in ("collapse", "filter") and again < 100_000:              # more is the empty end of the sheet
+                hidden += range(at, at + again)
             at += again
         if widest * last > MOST_CELLS:
             raise ReadError("That sheet is larger than Tally can open.")

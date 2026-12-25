@@ -708,13 +708,13 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.D
     if not 0 < len(df) <= layout.MOST or df.size > layout.CELLS:
         return _settled(df, notes := []), notes
     if hasattr(book, "merged"):             # an OpenDocument sheet
-        merged, unanswered = book.merged.get(how["sheet_name"], []), []
+        (merged, hidden), unanswered = book.merged.get(how["sheet_name"], ([], [])), []
     elif book.engine == "calamine":
         merged = [(top + 1, bottom + 1, left + 1, right + 1) for (top, left), (bottom, right) in book.book.get_sheet_by_name(how["sheet_name"]).merged_cell_ranges or [] if bottom > top]
-        unanswered = []
+        unanswered = hidden = []
     else:
         with book.book[how["sheet_name"]]._get_source() as f:
-            merged, unanswered = layout.looks_in_sheet(f)
+            merged, unanswered, hidden = layout.looks_in_sheet(f)
     first = next(i for i in range(len(above) + 1) if i not in above) + 1            # where the cases begin: under the headings, and what is left out under those
     while first in above:
         first += 1
@@ -735,6 +735,9 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.D
     unanswered = sum(row > first and row - first - 1 not in leave for row in unanswered)
     if unanswered:
         notes.append(f"{unanswered:,} formula{' has' if unanswered == 1 else 's have'} no answer saved in the file, so {'its cell is' if unanswered == 1 else 'their cells are'} empty here. Open it in the program it was made in, save it, and open it here again.")
+    hidden = sum(first < row <= first + len(rows) + len(leave) and row - first - 1 not in leave for row in hidden)
+    if hidden:
+        notes.append(f"{hidden:,} row{' is' if hidden == 1 else 's are'} hidden in the workbook, as a filter leaves {'it' if hidden == 1 else 'them'}, and {'is a case' if hidden == 1 else 'are cases'} here like the rest. For only the rows that show, copy them to a new sheet and open that.")
     held = [j for j, c in enumerate(names) if not NO_HEADING.match(str(c)) or df.iloc[:, j].notna().any()]          # a gap between columns is not a variable
     return _settled(df.iloc[:, held] if held else df, notes), notes
 
@@ -840,7 +843,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
                 details["notes"] = [readers.AS_EXCEL.format(kind="text"), *read.notes]
         elif ext in readers.BOOKS:
             details["format"] = FILE_TYPES[ext]
-            merged = readers.ods_merged(readers.ods_tables(path)) if ext == "ods" else None         # first, as it refuses what is not safe to read
+            merged = readers.ods_looks(readers.ods_tables(path)) if ext == "ods" else None         # first, as it refuses what is not safe to read
             with pd.ExcelFile(path, engine="openpyxl" if ext in ("xlsx", "xlsm") else "calamine") as book:          # held open, it could not be moved or deleted on Windows
                 if merged is not None:
                     book.merged = merged

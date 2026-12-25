@@ -177,3 +177,17 @@ def test_an_answer_few_people_gave_is_not_a_group_named_once():
     once = outline()
     assert layout.written_once(once.get, ["Month", "Region", "Sales"], len(once)) == [], "a group comes before what is in it"
     assert layout.written_once({"x": pd.Series([2682.7, None, None, 2690.1, None, None]), "y": None}.get, ["x", "y"], 6) == [], "a measurement names nothing"
+
+
+def test_rows_a_filter_hides_are_said_to_be_here(tmp_path):
+    """A person who filtered a sheet to the North sees 10 rows and gets 30."""
+    book = openpyxl.Workbook()
+    sheet = book.active
+    for r in [["Region", "Score"], *([["North", "South", "East"][i % 3], i] for i in range(30))]:
+        sheet.append(r)
+    sheet.auto_filter.ref = "A1:B31"
+    for i in range(30):
+        sheet.row_dimensions[i + 2].hidden = i % 3 > 0
+    book.save(tmp_path / "f.xlsx")
+    df, _, details = read_upload(str(tmp_path / "f.xlsx"), "f.xlsx")
+    assert len(df) == 30 and any(n.startswith("20 rows are hidden in the workbook") for n in details["notes"])

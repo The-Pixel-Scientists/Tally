@@ -160,11 +160,15 @@ def said_of(totals: list[int], notes: list[str], first: int) -> list[str]:
 _NO_ANSWER = re.compile(rb'<(?:\w+:)?c\s(?![^>]*\bt="str")[^>]*?\br="[A-Z]+(\d+)"[^>]*>\s*<(?:\w+:)?f(?:\s[^>]*)?(?:/>|>[^<]*</(?:\w+:)?f>)\s*(?:<(?:\w+:)?v\s*/>|<(?:\w+:)?v>\s*</(?:\w+:)?v>)?\s*</(?:\w+:)?c>')
 
 
-def looks_in_sheet(stream) -> tuple[list[tuple[int, int, int, int]], list[int]]:
+_HIDDEN = re.compile(rb'<(?:\w+:)?row\s(?=[^>]*?\bhidden="(?:1|true)")[^>]*?\br="(\d+)"')
+
+
+def looks_in_sheet(stream) -> tuple[list[tuple[int, int, int, int]], list[int], list[int]]:
     """From the XML of an Excel sheet: the cells merged over more than one
-    row, as (first row, last row, first column, last column) from 1, and the
-    row of each formula that has no answer saved with it."""
-    merged, unanswered, held = [], [], b""
+    row, as (first row, last row, first column, last column) from 1, the
+    row of each formula that has no answer saved with it, and the rows that
+    are hidden."""
+    merged, unanswered, hidden, held = [], [], [], b""
     while True:
         more = stream.read(1 << 20)
         text = held + more
@@ -176,8 +180,9 @@ def looks_in_sheet(stream) -> tuple[list[tuple[int, int, int, int]], list[int]]:
             if int(d) > int(b):
                 merged.append((int(b), int(d), _column(a), _column(c)))
         unanswered += [int(row) for row in _NO_ANSWER.findall(piece)]
+        hidden += [int(row) for row in _HIDDEN.findall(piece)]
         if not more:
-            return merged, unanswered
+            return merged, unanswered, hidden
 
 
 def _column(letters: bytes) -> int:
