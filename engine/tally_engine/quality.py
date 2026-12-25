@@ -30,7 +30,7 @@ import numpy as np
 import pandas as pd
 
 from . import amounts, counted
-from .datasets import apply_missing, clean_name, code_key, json_value, one_answer, text_key
+from .datasets import TICK_BOX, apply_missing, clean_name, code_key, json_value, one_answer, text_key
 from .expressions import FormulaError, names_used
 from .opentext import made_from
 from .ratings import in_order
@@ -630,7 +630,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             held[name] = {text_key(str(code_key(x) if kind == "number" else x)) for x in s.unique()}
         if distinct == 1:
             only[name] = json_value(s.iloc[0])
-        if distinct == 1 and n > 1 and 3 <= have < n and not (v.get("missing") or v.get("missing_range")) and (kind == "text" and (text_key(s.iloc[0]) in TICKS or text_key(s.iloc[0]) in (text_key(name), text_key(v.get("label") or name))) or kind == "number" and s.iloc[0] == 1 and not v.get("values")):
+        if distinct == 1 and n > 1 and 3 <= have < n and not (v.get("missing") or v.get("missing_range")) and (kind == "text" and (text_key(s.iloc[0]) in TICKS or text_key(s.iloc[0]) in (text_key(name), text_key(v.get("label") or name))) or kind == "number" and s.iloc[0] == 1 and (v.get("values") or TICK_BOX) == TICK_BOX):
             ticked_or_blank.append({"name": name, "note": f"{_show(json_value(s.iloc[0]))} for {_n(have, 'case')} and nothing for {n - have:,}", "_text": kind == "text", "_as": sorted(map(str, s.unique()))})
         elif distinct == 1 and n > 1:
             always = json_value(s.iloc[0])          # a code, such as an account number, has no commas
@@ -710,7 +710,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
                 limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)"})
             elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0])) >= AMOUNTS * real and covered > ok:
-                like = next(spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None)
+                as_read = [spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None]
+                like = max(as_read, key=lambda a: (not a.lstrip("£$€-").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
                 measured_in.append({"name": name, "note": f"such as {_show(like)}, read as {_show(round(read[0][like], 2))}{f' {read[1]}' if read[1] else ''}"})
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if a_count(f"{name}\n{v.get('label') or ''}") else 10)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders

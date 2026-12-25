@@ -114,6 +114,13 @@ far as the last date in the file, and a second variable says that it is not over
 In Basic, choose the dates themselves under **Time until something happens**, and
 Tally offers to work it out.
 
+### Ages from dates of birth
+
+Choose **Change**, **Variables**, **Age from a date of birth**. Ages are in whole
+years, on the day in another date, such as the day of the visit, or on one day for
+everybody. In Basic, choose the date of birth itself, and Tally offers to work the
+ages out, then to cut them into bands where groups are wanted.
+
 ### Before and after, with a row for each time
 
 To compare the same people at two times, a test wants one row for each person,

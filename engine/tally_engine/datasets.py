@@ -838,6 +838,9 @@ def _cells(book, **how) -> pd.DataFrame:
     whole = [i for i in range(df.shape[1]) if pd.api.types.is_numeric_dtype(df.dtypes.iloc[i]) and not pd.api.types.is_bool_dtype(df.dtypes.iloc[i]) and df.iloc[:, i].min() >= 0]
     if whole:                                                                   # the top of the sheet says which of them are typed as text
         top = pd.read_excel(book, **how, usecols=whole, dtype=object, nrows=textfiles.TITLE_ROWS)
+        for j, i in enumerate(whole):                    # tick boxes with a gap among them, which pandas makes 1, 0 and nothing
+            if any(isinstance(v, bool) for v in top.iloc[:, j]) and df.iloc[:, i].dropna().isin([0, 1]).all():
+                df.isetitem(i, df.iloc[:, i].astype("boolean"))
         whole = [i for j, i in enumerate(whole) if any(isinstance(v, str) and v.strip().isdigit() for v in top.iloc[:, j])]
     if whole:
         typed = pd.read_excel(book, **how, usecols=whole, dtype=object)
@@ -1144,11 +1147,18 @@ def _open_times(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+TICK_BOX = {"1": "True", "0": "False"}
+
+
 def measured(s: pd.Series, name: str, info: dict) -> pd.Series:
     """Lengths of time, as Excel's [h]:mm:ss and Parquet hold them, as
     numbers: whole days where all of them are, and minutes where not. The
-    label then says which. Any other column as it is."""
+    label then says which. TRUE and FALSE, as a tick box in a sheet comes
+    out, are kept as 1 and 0 and go on being read in those words. Any other
+    column as it is."""
     if not pd.api.types.is_timedelta64_dtype(s):
+        if not info.get("values") and (s.dtype == bool or s.dtype == "boolean" or s.dtype == object and pd.api.types.infer_dtype(s, skipna=True) == "boolean"):
+            info["values"] = dict(TICK_BOX)
         return s
     days = s / pd.Timedelta(days=1)
     whole = days.notna().any() and bool((days.dropna() % 1 == 0).all())

@@ -665,7 +665,8 @@ def anova_factorial(ctx, slots, o):
         ends = sorted(emm(d, f, df, [t.vars[0]], w), key=lambda x: x["mean"])
         said = [(d.labels[t.vars[0]][x["levels"][t.vars[0]]], fig(x["mean"])) for x in (ends[-1], ends[0])]
         words.append(f"by {t.label} (highest for “{said[0][0]}”, {said[0][1]}, and lowest for “{said[1][0]}”, {said[1][1]})")
-    res.plain((f"On average, {ctx.short(y_name)} differs {in_a_line(words)}. {chance(max(p for _, p in alone)).replace('This difference is', 'These differences are' if len(words) > 1 else 'This difference is')}" if words else f"Taken one at a time, none of these makes a clear difference to {ctx.short(y_name)}." if joint else f"On average, {ctx.short(y_name)} differs no more between these groups than chance could give.")
+    unclear = [t.label for t, *_, p, _ in effects if t.kind == "factor" and not significant(p)] if words and not joint else []
+    res.plain((f"On average, {ctx.short(y_name)} differs {in_a_line(words)}. {chance(max(p for _, p in alone)).replace('This difference is', 'These differences are' if len(words) > 1 else 'This difference is')}" + (f" The groups of {in_a_line(unclear)} differ no more than chance could give." if unclear else "") if words else f"Taken one at a time, none of these makes a clear difference to {ctx.short(y_name)}." if joint else f"On average, {ctx.short(y_name)} differs no more between these groups than chance could give.")
               + (f" {joint[0].label.replace(' × ', ' and ')} {'also ' if words else ''}work together: the gap between the groups of one depends on the other, so read the chart before either alone." if joint else ""))
     res.sentence(f"For {ctx.short(y_name)}, there was " + "; ".join(parts) + ".")
     if o["emm"]:
@@ -679,13 +680,16 @@ def anova_factorial(ctx, slots, o):
                 pair_table(res, f"Pairwise comparisons: {ctx.short(fn)}", labels, pairwise(f, m), "Bonferroni-adjusted comparisons of the estimated marginal means.")
     if o["chart"]:
         a = factors[0]
-        if len(factors) == 1:
-            m = emm(d, f, df, [a], w)
-            res.chart(told(bar_chart(f"Estimated mean of {ctx.short(y_name)}", [d.labels[a][x["levels"][a]] for x in m], [{"name": "Mean", "values": [x["mean"] for x in m]}], y_label=f"Mean of {ctx.short(y_name, 40)}", decimals=2, errors=[[[x["lo"], x["hi"]] for x in m]]),
-                           headline=f"Estimated mean of {ctx.short(y_name)} for each group of {ctx.short(a)}",
-                           description=f"A bar chart of the estimated marginal mean of {ctx.short(y_name)} for each of {len(m)} groups of {ctx.short(a)}, with 95% confidence intervals: "
-                                       + listed([(d.labels[a][x["levels"][a]], x["mean"]) for x in m], suffix="", fig=fig) + ". The model's tests are in the table above.",
-                           n=len(df)))
+        # With no interactions the lines of a plot run side by side whatever the data, so each factor has bars of its own: the first, and any that matters.
+        if len(factors) == 1 or not o["interactions"]:
+            clear = {t.vars[0] for t, _ in alone}
+            for a in [x for x in factors if x == a or x in clear]:
+                m = emm(d, f, df, [a], w)
+                res.chart(told(bar_chart(f"Estimated mean of {ctx.short(y_name)}", [d.labels[a][x["levels"][a]] for x in m], [{"name": "Mean", "values": [x["mean"] for x in m]}], y_label=f"Mean of {ctx.short(y_name, 40)}", decimals=2, errors=[[[x["lo"], x["hi"]] for x in m]]),
+                               headline=f"Estimated mean of {ctx.short(y_name)} for each group of {ctx.short(a)}",
+                               description=f"A bar chart of the estimated marginal mean of {ctx.short(y_name)} for each of {len(m)} groups of {ctx.short(a)}, with 95% confidence intervals: "
+                                           + listed([(d.labels[a][x["levels"][a]], x["mean"]) for x in m], suffix="", fig=fig) + ". The model's tests are in the table above.",
+                               n=len(df)))
         else:
             b = factors[1]
             m = emm(d, f, df, [a, b], w)

@@ -295,3 +295,11 @@ def test_a_score_is_two_numbers_where_the_heading_says_it_is_one():
     assert amounts.two_readings(scores, "Full time")["1\u20134"] == (1.0, 4.0) and amounts.two_names("HT") == ("first", "second")
     assert amounts.two_readings(scores, "Age group") is None and amounts.two_readings(["12:30", "15:00", "17:45"], "Result at") is None
     assert amounts.two_names("Blood pressure result") == ("systolic", "diastolic") and amounts.two_readings(["120/80", "135/85", "118/76"], "Blood pressure result")["120/80"] == (120.0, 80.0)
+
+
+def test_weights_and_heights_in_the_units_people_think_in_come_to_one():
+    assert amounts.read(["72 kg", "80kg", "65 kilos", "11 st 4 lb", "12st"], "Weight") == ({"72 kg": 72.0, "80kg": 80.0, "65 kilos": 65.0, "11 st 4 lb": 71.67, "12st": 76.2}, "kg")
+    assert amounts.read(["180cm", "170 cm", "165 cm", "1.75 m", "5'11\"", "5 ft 4"], "Height") == ({"180cm": 180.0, "170 cm": 170.0, "165 cm": 165.0, "1.75 m": 175.0, "5'11\"": 180.34, "5 ft 4": 162.56}, "cm")
+    assert amounts.read(["19 miles", "2 mi", "4 miles", "7 mi."], "Travel") == ({"19 miles": 19.0, "2 mi": 2.0, "4 miles": 4.0, "7 mi.": 7.0}, "miles")
+    assert amounts.read(["3 km", "4 km", "7 km", "5m"], "How far")[0] == {"3 km": 3.0, "4 km": 4.0, "7 km": 7.0}             # 5 metres, or 5 miles
+    assert amounts.read(["1st", "2nd", "3rd", "4th"], "Place") is None

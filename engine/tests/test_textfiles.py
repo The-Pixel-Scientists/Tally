@@ -662,3 +662,10 @@ def test_a_dash_in_a_gap_does_not_make_words_of_numbers_or_dates(tmp_path, how):
     assert df["score"].isna().sum() == 3 and df["score"].sum() == 45
     assert df["result"].tolist() == d["result"].tolist() and df["word"].tolist() == d["word"].tolist()
     assert df["closed"].isna().sum() == 6 and df["paid"].tolist()[:6] == [0, 1250.5, 3000, 0, 4, 5]          # as Excel's accounting format has them
+
+
+def test_a_decade_keeps_its_apostrophe(tmp_path):
+    for years in (("'90s", "'80s", "'70s"), ("'98", "'99", "'01"), ("'98-99", "'99-00", "'00-01")):
+        (tmp_path / "y.csv").write_text("when,n\n" + "\n".join(f"{y},{i}" for i, y in enumerate(years)))
+        df, _, details = datasets.read_upload(str(tmp_path / "y.csv"), "y.csv")
+        assert df["when"].tolist() == list(years) and not details["notes"]

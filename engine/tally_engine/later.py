@@ -46,7 +46,7 @@ def told(op: str, o: dict, df: pd.DataFrame | None, res: dict) -> dict | None:
     numbered. None when they cannot be kept, or need not be."""
     if op in SET_ASIDE:
         return None
-    o = {k: v for k, v in o.items() if k != "op"}
+    o = {k: v for k, v in o.items() if k != "op"} | res.get("settled", {})
     if op == "cells":                   # the variables typed into, and in how many cases
         out = res.get("df")
         if df is None or out is None:

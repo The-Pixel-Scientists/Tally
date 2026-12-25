@@ -97,7 +97,7 @@ HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(
 _ADDS_UP = re.compile(r"\b(amounts?|budget(ed)?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours|(days|hours|shifts|fte) (lost|absent|off)|kwh|units used)\b|^\W*total\b.*[£$€]", re.I)
 _NOT_ADDED = re.compile(r"%|/|\b(rates?|price|per|average|mean|median|each|hourly|scores?|balance|share|percent\w*|salary|pay|wages?|income|age|index|ratio)\b", re.I)
 # Counts of things, by a heading that is no more than their name: Nights, Guests, Visits
-_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|beds|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity|days|hours)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|lost|absent|off|in total|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$", re.I | re.M)
+_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|beds|baths|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity|days|hours)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|lost|absent|off|in total|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$", re.I | re.M)
 
 
 def a_count(said: str) -> bool:
@@ -138,7 +138,7 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
         return s
     text = pd.api.types.infer_dtype(have, skipna=True) == "string"
     if not text and have.map(lambda v: isinstance(v, (bool, np.bool_))).all():
-        return s.astype("float64")
+        return s.astype("boolean")
     if text and not (have.isin([*BLANKS, *NONE, *DASHES]).any() or have.str.strip().eq("").any()):
         return s
     words = have if text else have[have.map(lambda v: isinstance(v, str))]
@@ -156,7 +156,7 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
                 noughts.append(str(name))
             return out
     if text and len(rest) and set(rest.unique()) <= TICKS.keys():                 # beside NA, as R writes a gap, the same as beside a blank one
-        return rest.map(TICKS).astype("float64").reindex(s.index)
+        return rest.map(TICKS).astype("boolean").reindex(s.index)
     if not text and not typed:
         return None
     gone = empty
@@ -246,7 +246,7 @@ def _unmarked(s: pd.Series) -> pd.Series | None:
     if not len(said) or not isinstance(first := said.iloc[0], str) or first[:1] != "'":
         return None
     kinds = said.unique()
-    if not all(isinstance(a, str) and len(a) > 1 and a[0] == "'" and a[1].isdigit() and "'" not in a[1:] for a in kinds):          # the '90s, and 'quoted', are words
+    if not all(isinstance(a, str) and len(a) > 1 and a[0] == "'" and a[1].isdigit() and "'" not in a[1:] and not re.fullmatch(r"'\d\d(?:s|\s?[-/\u2013]\s?\d\d)?", a) for a in kinds):          # the '90s, '98 and 'quoted' are words
         return None
     return s.map({a: a[1:] for a in kinds}).astype(s.dtype)
 

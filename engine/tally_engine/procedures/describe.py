@@ -113,9 +113,11 @@ def weights_note(ctx, n: int, w=None, what: str = "counts and percentages are we
 SMALL_BASE = 30         # a group with fewer cases than this is flagged: a figure on so few is not one to rely on
 
 
-def small_base_notice(res, ctx, name: str, labels: list, cases: list, worth: list | None = None) -> None:
+def small_base_notice(res, ctx, name: str, labels: list, cases: list, worth: list | None = None, where: str = "") -> None:
     """Say which groups of a variable rest on few cases. worth: what each
-    group's cases are worth once weighted, where a weight is on."""
+    group's cases are worth once weighted, where a weight is on. where: the
+    layer of a table that has several, "Region = North"."""
+    where = f" where {where}" if where else ""
     small = [str(l) for l, n in zip(labels, cases) if 0 < n < SMALL_BASE]
     uneven = [str(l) for l, n, e in zip(labels, cases, worth if worth is not None else cases) if n >= SMALL_BASE > e and e < 0.5 * n]
 
@@ -124,11 +126,11 @@ def small_base_notice(res, ctx, name: str, labels: list, cases: list, worth: lis
 
     if small:
         one = len(small) == 1
-        res.notice(f"{len(small)} group{'' if one else 's'} of {ctx.short(name)} {'has' if one else 'have'} fewer than {SMALL_BASE} cases ({names(small)}). "
+        res.notice(f"{len(small)} group{'' if one else 's'} of {ctx.short(name)} {'has' if one else 'have'} fewer than {SMALL_BASE} cases{where} ({names(small)}). "
                    f"A percentage or an average on so few is too uncertain to rely on.", "warn")
     if uneven:
         one = len(uneven) == 1
-        res.notice(f"{len(uneven)} group{'' if one else 's'} of {ctx.short(name)} {'is' if one else 'are'} worth fewer than {SMALL_BASE} cases once weighted ({names(uneven)}), because the weights in {'it' if one else 'them'} are very uneven. "
+        res.notice(f"{len(uneven)} group{'' if one else 's'} of {ctx.short(name)} {'is' if one else 'are'} worth fewer than {SMALL_BASE} cases once weighted{where} ({names(uneven)}), because the weights in {'it' if one else 'them'} are very uneven. "
                    f"A percentage or an average on so few is too uncertain to rely on.", "warn")
 
 
@@ -924,9 +926,9 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         notes.append(small_note(o["hide"]))
     res.table(title, cols, rows, notes, spanner=ctx.short(cname))
     if within_rows:
-        small_base_notice(res, ctx, rname, rl, counts.sum(axis=1), eff_r)
+        small_base_notice(res, ctx, rname, rl, counts.sum(axis=1), eff_r, layer_note)
     else:
-        small_base_notice(res, ctx, cname, cl, counts.sum(axis=0), eff_c)
+        small_base_notice(res, ctx, cname, cl, counts.sum(axis=0), eff_c, layer_note)
     if chi is None:
         res.notice("A test needs at least two rows and two columns with cases in them.")
         return
@@ -999,14 +1001,15 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
                       # a point apart, and there is nothing to point at
                       f"{about}, every answer's share is about the same in each group{'' if ok[groups > 0].all() else f' of {SMALL_BASE} cases or more'}: “{al[i]}” was given by {least if least == most else f'{least}% to {most}'}%. {chance(p_main)}" if np.nanmax(gaps) < 0.015 else
                       f"{about}, the share answering “{al[i]}” {'differs most' if len(al) > 2 else 'goes furthest apart' if ok.sum() > 2 else 'differs'}: {most}% among “{gl[hi]}” against {least}% among “{gl[lo]}”. {chance(p_main)}")
+        within = f"Where {layer_note}, " if layer_note else ""
         told_p = "p < .05" if quiet else f"{stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)} (a {strength} association)"
         if significant(p_main) and example:
-            res.sentence(f"{ctx.short(what)} differed by {ctx.short(by_)}, {told_p}. "
+            res.sentence(f"{within}{ctx.short(what)} differed by {ctx.short(by_)}, {told_p}. "
                          f"For example, “{al[i]}” was {fmt_num(100 * share[i, hi], 1)}% among “{gl[hi]}” and {fmt_num(100 * share[i, lo], 1)}% among “{gl[lo]}”.")
         elif significant(p_main):
-            res.sentence(f"{ctx.short(what)} differed by {ctx.short(by_)}, {told_p}.")
+            res.sentence(f"{within}{ctx.short(what)} differed by {ctx.short(by_)}, {told_p}.")
         else:
-            res.sentence(f"There was no significant association between {ctx.short(rname)} and {ctx.short(cname)}" + (" (p of .05 or more)." if quiet else f", {stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)}."))
+            res.sentence(f"{within}{'t' if within else 'T'}here was no significant association between {ctx.short(rname)} and {ctx.short(cname)}" + (" (p of .05 or more)." if quiet else f", {stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)}."))
     m_rows = []
     if "nominal" in o["measures"]:
         p_use = rs["p"] if ctx.weighted else chi["p"]
@@ -1072,6 +1075,8 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
     with np.errstate(divide="ignore", invalid="ignore"):
         share = _seen(100 * answers / size[None, :], untold, within_rows)
     words = crosstab_words(share, al, gl, ctx.short(what), ctx.short(by), cases, p_main)
+    if layer_note and words.get("headline"):
+        words["headline"] += f" ({layer_note})"
     if o["chart"] and (A <= 12 and G <= 8 or within_rows and G <= 12 and A <= 8):
         def bar(a, g):
             if not np.isfinite(share[a, g]):

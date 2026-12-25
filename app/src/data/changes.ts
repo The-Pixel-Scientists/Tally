@@ -163,6 +163,24 @@ export const CHANGES: Change[] = [
     verb: msg('Work it out'),
   },
   {
+    op: 'age',
+    title: msg('Age from a date of birth'),
+    group: 'Variables',
+    about: msg('Works out how old each person was, in whole years, on the day they answered or on one day for everybody.'),
+    fields: [
+      { kind: 'vars', id: 'start', label: msg('Date of birth'), min: 1, max: 1, types: ['date'] },
+      { kind: 'vars', id: 'end', label: msg('On the day in'), hint: msg('Another date, such as the day of the visit. Left empty, it is one day for everybody.'), min: 0, max: 1, types: ['date'] },
+      { kind: 'text', id: 'on', label: msg('On one day'), hint: msg('Such as 2025-06-30. Left empty, it is today.'), when: (v) => many(v, 'end').length === 0 },
+      { kind: 'text', id: 'into', label: msg('New variable'), hint: msg('Left empty, it is named Age.'), name: true },
+    ],
+    body: (v) => {
+      const at = many(v, 'end')[0];
+      const on = at ? {} : text(v, 'on') ? { on: text(v, 'on') } : {};
+      return { start: one(v, 'start'), ...(at ? { end: at } : on), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) };
+    },
+    verb: msg('Work it out'),
+  },
+  {
     op: 'recode',
     title: msg('Recode values'),
     group: 'Values',

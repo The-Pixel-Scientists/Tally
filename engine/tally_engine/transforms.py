@@ -1504,7 +1504,8 @@ def fill_periods(meta, df, o):
     if how not in ("between", "nought"):
         raise Problem("Fill them in from either side, or with 0.")
     clean = _as_read(meta, df)
-    clean = clean[clean[time].notna()]
+    kept, clean = len(clean), clean[clean[time].notna()]
+    left = [f"{_cases(n)} {why}" for n, why in ((kept - len(clean), f"with nothing in {time}"), (len(df) - kept, "that the filter sets aside")) if n]
     if clean[time].duplicated().any():
         raise Problem(f"{time} has the same value for more than one case, and a series has one case for each period. Summarise the file by {time} first.")
     read = written(clean[time]) if words else (pd.to_datetime(clean[time]).reset_index(drop=True), None)
@@ -1537,7 +1538,8 @@ def fill_periods(meta, df, o):
     known = {**{c: info[c] for c in out.columns if c in info}, flag: {"label": "Was this figure filled in?", "measure": "nominal", "values": {"0": "No, it was in the file", "1": "Yes"}}}
     many = int(made.sum())
     return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (gaps filled)"), "df": out, "known": known},
-            "say": f"{_plural(many, 'figure')} filled in, {'as 0' if how == 'nought' else 'on a line from the figure before to the one after'}. {flag} says which. This is a new file, and the first is as it was."}
+            "say": f"{_plural(many, 'figure')} filled in, {'as 0' if how == 'nought' else 'on a line from the figure before to the one after'}. {flag} says which. This is a new file, and the first is as it was."
+                   + (f" It is without {' and '.join(left)}." if left else "")}
 
 
 def times_in_order(values: pd.Series, var: dict) -> list:
@@ -1917,6 +1919,51 @@ def time_between(meta, df, o):
     return {"df": out, "known": known, "say": " ".join(say)}
 
 
+OLDEST = 120
+
+
+def age(meta, df, o):
+    """How old each person was, in whole years, as people say their age: on
+    the day in another variable, such as the day they answered, or on one day
+    for everybody. Left empty, that is today, which is kept with the change so
+    that it comes to the same if it is made again."""
+    info, born = _vars(meta), _one(meta, o.get("start"))
+    if info[born]["type"] != "date":
+        raise Problem("Choose the variable that holds dates of birth.")
+    at = _one(meta, o["end"]) if o.get("end") else None
+    if at == born:
+        raise Problem("Choose two different dates.")
+    if at and info[at]["type"] != "date":
+        raise Problem("Choose a date for the day to give ages on, such as the day of the visit.")
+    birth, settled = pd.to_datetime(df[born], errors="coerce"), {}
+    if at:
+        when = pd.to_datetime(df[at], errors="coerce")
+    else:
+        day = pd.to_datetime(str(o["on"]), errors="coerce", format="ISO8601") if o.get("on") else pd.Timestamp.now().normalize()
+        if pd.isna(day):
+            raise Problem("Give the day as a date, such as 2025-06-30, or leave it empty for today.")
+        day, settled = day.tz_localize(None).normalize(), {"on": day.date().isoformat()}
+        when = pd.Series(day, index=df.index)
+    if not (birth.notna() & when.notna()).any():
+        raise Problem(f"No case has both {born} and {at}." if at else f"{born} has no dates in it.")
+    before = when.dt.month * 100 + when.dt.day < birth.dt.month * 100 + birth.dt.day          # the birthday is still to come that year
+    years = (when.dt.year - birth.dt.year - before.astype(int)).astype("float64").where(birth.notna() & when.notna())
+    unborn, old = years < 0, years > OLDEST
+    years = years.mask(unborn | old)
+    if not years.notna().any():
+        raise Problem(f"None of the dates in {born} gives an age from 0 to {OLDEST}. Check that they are dates of birth.")
+    taken = {t.lower() for t in [*df.columns, *info]}
+    name = _name(o["into"], set(df.columns) | set(info)) if o.get("into") else next(x for x in ("Age", f"{born[:50]}_age", *(f"{born[:50]}_age{i}" for i in range(2, 10_000))) if x.lower() not in taken)
+    out = df.copy()
+    out[name] = years
+    on = f"at {info[at].get('label') or at}" if at else f"on {_day(day)}"
+    say = [f"{name} made: ages {on}, {_figure(years.min())} to {_figure(years.max())}."]
+    for wrong, why in ((unborn, f"{born} is after {at or _day(day)}"), (old, f"it would be over {OLDEST}")):
+        if n := int(wrong.sum()):
+            say.append(f"{_cases(n)} {'has' if n == 1 else 'have'} no age, because {why}: check {'that date' if n == 1 else 'those dates'}.")
+    return {"df": out, "known": {name: {"label": clean_name(f"Age {on}", 400), "measure": "scale", "decimals": 0}}, "say": " ".join(say), "settled": settled}
+
+
 def _between_times(meta, df, o, start: str, end: str):
     """From one time of day to another, in hours: 09:05 to 5.30 pm is a
     shift, and 22:30 to 07:15 a night. One that ends earlier on the clock
@@ -2017,7 +2064,7 @@ OPS = {
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure, "fill_periods": fill_periods,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "swap_dates": swap_dates, "split_pair": split_pair, "date_groups": date_groups, "time_between": time_between,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "swap_dates": swap_dates, "split_pair": split_pair, "date_groups": date_groups, "time_between": time_between, "age": age,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,
@@ -2025,7 +2072,7 @@ OPS = {
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 
 
-COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "tidy_text", "fill_down", "swap_dates", "date_groups", "time_between"}
+COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "tidy_text", "fill_down", "swap_dates", "date_groups", "time_between", "age"}
 
 
 def _named(value) -> list[str]:

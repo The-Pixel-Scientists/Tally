@@ -301,3 +301,13 @@ def test_how_often_is_worked_out_from_any_way_to_put_it():
         if any(b < a * 1.05 for a, b in zip(rates[1:], rates[2:])):
             continue
         assert list(in_order(rng.sample(list(some), len(some))).steps) == sorted(some, key=some.get), some
+
+
+def test_an_answer_that_says_it_does_not_apply_stands_beside_the_scale():
+    agree = ["Strongly agree", "Agree", "Disagree", "Strongly disagree", "Don't know"]
+    for word in ("My child has not been bullied", "I have not used this service", "Haven't raised any concerns", "N/A - no children"):
+        found = in_order((*agree, word))
+        assert found and found.rating and set(found.beside) == {"Don't know", word}, word
+        assert found.steps == ("Strongly disagree", "Disagree", "Agree", "Strongly agree")
+    for word in ("Other", "It could be better", "A bit of both"):
+        assert in_order((*agree, word)) is None, word

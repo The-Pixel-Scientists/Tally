@@ -28,7 +28,7 @@ import re
 import threading
 from collections import OrderedDict
 
-from . import counted
+from . import amounts, counted
 from .textfiles import amounts_to_add
 from .datasets import Problem
 from .procedures import NUMBER_THEM, design_of_file, load_all, run
@@ -44,13 +44,13 @@ GOALS = [
     {"id": "describe", "label": "Describe my data", "about": "Counts, averages, spread and charts.",
      "roles": [role("vars", "Variables to describe"), role("by", "Separately for each group of", 0, 1)]},
     {"id": "groups", "label": "Compare groups", "about": "Do men and women, or regions, differ on something?",
-     "roles": [role("outcome", "What you measured"), role("groups", "The groups", 1, 3), role("allow", "Allowing for", 0, None, "Measures to hold steady, such as age")]},
+     "roles": [role("outcome", "What you measured"), role("groups", "The groups", 1, 3), role("allow", "Allowing for", 0, None, "What to hold steady, such as age or region")]},
     {"id": "repeated", "label": "Compare the same people at different times", "about": "Before and after, or several occasions or conditions.",
      "roles": [role("measures", "Each time or condition, in order", 2, None, "A column for each. If the file has a row for each time, choose what was measured and the column that says when"), role("groups", "Groups of people to compare", 0, 1)]},
     {"id": "value", "label": "Compare with a known value", "about": "Is the average, or a share, different from a figure you name?",
      "roles": [role("vars", "The variable", 1, 1)]},
     {"id": "relate", "label": "See whether things go together", "about": "Do two or more things rise and fall together, or occur together?",
-     "roles": [role("vars", "The things", 2), role("allow", "Allowing for", 0, None)]},
+     "roles": [role("vars", "The things", 2), role("allow", "Allowing for", 0, None, "What to hold steady, such as age or region")]},
     {"id": "predict", "label": "Predict an outcome", "about": "Which things predict an outcome, and by how much?",
      "roles": [role("outcome", "The outcome", 1, 1), role("predictors", "What might predict it"), role("cluster", "Cases come in clusters of", 0, 1, "Such as school, country or person")]},
     {"id": "scale", "label": "Check a set of questions", "about": "Do survey items hang together as one scale?",
@@ -394,6 +394,11 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         """The figure the last test added is against is the person's to name, so it is asked for before the test runs."""
         out[-1]["ask"] = {"option": option, "text": text, "needs": needs, **more}
 
+    def held_steady(allow):
+        """What is to be allowed for, as numbers and as groups: a block or a region is held steady as groups are."""
+        numbers = [n for n in allow if variables[n]["type"] == "number" and kind(n) != "nominal"]
+        return numbers, [n for n in allow if n not in numbers and variables[n]["type"] != "date"]
+
     def one_question(names):
         """The question that these are the answers to, where people could choose several and the file knows it."""
         return next((s for s in (meta or {}).get("sets") or [] if len(names) > 1 and set(names) <= set(s.get("vars") or [])), None)
@@ -467,6 +472,12 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         ordi = [n for n in ys if kind(n) == "ordinal" and variables[n]["type"] == "number"]
         g = gs[0]
         k = levels(g)
+        steady, steady_groups = held_steady(allow)
+        if cat and allow:                        # a crosstab cannot hold anything steady, so a model comes first
+            two = levels(cat[0]) == 2
+            add("regression_logistic" if two else "regression_multinomial", f"Compares the groups with {in_a_line([label(n) for n in allow])} held steady, which a crosstab cannot do. "
+                + ("It gives how much likelier one answer is in each group than in the first." if two else "It gives how much likelier each answer is in each group than in the first."),
+                {"dependent": cat[:1], "covariates": steady, "factors": [*gs, *steady_groups]})
         if len(gs) == 1 and not allow:
             by_group(ys, g)
         if len(gs) == 1 and not allow and sum(map(bool, (cat, num, ordi))) > 1 and not one_question(ys):
@@ -475,8 +486,9 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             add("crosstabs", "Shows the share giving each answer in each group, and checks whether the groups differ by more than chance would give.", {"rows": cat, "cols": [g], **({"layer": [gs[1]]} if len(gs) > 1 else {})})
         measures = num + ordi
         if measures and (len(gs) > 1 or allow):
-            what = "two or more grouping factors" if len(gs) > 1 else "something to allow for"
-            add("anova_factorial", f"There {'are' if len(gs) > 1 else 'is'} {what}, so a factorial ANOVA{' with covariates (ANCOVA)' if allow else ''} tests each one and how they combine.", {"dependent": measures[:1], "factors": gs, "covariates": allow})
+            how = ("There are two or more grouping factors, so a factorial ANOVA tests each one and how they combine." if not allow
+                   else f"Compares the average across the groups with {in_a_line([label(n) for n in allow])} held steady (a factorial ANOVA{' with covariates, or ANCOVA' if steady else ''}).")
+            add("anova_factorial", how, {"dependent": measures[:1], "factors": [*gs, *steady_groups], "covariates": steady}, {"interactions": False} if steady_groups else None)
         shares = [n for n in ordi if few(n)]
         if shares and weighted and len(gs) == 1 and not allow:
             add("crosstabs", f"The answers are a few groups in order and the file is weighted, so compare the share giving each answer in each group of {label(g)}. The test allows for the weight.", {"rows": shares, "cols": [g]})
@@ -509,7 +521,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if len(gs) == 1 and not allow and waves(variables[g]):
             add("wave_change", f"{label(g)} looks like the waves of a survey. This has a line for each question, with the change since the wave before and whether it is more than chance would easily give.", {"vars": ys, "by": [g]})
         if len(measures) >= 2:
-            add("manova", "Several numbers taken together: MANOVA tests the groups on all of them at once.", {"dependents": measures, "factors": gs, "covariates": allow})
+            add("manova", "Several numbers taken together: MANOVA tests the groups on all of them at once.", {"dependents": measures, "factors": [*gs, *steady_groups], "covariates": steady})
     elif goal == "repeated":
         ms, gs = got["measures"], got["groups"]
         binary = all(levels(n) == 2 for n in ms)
@@ -561,18 +573,22 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         vs, allow = got["vars"], got["allow"]
         kinds = [kind(n) for n in vs]
         numeric = all(variables[n]["type"] == "number" for n in vs)
+        steady, steady_groups = held_steady(allow)
         if not allow:                  # a question with several answers, and one other thing
             for g in vs:
                 if len(vs) > 2 and kind(g) != "scale":
                     by_group([n for n in vs if n != g], g)
         if all(k == "nominal" for k in kinds):
-            add("crosstabs", "Shows how often each pair of answers occurs together, and checks whether they go together more than chance would give.", {"rows": vs[:1], "cols": vs[1:]})
+            apart = bool(steady_groups) and few(steady_groups[0])
+            add("crosstabs", f"Shows how often each pair of answers occurs together{f', in a table for each group of {label(steady_groups[0])}' if apart else ''}, and checks whether they go together more than chance would give.", {"rows": vs[:1], "cols": vs[1:], **({"layer": steady_groups[:1]} if apart else {})})
             if len(vs) == 2 and min(levels(vs[0]), levels(vs[1])) >= 3:
                 add("correspondence", "A map of which groups of the two go together.", {"row": vs[:1], "column": vs[1:2]})
             if len(vs) == 2:
                 add("bayes_crosstab", f"{BAYES} no link.", {"rows": vs[:1], "cols": vs[1:2]})
         elif numeric and "nominal" not in kinds:
-            if allow and all(variables[n]["type"] == "number" for n in allow):
+            if steady_groups and len(vs) == 2:
+                add("regression_linear", f"To say how much {label(vs[1])} changes for each unit of {label(vs[0])} with {in_a_line([label(n) for n in allow])} held steady, fit a regression line.", {"dependent": vs[1:2], "covariates": [vs[0], *steady], "factors": steady_groups})
+            if allow and not steady_groups:
                 add("partial_correlation", "Correlations between the numbers with the others' influence taken out.", {"vars": vs, "controls": allow})
             if "ordinal" in kinds:
                 add("correlations", "Checks whether higher answers on one go with higher answers on the other, from the order of the answers.", {"vars": vs}, {"method": "spearman"})
@@ -580,14 +596,16 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             else:
                 add("correlations", "Shows how closely the numbers rise and fall together, from -1 to 1, and whether that is more than chance would give.", {"vars": vs}, {"method": "pearson"})
                 add("correlations", "Spearman's rank correlation, for numbers that bunch at one end, or a relationship that is not a straight line.", {"vars": vs}, {"method": "spearman"})
-            if len(vs) == 2:
-                add("regression_linear", f"To say how much {label(vs[1])} changes for each unit of {label(vs[0])}, fit a regression line.", {"dependent": vs[1:2], "covariates": vs[:1], "factors": []})
+            if len(vs) == 2 and not steady_groups:
+                add("regression_linear", f"To say how much {label(vs[1])} changes for each unit of {label(vs[0])}, fit a regression line.", {"dependent": vs[1:2], "covariates": [vs[0], *steady], "factors": []})
             if "ordinal" not in kinds and len(vs) <= 20:
                 add("bayes_correlation", f"{BAYES} no relationship.", {"vars": vs})
         else:
             cats = [n for n in vs if kind(n) == "nominal"]
             nums = [n for n in vs if kind(n) != "nominal" and variables[n]["type"] == "number"]
             if cats and nums:
+                if allow and len(cats) == 1:
+                    add("anova_factorial", f"One is groups and the other{'s' if len(nums) > 1 else ''} numbers, so compare the average across the groups of {label(cats[0])} with {in_a_line([label(n) for n in allow])} held steady.", {"dependent": nums[:1], "factors": [*cats, *steady_groups], "covariates": steady}, {"interactions": False} if steady_groups else None)
                 if len(cats) > 1:              # the averages say nothing of how the groups go together
                     add("summary_table", f"Some are groups and some numbers, so one table sets all of them against {label(cats[0])}, each with a test of whether they go together.", {"vars": [n for n in vs if n != cats[0]], "by": cats[:1]})
                 add("means", f"{'One is' if len(cats) == 1 else 'Some are'} groups and the other{'s' if len(nums) > 1 else ''} numbers, so compare the mean across the groups of {label(cats[0])}.", {"vars": nums, "by": cats[:1]}, {"anova": True})
@@ -627,7 +645,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 add("key_drivers", "Which of them go furthest to explain it? This shares out what they explain together, which coefficients cannot do when the predictors overlap.", {"dependent": [y], **base})
             st = variables[y].get("stats") or {}
             st = st.get("said") or st           # -9 for no answer does not make a count of visits negative
-            if (variables[y].get("decimals") or 0) == 0 and isinstance(st.get("min"), (int, float)) and st["min"] >= 0:
+            if (variables[y].get("decimals") or 0) == 0 and isinstance(st.get("min"), (int, float)) and st["min"] >= 0 and not (amounts.FOR_MONEY.search(said := f"{y} {label(y)}".replace("_", " ")) or re.search(r"[£$€%]", said)):
                 add("glm", "If the outcome is a count (0, 1, 2 ...), a Poisson or negative binomial model fits it better.", {"dependent": [y], **base, "exposure": []}, {"family": "poisson"})
             if len(covs) == 2 and not facs:
                 add("moderation", f"Does the effect of {label(covs[0])} depend on {label(covs[1])}?", {"x": covs[:1], "w": covs[1:2], "y": [y], "covariates": []})
@@ -751,7 +769,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 continue
             names.append(n)
             said = "" if r["id"] == "time" or goal in ("population", "missing") or to_be_cut(variables[n], r["id"], goal) else case_number(variables[n], r["id"], goal)
-            words = said_in_words(files, meta, variables[n]) if goal not in ("population", "missing") else None
+            grouped = r["id"] in (*GROUP_ROLES, "allow") and (variables[n].get("stats") or {}).get("distinct", 0) <= 12          # 0, 100 and 200 kg to the hectare are the groups that were wanted
+            words = said_in_words(files, meta, variables[n]) if goal not in ("population", "missing") and not grouped else None
             if words:
                 numbered.append(words)
             elif said:
@@ -916,12 +935,42 @@ def ungrouped(variables: dict[str, dict], name: str, few: bool = False) -> dict 
         return None
     by = "weekday" if days < 14 else "week" if days < 60 else "month" if days < (366 if few else 3 * 366) else "quarter" if few and days < 2 * 366 else "year"
     word = {"weekday": "day of the week"}.get(by, by)
+    if ages := born(variables, v):
+        return ages
     taken = {n.lower() for n in variables}
     into = next(x for x in (f"{name[:50]}_{by}", *(f"{name[:50]}_{by}{i}" for i in range(2, 10_000))) if x.lower() not in taken)
     label, distinct = v.get("label") or name, stats.get("distinct", 0)
     return {"kind": "dates_apart", "variable": name, "becomes": into,
             "text": f"{label} is a date, with {distinct:,} different {'day' if distinct == 1 else 'days'} in it. Group them first, and each group can be counted and compared.",
             "fix": {"op": "date_groups", "var": name, "into": into, "by": by}, "fix_label": f"Group {label} by {word}"}
+
+
+_BORN = re.compile(r"\b(d ?o ?b|birth ?(date|day)s?|dates? of birth|born)\b", re.IGNORECASE)
+
+
+def born(variables: dict[str, dict], v: dict) -> dict | None:
+    """What to say of a date of birth: what is wanted is how old people were.
+    That is on the day in the file's one other date, where it comes after
+    every birth and hardly anybody lacks it, or else today."""
+    said = lambda x: re.sub(r"(?<=[a-z])(?=[A-Z])", " ", f"{x['name']} {x.get('label') or ''}").replace("_", " ").replace(".", " ")
+    day = lambda x, end: dt.date.fromisoformat(x["stats"][end][:10])
+    if not _BORN.search(said(v)):
+        return None
+    today, dates = dt.date.today(), [x for x in variables.values() if x["type"] == "date" and x["name"] != v["name"]]
+    try:
+        first, last = day(v, "min"), day(v, "max")
+        other = dates[0] if len(dates) == 1 and day(dates[0], "min") >= last and dates[0]["stats"].get("valid", 0) >= 0.95 * v["stats"].get("valid", 0) else None
+        upto = day(other, "max") if other else today
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not 5 <= upto.year - first.year <= 130 or last > today:          # when a baby was born, or dates that are something else
+        return None
+    label, taken = v.get("label") or v["name"], {n.lower() for n in variables}
+    into = next(x for x in ("Age", f"{v['name'][:50]}_age", *(f"{v['name'][:50]}_age{i}" for i in range(2, 10_000))) if x.lower() not in taken)
+    on = f"at {other.get('label') or other['name']}" if other else "today"
+    return {"kind": "date_of_birth", "variable": v["name"], "becomes": into,
+            "text": f"{label} is a date of birth. Work out how old each person was, and their ages can be described, compared and cut into bands.",
+            "fix": {"op": "age", "start": v["name"], "into": into, **({"end": other["name"]} if other else {"on": today.isoformat()})}, "fix_label": f"Work out ages {on}"}
 
 
 def said_in_words(files, meta: dict, v: dict) -> dict | None:
@@ -932,13 +981,22 @@ def said_in_words(files, meta: dict, v: dict) -> dict | None:
     distinct = (v.get("stats") or {}).get("distinct", 0)
     if v["type"] != "text" or distinct < 3:
         return None
+    label = v.get("label") or v["name"]
     try:
-        found = quality.numbers_as_text(meta, v, files.read_frame(meta, [v["name"]])[v["name"]])
+        answers = files.read_frame(meta, [v["name"]])[v["name"]]
+        found = quality.numbers_as_text(meta, v, answers)
+        pairs = None if found else amounts.two_readings(answers.dropna().unique().tolist(), f"{label} {v['name']}")
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None
+    if pairs:
+        first, second = amounts.two_names(f"{label} {v['name']}")
+        stem, taken = f"{v['name'][:50]}_{first.split()[0]}", {x["name"].lower() for x in meta["variables"]}
+        into = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
+        return {"kind": "two_readings", "variable": v["name"], "becomes": into,
+                "text": f"{label} holds two numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the {second} is beside it in the file.",
+                "fix": {"op": "split_pair", "vars": [v["name"]]}, "fix_label": f"Give each number in {label} its own variable"}
     if not found:
         return None
-    label = v.get("label") or v["name"]
     return {"kind": "numbers_as_text", "variable": v["name"], "text": f"{label} is stored as text, though its values are numbers. As it is, each different number is a group of its own, and there is no average.",
             "fix": {"op": "as_numbers", "vars": [v["name"]]}, "fix_label": f"Read {label} as numbers"}
 

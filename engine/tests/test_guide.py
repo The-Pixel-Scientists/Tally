@@ -556,3 +556,54 @@ def test_a_yes_or_no_is_told_for_each_group_whichever_was_picked_first(files):
     for vs, rows in ((["priority", "met"], "met"), (["met", "priority"], "met"), (["priority", "seen"], "seen"), (["seen", "met"], "seen")):
         best = chooser.suggest_tried(files, s.meta, "relate", {"vars": vs})[0]
         assert best["procedure"] == "crosstabs" and best["slots"]["rows"] == [rows], vs
+
+
+def test_a_blood_pressure_is_split_before_it_is_compared(files, study):
+    rng = np.random.default_rng(3)
+    low = rng.integers(60, 95, 60)
+    s = study(pd.DataFrame({"BP": [f"{a + b}/{a}" for a, b in zip(low, rng.integers(30, 60, 60))], "smoker": ["Yes", "No"] * 30}))
+    (c,) = [c for c in chooser.cautions(files, s.meta, "groups", {"outcome": ["BP"], "groups": ["smoker"]}) if c["variable"] == "BP"]
+    assert c["kind"] == "two_readings" and c["becomes"] == "BP_systolic" and "the diastolic is beside it" in c["text"]
+    after = transforms.apply(files, s.meta["id"], c["fix"]["op"], {k: v for k, v in c["fix"].items() if k != "op"})["meta"]
+    assert [v["name"] for v in after["variables"]] == ["BP", "BP_systolic", "BP_diastolic", "smoker"]
+    assert not chooser.cautions(files, after, "groups", {"outcome": ["BP_systolic"], "groups": ["smoker"]})
+
+
+def test_what_is_allowed_for_is_held_steady_whatever_kind_it_is(files, study):
+    """A block or a region is held steady as groups are, and a yes or no answer is asked of a model."""
+    rng = np.random.default_rng(12)
+    n = 120
+    block, dose = np.tile(list("ABCD"), 30), np.repeat(["none", "some", "much"], 40)
+    s = study(pd.DataFrame({"block": block, "dose": dose, "wet": rng.normal(15, 1, n), "yield_": 6 + (dose == "much") + rng.normal(0, 0.5, n), "fell": np.where(rng.random(n) < 0.4, "Yes", "No"), "kind": rng.choice(["x", "y", "z"], n)}))
+
+    def first(goal, **slots):
+        (best, *_) = chooser.suggest_tried(files, s.meta, goal, slots)
+        assert "refused" not in best and "does not use" not in best["why"], best
+        out = run(best["procedure"], {"slots": best["slots"], "options": best["options"]}, files, s.meta)
+        return best, out
+
+    best, out = first("groups", outcome=["yield_"], groups=["dose"], allow=["block", "wet"])
+    assert best["procedure"] == "anova_factorial" and best["slots"]["factors"] == ["dose", "block"] and best["slots"]["covariates"] == ["wet"]
+    assert "block and wet held steady" in best["why"] and "The groups of block differ no more than chance could give." in str(out)
+    best, out = first("groups", outcome=["fell"], groups=["dose"], allow=["block"])
+    assert best["procedure"] == "regression_logistic" and best["slots"]["factors"] == ["dose", "block"]
+    assert first("groups", outcome=["kind"], groups=["dose"], allow=["wet"])[0]["procedure"] == "regression_multinomial"
+    best, _ = first("relate", vars=["wet", "yield_"], allow=["block"])
+    assert best["procedure"] == "regression_linear" and best["slots"]["factors"] == ["block"]
+    best, out = first("relate", vars=["dose", "fell"], allow=["block"])
+    assert best["slots"]["layer"] == ["block"] and "Where block = A, there was no" in str(out)
+    assert first("relate", vars=["dose", "yield_"], allow=["block"])[0]["procedure"] == "anova_factorial"
+
+
+def test_a_price_is_no_count(files, study):
+    rng = np.random.default_rng(5)
+    s = study(pd.DataFrame({"visits": rng.poisson(3, 80).astype(float), "price": rng.integers(1000, 9000, 80).astype(float), "x": rng.normal(size=80)}))
+    asked = lambda y: [r["procedure"] for r in chooser.suggest(s.meta, "predict", {"outcome": [y], "predictors": ["x"]})]
+    assert "glm" in asked("visits") and "glm" not in asked("price")
+
+
+def test_a_few_doses_are_groups_and_many_amounts_are_not(files, study):
+    s = study(pd.DataFrame({"dose": ["0 kg/ha", "100 kg/ha", "200 kg/ha"] * 20, "rent": [f"£{400 + 7 * i}" for i in range(60)], "y": np.arange(60.0)}))
+    kinds = lambda **slots: [c["kind"] for c in chooser.cautions(files, s.meta, "groups", {"outcome": ["y"], **slots})]
+    assert "numbers_as_text" not in kinds(groups=["dose"])
+    assert "numbers_as_text" in kinds(groups=["rent"])

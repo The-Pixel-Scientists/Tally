@@ -409,3 +409,21 @@ def test_an_outcome_that_is_always_nought_is_refused_in_words(files, family, say
     st = Study(files, pd.DataFrame({"y": [0.0] * 40, "x": np.arange(40.0)}), known={"y": {"measure": "scale"}, "x": {"measure": "scale"}})
     with pytest.raises(Problem, match=says):
         st.run("glm", {"family": family}, dependent=["y"], covariates=["x"])
+
+
+def test_one_link_in_a_model_that_tells_nothing_is_said_with_care(study):
+    """With twenty made-up predictors one looks clear by chance: the words say what the model as a whole does."""
+    rng = np.random.default_rng(1)
+    n, seen = 120, 0
+    for _ in range(4):
+        d = pd.DataFrame(rng.normal(size=(n, 12)), columns=[f"x{i}" for i in range(12)])
+        d["y"], d["g"], d["o"] = rng.normal(size=n), rng.choice([0.0, 1.0], n), rng.integers(1, 5, n).astype(float)
+        s = study(d)
+        for proc, y in (("regression_linear", "y"), ("regression_logistic", "g"), ("regression_ordinal", "o"), ("regression_multinomial", "o")):
+            out = s.run(proc, dependent=[y], covariates=[f"x{i}" for i in range(12)])
+            (said,) = out.plain()
+            linked = "The clearest link" in said or "more clearly than chance would give:" in said
+            weak = any("not significant, " in x or "no more than could be expected" in x for x in out.sentences())
+            assert ("may be chance too" in said) == (linked and weak), said
+            seen += linked and weak
+    assert seen >= 3

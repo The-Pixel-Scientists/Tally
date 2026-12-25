@@ -24,9 +24,12 @@ MOST = 30               # different answers a scale in words may have
 MOST_IN_TURN = 1200     # and as many months as anyone has
 
 # Answers that stand beside a scale and not on it.
-NO_ANSWER = re.compile(r"^(i )?(do not|don'?t|dont|didn'?t|did not) (know|remember|recall)|\bdk\b|\brefuse|^(not applicable|not relevant|does not apply|doesn'?t apply|n/?a|n\.a\.)\b|no answer|no response|no opinion|prefer not|rather not|^missing|not stated|not asked|^(unknown|unspecified|undisclosed|not (known|recorded|given|provided|specified|disclosed|reported|available))$|"
+NO_ANSWER = re.compile(r"^(i )?(do not|don'?t|dont|didn'?t|did not) (know|remember|recall)|\bdk\b|\brefuse|^(not applicable|not relevant|does not apply|doesn'?t apply|n[/ ]?a|n\.a\.)\b|no answer|no response|no opinion|prefer not|rather not|^missing|not stated|not asked|^(unknown|unspecified|undisclosed|not (known|recorded|given|provided|specified|disclosed|reported|available))$|"
                        r"^(i'?m |i am )?(not sure|unsure)|^(can'?t|cannot|could not|couldn'?t) (say|choose|decide|remember)|^(-+|\.+|\?+|null|nan|nil)$")
 NEUTRAL = re.compile(r"^(neither|neutral|undecided|mixed|in between|unchanged|(about |much |roughly )?(the )?same|(about |stayed )?(the )?same|no (change|difference)|medium|moderate|average|middling)\b")
+
+# "My child has not been bullied", beside Strongly agree and the rest: no answer to how much, though a question of its own might be asked of it.
+HAS_NOT = re.compile(r"\b(not|never|haven'?t|hasn'?t|didn'?t|don'?t|doesn'?t|no longer) (ever |yet |currently )?(been|had|have|used?|needed|need|tried|visited|attended|attend|received|receive|experienced|raised|taken|applied|asked|seen|done|got)\b")
 
 # How far along its pole an answer stands. The longer phrases are looked for first.
 DEGREES = (
@@ -459,6 +462,9 @@ def _order(words: tuple[str, ...]) -> Order | None:
         return None
     bands = at = None
     if len(steps) <= MOST:
+        aside = [w for w in steps if HAS_NOT.search(_plain(w))]
+        if len(aside) == 1 and len(steps) > 3 and _named(steps) is None and _named(rest := [w for w in steps if w not in aside]):
+            beside, steps = tuple(sorted((*beside, *aside))), rest
         bands = _bands(steps)
         at = bands or _numbered(steps) or _named(steps) or how_often(steps)
         if at is None:
