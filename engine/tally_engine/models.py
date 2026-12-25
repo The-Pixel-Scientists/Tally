@@ -556,17 +556,46 @@ def reach(X: np.ndarray) -> np.ndarray:
     return np.where(two, high - low, 2 * X.std(axis=0))
 
 
-def check_settled(beta: np.ndarray, bread: np.ndarray, X: np.ndarray, words: str = SEPARATED) -> None:
+def runs_off(y: np.ndarray, X: np.ndarray, counts: bool) -> bool:
+    """Whether some combination of the predictors has no finite coefficient,
+    found exactly, by a linear programme (Konis 2007; R: detectseparation).
+    For a yes or no it is one that never points away from the answer and
+    somewhere points to it. For counts it is one that does not change
+    wherever something was counted, and is never above that elsewhere."""
+    from scipy.linalg import null_space
+    from scipy.optimize import linprog
+    E = evened(X)[0]
+    if counts:
+        free = null_space(E[y > 0], rcond=1e-9)
+        S = -E[y == 0] @ free
+    else:
+        S = np.where(y > 0, 1.0, -1.0)[:, None] * E
+    S = np.unique(S, axis=0)
+    if not S.size:
+        return False
+    found = linprog(-S.mean(axis=0), A_ub=-S, b_ub=np.zeros(len(S)), bounds=[(-1, 1)] * S.shape[1], method="highs")
+    return found.x is None or float(np.max(S @ found.x)) > 1e-5
+
+
+def check_settled(beta: np.ndarray, bread: np.ndarray, X: np.ndarray, words: str = SEPARATED, y: np.ndarray | None = None) -> None:
     """Refuse a fit whose coefficients were still running off when it
     stopped, as they do when the predictors separate the outcome. bread: the
-    model's own covariance, as a robust one can be small there. The bounds
-    are on the log of the odds or of the rate across a predictor's reach:
-    nobody has an odds ratio of e to the 30, or one that could be 100 powers
-    of e either way."""
-    far = reach(X)
+    model's own covariance, as a robust one can be small there. One that runs
+    off is outrun by its standard error, so that is what is looked at, on the
+    log of the odds or of the rate across a predictor's reach. A large
+    coefficient alone is no sign: two predictors that nearly repeat one
+    another can each have one. With the outcome (y), a doubtful fit is
+    settled for certain by runs_off."""
     with np.errstate(invalid="ignore"):
         se = np.sqrt(np.diag(bread))
-    if not (np.all(np.isfinite(beta)) and np.all(np.isfinite(se))) or np.max(np.abs(beta) * far) > 30 or np.max(se * far) > 100:
+        far, sure = np.max(np.abs(beta) * reach(X)), np.max(se * reach(X)) <= 100
+    if not (np.isfinite(far) and np.all(np.isfinite(se))):
+        raise Problem(words)
+    if y is None or X.size > 2_000_000:
+        settled = sure
+    else:
+        settled = sure and far <= 30 or not runs_off(y, X, words == NOUGHT)
+    if not settled:
         raise Problem(words)
 
 
@@ -724,13 +753,13 @@ def fit_glm(y: np.ndarray, X: np.ndarray, family: str, w: np.ndarray | None = No
             warnings.simplefilter("error", PerfectSeparationWarning)
             warnings.simplefilter("ignore", ConvergenceWarning)
             warnings.simplefilter("ignore", RuntimeWarning)
-            r = sm.GLM(y, X, family=fam, freq_weights=None if w is None else np.asarray(w, dtype="float64"), offset=offset).fit(maxiter=100)
+            r = sm.GLM(y, X, family=fam, freq_weights=None if w is None else np.asarray(w, dtype="float64"), offset=offset).fit(maxiter=100, atol=1e-10, rtol=1e-12)            # one step past where the deviance settles, for the standard errors come from the step before
     except (PerfectSeparationError, PerfectSeparationWarning):
         raise Problem("The predictors separate the outcome perfectly: some combination of them picks out one outcome every time, so the model has no finite answer. Take a predictor out, or combine small groups.")
     beta = np.asarray(r.params)
     mu = np.asarray(r.fittedvalues)
     if family in ("logit", "probit", "poisson"):
-        check_settled(beta, np.asarray(r.cov_params()) * (1.0 if w is None else float(np.mean(w))), X, NOUGHT if family == "poisson" else SEPARATED)
+        check_settled(beta, np.asarray(r.cov_params()) * (1.0 if w is None else float(np.mean(w))), X, NOUGHT if family == "poisson" else SEPARATED, y)
     if w is None:
         scale = float(r.scale)
         if family == "gaussian":

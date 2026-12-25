@@ -149,6 +149,32 @@ def test_a_weighted_model_refuses_a_group_of_one(survey_of, files):
         result(survey_of(one_person, True), files, "regression_linear", {"dependent": ["inc"], "covariates": ["age"], "factors": ["g"]})
 
 
+@pytest.mark.parametrize("weighted", [False, True])
+@pytest.mark.parametrize("test", ["anova_oneway", "bayes_anova"])
+def test_a_group_of_one_is_left_out_of_an_anova(survey_of, files, test, weighted):
+    if weighted and test == "bayes_anova":
+        return
+    def another(df):
+        one_person(df)
+        df.loc[4:60, "g"] = 4.0
+    slots = {"vars": ["inc"], "by": ["g"]}
+    out = result(survey_of(another, weighted), files, test, slots)
+    assert "“East” has only one case, too few to compare, and is left out" in said(out, "notice")
+    without = result(survey_of(lambda df: (another(df), df.drop(index=3, inplace=True)), weighted), files, test, slots)
+    rows, others = ([b["rows"] for b in r["blocks"] if b["type"] == "table"] for r in (out, without))
+    if weighted:                # the case is still one of the sample the errors are worked out from
+        rows, others = ([(r["group"], pytest.approx(r["mean"])) for r in t[0]] for t in (rows, others))
+    assert rows == others
+
+
+def test_an_anova_with_nothing_but_ones_says_so(survey_of, files):
+    def alone(df):
+        df["g"] = 1.0
+        df.loc[0, "g"], df.loc[1, "g"] = 2.0, 3.0
+    with pytest.raises(Problem, match="two groups of g need two cases or more, and only “.*” has"):
+        result(survey_of(alone), files, "anova_oneway", {"vars": ["inc"], "by": ["g"]})
+
+
 # ---------------------------------------------------------------- scales and factors
 
 def test_unrelated_variables_make_no_factor(survey_of, files):

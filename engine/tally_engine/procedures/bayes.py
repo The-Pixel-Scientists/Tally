@@ -19,6 +19,7 @@ from .. import bayes
 from ..datasets import Problem
 from ..results import Result, bar_chart, col, dot_chart, fmt_n, fmt_num, line_chart, told
 from . import Opt, Slot, plain_code, procedure
+from .compare import without_ones
 from .describe import small_base_notice
 from .relate import together
 
@@ -347,8 +348,8 @@ def bayes_anova(ctx, slots, o):
             raise Problem(f"{ctx.short(by)} has only one group among the cases used.")
         if k > 50:
             raise Problem(f"{ctx.short(by)} has {k} groups; a one-way ANOVA here takes up to 50.")
-        if min(len(g) for g in groups) < 2:
-            raise Problem(f"Every group needs at least two cases; “{labels[int(np.argmin([len(g) for g in groups]))]}” has fewer.")
+        df, levels, labels, groups = without_ones(ctx, res, df, by, levels, labels, groups)
+        k = len(levels)
         if all(np.ptp(g) == 0 for g in groups):
             raise Problem(f"{label} does not vary within any group, so there is nothing to test it against.")
         width = GROUP_WIDTHS[o["prior"]]

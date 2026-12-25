@@ -207,7 +207,9 @@ def fmt_ratio(r) -> str:
 
 
 def changed(ratio: float) -> str:
-    """A ratio as a change: "12% higher"."""
+    """A ratio as a change: "12% higher", or "12 times as high" where a percentage would be in the thousands."""
+    if ratio >= 10:
+        return f"{fmt_effect(ratio, 0)} times as high"
     return f"{fmt_effect(abs(ratio - 1) * 100, 0, small=1.0)}% {'higher' if ratio >= 1 else 'lower'}"
 
 
@@ -258,12 +260,12 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bo
         said = f"“{group}” {leans[int(r['b'] < 0)]} than {against}" if group else f"cases higher on it {leans[int(r['b'] < 0)]}"
     elif times:
         change = changed(r["exp"])
-        said = f"{outcome} was {change} for “{group}” than for {against}" if group else f"each one more of it goes with {outcome} {change}"
+        said = f"{outcome} was {change} for “{group}” {'as' if r['exp'] >= 10 else 'than'} for {against}" if group else f"each one more of it goes with {outcome} {change}"
     elif odds_of is not None:
         ratio = r["exp"]
         change = changed(ratio)
-        said = (f"the odds of “{odds_of}” were {change} for “{group}” than for {against}" if group
-                else f"each one more of it goes with {change} odds of “{odds_of}”")
+        said = (f"the odds of “{odds_of}” were {change} for “{group}” {'as' if ratio >= 10 else 'than'} for {against}" if group
+                else f"each one more of it goes with {change.removesuffix(' as high') + ' the' if ratio >= 10 else change} odds of “{odds_of}”")
     else:
         b = r["b"]
         said = (f"{outcome} was {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group

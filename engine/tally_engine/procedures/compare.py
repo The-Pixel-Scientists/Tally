@@ -458,6 +458,20 @@ def letters_for(rows, pairs, test_name) -> dict:
     return {"letters": letters, "letters_note": f"Groups that share a letter did not differ in {test_name}."}
 
 
+def without_ones(ctx, res, df, by: str, levels: list, labels: list[str], groups: list[np.ndarray]):
+    """The groups of more than one case. One case says nothing of how far
+    the answers in its group spread, so the group cannot be compared, and
+    one stray answer should not stop the rest being."""
+    ones = [i for i, g in enumerate(groups) if len(g) < 2]
+    keep = [i for i in range(len(groups)) if i not in ones]
+    if not ones:
+        return df, levels, labels, groups
+    if len(keep) < 2:
+        raise Problem(f"At least two groups of {ctx.short(by)} need two cases or more, and {'none has' if not keep else 'only “' + labels[keep[0]] + '” has'}.")
+    res.notice(f"{in_a_line(['“' + labels[i] + '”' for i in ones])} {'has' if len(ones) == 1 else 'have'} only one case{'' if len(ones) == 1 else ' each'}, too few to compare, and {'is' if len(ones) == 1 else 'are'} left out.", "warn")
+    return df[~df[by].isin([levels[i] for i in ones])], [levels[i] for i in keep], [labels[i] for i in keep], [groups[i] for i in keep]
+
+
 @procedure(
     "anova_oneway", "compare", "One-way ANOVA", "Do three or more groups differ on a measure?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", measures=CAT, types=("number", "text"), most=50)],
@@ -480,8 +494,7 @@ def anova_oneway(ctx, slots, o):
             raise Problem(f"{ctx.short(by)} has only one group among the cases used.")
         if len(levels) > 50:
             raise Problem(f"{ctx.short(by)} has {len(levels)} groups; a one-way ANOVA here takes up to 50.")
-        if min(len(g) for g in groups) < 2:
-            raise Problem(f"Every group needs at least two cases; “{labels[int(np.argmin([len(g) for g in groups]))]}” has fewer.")
+        df, levels, labels, groups = without_ones(ctx, res, df, by, levels, labels, groups)
         rows = group_table(ctx, df, name, by, ctx.weighted)
         res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error"), col("ci_lo", "95% CI from"), col("ci_hi", "to")], rows, [weights_note(ctx, len(df))])
         if not any(np.ptp(g) > 0 for g in groups):
