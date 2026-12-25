@@ -13,7 +13,7 @@ import openpyxl
 import pandas as pd
 import pyreadstat
 import pytest
-from conftest import Study
+from conftest import Study, run_shown
 
 from tally_engine import chooser, textfiles, ticks
 from tally_engine.datasets import Problem, read_in_pieces, read_upload
@@ -233,22 +233,18 @@ def test_few_questions_over_many_answers_are_not_taken_for_a_title(tmp_path, nam
 
 # ---------------------------------------------------------------- the question, once some of its answers are left out, and between groups
 
-def test_somebody_whose_only_answer_is_left_out_still_answered(files, tmp_path, monkeypatch):
+def test_somebody_whose_only_answer_is_left_out_still_answered(files):
     people = [["Bus", "Walking"]] + [["Bus"]] * 39 + [["Train"]] * 30 + [["Walking"]] * 30 + [[]] * 10
     s = Study(files, pd.DataFrame({"way": [";".join(p) or None for p in people], "sex": ["a", "b"] * 55}))
     apply(files, s.meta["id"], "split_answers", {"vars": ["way"], "sep": ";"})
     meta = files.read_meta(s.meta["id"])
     vs = meta["sets"][0]["vars"]
-    files.read_frame(meta).to_csv(tmp_path / "your-file.csv", index=False)
-    monkeypatch.chdir(tmp_path)
     for kept in (vs, vs[1:]):
         out = s.run("multiple_response", {"counted": "1"}, vars=kept, by=["sex"])
         rows = {r["option"]: r for r in out.tables()[0]["rows"]}
         assert rows["Train"]["pct_cases"] == pytest.approx(30.0) and "100 cases gave at least one answer; 10 gave none" in out.tables()[0]["footnotes"][0]
         assert next(r for r in out.tables()[1]["rows"] if r["option"] == "Train")["g0"] == pytest.approx(30.0), "and so between groups"
-        said = {}
-        exec(out.result["code"].replace("print(ticked.sum()", "said['shares'] = 100 * ticked.mean()\nprint(ticked.sum()"), {"said": said})
-        assert said["shares"]["way_Train"] == pytest.approx(30.0), "the short Python says the same"
+        assert 100 * run_shown(out.result["code"], files.read_frame(meta))["ticked"].mean()["way_Train"] == pytest.approx(30.0), "the short Python says the same"
         asked = s.run("multiple_response", {"counted": "1"}, vars=kept).result["r"]
         assert ("asked <-" in asked) == (kept is not vs), "and the R keeps them too"
 
