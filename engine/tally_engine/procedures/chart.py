@@ -19,6 +19,7 @@ from .describe import CAT, describe_numbers, logit_ci, proportion_ci, small_base
 
 ANY = ("nominal", "ordinal", "scale")
 MOST_PLACES = 40            # along the bottom, for a bar or a point each
+MOST_ON_A_LINE = 400        # for a line through one figure each
 MOST_COLOURS = 10           # more cannot be told apart
 MOST_BOXES = 30
 FEW = 12                    # a measure with more values than this along the bottom is a scatter, not groups
@@ -153,12 +154,12 @@ def _spread(ctx, res, kind, show, along, colour) -> None:
 
 # ---------------------------------------------------------------- a figure for each group
 
-def _dated(days: pd.Series) -> tuple[pd.Series, str]:
+def _dated(days: pd.Series, most: int = MOST_PLACES) -> tuple[pd.Series, str]:
     """Dates as the days, months or years they fall in: the finest that
     leaves a line that can be read."""
     for form, words in (("%Y-%m-%d", "day"), ("%Y-%m", "month"), ("%Y", "year")):
         at = days.dt.strftime(form)
-        if at.nunique() <= MOST_PLACES:
+        if at.nunique() <= most:
             break
     return at, words
 
@@ -179,7 +180,14 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
     said = pd.Series([""] * len(df), index=df.index)                    # for one figure over everybody
     period = ""
     if along and ctx.var(along)["type"] == "date":
-        df[along], period = _dated(df[along])
+        a_day = pd.to_datetime(df[along]).dt.normalize()
+        firsts = bool((a_day.dt.day == 1).all())        # a figure for each month is written as the first of it
+        gaps = a_day.drop_duplicates().sort_values().diff().dropna()
+        regular = len(gaps) > 0 and (firsts or (gaps == gaps.median()).mean() >= 0.8)          # a price each day or each week: every one of them is a point of the line
+        apart = regular and not df.assign(**{along: a_day}).duplicated([along, *([colour] if colour else [])]).any()
+        df[along], period = _dated(df[along], MOST_ON_A_LINE if kind == "line" and apart else MOST_PLACES)
+        if firsts and period == "day":
+            df[along], period = df[along].str[:7], "month"
         places = [(v, v) for v in sorted(df[along].unique())]
     elif along and kind == "line" and _is_measure(ctx, along):
         places = [(v, f"{v:.0f}" if of_years(ctx.meta, [along]) else v) for v in ctx.levels(along, df[along])]         # in proportion, so any number of them can be read
@@ -221,7 +229,7 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
     up = ctx.short(show, 40) if alone else _named(figure, only, bool(counted))
     title = ctx.short(show) if alone else f"{up}: {ctx.short(show)}"
     headline = ctx.short(show) + (f" by {ctx.short(along)}" if along else "") + (f"{' and' if along else ' by'} {ctx.short(colour)}" if colour else "")
-    across = (ctx.short(along) + (f" ({period})" if period and period != "day" else "")) if along else ctx.short(show) if of_answers else ""
+    across = (ctx.short(along) + (f" ({period})" if period and period != "day" and period not in ctx.short(along).casefold() else "")) if along else ctx.short(show) if of_answers else ""
     if alone and not colour:
         colours = [(c, ctx.short(show, 40)) for c, _ in colours]
     series = [{"name": str(label), "values": [r["v"] for r in row]} for (_, label), row in zip(colours, cells)]
@@ -264,7 +272,7 @@ def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bo
     at_ = "on" if dated and len(str(places[0][0])) > 7 else "in"
     ends = []
     for (_, name), row in zip(colours, cells):
-        held = [(str(at), r["v"]) for (_, at), r in zip(places, row) if r["v"] is not None and r["v"] == r["v"]]
+        held = [(pd.Timestamp(f"{at}-01").strftime("%B %Y") if dated and len(str(at)) == 7 else str(at), r["v"]) for (_, at), r in zip(places, row) if r["v"] is not None and r["v"] == r["v"]]
         if len(held) > 1:
             ends.append((str(name), held[0], held[-1], held[-1][1] - held[0][1]))
     if not ends:

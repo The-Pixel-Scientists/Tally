@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from tally_engine import chooser, published, quality, transforms
-from tally_engine.datasets import Files, read_upload
+from tally_engine.datasets import Files, Problem, read_upload
 from tally_engine.procedures import run
 from tally_engine.storage import LocalStore
 
@@ -119,6 +119,7 @@ def test_words_with_two_spaces_are_no_table(opened, text):
 
 @pytest.mark.parametrize("cells,want", [
     (["1.5", "2.5 [e]", "[c]", "3.5"], [1.5, 2.5, None, 3.5]), (["10", "12", "(D)", "15"], [10, 12, None, 15]), (["12", "14 b", "16", "18"], None), (["3", "Leeds", "4", "[c]"], None),
+    ([str(i) for i in range(12)] + ["c", "z", "low"], [*range(12), None, None, None]), (["1", "2", "3", "x"], None),
     (["007", "[c]", "012"], None), (["1,234", "[c]", "2,345,678"], [1234, None, 2345678]), (["1,234", "[c]", "2,345"], None), (["3*", "4*", "5"], None),
 ])
 def test_marks_among_figures(cells, want):
@@ -150,3 +151,25 @@ def test_a_sheet_with_years_for_headings_under_its_title(tmp_path):
     df, _, details = read_upload(str(path), "table.xlsx")
     assert [str(c) for c in df.columns] == ["Area", "2021", "2022", "2023", "2024"] and len(df) == 4
     assert df.iloc[1, 3] == 7.1 and int(df.isna().sum().sum()) == 2 and "[c]" in " ".join(details["notes"])
+
+
+def test_a_series_from_the_ons_has_years_quarters_and_months(tmp_path):
+    path = tmp_path / "series-171225.csv"
+    at = [str(y) for y in range(2019, 2025)] + [f"{y} Q{q}" for y in range(2019, 2025) for q in range(1, 5)] + [f"{y} {m}" for y in range(2019, 2025) for m in "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split()]
+    head = [("Title", "CPIH INDEX: ALL ITEMS"), ("CDID", "L522"), ("Source dataset ID", "MM23"), ("PreUnit", ""), ("Unit", "Index"), ("Release date", "17-12-2025"), ("Next release", "21 January 2026"), ("Important notes", "")]
+    path.write_text("".join(f'"{a}","{b}"\n' for a, b in [*head, *((a, 100 + i / 10) for i, a in enumerate(at))]))
+    with pytest.raises(Problem) as asked:
+        read_upload(str(path), path.name)
+    assert [(t["name"], t["rows"]) for t in asked.value.extra["choose_table"]["tables"]] == [("Months", 72), ("Quarters", 24), ("Years", 6)]
+    files = Files(LocalStore(str(tmp_path / "kept")))
+    df, known, details = read_upload(str(path), path.name, table="Months")
+    meta = files.adopt("cpih", df, known, {"kind": "upload", **details}, dates=True)
+    assert [(v["name"], v["label"], v["type"]) for v in meta["variables"]] == [("Month", "Month", "date"), ("L522", "CPIH INDEX: ALL ITEMS", "number")] and "17-12-2025" in details["notes"][0]
+    slots = {"vars": ["L522"], "by": ["Month"]}
+    first = chooser.suggest_tried(files, meta, "describe", slots)[0]
+    assert first["procedure"] == "chart" and chooser.cautions(files, meta, "describe", slots) == []
+    out = run("chart", {"slots": first["slots"], "options": first["options"]}, files, meta)
+    assert next(b["text"] for b in out["blocks"] if b.get("plain")) == "CPIH INDEX: ALL ITEMS rose from 103.00 in January 2019 to 110.10 in December 2024."
+    c = next(b["chart"] for b in out["blocks"] if b["type"] == "chart")
+    assert len(c["x"]) == 72 and c["x_label"] == "Month"
+    assert read_upload(str(path), path.name, table="Years")[0]["Year"].tolist() == [2019, 2020, 2021, 2022, 2023, 2024]

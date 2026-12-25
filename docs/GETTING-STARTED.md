@@ -76,7 +76,8 @@ settles that from the whole file and tells you when there is something to know:
 - **Two rows of headings**, as SurveyMonkey writes them, are put together: the
   question, then its answer. The second row is not counted as a person.
 - **Published statistics** open as they are downloaded, among them those of the
-  World Bank, Nomis, Eurostat and the Met Office. A mark beside a figure (9.9 e,
+  Office for National Statistics, the World Bank, Nomis, Eurostat and the Met
+  Office. A mark beside a figure (9.9 e,
   110.3*) is left out, and one in place of a figure ([c], :) counts as missing.
   Tally says so. Columns lined up with spaces are read too.
 - **A column for each year**, quarter or month is right for comparing two of them.

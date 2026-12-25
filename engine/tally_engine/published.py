@@ -17,6 +17,7 @@ import pandas as pd
 
 # In place of a figure: not available, held back, does not apply. A letter alone is an answer, so it needs its brackets.
 IN_PLACE = re.compile(r"[!*:~†‡#]{1,3}|\[(?:[a-z]{1,2}|low)\]|\((?:D|S|X|Z|N|NA|c|x)\)|\.{1,3}|[-–—]{1,3}|:\s?[a-z]{1,2}")
+A_LETTER = re.compile(r"[cxzuk]|low")             # the same without its brackets, as in the government's open data: taken for one only among many figures
 _FIGURE = r"(?P<n>[-+\u2212]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)"
 BESIDE = re.compile(rf"{_FIGURE}\s*(?P<mark>[*†‡#]{{1,3}}|\[[a-z]{{1,3}}\]|\s[a-z]{{1,2}})")
 _PLAIN = re.compile(_FIGURE)
@@ -31,17 +32,18 @@ def marked(s: pd.Series, heading: str) -> tuple[pd.Series, list[str], list[str]]
     None where most of it is not plain figures. A letter after a figure is a
     mark in a column of decimals or under a year; 14 b is also a house."""
     have = s.dropna()
-    fits = lambda a: (a := str(a).strip()) and (_PLAIN.fullmatch(a) or IN_PLACE.fullmatch(a) or BESIDE.fullmatch(a))
+    fits = lambda a: (a := str(a).strip()) and (_PLAIN.fullmatch(a) or IN_PLACE.fullmatch(a) or BESIDE.fullmatch(a) or A_LETTER.fullmatch(a))
     if len(have) < 3 or not all(map(fits, have.iloc[:50])):        # most columns of words are told by their first few
         return None
     kinds = [str(a) for a in have.unique()]
-    read, gaps, beside, plain = {}, [], [], []
+    read, gaps, beside, plain, letters = {}, [], [], [], False
     for raw in kinds:
         a = raw.strip()
         if m := _PLAIN.fullmatch(a):
             plain.append(a)
-        elif IN_PLACE.fullmatch(a):
+        elif IN_PLACE.fullmatch(a) or A_LETTER.fullmatch(a):
             gaps.append(a)
+            letters = letters or bool(A_LETTER.fullmatch(a))
             continue
         elif m := BESIDE.fullmatch(a):
             beside.append(a)
@@ -52,6 +54,8 @@ def marked(s: pd.Series, heading: str) -> tuple[pd.Series, list[str], list[str]]
     if not gaps and not beside or len(plain) < (1 if year else 2) or len(plain) < len(beside) and not year or any(re.match(r"0\d", a) for a in plain):
         return None
     if any(re.search(r"\s[a-z]{1,2}$", a) for a in beside) and not year and 2 * sum("." in a for a in plain) < len(plain):
+        return None
+    if letters and (len(plain) < 10 or have.isin(read).mean() < 0.6):          # c among a few numbers may be an answer
         return None
     if any("," in a for a in read) and not any(re.search(r",\d{3}(,\d{3}|\.\d)", a) or "," not in a and float(a) >= 1000 for a in map(str.strip, read) if _PLAIN.fullmatch(a)):
         return None                     # 1,234 could be one and a bit
@@ -179,6 +183,52 @@ def several_in_first(open_, first: str) -> str | None:
                 return None
             out.append(head.replace(",", "\t") + tab + rest)
     return "".join(out)
+
+
+# ---------------------------------------------------------------- a series from the Office for National Statistics
+
+_ONS = {"Years": re.compile(r"\d{4}"), "Quarters": re.compile(r"(\d{4}) Q([1-4])"), "Months": re.compile(r"(\d{4}) (JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)")}
+
+
+def ons_file(path: str) -> dict | None:
+    with open(path, "rb") as f:
+        if f.read(12).lstrip(b"\xef\xbb\xbf\"")[:5] != b"Title":
+            return None
+    with open(path, encoding="utf-8-sig", errors="replace", newline="") as f:
+        rows = [r for r, _ in zip(csv.reader(f), range(20_000))]
+    return ons_series(rows) if len(rows) < 20_000 else None
+
+
+def ons_series(rows: list[list[str]]) -> dict[str, tuple[pd.DataFrame, dict, str]] | None:
+    """The time series the ONS hands out as CSV: what is known of each at the
+    top, and under it the years, then the quarters, then the months, one
+    after another in one column. Each as a table of its own: its data, what
+    is known of its variables, and what to say. None for any other file."""
+    if len(rows) < 8 or not rows[0] or rows[0][0].strip() != "Title" or not any(r and r[0].strip() == "CDID" for r in rows[1:4]):
+        return None
+    top = next((i for i, r in enumerate(rows) if r and any(x.fullmatch(r[0].strip()) for x in _ONS.values())), None)
+    if top is None:
+        return None
+    about = {r[0].strip(): [c.strip() for c in r[1:]] for r in rows[:top] if r}
+    wide = max(len(r) for r in rows)
+    get = lambda what, j: (about.get(what) or [])[j] if j < len(about.get(what) or []) else ""
+    out = {}
+    for kind, shape in _ONS.items():
+        held = [r for r in rows[top:] if r and shape.fullmatch(r[0].strip())]
+        if not held:
+            continue
+        at = [r[0].strip() for r in held]
+        one = kind[:-1]
+        df = pd.DataFrame({one: pd.to_numeric(pd.Series(at)).astype("float64") if kind == "Years" else pd.to_datetime(pd.Series(at).str.title(), format="%Y %b") if kind == "Months" else at})
+        known = {one: {"label": one, "measure": "scale" if kind != "Quarters" else "ordinal"}}
+        for j in range(wide - 1):
+            title, unit = get("Title", j), get("Unit", j)
+            name = get("CDID", j) or title or f"Series {j + 1}"
+            df[name] = pd.to_numeric(pd.Series([r[j + 1].strip() if j + 1 < len(r) else "" for r in held]), errors="coerce").astype("float64")
+            known[name] = {"label": f"{title} ({unit})" if title and unit and unit.casefold() not in title.casefold() else title or name, "measure": "scale"}
+        said = f"This is a series from the Office for National Statistics{f", released on {released}" if (released := get("Release date", 0)) else ""}. Its {kind.lower()} were opened, and what stands above them was left out."
+        out[kind] = df, known, said
+    return out or None
 
 
 # ---------------------------------------------------------------- a column for each year

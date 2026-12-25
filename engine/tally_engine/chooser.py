@@ -787,6 +787,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append(words)
             elif said:
                 numbered.append({"kind": "case_number", "variable": n, "text": said})
+    if goal == "describe" and one_a_time(meta, slots):
+        return []
     if goal in ("series", "groups", "relate", "predict", "describe") and (one := over_time(files, meta, goal, names)):
         return [one]
     if names and goal not in ("missing", "population", "plan") and (one := counted_up(files, meta)):
@@ -1267,6 +1269,16 @@ def to_average(v: dict) -> bool:
     return not adds_up(v) and not a_count(said) and bool(v.get("measure") == "ordinal" or _TO_AVERAGE.search(said) or _NO_PARTS.search(said))
 
 
+def one_a_time(meta: dict, slots: dict) -> bool:
+    """Whether a description is of one figure for each year or each date, which is a line and nothing to compare."""
+    variables = {v["name"]: v for v in meta["variables"]}
+    vs, by = ([variables[n] for n in as_list(slots.get(r)) if n in variables] for r in ("vars", "by"))
+    if len(vs) != 1 or len(by) != 1 or vs[0]["type"] != "number":
+        return False
+    count = (by[0].get("stats") or {}).get("distinct", 0)
+    return count > FEW_PERIODS and count == int(meta.get("rows") or 0) and (by[0]["type"] == "date" or years_of(by))
+
+
 def along_the_years(found: list[dict], files, meta: dict, slots: dict) -> None:
     """A measure for each year is a line before it is anything else, with one
     for each place where the file holds a series of each."""
@@ -1274,7 +1286,7 @@ def along_the_years(found: list[dict], files, meta: dict, slots: dict) -> None:
 
     variables = {v["name"]: v for v in meta["variables"]}
     vs, by = as_list(slots.get("vars")), as_list(slots.get("by"))
-    if len(vs) != 1 or len(by) != 1 or not {*vs, *by} <= variables.keys() or not years_of([variables[by[0]]]):
+    if len(vs) != 1 or len(by) != 1 or not {*vs, *by} <= variables.keys() or not (years_of([variables[by[0]]]) or one_a_time(meta, slots)):
         return
     v, when = variables[vs[0]], variables[by[0]]
     rows, count = int(meta.get("rows") or 0), lambda x: (x.get("stats") or {}).get("distinct", 0)
