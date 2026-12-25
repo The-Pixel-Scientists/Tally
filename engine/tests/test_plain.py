@@ -7,7 +7,7 @@ import re
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import data
+from conftest import Study, data
 from openpyxl import load_workbook
 
 from tally_engine import chooser, export, results
@@ -585,3 +585,17 @@ def test_a_small_figure_in_a_table_is_written_out_on_the_page_and_in_excel():
     made = results.Result("T").table("Coefficients", [results.col("t", "", "text"), results.col("b", "B")], [{"t": "(Intercept)", "b": 2.0}, {"t": "age", "b": 0.0003484}]).to_dict()
     book = load_workbook(io.BytesIO(export.to_xlsx([made], {"name": "x"})))
     assert next(c.number_format for ws in book for row in ws.iter_rows() for c in row if c.value == 0.0003484) == "0.000000"
+
+
+def test_a_change_over_time_says_where_it_turned_and_whether_the_groups_differ(files):
+    rng = np.random.default_rng(4)
+    who, form = rng.normal(50, 8, 90), np.repeat(["7A", "7B"], 45)
+    up = np.where(form == "7A", 1.0, 9.0)
+    s = Study(files, pd.DataFrame({"form": form, "autumn": who + rng.normal(0, 2, 90), "spring": who + 12 + rng.normal(0, 2, 90), "summer": who + up + rng.normal(0, 2, 90), "again": who + 0.5 + rng.normal(0, 2, 90)}))
+    said = lambda **slots: " ".join(s.run("anova_repeated", **slots).plain())
+    plain = said(measures=["autumn", "summer"], between=["form"])
+    assert re.search(r"went from [\d.]+ \(autumn\) to [\d.]+ \(summer\)\. This change is unlikely to be chance alone\. The change was not the same in every group of form: up (8|9)\.\d\d for “7B” and up (0|1)\.\d\d for “7A”\.$", plain), plain
+    plain = said(measures=["autumn", "again"], between=["form"])
+    assert plain.endswith("There is no clear sign that the change differed between the groups of form.")
+    plain = said(measures=["autumn", "spring", "again"])         # up and down again: the two ends say nothing of that
+    assert re.search(r"over 3 occasions, the average was lowest at [\d.]+ \((autumn|again)\) and highest at [\d.]+ \(spring\)\. This difference is unlikely", plain), plain

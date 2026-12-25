@@ -840,9 +840,20 @@ def anova_repeated(ctx, slots, o):
         text += f" The change {'differed' if significant(p_int) else 'did not differ significantly'} between the groups of {ctx.short(bname)}, F({dfs(r['df_int'])}) = {fmt_num(r['F_int'])}, {fmt_p(p_int)}, partial η² = {fmt_num(eta_int)}; "
         text += f"and overall the groups {'differed' if significant(p_b) else 'did not differ significantly'}, F({r['df_between']}, {r['df_between_err']}) = {fmt_num(r['F_between'])}, {fmt_p(p_b)}."
     res.sentence(text)
-    first, last = float(Y[:, 0].mean()), float(Y[:, -1].mean())
-    res.plain(f"For the same {fmt_n(n)} cases, the average went from {fmt_num(first)} ({labels[0]}) to {fmt_num(last)} ({labels[-1]})"
-              + (f" across {k} occasions" if k > 2 else "") + f". {chance(p_time, 'change')}")
+    means = Y.mean(axis=0)
+    fig = in_step(Y.std(axis=0, ddof=1), means)
+    low, high = int(means.argmin()), int(means.argmax())
+    steady = {low, high} == {0, k - 1} or low == high       # otherwise it rose and fell, and the two ends say nothing of that
+    plain = (f"For the same {fmt_n(n)} cases, the average went from {fig(means[0])} ({labels[0]}) to {fig(means[-1])} ({labels[-1]})" + (f" across {k} occasions" if k > 2 else "") if steady else
+             f"For the same {fmt_n(n)} cases over {k} occasions, the average was lowest at {fig(means[low])} ({labels[low]}) and highest at {fig(means[high])} ({labels[high]})")
+    plain += f". {chance(p_time, 'change' if steady else 'difference')}"
+    if bname:
+        grew = {l: float(Y[groups == l, -1].mean() - Y[groups == l, 0].mean()) for l in glev}
+        least, most = min(grew, key=grew.get), max(grew, key=grew.get)
+        by = lambda d: "no change" if fig(abs(d)) == fig(0.0) else f"{'up' if d > 0 else 'down'} {fig(abs(d))}"
+        plain += (f" There is no clear sign that the change differed between the groups of {ctx.short(bname)}." if not significant(p_int) else
+                  f" The change was not the same in every group of {ctx.short(bname)}" + (f": {by(grew[most])} for “{ctx.vlabel(bname, most)}” and {by(grew[least])} for “{ctx.vlabel(bname, least)}”." if steady else "."))
+    res.plain(plain)
     if o["posthoc"] and not bname and 2 < k <= 10:
         m = k * (k - 1) // 2
         pairs = []
