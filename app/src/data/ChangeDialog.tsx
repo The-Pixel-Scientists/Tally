@@ -92,7 +92,7 @@ function FieldInput({ field, file, values, set, id }: { field: Field; file: Data
     case 'vars': {
       const among = field.among ? values[field.among] : null;
       const offered = Array.isArray(among) ? file.variables.filter((v) => among.includes(v.name)) : file.variables;
-      return <SlotPicker slot={slotOf(field)} variables={offered} chosen={(Array.isArray(value) ? value : []).filter((n) => !field.among || offered.some((v) => v.name === n))} onChange={(names) => set(field.id, names)} />;
+      return <SlotPicker slot={slotOf(field)} variables={offered} sets={file.sets} chosen={(Array.isArray(value) ? value : []).filter((n) => !field.among || offered.some((v) => v.name === n))} onChange={(names) => set(field.id, names)} />;
     }
     case 'text':
     case 'list':

@@ -210,6 +210,55 @@ def is_qualtrics(second_row) -> bool:
 QUALTRICS = "This is a Qualtrics export, so its second row became the variables' labels and its third was left out."
 
 
+ONE_ANSWER = {"response", "open-ended response", "open ended response"}
+
+TWO_ROWS = "This file has two rows of headings, as SurveyMonkey writes them: the question, then its answers. They were put together, and the second is not counted as a case."
+
+
+def two_rows(rows: list[list]) -> list[tuple[str, str]] | None:
+    """The headings of a file with two rows of them: a question over the
+    first of its answers and nothing over the others, and under it each
+    answer, or "Response" for a question with one column. For each column,
+    what to call it and its label. None for any other file.
+
+    A case is never taken for headings: the first column, which numbers the
+    people, has something in every row but the second."""
+    def words(c) -> str:
+        return "" if c is None or c != c else " ".join(str(c).split())
+    if len(rows) < 3:
+        return None
+    top, under = [words(c) for c in rows[0]], [words(c) for c in rows[1]]
+    width = max(len(top), len(under))
+    top += [""] * (width - len(top))
+    under += [""] * (width - len(under))
+    if not top[0] or under[0] or not any(under) or not all(r and words(r[0]) for r in rows[2:]):
+        return None
+    bare = [j for j in range(width) if not top[j]]
+    told = any(c.casefold() in ONE_ANSWER for c in under)
+    if not (told or bare) or any(not under[j] or not (top[j - 1] or not top[j - 1] and under[j - 1]) for j in bare) or any(top[j - 1] and not under[j - 1] for j in bare):
+        return None
+    out, question, used = [], "", set()
+    for j in range(width):
+        question = top[j] or question
+        one = not under[j] or under[j].casefold() in ONE_ANSWER
+        label = question if one else f"{question.rstrip(' .:')}: {under[j]}"
+        name = question if one else f"{_start(question, 32)} {_start(under[j], 26)}"
+        k, free = 2, name
+        while free in used:
+            free, k = f"{name} {k}", k + 1
+        used.add(free)
+        out.append((free, label))
+    return out
+
+
+def _start(text: str, most: int) -> str:
+    """As many of the first words as fit."""
+    if len(text) <= most:
+        return text
+    cut = text[: most + 1].rsplit(" ", 1)[0]
+    return cut[:most]
+
+
 @dataclass
 class Table:
     """A text file whose shape is settled. read(names) gives those columns
@@ -320,7 +369,8 @@ def look(open_: Callable, ext: str = "csv") -> Table:
         rows = _rows(f, sep, skip)
     if not rows:
         raise ReadError("That file is empty.")
-    above = headings_at(rows)
+    # Many answers under few questions leave a row of questions with little in it, like a title.
+    above = 0 if two_rows(rows) else headings_at(rows)
     if above:
         skip += _lines_before(open_, sep, skip, above)
         rows = rows[above:]
@@ -336,6 +386,14 @@ def look(open_: Callable, ext: str = "csv") -> Table:
         table.known = {c: {"label": " ".join(words.split())} for c, words in zip(header, rows[1]) if words.strip() and words.strip() != c}
         table.notes.append(QUALTRICS)
         rows = [rows[0], *rows[3:]]
+    elif both := two_rows(rows):
+        table.header = [name for name, _ in both]
+        header = table.header
+        table.columns = list(header)
+        table.under = [1]
+        table.known = {name: {"label": label} for name, label in both if label != name}
+        table.notes.append(TWO_ROWS)
+        rows = [rows[0], *rows[2:]]
     over = max((len(r) for r in rows[1:2]), default=0) - len(header)
     if over > 0:
         # Rows longer than the headings. pandas would take the first columns for row names and move
@@ -369,7 +427,7 @@ def look_at_text(text: str) -> Table:
 
 # ---------------------------------------------------------------- dates
 
-_TIME = r"(?:(?:\s+|T)(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|UTC)?)?"
+_TIME = r"(?:(?:\s+|T)(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?)?)?"
 _YEAR_FIRST = rf"^\s*(\d{{4}})([-/])(\d{{1,2}})\2(\d{{1,2}}){_TIME}\s*$"
 _YEAR_LAST = rf"^\s*(\d{{1,2}})([/.-])(\d{{1,2}})\2(\d{{4}}),?{_TIME}\s*$"
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")

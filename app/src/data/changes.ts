@@ -298,6 +298,39 @@ export const CHANGES: Change[] = [
     verb: msg('Make them'),
   },
   {
+    op: 'split_answers',
+    title: msg('Split several answers in one cell'),
+    group: 'Variables',
+    about: msg('For a question where people could choose more than one answer, written as “Email;Phone” in one cell. Makes a 1 or 0 variable for each answer, and a set of them for Multiple response.'),
+    fields: [
+      { kind: 'vars', id: 'vars', label: msg('Questions'), min: 1, max: null, types: ['text'] },
+      {
+        kind: 'choice',
+        id: 'sep',
+        label: msg('Between the answers'),
+        options: [
+          { value: 'auto', label: msg('Work it out') },
+          { value: ';', label: msg('Semicolons') },
+          { value: ',', label: msg('Commas') },
+          { value: '|', label: msg('Upright bars') },
+          { value: '\n', label: msg('New lines') },
+        ],
+      },
+      {
+        kind: 'choice',
+        id: 'rare',
+        label: msg('Answers only one person gave'),
+        options: [
+          { value: 'together', label: msg('Put together as “Another answer”') },
+          { value: 'apart', label: msg('A variable for each') },
+        ],
+      },
+    ],
+    start: { sep: 'auto', rare: 'together' },
+    body: (v) => ({ vars: many(v, 'vars'), ...(one(v, 'sep') === 'auto' ? {} : { sep: one(v, 'sep') }), rare: one(v, 'rare') !== 'apart' }),
+    verb: msg('Split them'),
+  },
+  {
     op: 'sort',
     title: msg('Sort cases'),
     group: 'Cases',

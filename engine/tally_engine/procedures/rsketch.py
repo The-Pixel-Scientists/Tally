@@ -232,7 +232,8 @@ def multiple_response(c: Lines):
     yes = counted or "1"
     if not re.fullmatch(r"-?\d+(\.\d+)?", yes):
         return False
-    c.add(f"m <- df[{vector(vs)}] == {yes}", "m <- m[rowSums(!is.na(m)) > 0, ]", "n <- colSums(m, na.rm = TRUE)", "print(cbind(n, percent_of_responses = 100 * n / sum(n), percent_of_cases = 100 * n / nrow(m)))")
+    left_out = next((s["vars"] for s in c.ctx.meta.get("sets") or [] if set(vs) < set(s.get("vars") or [])), None)
+    c.add(f"m <- df[{vector(vs)}] == {yes}", *([f"asked <- df[{vector(left_out)}] == {yes}  # with the answers left out here"] if left_out else []), f"m <- m[rowSums({'asked' if left_out else 'm'}, na.rm = TRUE) > 0, ]", "n <- colSums(m, na.rm = TRUE)", "print(cbind(n, percent_of_responses = 100 * n / sum(n), percent_of_cases = 100 * n / nrow(m)))")
 
 
 @maker("tables", survey=True)

@@ -60,6 +60,8 @@ settles that from the whole file and tells you when there is something to know:
   out, and Tally says which row it took the headings from.
 - **Numbers with more than about 15 digits**, such as some IDs, are kept as text
   so that no two of them become the same.
+- **Two rows of headings**, as SurveyMonkey writes them, are put together: the
+  question, then its answer. The second row is not counted as a person.
 
 To try Tally before using your own data, choose **Try the sample survey**. It is
 600 made-up respondents to a clinic survey, with labels on every question.
@@ -163,6 +165,25 @@ thing in different words, such as eight on how satisfied people are.
 
 Then run [Reliability analysis](guide/scales-and-structure.md#reliability-analysis)
 on the same questions, to see whether they belong together.
+
+### Questions where people choose all that apply
+
+Microsoft Forms and Google Forms put everything one person chose in one cell,
+such as “Email;Phone”, and SurveyMonkey gives each answer a column that holds its
+words. The **Data check** finds both. Press **Make a tick for each answer** there.
+
+- Each answer becomes a variable: 1 for those who chose it, 0 for those who
+  answered the question and did not. Together they are a set, ready for
+  [Multiple response](guide/describe.md#multiple-response).
+- Someone who left the whole question empty is missing in all of them, because
+  the file does not say whether they saw it.
+- Answers that only one person gave, usually typed under “Other”, go together as
+  “Another answer”. To keep them apart, or to say what stands between the
+  answers, choose **Change**, **Variables**, **Split several answers in one cell**.
+- The columns they came from stay as they were.
+
+The multiple response sets in an SPSS file come with it, and are offered as one
+question too. A set that counts a word and not a number is left out.
 
 ### Sorting answers given in people's own words
 

@@ -86,6 +86,7 @@ CHANGES = {
     "count": ("Count, for each case, how many of some variables hold given values", {"vars": ["q1", "q2", "q3"], "into": "fives", "values": ["5"]}),
     "scale": ("One score from several questions, some turned round: score mean, sum or percent (0 to 100); least is how many must be answered", {"vars": ["q1", "q2", "q3"], "into": "content", "reverse": ["q3"], "score": "mean", "least": 2}),
     "dummies": ("A 0 or 1 variable for each category", {"var": "gender"}),
+    "split_answers": ("Several answers in one cell, such as Email;Phone, to a 0 or 1 variable for each answer and a set of them for multiple_response; sep, one of ; , |, is worked out when left out", {"vars": ["contact"]}),
     "as_numbers": ("Text that holds numbers, read as numbers", {"vars": ["word"]}),
     "tidy_text": ("Trim spaces and tidy the case of text answers", {"vars": ["transport"]}),
     "swap_dates": ("Swap day and month in dates read the wrong way round", {"vars": ["seen"]}),

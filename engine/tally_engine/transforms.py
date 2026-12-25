@@ -17,7 +17,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import cells, duck, opentext, survey, syntax, textfiles, waves
+from . import cells, duck, opentext, survey, syntax, textfiles, ticks, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -1635,6 +1635,7 @@ OPS = {
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure,
     "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "swap_dates": swap_dates,
+    "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}

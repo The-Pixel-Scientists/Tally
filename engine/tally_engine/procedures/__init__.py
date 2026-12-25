@@ -721,6 +721,9 @@ def reading_of(meta: dict, used: set, named: set | None = None) -> dict:
            "split": list(meta.get("split") or []), "variables": variables}
     if base_of_file(meta) == "asked":
         out["base"] = "asked"
+    asked = [{"label": s.get("label") or s["name"], "vars": list(s["vars"])} for s in meta.get("sets") or [] if set(s.get("vars") or []) & set(used if named is None else named)]
+    if asked:
+        out["sets"] = asked                         # the questions these variables are answers to, which a result is named after
     if design["weight"] and (design["kind"] != "survey" or design["strata"] or design["cluster"]):
         out["design"] = {"kind": design["kind"], "strata": design["strata"], "cluster": design["cluster"]}
     return out

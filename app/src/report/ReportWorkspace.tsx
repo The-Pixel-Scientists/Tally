@@ -22,6 +22,7 @@ import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { ExportMenu } from './ExportMenu.tsx';
 import { LayoutMenu } from './LayoutMenu.tsx';
 import { TemplateMenu } from './TemplateMenu.tsx';
+import { usedIn } from '../data/folders.ts';
 import { LeaveOutButton, LeftOutNote, MoveButtons, OwnItemView, ReplayMenu, SectionButtons, TextEditor } from './ReportItems.tsx';
 import { ResultCard } from './ResultCard.tsx';
 import { useMade, writingAt } from './writing.ts';
@@ -34,11 +35,7 @@ const FIRST = 8;
 export function ReportWorkspace() {
   const { output, results, file, focusResult, deleteResult, setWorkspace, addToReport, editReportItem, moveReportItem, moveReportSection, outOfDate, runAgain } = useStore();
   const [runningAll, setRunningAll] = useState(false);
-  const usedIn = (r: Result) =>
-    Object.values(r.spec.slots)
-      .flat()
-      .map((name) => file?.variables.find((v) => v.name === name)?.label || name)
-      .join(', ');
+  const about = (r: Result) => usedIn(Object.values(r.spec.slots).flat(), file?.sets, (name) => file?.variables.find((v) => v.name === name)?.label || name);
   // A heading or note being written, and the item it will follow (null: at the top).
   const [adding, setAdding] = useState<Extract<Place, { on: 'new' }> | null>(() => {
     const left = writingAt(file?.id, { on: 'new', kind: 'note', after: null })?.place;
@@ -345,9 +342,9 @@ export function ReportWorkspace() {
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span lang={ENGINE_LANGUAGE}>{r.title}</span>
                     {/* Two results of one kind tell apart by what they were run on (#282). */}
-                    {usedIn(r) && (
-                      <span className="truncate text-xs font-normal text-muted" title={usedIn(r)}>
-                        {usedIn(r)}
+                    {about(r) && (
+                      <span className="truncate text-xs font-normal text-muted" title={about(r)}>
+                        {about(r)}
                       </span>
                     )}
                   </span>

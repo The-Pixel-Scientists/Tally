@@ -117,7 +117,7 @@ def load(data, reading: dict) -> tuple[pd.DataFrame, dict]:
             raise SystemExit(f"The data file has no variable called {name}, which was the {what}.")
     meta = {"id": "replay", "name": path.stem, "rows": int(len(df)), "weight": weight or None, "design": dict(design) if design else None,
             "filter": {"expr": reading["filter"]} if reading.get("filter") else None, "base": "asked" if reading.get("base") == "asked" else "valid",
-            "split": list(reading.get("split") or []), "sets": [], "variables": build_variables(df, described)}
+            "split": list(reading.get("split") or []), "sets": list(reading.get("sets") or []), "variables": build_variables(df, described)}
     return df, meta
 
 

@@ -1438,6 +1438,40 @@ def tables(ctx, slots, o):
 
 # ---------------------------------------------------------------- multiple response
 
+def widest_gap(ctx, rows: list[dict], size: list[float]):
+    """The option that sets two groups apart the most surely, as a function
+    that says it, or None where no two groups can be compared. Every pair of
+    groups on every option is looked at, so that many are allowed for."""
+    groups, best = len(size), None
+    pairs = groups * (groups - 1) / 2
+    for row in rows:
+        share = np.array([np.nan if row[f"g{j}"] is None else row[f"g{j}"] / 100 for j in range(groups)])
+        p = shares_p(share, size)
+        for a, b in np.argwhere(np.triu(~np.isnan(p), 1)):
+            both = (share[a] * size[a] + share[b] * size[b]) / (size[a] + size[b])
+            if min(both, 1 - both) * min(size[a], size[b]) < 5:         # too few for the test to be trusted
+                continue
+            if best is None or p[a, b] < best[0]:
+                best = (float(p[a, b]), row["option"], *((a, b) if share[a] > share[b] else (b, a)), share)
+    if best is None:
+        return None
+    p, option, high, low, share = best
+    sure, marked = significant(p * len(rows) * pairs), significant(p * pairs)
+
+    def say(by: str, labels: list[str]) -> str:
+        by = f"“{by}”" if "?" in by else by           # a question in the middle of a sentence
+        shares = f"{fmt_num(100 * share[high], 1)}% of {labels[high]} chose it and {fmt_num(100 * share[low], 1)}% of {labels[low]}"
+        if ctx.complex:             # the strata and clusters are not in this test, so it does not say how sure the gap is
+            return f"The groups of {by} are furthest apart on “{option}”: {shares}."
+        if sure:
+            return f"The groups of {by} are furthest apart on “{option}”: {shares}, a gap wider than chance would explain."
+        if marked:                  # letters are given a line at a time, so one can be there without this
+            return f"The groups of {by} are furthest apart on “{option}”: {shares}. With {len(rows)} options looked at, chance alone could leave one gap as wide."
+        return f"No option clearly sets the groups of {by} apart. The nearest to it is “{option}”: {shares}."
+
+    return say
+
+
 @procedure(
     "multiple_response", "describe", "Multiple response", "For a tick-all-that-apply question, how many chose each option?",
     slots=[Slot("vars", "The question's variables", types=("number", "text"), min=2, max=None, hint="One per option, or first / second / third choice"),
@@ -1451,8 +1485,13 @@ def tables(ctx, slots, o):
 def multiple_response(ctx, slots, o):
     res = Result("Multiple response")
     names = slots["vars"]
+    # A question the file knows as one says which it was; the variables themselves are called after its answers.
+    known = next((s for s in ctx.meta.get("sets") or [] if set(names) <= set(s.get("vars") or [])), None)
+    asked = (known.get("label") or "") if known else ""
+    # Somebody whose only answer is one left out here did answer the question, so they stay in what the percentages are of.
+    left_out = [v for v in known["vars"] if v not in names and v in ctx.vars] if known else []
     by = slots["by"][0] if slots["by"] else None
-    df = ctx.frame(names + ([by] if by else []), drop=False)
+    df = ctx.frame(names + left_out + ([by] if by else []), drop=False)
     if by:
         df = df.dropna(subset=[by])
     w = ctx.w(df)
@@ -1469,44 +1508,53 @@ def multiple_response(ctx, slots, o):
         if len(levels) > 100:
             raise Problem("These variables hold more than 100 different options.")
         options = [(ctx.vlabel(names[0], lv), np.logical_or.reduce([(df[n] == lv).to_numpy() for n in names])) for lv in levels]
-    any_answer = np.logical_or.reduce([m for _, m in options]) if options else np.zeros(len(df), dtype=bool)
+    also = [(df[n] == counted).to_numpy() if o["kind"] == "dichotomy" else df[n].notna().to_numpy() for n in left_out]
+    any_answer = np.logical_or.reduce([*(m for _, m in options), *also]) if options else np.zeros(len(df), dtype=bool)
     cases, answered = float(w[any_answer].sum()), int(any_answer.sum())     # weighted, and as counted
     if cases <= 0:
         raise Problem("No case ticked any of these. Check “the value that means ticked”.")
     responses = sum(float(w[m].sum()) for _, m in options)
     rows = [{"option": label, "n": float(w[m].sum()), "pct_resp": 100 * float(w[m].sum()) / responses, "pct_cases": 100 * float(w[m].sum()) / cases} for label, m in options]
     rows.append({"option": "Total", "n": responses, "pct_resp": 100.0, "pct_cases": 100 * responses / cases, "_total": True})
-    res.table("Responses", [col("option", "", "text"), col("n", "Responses", "n"), col("pct_resp", "% of responses", "pct"), col("pct_cases", "% of cases", "pct")], rows,
+    res.table(asked or "Responses", [col("option", "", "text"), col("n", "Responses", "n"), col("pct_resp", "% of responses", "pct"), col("pct_cases", "% of cases", "pct")], rows,
               [f"{answered:,} cases gave at least one answer; {len(df) - answered:,} gave none and are left out.", "% of cases adds to more than 100 because a case can tick several options.", weights_note(ctx, len(df))])
-    top = max(rows[:-1], key=lambda r: r["n"])
-    res.sentence(f"The option chosen most often was “{top['option']}”, by {fmt_num(top['pct_cases'], 1)}% of the {answered:,} cases that answered.")
+    apart = None
     if by:
         blev = ctx.levels(by, df[by])
         if len(blev) > 20:
             raise Problem(f"{by} has {len(blev)} groups; this table takes up to 20.")
         bl = [ctx.vlabel(by, b) for b in blev]
         parts = [(df[by] == b).to_numpy() & any_answer for b in blev]
-        marked = o.get("letters", "none") != "none" and lettered(res, ctx, by, bl)
         size = [survey.kish_n(w[g]) if w[g].sum() > 0 else 0.0 for g in parts]
-        cols = ([col("option", "", "text", merge=True), col("stat", "", "text")] if marked else [col("option", "", "text")]) + [col(f"g{j}", f"{l} ({chr(65 + j)})" if marked else l, "pct", plain=l) for j, l in enumerate(bl)]
-        g_rows, lines = [], []
-        for label, m in options:
-            row = {"option": label}
-            for j, g in enumerate(parts):
-                row[f"g{j}"] = 100 * float(w[g & m].sum()) / float(w[g].sum()) if w[g].sum() > 0 else None
-            g_rows.append(row)
-            lines.append({**row, "stat": "% of cases"} if marked else row)
-            if marked:
+        g_rows = [{"option": label, **{f"g{j}": 100 * float(w[g & m].sum()) / float(w[g].sum()) if w[g].sum() > 0 else None for j, g in enumerate(parts)}} for label, m in options]
+        apart = widest_gap(ctx, g_rows, size)
+    top = max(rows[:-1], key=lambda r: r["n"])
+    res.sentence(f"{f'For “{asked}”, the' if asked else 'The'} option chosen most often was “{top['option']}”, by {fmt_num(top['pct_cases'], 1)}% of the {answered:,} cases that answered.{f" {apart(ctx.short(by), bl)}" if apart else ''}")
+    if by:
+        note = None
+        higher = []
+        if o.get("letters", "none") != "none" and lettered(res, ctx, by, bl):
+            for row in g_rows:
                 share = [math.nan if row[f"g{j}"] is None else row[f"g{j}"] / 100 for j in range(len(blev))]
-                lines.append({"option": label, "stat": HIGHER, "_format": "text", **{f"g{j}": m_ for j, m_ in enumerate(letters_higher(share, shares_p(share, size), o["letters"]))}})
-        res.table(f"% of cases choosing each option, by {ctx.short(by)}", cols, lines, [letters_note(ctx, len(blev), o["letters"])] if marked else [], spanner=ctx.short(by))
+                higher.append(letters_higher(share, shares_p(share, size), o["letters"]))
+            note = letters_note(ctx, len(blev), o["letters"]) + (f" It is not adjusted for the {len(options)} options." if len(options) > 1 else "")
+        marked = any(any(line) for line in higher)
+        if higher and not marked:
+            note = "No group has a higher figure than another by more than chance would explain at the 5% level (a two-proportion z-test for each pair of groups" + (", adjusted for the number of pairs)." if o["letters"] == "bonferroni" and len(blev) > 2 else ").")
+        cols = ([col("option", "", "text", merge=True), col("stat", "", "text")] if marked else [col("option", "", "text")]) + [col(f"g{j}", f"{l} ({chr(65 + j)})" if marked else l, "pct", plain=l) for j, l in enumerate(bl)]
+        lines = []
+        for i, row in enumerate(g_rows):
+            lines.append({**row, "stat": "% of cases"} if marked else row)
+            if marked and any(higher[i]):       # an option with nothing to mark has no line for it
+                lines.append({"option": row["option"], "stat": HIGHER, "_format": "text", **{f"g{j}": m_ for j, m_ in enumerate(higher[i])}})
+        res.table(f"{asked}: % of cases choosing each option, by {ctx.short(by)}" if asked else f"% of cases choosing each option, by {ctx.short(by)}", cols, lines, [note], spanner=ctx.short(by))
         if o["chart"] and len(options) <= 15 and len(blev) <= 6:
-            res.chart(told(bar_chart(f"% of cases choosing each option, by {ctx.short(by)}", [l for l, _ in options], [{"name": ctx.vlabel(by, b), "values": [r[f"g{j}"] for r in g_rows]} for j, b in enumerate(blev)], y_label="% of cases", suffix="%", horizontal=True),
+            res.chart(told(bar_chart(f"{asked}: % of cases choosing each option, by {ctx.short(by)}" if asked else f"% of cases choosing each option, by {ctx.short(by)}", [l for l, _ in options], [{"name": ctx.vlabel(by, b), "values": [r[f"g{j}"] for r in g_rows]} for j, b in enumerate(blev)], y_label="% of cases", suffix="%", horizontal=True),
                            headline=f"“{top['option']}” was chosen most often",
                            description=f"Grouped bars: the % of cases choosing each of {len(options)} options, for each group of {ctx.short(by)}.", n=int(any_answer.sum())))
     elif o["chart"] and len(options) <= 40:
         ranked = sorted(((r["option"], r["pct_cases"]) for r in rows[:-1]), key=lambda x: -(x[1] or 0))
-        res.chart(told(bar_chart("% of cases choosing each option", [r["option"] for r in rows[:-1]], [{"name": "% of cases", "values": [r["pct_cases"] for r in rows[:-1]]}], y_label="% of cases", suffix="%", horizontal=True),
+        res.chart(told(bar_chart(f"{asked}: % of cases choosing each option" if asked else "% of cases choosing each option", [r["option"] for r in rows[:-1]], [{"name": "% of cases", "values": [r["pct_cases"] for r in rows[:-1]]}], y_label="% of cases", suffix="%", horizontal=True),
                        headline=f"“{top['option']}” was chosen most often",
                        description=f"A bar chart of the % of the {answered:,} cases that answered choosing each option: {listed(ranked)}.", n=int(any_answer.sum())))
     counted = (o["counted"] or "1").strip()
@@ -1515,5 +1563,7 @@ def multiple_response(ctx, slots, o):
     except ValueError:
         pass
     ticked = f"df[{names!r}].eq({counted!r})" if o["kind"] == "dichotomy" else f"pd.get_dummies(df[{names!r}].stack()).groupby(level=0).any()"
-    res.code = ctx.code_intro(names) + f"ticked = {ticked}\nticked = ticked[ticked.any(axis=1)]  # the cases that answered\nprint(ticked.sum(), 100 * ticked.mean())  # % of cases\n"
+    whole = [*names, *left_out]
+    answered_by = "ticked" if not left_out else f"df[{whole!r}].eq({counted!r})" if o["kind"] == "dichotomy" else f"df[{whole!r}].notna()"
+    res.code = ctx.code_intro(whole) + f"ticked = {ticked}\nticked = ticked[{answered_by}.any(axis=1)]  # the cases that answered\nprint(ticked.sum(), 100 * ticked.mean())  # % of cases\n"
     return res

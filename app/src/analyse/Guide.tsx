@@ -187,6 +187,8 @@ function Roles({ goal }: { goal: Goal }) {
           key={role.id}
           slot={roleSlot(role)}
           variables={file.variables}
+          sets={file.sets}
+          elsewhere={Object.entries(guide.slots).flatMap(([id, names]) => (id === role.id ? [] : names))}
           chosen={guide.slots[role.id] ?? []}
           onChange={(names) => setGuide({ ...guide, slots: { ...guide.slots, [role.id]: names } })}
         />

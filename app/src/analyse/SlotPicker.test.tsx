@@ -93,3 +93,47 @@ it('does not offer more of a folder than the slot has room for', async () => {
   await user.click(screen.getByRole('button', { name: 'Add a variable to Measures' }));
   expect(screen.getAllByText(/^Add all/).map((e) => e.textContent)).toEqual(['Add all 2']);
 });
+
+it('puts the answers to one question under it, and adds them together', async () => {
+  Element.prototype.scrollIntoView ??= () => {};
+  const user = userEvent.setup();
+  const ways = [{ name: 'ways', label: 'How do you travel?', kind: 'dichotomy' as const, vars: ['way_bus', 'way_train'], counted: 1 }];
+  function Asked() {
+    const [chosen, setChosen] = useState<string[]>([]);
+    return (
+      <>
+        <SlotPicker slot={slot(null)} variables={['age', 'way_bus', 'way_train'].map((n) => variable(n))} sets={ways} chosen={chosen} onChange={setChosen} />
+        <output>{chosen.join(' ')}</output>
+      </>
+    );
+  }
+  render(<Asked />);
+  await user.click(screen.getByRole('button', { name: 'Add a variable to Measures' }));
+  // The file has no folders, so none is mentioned.
+  expect(screen.getByRole('group', { name: 'Everything else' })).toBeTruthy();
+  await user.type(screen.getByRole('combobox'), 'travel');
+  await user.click(screen.getByRole('option', { name: 'How do you travel? Add all 2' }));
+  expect(screen.getByRole('status').textContent).toBe('way_bus way_train');
+  await user.keyboard('{Tab}');
+  // All of it is one thing to read and to remove.
+  await user.click(screen.getByRole('button', { name: 'Remove How do you travel?' }));
+  expect(screen.getByRole('status').textContent).toBe('');
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add a variable to Measures' }));
+  // Taken apart, one answer can be left out.
+  await user.click(document.activeElement!);
+  await user.click(screen.getByRole('option', { name: 'How do you travel? Add all 2' }));
+  await user.keyboard('{Tab}');
+  await user.click(screen.getByRole('button', { name: '2 answers' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove way_bus' }));
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('status').textContent).toBe('way_train');
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove way_train' }));
+});
+
+it('lists last a question that another slot already holds', async () => {
+  const user = userEvent.setup();
+  const ways = [{ name: 'ways', label: 'How do you travel?', kind: 'dichotomy' as const, vars: ['way_bus', 'way_train'], counted: 1 }];
+  render(<SlotPicker slot={slot(null)} variables={['way_bus', 'way_train', 'age'].map((n) => variable(n))} sets={ways} elsewhere={['way_bus', 'way_train']} chosen={[]} onChange={() => {}} />);
+  await user.click(screen.getByRole('button', { name: 'Add a variable to Measures' }));
+  expect(screen.getAllByRole('group').slice(-2).map((g) => g.getAttribute('aria-label'))).toEqual(['Everything else', 'How do you travel?']);
+});
