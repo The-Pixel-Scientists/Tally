@@ -251,7 +251,7 @@ def test_json_in_its_usual_shapes(tmp_path):
         (tmp_path / name).write_text(text, encoding="utf-8")
         df, _, details = read_upload(str(tmp_path / name), name, None)
         assert list(df.columns) == ["id", "age", "tags", "where.town", "where.region"], name
-        assert df["where.town"].tolist() == ["Leeds", "Hull"] and df["tags"].tolist() == ['["a", "b"]', "[]"], name
+        assert df["where.town"].tolist() == ["Leeds", "Hull"] and df["tags"].iloc[0] == "a; b" and df["tags"].isna().tolist() == [False, True], name
     (tmp_path / "cols.json").write_text(json.dumps({"a": [1, 2, 3], "b": ["x", "y", "z"]}))
     assert read_upload(str(tmp_path / "cols.json"), "cols.json", None)[0].shape == (3, 2)
     (tmp_path / "rows.json").write_text(json.dumps([["a", "b"], [1, "x"], [2, "y"]]))
@@ -513,3 +513,23 @@ def test_no_file_is_held_open_once_it_is_read(tmp_path, name, old_workbook):
         still = [f for f in os.listdir("/proc/self/fd") if os.path.exists(f"/proc/self/fd/{f}") and os.readlink(f"/proc/self/fd/{f}") == str(path)]
         gc.enable()
     assert not still and said is not None
+
+
+@pytest.mark.parametrize("held, table", [
+    ({"meta": {"page": 1}, "payload": {"responses": [{"x": 1}, {"x": 2}], "errors": [{"x": 0}]}}, {"x": [1, 2]}),
+    ({"columns": ["a", "b"], "index": [0, 1], "data": [[1, "x"], [2, "y"]]}, {"a": [1, 2], "b": ["x", "y"]}),
+    ({"p1": {"a": 1, "b": 2}, "p2": {"a": 3, "b": 4}}, {"id": ["p1", "p2"], "a": [1, 3], "b": [2, 4]}),
+    ([{"who": {"home": {"city": "Leeds"}}}, {"who": {"home": {"city": "Hull"}}}, {"who": None}], {"who.home.city": ["Leeds", "Hull", None]}),
+])
+def test_json_as_other_programs_wrap_it(tmp_path, held, table):
+    path = tmp_path / "a.json"
+    path.write_text(json.dumps(held), encoding="utf-8")
+    df = read_upload(str(path), "a.json")[0]
+    assert df.astype(object).where(df.notna(), None).to_dict("list") == table
+
+
+def test_json_that_is_no_table_says_so(tmp_path):
+    for held in ({"a": 1, "b": 2}, [1, 2, 3], {"a": {"x": 1}, "b": {"y": 2}}, []):
+        (tmp_path / "a.json").write_text(json.dumps(held), encoding="utf-8")
+        with pytest.raises(Problem, match="JSON"):
+            read_upload(str(tmp_path / "a.json"), "a.json")

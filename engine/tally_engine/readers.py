@@ -417,26 +417,59 @@ def _jamovi_column(f: dict, raw: np.ndarray, labels: list) -> tuple[pd.Series, d
 
 # ---------------------------------------------------------------- JSON
 
+NOT_A_TABLE = "That JSON is not a table: Tally reads a list of records, or an object of equal-length lists."
+DEEPEST = 5             # objects in objects, each a column of its own, as home.city is
+
+
+def _records(value, depth: int = 0) -> list | None:
+    """The longest list of records in an object, however it is wrapped:
+    {"payload": {"responses": [{...}, ...]}}."""
+    if isinstance(value, list):
+        return value if value and all(isinstance(r, dict) for r in value) else None
+    found = [r for v in value.values() if (r := _records(v, depth + 1))] if isinstance(value, dict) and depth < DEEPEST else []
+    return max(found, key=len, default=None)
+
+
 def _from_json(value) -> pd.DataFrame:
     if isinstance(value, dict):
         lists = {k: v for k, v in value.items() if isinstance(v, list)}
-        if len(lists) == 1 and all(isinstance(r, dict) for r in next(iter(lists.values()))):
-            value = next(iter(lists.values()))                 # {"data": [{...}, ...]}
-        elif lists and len(lists) == len(value) and len({len(v) for v in lists.values()}) == 1:
-            return pd.DataFrame(value)                           # {"a": [...], "b": [...]}
-        else:
-            raise ReadError("That JSON is not a table: Tally reads a list of records, or an object of equal-length lists.")
+        heads, rows = value.get("columns"), value.get("data")
+        if heads and isinstance(heads, list) and isinstance(rows, list) and rows and all(isinstance(r, list) and len(r) == len(heads) for r in rows):
+            return _flat(pd.DataFrame(rows, columns=[str(c) for c in heads]))                   # {"columns": ["a", "b"], "data": [[1, 2], ...]}
+        if lists and len(lists) == len(value) and len({len(v) for v in lists.values()}) == 1 and (len(lists) > 1 or not _records(value)):
+            return _flat(pd.DataFrame(value))                           # {"a": [...], "b": [...]}
+        records = _records(value)                               # {"data": [{...}, ...]}
+        if records is None and len(value) > 1 and all(isinstance(v, dict) for v in value.values()) and len({frozenset(v) for v in value.values()}) == 1:
+            key = next(k for k in ("id", "key", "record") if k not in next(iter(value.values())))
+            records = [{key: k, **v} for k, v in value.items()]             # {"p1": {...}, "p2": {...}}
+        if records is None:
+            raise ReadError(NOT_A_TABLE)
+        value = records
     if not isinstance(value, list) or not value:
         raise ReadError("That JSON has no records in it.")
     if all(isinstance(r, dict) for r in value):
-        df = pd.json_normalize(value, max_level=1)
+        df = pd.json_normalize(value, max_level=DEEPEST)
+        parents = {c.rsplit(".", n)[0] for c in df.columns if isinstance(c, str) for n in range(1, c.count(".") + 1)}
+        df = df.drop(columns=[c for c in df.columns if c in parents and df[c].isna().all()])            # "home": null for someone, where others have home.city
     elif all(isinstance(r, list) for r in value):
         df = pd.DataFrame(value[1:], columns=[str(c) for c in value[0]]) if all(isinstance(c, str) for c in value[0]) else pd.DataFrame(value)
     else:
-        raise ReadError("That JSON is not a table: Tally reads a list of records, or an object of equal-length lists.")
-    for col in df.columns:            # what is still a list or an object is kept as its text
-        if df[col].map(lambda v: isinstance(v, (list, dict))).any():
-            df[col] = df[col].map(lambda v: json.dumps(v, ensure_ascii=False) if isinstance(v, (list, dict)) else v)
+        raise ReadError(NOT_A_TABLE)
+    return _flat(df)
+
+
+def _flat(df: pd.DataFrame) -> pd.DataFrame:
+    """What is still a list or an object made text: the answers a person
+    ticked as "Bus; Train", for Data check to give each a column, and
+    anything else as it was written."""
+    def said(v):
+        if isinstance(v, list) and all(isinstance(x, (str, int, float)) for x in v):
+            return "; ".join(str(x) for x in v) or None
+        return json.dumps(v, ensure_ascii=False) if isinstance(v, (list, dict)) else v
+
+    for i in range(df.shape[1]):
+        if df.iloc[:, i].map(lambda v: isinstance(v, (list, dict))).any():
+            df.isetitem(i, df.iloc[:, i].map(said))
     return df
 
 
