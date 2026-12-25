@@ -228,10 +228,11 @@ def test_a_pasted_table_is_read_the_same_way():
 
 
 def test_the_check_keeps_what_was_said_and_leaves_none_to_the_person(opened, files):
-    _, meta = opened("d,uses\n03/04/2026,None\n12/25/2026,Phone\n")
+    _, meta = opened("d,town,uses\n03/04/2026,None,None\n12/25/2026,Hull,Phone\n")
     found = {f["title"]: f for f in quality.check(meta, files.read_frame(meta))["findings"]}
     assert "month first" in found["What Tally did when it opened this file"]["detail"]
-    assert "leave it" in found["Placeholders for “no answer” counted as answers"]["detail"]
+    placeholders = found["Placeholders for “no answer” counted as answers"]
+    assert "leave it" in placeholders["detail"] and [v["name"] for v in placeholders["vars"]] == ["town"], "a person can use none, and has a town"
 
 
 def test_a_column_that_only_starts_like_dates_is_left_alone():
