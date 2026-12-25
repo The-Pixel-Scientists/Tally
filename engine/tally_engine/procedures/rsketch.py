@@ -336,6 +336,8 @@ def tables(c: Lines):
 @maker("question_grid")
 def question_grid(c: Lines):
     c.add(*each(c.slots["vars"], ["n <- table(df[[v]])", "cat(v, \"\\n\"); print(100 * prop.table(n), digits = 5); print(mean(df[[v]], na.rm = TRUE), digits = 7)"]))
+    if c.o.get("places"):
+        c.unsaid.append("the test of whether people agree on the order")
     if any(c.ctx.vars[v]["type"] != "number" for v in c.slots["vars"]):
         return False
 

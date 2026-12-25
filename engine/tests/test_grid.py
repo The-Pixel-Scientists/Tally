@@ -224,3 +224,47 @@ def test_a_grid_of_words_needs_questions_that_share_them(study):
     for names, said in ((["a", "b"], "do not share"), (["c"], "Number its answers"), (["many"], "different answers")):
         with pytest.raises(Problem, match=said):
             s.run("question_grid", vars=names)
+
+
+def ranked(n=80, most=4, seed=6):
+    """Four things put in order, Price oftenest first; most: how many places each person gave."""
+    rng = np.random.default_rng(seed)
+    worth = np.array([1.2, 0.5, 0.0, -0.8]) + rng.gumbel(size=(n, 4))
+    places = (stats.rankdata(-worth, axis=1)).astype(float)
+    places[places > most] = np.nan
+    return pd.DataFrame(places, columns=["Price", "Quality", "Speed", "Service"]).assign(sex=rng.choice(["F", "M"], n), wt=rng.uniform(0.5, 2, n))
+
+
+THINGS = ["Price", "Quality", "Speed", "Service"]
+
+
+def test_things_put_in_order_have_their_average_place_and_the_test_of_agreement(study):
+    d = ranked()
+    s = study(d)
+    for goal, role in (("describe", "vars"), ("repeated", "measures")):
+        first = chooser.suggest_tried(s.files, s.meta, goal, {role: THINGS})[0]
+        assert (first["procedure"], first["options"]["places"]) == ("question_grid", True), goal
+    out = s.run("question_grid", {"places": True}, vars=THINGS, by=["sex"])
+    places, agree, groups = out.tables()[:3]
+    best = d[THINGS].mean().sort_values()
+    assert [r["question"] for r in places["rows"]] == list(best.index) and [r["mean"] for r in places["rows"]] == [pytest.approx(x) for x in best]
+    assert places["rows"][0]["p1"] == pytest.approx(100 * (d[best.index[0]] == 1).mean()) and "none" not in places["rows"][0]
+    t = stats.friedmanchisquare(*[d[x] for x in THINGS])
+    assert (agree["rows"][0]["chi"], agree["rows"][0]["p"]) == (pytest.approx(t.statistic), pytest.approx(t.pvalue))
+    assert groups["rows"][0]["g0"] == pytest.approx(d[d.sex == "F"][best.index[0]].mean())
+    assert "placed highest" in str(out.result["blocks"])
+    heavy = study(d, weight="wt", design={"kind": "survey", "strata": None, "cluster": None}).run("question_grid", {"places": True}, vars=THINGS).tables()
+    assert {r["question"]: r["mean"] for r in heavy[0]["rows"]} == {x: pytest.approx(np.average(d[x], weights=d.wt)) for x in THINGS} and len(heavy) == 1
+
+
+def test_what_was_left_out_of_a_ranking_shares_the_places_left(study):
+    d = ranked(most=2)
+    s = study(d)
+    rows = {r["question"]: r for r in s.run("question_grid", {"places": True}, vars=THINGS).tables()[0]["rows"]}
+    for x in THINGS:                                                # the 3rd and 4th places, 3.5 each
+        assert rows[x]["mean"] == pytest.approx(d[x].fillna(3.5).mean()) and rows[x]["none"] == pytest.approx(100 * d[x].isna().mean())
+    with pytest.raises(Problem, match="whole number from 1 to 2"):
+        study(ranked()).run("question_grid", {"places": True}, vars=["Price", "Quality"])
+    rated = pd.DataFrame(np.random.default_rng(2).integers(1, 5, (80, 4)).astype(float), columns=THINGS)
+    r = study(rated)
+    assert all(not x["options"].get("places") for x in chooser.suggest_tried(r.files, r.meta, "describe", {"vars": THINGS})), "marks out of 4 are no ranking"

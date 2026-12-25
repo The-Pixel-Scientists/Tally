@@ -241,6 +241,8 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         if goal == "describe":
             parts_of_a_whole(found, files, meta, slots)
             same_choices(found, files, meta, slots)
+        if goal in ("describe", "repeated"):
+            put_in_order(found, files, meta, slots, "vars" if goal == "describe" else "measures")
         if goal == "relate":
             share_of_yes(found, files, meta, slots)
         if not found or cases_worked_on(files, meta) > TRY_CASES:
@@ -1102,6 +1104,28 @@ def same_choices(found: list[dict], files, meta: dict, slots: dict) -> None:
         return
     proc = load_all()["question_grid"]
     found.insert(0, {**found[0], "procedure": proc.id, "title": proc.title, "why": "These questions share the same answers, so one table and one chart can hold them all.", "slots": {"vars": names, "by": []}, "options": {}})
+
+
+def put_in_order(found: list[dict], files, meta: dict, slots: dict, role: str) -> None:
+    """Things that people ranked: in nearly every case the answers are 1, 2, 3
+    and so on, each of them once. An average of a place says something, and
+    "answers tended to be highest" says the opposite of what it seems to."""
+    names = list(dict.fromkeys(as_list(slots.get(role))))
+    variables = {v["name"]: v for v in meta.get("variables", [])}
+    ends = [(variables[n].get("stats") or {}) for n in names if n in variables and variables[n]["type"] == "number"]
+    if not found or len(names) < 3 or len(ends) < len(names) or any(not isinstance(s.get("min"), (int, float)) or s["min"] < 1 or s["max"] > len(names) for s in ends) or max(s["max"] for s in ends) < 3:
+        return
+    try:
+        rows = files.read_frame(meta, names).astype("float64").dropna(how="all").to_numpy()
+    except Exception:       # noqa: BLE001 — a table each still counts them
+        return
+    once = [sorted(x for x in r if x == x) for r in rows]
+    if len(rows) < 10 or sum(r == list(range(1, len(r) + 1)) for r in once) < 0.9 * len(rows) or sum(len(r) > 2 for r in once) < 0.5 * len(rows):
+        return
+    proc, by = load_all()["question_grid"], as_list(slots.get("by") or slots.get("groups"))
+    found[:] = [s for s in found if s["procedure"] not in ("question_grid", "multiple_response")]
+    found.insert(0, {**found[0], "procedure": proc.id, "title": proc.title, "why": "People put these in order, 1 for first, so this gives the average place of each, how often it came first, and whether people agree.", "slots": {"vars": names, "by": by}, "options": {"places": True}})
+    found[0].pop("refused", None)
 
 
 MOST_TOTALS = 60            # other numbers looked at for a total
