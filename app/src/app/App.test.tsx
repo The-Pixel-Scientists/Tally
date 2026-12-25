@@ -746,6 +746,69 @@ describe('Tally', () => {
     expect(run).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ procedure: 'equivalence_independent', options: expect.objectContaining({ margin: 3, units: 'raw' }) }));
   });
 
+  it("asks for the figure a one-sample test is against, and never takes the test's own nought for the person's", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('tally.mode', 'basic');
+    const engine = { ...recordedEngine(recording as unknown as Recording), kind: 'engine' as const };
+    vi.spyOn(engine, 'suggest').mockResolvedValue([
+      { procedure: 'ttest_one', title: 'One-sample t-test', why: 'Compares the average with a figure you name.', slots: { vars: ['score1'] }, options: {}, best: true, ask: { option: 'value', text: 'The figure to compare your average with.', needs: 'Give the figure to compare the average with.' } },
+    ]);
+    vi.spyOn(engine, 'cautions').mockResolvedValue([]);
+    const run = vi.spyOn(engine, 'run').mockRejectedValue(new Error('stop here'));
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByRole('button', { name: /^Compare with a known value/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to The variable' }));
+    await user.keyboard('score{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
+    await user.click(screen.getByRole('button', { name: 'Find the right test' }));
+    const value = await screen.findByRole('spinbutton', { name: 'Compare with' });
+    expect((value as HTMLInputElement).value).toBe('');
+    const go = screen.getByRole('button', { name: 'Run One-sample t-test' });
+    await user.click(go);
+    expect(run).not.toHaveBeenCalled();
+    expect(screen.getByText('Give the figure to compare the average with.').closest('[role=alert]')).toBeTruthy();
+    expect(document.activeElement).toBe(value);
+    // Nought is as good a figure as any, once it is the person's.
+    await user.type(value, '0');
+    await user.click(go);
+    expect(run).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ procedure: 'ttest_one', options: expect.objectContaining({ value: 0 }) }));
+  });
+
+  it('says once, with one button, what is true of several of the variables picked', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('tally.mode', 'basic');
+    const engine = { ...recordedEngine(recording as unknown as Recording), kind: 'engine' as const };
+    const note = 'Agree, Disagree';
+    vi.spyOn(engine, 'check').mockResolvedValue({
+      cases: 10,
+      variables: 5,
+      counts: { fix: 1, look: 1, note: 0 },
+      findings: [
+        { id: 'ratings_as_words', level: 'fix', title: 'Ratings held as words', detail: 'These are ratings typed as words.', vars: [{ name: 'score1', note }, { name: 'gender', note }], more: 0, fix: { label: 'Number them', op: 'number_words', args: { vars: ['score1', 'gender'] } } },
+        { id: 'far_out', level: 'look', title: 'A few are far from the rest', detail: 'Check them.', vars: [{ name: 'score1', note: 'One is 900.' }, { name: 'elsewhere', note: '' }], more: 0 },
+      ],
+    });
+    vi.spyOn(engine, 'cautions').mockResolvedValue([{ kind: 'refused', text: 'The t-test will not run on them as they are.' }]);
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByRole('button', { name: /^Compare groups/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to What you measured' }));
+    await user.keyboard('score{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Add a variable to The groups' }));
+    await user.keyboard('gender{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
+    const once = await screen.findByText('These are ratings typed as words.');
+    expect(screen.getAllByRole('button', { name: 'Number them' })).toHaveLength(1);
+    // Mending it is often what lets the usual test run, so it comes before word that the test will not.
+    const refused = await screen.findByText('The t-test will not run on them as they are.');
+    expect(once.compareDocumentPosition(refused) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // What is true of one of them stays with it.
+    expect(screen.getByText('One is 900.').closest('li')).toBeTruthy();
+  });
+
   it('starts the guide again in another file (#390)', async () => {
     const user = userEvent.setup();
     localStorage.setItem('tally.mode', 'basic');

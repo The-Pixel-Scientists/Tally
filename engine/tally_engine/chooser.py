@@ -32,6 +32,7 @@ from . import counted
 from .datasets import Problem
 from .procedures import NUMBER_THEM, design_of_file, load_all, run
 from .ratings import ends_in_words
+from .results import in_a_line
 
 
 def role(id, label, min=1, max=None, hint=""):
@@ -259,8 +260,10 @@ def _try_each(key: str, found: list[dict], files, meta: dict, enough: threading.
             if enough.is_set():
                 break
             try:
-                if "ask" in s:
+                if s.get("ask", {}).get("option") == "margin":
                     s["ask"].update(starting_margin(run(p.id, {"slots": s["slots"], "options": {**s["options"], "margin": 0.5, "units": "sd"}}, files, meta), s))
+                elif s.get("ask", {}).get("option") == "proportion":
+                    counted_as_yes(s, lambda category: run(p.id, {"slots": s["slots"], "options": {**s["options"], "category": category}}, files, meta))
                 else:
                     run(p.id, {"slots": s["slots"], "options": s["options"]}, files, meta)
             except Problem as e:
@@ -287,6 +290,32 @@ def starting_margin(result: dict, s: dict) -> dict:
     return {"start": start, "text": f"{MARGIN_ASKED} As a guide, {start:g} would be half the usual spread of {'the changes' if 'first' in s['slots'] else 'the answers'} (half a standard deviation), where people often start when they know nothing better."}
 
 
+def counted_as_yes(s: dict, tried) -> None:
+    """For a test of a share, which of the two answers is counted: the yes of
+    a yes and no, or the 1 of a 0 and 1, and the first otherwise. The words
+    that ask for the share have to say which it is, or the person cannot know
+    whose share to give. tried: runs the test counting an answer."""
+    for category in ("yes", "true", "1", ""):
+        try:
+            result = tried(category)
+        except Problem:
+            if not category:
+                raise
+            continue
+        said = re.search(r"“(.+?)”", next((b["text"] for b in result["blocks"] if b.get("plain")), ""))
+        if category:
+            s["options"]["category"] = category
+        s["ask"]["text"] = share_asked(said.group(1) if said else "")
+        return
+
+
+def share_asked(answer: str) -> str:
+    return f"The share {f'who answered “{answer}”' if answer else 'who gave the first of the two answers'} to compare yours with, from 0 to 1: 0.5 is half of them. It might be a target, last year's share or a published one."
+
+
+VALUE_ASKED = "The figure to compare your average with. It might be a target, last year's average or a published one."
+NO_VALUE = "Give the figure to compare the average with. It can be nought."
+NO_SHARE = "Give the share to compare with, as a number above 0 and below 1."
 MARGIN_ASKED = "A gap no bigger than this counts as the same. It decides the answer, so choose it from what would matter in practice, before you see the result."
 
 
@@ -343,6 +372,10 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         refused = refusal(proc, slots_, variables, count)
         if refused:
             out[-1]["refused"] = refused
+
+    def ask_for(option, text, needs, **more):
+        """The figure the last test added is against is the person's to name, so it is asked for before the test runs."""
+        out[-1]["ask"] = {"option": option, "text": text, "needs": needs, **more}
 
     def one_question(names):
         """The question that these are the answers to, where people could choose several and the file knows it."""
@@ -411,6 +444,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         k = levels(g)
         if len(gs) == 1 and not allow:
             by_group(ys, g)
+        if len(gs) == 1 and not allow and sum(map(bool, (cat, num, ordi))) > 1 and not one_question(ys):
+            add("summary_table", f"You picked measures of different kinds, so one table holds them all: percentages or averages for each group of {label(g)}, each with a test of whether the groups differ.", {"vars": [n for n in ys if n in cat + num + ordi], "by": [g]})
         if cat:
             add("crosstabs", "Shows the share giving each answer in each group, and checks whether the groups differ by more than chance would give.", {"rows": cat, "cols": [g], **({"layer": [gs[1]]} if len(gs) > 1 else {})})
         measures = num + ordi
@@ -481,15 +516,20 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         n = got["vars"][0]
         if variables[n]["type"] == "number" and kind(n) == "scale":
             add("ttest_one", "Compares the average with a figure you name, and checks whether the gap is bigger than chance would give.", {"vars": [n]})
+            ask_for("value", VALUE_ASKED, NO_VALUE)
             add("normality", "Or check whether it is spread like a bell curve.", {"vars": [n]})
             add("bayes_ttest_one", f"{BAYES} no difference.", {"vars": [n]})
+            ask_for("value", VALUE_ASKED, NO_VALUE)
         elif levels(n) == 2:
             add("binomial_test", "Compares the share in one of the two answers with a share you name, and checks whether the gap is bigger than chance would give.", {"vars": [n]})
+            ask_for("proportion", share_asked(""), NO_SHARE, start=0.5)
             add("bayes_proportion", f"{BAYES} no difference.", {"vars": [n]})
+            ask_for("proportion", share_asked(""), NO_SHARE, start=0.5)
         else:
             add("chisquare_gof", "Compares how many gave each answer with how many you expect, and checks whether the gap is bigger than chance would give.", {"vars": [n]})
             if variables[n]["type"] == "number":
                 add("ttest_one", "If you are content to treat it as a number, the one-sample t-test compares its mean with a figure.", {"vars": [n]})
+                ask_for("value", VALUE_ASKED, NO_VALUE)
     elif goal == "relate":
         vs, allow = got["vars"], got["allow"]
         kinds = [kind(n) for n in vs]
@@ -577,15 +617,23 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         cats = [n for n in vs if kind(n) == "nominal"]
         if len(nums) >= 3:
             add("factor", "To find themes among the variables: principal components or factor analysis.", {"vars": nums})
-        if nums:
-            add("kmeans", "To sort the cases into groups that are alike: k-means cluster analysis.", {"vars": nums})
-            if rows and rows <= 3000:
-                add("hierarchical", "A tree of how the cases join up, when you do not know how many groups to expect.", {"vars": nums, "label": []})
+        answered = [n for n in vs if kind(n) in ("nominal", "ordinal") and variables[n]["type"] != "date"]
+
+        def by_numbers():
+            if nums:
+                add("kmeans", "To sort the cases into groups that are alike: k-means cluster analysis.", {"vars": nums})
+                if rows and rows <= 3000:
+                    add("hierarchical", "A tree of how the cases join up, when you do not know how many groups to expect.", {"vars": nums, "label": []})
+
+        # Clusters on one number are only its low and high ends, so what uses more of the choice comes first.
+        if len(nums) > 1 or not cats:
+            by_numbers()
         if len(cats) == 2:
             add("correspondence", "A map of which groups of the two go together.", {"row": cats[:1], "column": cats[1:2]})
-        answered = [n for n in vs if kind(n) in ("nominal", "ordinal") and variables[n]["type"] != "date"]
         if len(answered) >= 3:
             add("latent_class", "To find a few kinds of case from how they answered questions with a few answers each, such as yes or no: latent class analysis.", {"vars": answered})
+        if len(nums) == 1 and cats:
+            by_numbers()
     elif goal == "survival":
         t, e, by = got["time"], got["event"], got["by"]
         if not by:
@@ -620,8 +668,13 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
     # With a survey weight on, what can use it comes before what cannot (each keeping its order).
     if any(not s["_unweighted"] for s in out):
         out.sort(key=lambda s: s["_unweighted"])
+    chosen = list(dict.fromkeys(n for names in got.values() for n in names))
     for s in out:
         del s["_unweighted"]
+        # Never dropped without a word: a test takes numbers, or groups, and the person picked both.
+        unused = [n for n in chosen if not any(n in names for names in s["slots"].values())]
+        if unused:
+            s["why"] += f" It does not use {in_a_line([label(n) for n in unused])}."
     return out
 
 

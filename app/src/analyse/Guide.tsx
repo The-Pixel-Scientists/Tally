@@ -17,7 +17,7 @@ import { Notice } from '../fairfold/layout/Notice.tsx';
 import { fileVersion } from '../app/fileVersion.ts';
 import { useStore } from '../app/store.tsx';
 import type { Guide as GuideState } from '../app/store.tsx';
-import type { Caution, Check, Goal, Measure, OptionValue, Slot, Suggestion, Variable } from '../engine/types.ts';
+import type { Caution, Check, Finding, Goal, Measure, OptionValue, Slot, Suggestion, Variable } from '../engine/types.ts';
 import { Icon, MeasureIcon, useMeasureWords, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { useRemedy } from '../data/CheckView.tsx';
@@ -225,9 +225,22 @@ function Look({ goal }: { goal: Goal }) {
   const variables = names.map((n) => file.variables.find((v) => v.name === n)).filter((v): v is Variable => Boolean(v));
   // What is true of several of them is said once, above them: its button mends them all.
   const shared = (check?.findings ?? []).filter((f) => f.id !== 'own_words' && f.vars.filter((x) => names.includes(x.name)).length > 1);
+  const together = (which: (f: Finding) => boolean) =>
+    shared.filter(which).map((f) => (
+      <Notice
+        key={f.id}
+        tone={f.level === 'fix' ? 'danger' : f.level === 'look' ? 'warning' : 'info'}
+        title={f.title}
+        action={f.fix && <Button onClick={() => remedy(f.fix!)}><span lang={ENGINE_LANGUAGE}>{f.fix.label}</span></Button>}
+      >
+        <span lang={ENGINE_LANGUAGE}>{f.detail}</span>
+      </Notice>
+    ));
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <p className="text-muted">{t('The right test depends on how each variable is measured. If one is wrong here, change it, and the recommendation follows.')}</p>
+      {/* What has to be mended comes first, because it is often why the usual test is said not to run. */}
+      {together((f) => f.level === 'fix')}
       <Cautions goal={goal} saidBelow="numbers_as_text" />
       {/* A series with no time order is read in the order of the cases (#193): say so before a test is chosen. */}
       {goal.id === 'series' && !(guide.slots['time'] ?? []).length && (
@@ -235,16 +248,7 @@ function Look({ goal }: { goal: Goal }) {
           {t('No variable gives the time order, so the cases are read as periods in the order they are in the file. If your file is not already in time order, go back to Variables and add the one that gives it.')}
         </Notice>
       )}
-      {shared.map((f) => (
-        <Notice
-          key={f.id}
-          tone={f.level === 'fix' ? 'danger' : f.level === 'look' ? 'warning' : 'info'}
-          title={f.title}
-          action={f.fix && <Button onClick={() => remedy(f.fix!)}><span lang={ENGINE_LANGUAGE}>{f.fix.label}</span></Button>}
-        >
-          <span lang={ENGINE_LANGUAGE}>{f.detail}</span>
-        </Notice>
-      ))}
+      {together((f) => f.level !== 'fix')}
       <ul className="flex flex-col gap-3">
         {variables.map((v) => {
           const findings = (check?.findings ?? []).filter((f) => !shared.includes(f) && f.vars.some((x) => x.name === v.name));
@@ -478,9 +482,11 @@ function Found({ goal, found }: { goal: Goal; found: Suggestion[] }) {
   const ask = featured.ask ?? null;
   const asked = ask ? procedure.options.find((o) => o.id === ask.option) : undefined;
   const chosen = { ...featured.options, ...(asked && procedure.id in given ? { [asked.id]: given[procedure.id]! } : {}) };
-  const options = { ...defaults(procedure), ...chosen };
+  // The nought that a one-sample test starts from is nobody's answer, so what is asked for starts empty here.
+  const options = { ...defaults(procedure), ...(asked ? { [asked.id]: null } : {}), ...chosen };
   const needs = missing(procedure, featured.slots, options);
-  const waiting = asked !== undefined && undecided(asked, options);
+  const figure = asked && options[asked.id];
+  const waiting = asked !== undefined && (typeof figure !== 'number' || undecided(asked, options) || figure < (asked.min ?? -Infinity) || figure > (asked.max ?? Infinity));
   const decide = (value: OptionValue) => setGiven((g) => ({ ...g, [procedure.id]: value }));
   const cannotReplay = engine?.kind === 'recorded' && !RECORDED.has(procedure.id);
   const expert = (s: Suggestion) => {
@@ -531,7 +537,7 @@ function Found({ goal, found }: { goal: Goal; found: Suggestion[] }) {
             )}
             {tried && waiting && (
               <p role="alert" className="text-sm font-medium">
-                {needs}
+                {needs ?? <span {...fromEngine(ask.needs ?? '')} />}
               </p>
             )}
           </div>

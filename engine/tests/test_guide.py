@@ -291,3 +291,43 @@ def test_a_model_that_explains_nothing_says_so_plainly(files):
 
 def test_shares_and_effect_sizes_keep_three_places():
     assert [format_value(v, "num3") for v in (-7.54e-4, 0.0034, -7.54e-5, 1.0, None)] == ["-0.001", "0.003", "0.000", "1.000", ""]
+
+
+def test_a_test_against_a_figure_asks_for_the_figure(files):
+    """It ran against nought, and then said "against the 0 you named" to a person who had named nothing."""
+    rng = np.random.default_rng(11)
+    df = pd.DataFrame({"score": rng.normal(6, 1, 60).round(2), "came": rng.choice(["Yes", "No"], 60), "ticked": rng.integers(0, 2, 60).astype(float), "side": rng.choice(["Left", "Right"], 60)})
+    s = Study(files, df, known={"ticked": {"measure": "nominal"}})
+
+    def asked(name):
+        return {x["procedure"]: x for x in chooser.suggest_tried(s.files, s.meta, "value", {"vars": [name]})}
+
+    score = asked("score")
+    for p in ("ttest_one", "bayes_ttest_one"):
+        assert score[p]["ask"]["option"] == "value" and "target" in score[p]["ask"]["text"] and "start" not in score[p]["ask"], "no figure is right by default"
+        assert score[p]["ask"]["needs"].startswith("Give the figure")
+    assert "ask" not in score["normality"]
+    # A share is of one answer, so the words say which, and it is the yes of a yes and no.
+    for p in ("binomial_test", "bayes_proportion"):
+        for name, answer in (("came", "Yes"), ("ticked", "1"), ("side", "Left")):
+            s_ = asked(name)[p]
+            assert f"who answered “{answer}”" in s_["ask"]["text"] and s_["ask"]["start"] == 0.5, (p, name)
+            said = next(b["text"] for b in run(p, {"slots": s_["slots"], "options": {**s_["options"], "proportion": 0.4}}, s.files, s.meta)["blocks"] if b.get("plain"))
+            assert f"“{answer}”" in said and "the 40% you named" in said
+
+
+def test_what_a_test_leaves_out_is_said(files):
+    """Two things chosen of three, and the third dropped without a word."""
+    rng = np.random.default_rng(12)
+    n = 120
+    df = pd.DataFrame({"plan": rng.choice(["Basic", "Plus"], n), "left": rng.choice(["Yes", "No"], n), "heard": rng.choice(["Friend", "Advert", "Search"], n), "age": rng.integers(18, 80, n).astype(float), "calls": rng.poisson(3, n).astype(float)})
+    s = Study(files, df, known={"calls": {"measure": "scale"}})
+    mixed = chooser.suggest_tried(s.files, s.meta, "groups", {"outcome": ["left", "age", "calls"], "groups": ["plan"]})
+    assert mixed[0]["procedure"] == "summary_table" and mixed[0]["best"] and mixed[0]["slots"] == {"vars": ["left", "age", "calls"], "by": ["plan"]} and "does not use" not in mixed[0]["why"]
+    why = {x["procedure"]: x["why"] for x in mixed}
+    assert why["crosstabs"].endswith("It does not use age and calls.") and why["ttest_independent"].endswith("It does not use left.")
+    assert chooser.suggest(s.meta, "groups", {"outcome": ["age", "calls"], "groups": ["plan"]})[0]["procedure"] == "ttest_independent", "one kind of measure has a test for all of it"
+    # Clusters on the one number would be its low and high ends.
+    themes = chooser.suggest(s.meta, "structure", {"vars": ["left", "heard", "age"]})
+    assert [x["procedure"] for x in themes][:2] == ["correspondence", "kmeans"] and themes[1]["why"].endswith("It does not use left and heard.")
+    assert chooser.suggest(s.meta, "structure", {"vars": ["left", "age", "calls"]})[0]["procedure"] == "kmeans"

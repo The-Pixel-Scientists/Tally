@@ -409,8 +409,8 @@ export interface Suggestion {
   best: boolean;
   /** Why it will not run on these variables as they are; it comes last and is never the best. */
   refused?: string;
-  /** A number to ask for before it is run, with words on how to choose it and, when one is known, a figure to start from. */
-  ask?: { option: string; text: string; start?: number };
+  /** A number to ask for before it is run, with words on how to choose it, what to say if it is not given, and a figure to start from when one is known. */
+  ask?: { option: string; text: string; needs?: string; start?: number };
 }
 
 export interface RunRequest {
