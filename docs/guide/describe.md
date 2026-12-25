@@ -218,6 +218,7 @@ Its options:
 - **95% confidence interval for the share of high answers**: off to start with.
 - **Order of the questions**: “As you listed them” (to start with) or “Most high answers first”.
 - **Compare the groups by**: “Their share of high answers” (to start with), “Their mean answer” or “Both”.
+- **The answers are places in an order, with 1 for first**: off to start with. For things people were asked to rank. The table then runs from the best placed to the worst, and none is added up as high or low.
 - **Charts**: on to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.

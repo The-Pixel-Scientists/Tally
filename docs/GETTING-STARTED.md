@@ -257,6 +257,10 @@ no. The **Data check** offers to **Keep it together** as one question: columns o
 The multiple response sets in an SPSS file come with it, and are offered as one
 question too. A set that counts a word and not a number is left out.
 
+### Questions where people put things in order
+
+A ranking question gives a column for each thing, with 1 for the first choice. Choose **Describe my data** and pick them all. Tally sees that people put them in order, and gives the average place of each, how often it came first, and whether people agree on the order. Where people named only their top three, what they left out shares the places that were left.
+
 ### Sorting answers given in people's own words
 
 Choose **Change**, **Values**, **Sort open-text answers**, then the question.
