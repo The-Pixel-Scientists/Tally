@@ -65,7 +65,8 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "a lot|very much|a great deal|a large amount|to a great extent|to a large extent;extremely|completely|to a very great extent|an extreme amount",
     "definitely not|definitely no|definitely would not|definitely will not|definitely won't;probably not|probably no|probably would not|probably will not|probably won't;might or might not|maybe|possibly|perhaps;probably|probably yes|probably would|probably will;definitely|definitely yes|definitely would|definitely will",
     "no;partly|to some extent|somewhat|sometimes|maybe|in part;yes",
-    "none|nil|no|no risk;very low;low;medium|moderate|average|middle|mid;high;very high;extreme|critical",
+    "none|none of them|none of it;hardly any|very few|almost none;a few|few|a little|a minority;some|some of them|some of it;half|about half|around half;most|most of them|most of it|a majority;nearly all|almost all;all|all of them|all of it|everyone",
+    "none|nil|no|no risk;very low;low;medium|med|moderate|average|middle|mid;high;very high;extreme|critical",
     "low|lower;lower middle|lower-middle;middle;upper middle|upper-middle;upper|high|higher",
     "bottom;middle;top",
     "none|nil|absent;minimal|very mild;mild|slight|minor;mild to moderate;moderate;moderate to severe;severe|major|serious;very severe|critical|extreme;life threatening|life-threatening;fatal|death",
@@ -92,6 +93,11 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
 RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] for rank in (
     "red;amber|yellow|orange;green",
     "r;a;g",
+    "too short|too small|too little|too few|too easy|too slow|too low|too cold|too quiet|too simple|too early|too light|too thin|not enough;about right|just right|right|the right amount;"
+    "too long|too big|too large|too much|too many|too hard|too difficult|too fast|too high|too hot|too loud|too complicated|too late|too heavy|too thick",
+    "basement|lower ground|lower ground floor;ground|ground floor|g;first|first floor|1st|1st floor;second|second floor|2nd|2nd floor;third|third floor|3rd|3rd floor;fourth|fourth floor|4th|4th floor;fifth|fifth floor|5th|5th floor;top|top floor|attic|loft",
+    "uc|u;pg;12a|12;15;18;r18", "economy|standard;premium economy|economy plus;business|business class;first|first class",
+    "blue;rare;medium rare|medium-rare;medium;medium well|medium-well;well done|well-done", "a1;a2;b1;b2;c1;c2",
     "n;nne;ne;ene;e;ese;se;sse;s;ssw;sw;wsw;w;wnw;nw;nnw",
     "bronze;silver;gold;platinum;diamond",
     "free;basic|starter;standard|plus;premium|pro|professional;enterprise",
@@ -118,14 +124,14 @@ RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] fo
     "tertiary|tertiary education|university|university degree|higher|higher education|degree|undergraduate|undergraduate degree|bachelor|bachelors|bachelor's|bachelor degree|bachelors degree|bachelor's degree|college graduate|college degree;"
     "graduate;postgraduate|post-graduate|post graduate|postgraduate degree|graduate degree|graduate school|master|masters|master's|master degree|masters degree|master's degree|advanced degree|professional degree;"
     "phd|ph.d.|ph.d|doctorate|doctoral|doctoral degree|doctorate degree",
-    "never|never smoked|never smoker|non-smoker|non smoker;former|former smoker|ex-smoker|ex smoker|past smoker|past;current|current smoker|smoker",
+    "never|never smoked|never smoker|non-smoker|non smoker;former|ex|former smoker|ex-smoker|ex smoker|past smoker|past;current|current smoker|smoker",
     "underweight;normal|normal weight|healthy|healthy weight;overweight;obese;severely obese|morbidly obese",
     "infant|baby;toddler;child|children;teenager|teen|teenagers|teens|adolescent|adolescents|youth|young person;young adult|young adults|young;adult|adults;middle-aged|middle aged;older adult|older adults|senior|seniors|elderly|old|older",
     "breakfast;lunch;dinner|supper|evening meal",
-    "short;medium|average;long", "light;medium|moderate;heavy", "slow;medium|moderate|average;fast", "freezing;cold;cool;mild;warm;hot", "dry;damp|moist;wet", "early;mid|middle;late", "young;middle-aged|middle aged;old",
-    "control|placebo|none|no dose|vehicle;low|low dose;medium|mid|medium dose|mid dose|middle dose;high|high dose",
+    "short;medium|med|average;long", "light;medium|med|moderate;heavy", "slow;medium|moderate|average;fast", "freezing;cold;cool;mild;warm;hot", "dry;damp|moist;wet", "early;mid|middle;late", "young;middle-aged|middle aged;old",
+    "control|placebo|none|no dose|vehicle;low|low dose;medium|med|mid|medium dose|mid dose|middle dose;high|high dose",
     "new;not started|open|to do|todo|planned|backlog;in progress|started|under way|underway|ongoing|doing;on hold|waiting;resolved;completed|complete|done|finished|closed",
-    "micro;xxs|2xs;extra small|xs|x-small|very small;small|s;medium|m|medium-sized|mid-sized;large|l;extra large|xl|x-large|very large;xxl|2xl;xxxl|3xl",
+    "micro|tiny;xxs|2xs;extra small|xs|x-small|very small;small|s;medium|m|medium-sized|mid-sized;large|l;extra large|xl|x-large|very large;xxl|2xl;xxxl|3xl|huge|giant",
 )]
 _LETTER = re.compile(r"^([a-gu])(\*{1,2}|[+-])?$")
 _CREDIT = re.compile(r"^([a-d])\1{0,2}([+-])?$")
@@ -507,6 +513,10 @@ def _in_turn(words: list[str]) -> dict[str, float] | None:
     # "Baseline", "Month 3", "Month 6": what the count starts from has no number.
     if len(counted) >= 2 and len({(m[1], m[3]) for m in counted.values()}) == 1 and any(c.isalpha() for m in counted.values() for c in m[1] + m[3]) and all(w in counted or p in first for w, p in plain.items()):
         return {w: float(counted[w][2]) if w in counted else first[plain[w]] for w in words}
+    # Band 7, Band 8a and Band 8b, or T3, T4a and T4b
+    parts = {w: re.match(r"^([a-z]+\s?)(\d{1,2})([a-e])?$", p) for w, p in plain.items()}
+    if all(parts.values()) and len({m[1] for m in parts.values()}) == 1 and len({bool(m[3]) for m in parts.values()}) == 2:
+        return {w: float(m[2]) + " abcde".index(m[3] or " ") / 10 for w, m in parts.items()}
     led = {w: _LED.match(p) for w, p in plain.items()}
     return {w: float(m[1]) for w, m in led.items()} if all(led.values()) else None
 

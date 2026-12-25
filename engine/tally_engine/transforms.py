@@ -1827,11 +1827,11 @@ def split_pair(meta, df, o):
         if halves is None:
             raise Problem(f"The answers to {n} are not all two numbers with a stroke or a dash between them, such as 120/80 or 2-1.")
         taken = {c.lower() for c in out.columns}
-        for i, what in enumerate(amounts.two_names(f"{label} {n}")):
+        for i, what in enumerate(amounts.two_names(f"{label} {n}", info)):
             stem = f"{n[:50]}_{what.split()[0]}"
             new = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
             out.insert(list(out.columns).index(n) + 1 + i, new, df[n].map({a: pair[i] for a, pair in halves.items()}).astype("float64"))
-            known[new] = {"label": clean_name(f"{label} ({what})", 400), "measure": "scale"}
+            known[new] = {"label": clean_name(amounts.one_of_the_two(label, what), 400), "measure": "scale"}
             made.append(new)
     lost = sum(int((out[m].isna() & df[n].notna()).sum()) for m, n in zip(made[::2], names))
     return {"df": out, "known": known, "say": f"{' and '.join(made[:2])}{f' and {len(made) - 2} more' if len(made) > 2 else ''} made." + (f" {_plural(lost, 'answer')} without two numbers {'is' if lost == 1 else 'are'} missing in both." if lost else "")}

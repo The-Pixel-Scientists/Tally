@@ -1115,7 +1115,7 @@ def said_in_words(files, meta: dict, v: dict) -> dict | None:
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None
     if pairs:
-        first, second = amounts.two_names(f"{label} {v['name']}")
+        first, second = amounts.two_names(f"{label} {v['name']}", [x["name"] for x in meta["variables"]])
         stem, taken = f"{v['name'][:50]}_{first.split()[0]}", {x["name"].lower() for x in meta["variables"]}
         into = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
         return {"kind": "two_readings", "variable": v["name"], "becomes": into,

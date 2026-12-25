@@ -104,7 +104,7 @@ _EURO_THOUSANDS = re.compile(r"^\s*[-\u2212(]?\s*€\s*[-\u2212]?\s*[1-9]\d{0,2}
 
 
 # Most words are told from a number by their first letter, and most codes by what follows their first figures: 7382-38, 12A, 3/4.
-_MAY_BE = re.compile(r"(?!\D{0,3}\d+\s*[-/:A-DF-Za-df-z])\s*[-+\u2212(£$€.,\d]")
+_MAY_BE = re.compile(r"(?!\D{0,3}\d+\s*[-/:A-DF-Za-df-z])\s*[-+\u2212(£$€.,\d½¼¾⅓⅔⅛⅜⅝⅞]")
 
 
 _SIGNED = re.compile(r"^([-+(]?)[£$€]")               # -£5.00 as banks write it, and (£5.00) as accountants do
@@ -113,7 +113,8 @@ _SIGNED = re.compile(r"^([-+(]?)[£$€]")               # -£5.00 as banks writ
 def _bare(text) -> str:
     """A number as typed, less its currency sign, percent sign and spaces,
     with brackets or a typeset minus made an ordinary minus."""
-    parts = str(text).split()
+    text = amounts.parts_as_decimals(str(text))
+    parts = text.split()
     if len(parts) > 1 and all(p.isdigit() for p in parts) and (len(parts[0]) > 3 or parts[0][0] == "0" or any(len(p) != 3 for p in parts[1:])):          # 943 476 5919 is a number to be known by, and 07700 900123 one to ring
         return str(text)
     s = _SIGNED.sub(r"\1", "".join(parts).replace("\u2212", "-")).rstrip("%")
@@ -733,9 +734,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     apart = dict(zip(spell, split_cells(spell, between)))
                     most = max(spell, key=lambda x: (len(apart[x]) in (2, 3), counts[x]))
                     together.append({"name": name, "note": f"such as {_show(' '.join(most.split())[:80])}"})
-            elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about)[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
+            elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about, by_name)[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
                 like = next(iter(halves))
-                paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g} {what}' for x, what in zip(halves[like], amounts.two_names(about)))}"})
+                paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g} {what}' for x, what in zip(halves[like], amounts.two_names(about, by_name)))}"})
             elif real and not coded and AMOUNTS * real / 2 <= ok < real and (near := amounts.roughly([spell[i] for i in real_at], about)) and ok + (guessed := sum(cases[i] for i in real_at if nums[i] is None and spell[i] in near)) >= AMOUNTS * real:
                 most = sorted((i for i in real_at if nums[i] is None and spell[i] in near), key=lambda i: -cases[i])
                 left = [spell[i] for i in real_at if nums[i] is None and spell[i] not in near]

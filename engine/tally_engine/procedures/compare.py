@@ -587,7 +587,7 @@ def anova_oneway(ctx, slots, o):
         if pd.notna(p):
             res.plain((f"On average, {ctx.short(name)} was {fig(hi['mean'])} in every group, " if fig(hi["mean"]) == fig(lo["mean"]) else
                        f"On average, {ctx.short(name)} was highest for “{hi['group']}” ({fig(hi['mean'])}) and lowest for “{lo['group']}” ({fig(lo['mean'])}), ")
-                      + f"across the {len(levels)} groups of {ctx.short(by)}. {chance(p, slight=eta < ETA_CUTS[0])}")
+                      + f"across the {len(levels)} groups of {ctx.short(by)}. {chance(p, slight=eta < ETA_CUTS[0]) if hi['mean'] > lo['mean'] else 'There is no difference to test.'}")
         if significant(p):
             res.sentence(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}, {stat}, {fmt_p(p)}, {'R²' if ctx.weighted else 'η²'} = {fmt_num(eta)} (a {size_word(eta, ETA_CUTS)} effect). "
                          f"It was highest for “{hi['group']}” (M = {fig(hi['mean'])}) and lowest for “{lo['group']}” (M = {fig(lo['mean'])}). " + (differing_pairs(labels, pairs) if pairs else ""))

@@ -24,6 +24,8 @@ _SAID = {unit: re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for unit, wo
     "cm": "cms?|centimet(?:re|er)s?", "mm": "mms?|millimet(?:re|er)s?", "m": "m|met(?:re|er)s?", "km": "kms?|kilomet(?:re|er)s?", "miles": "miles?|mi",
     "ml": "mls?|millilit(?:re|er)s?", "l": "l|lit(?:re|er)s?"}.items()}
 _BARE = re.compile(rf"^{_N}$")
+_PARTS = {"½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875}
+_PART = re.compile(r"(\d*)\s?([½¼¾⅓⅔⅛⅜⅝⅞])")
 _CLOCK = re.compile(r"^(\d{1,3}):([0-5]\d):([0-5]\d(?:\.\d+)?)$")
 _MINUTES = re.compile(r"^(\d{1,3}):([0-5]\d(?:\.\d+)?)$")
 _SPAN = re.compile(_N + r"\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|wks?|w|months?|mths?|years?|yrs?|y)(?![a-z])\.?(?:\s*(?:,|and|&)?\s*)", re.I)
@@ -43,6 +45,11 @@ _EACH = re.compile(r"\b(?:per|an?|each|every|last|past|next|this|the|one|typical
 
 def _number(text: str) -> float:
     return float(text.replace(",", ""))
+
+
+def parts_as_decimals(text: str) -> str:
+    """1½ as 1.5."""
+    return text if text.isascii() else _PART.sub(lambda m: f"{int(m[1] or 0) + _PARTS[m[2]]:.4g}", text)
 
 
 def _part(word: str) -> str:
@@ -136,11 +143,26 @@ _SCORE = re.compile(r"^(\d{1,3})\s*[-\u2013:]\s*(\d{1,3})$")
 _SCORED = re.compile(r"(?<![a-z])(scores?|results?|ft|ht|full[ -]?time|half[ -]?time|goals|sets|gf\W*ga|for\W*against)(?![a-z])", re.I)
 
 
+_BOTH = re.compile(r"(?<![a-z])([a-z]{2,})\s?/\s?([a-z]{2,})(?![a-z])|(?<![a-z])([lwhd])\s?[x×*]\s?([lwhd])(?![a-z])", re.I)          # Temp max/min, Size (L x W)
+_IN_A_DATE = re.compile(r"(days?|months?|years?|dates?|dd|mm|yy(yy)?|and|or|yes|no)$", re.I)
+_ANY_TWO = re.compile(r"^(-?\d+(?:\.\d+)?)\s?([/|x×*]|by)\s?(-?\d+(?:\.\d+)?)\s?(?:[a-z°%\"]{1,6})?$", re.I)
+_SIDES = {"l": "length", "w": "width", "h": "height", "d": "depth"}
+
+
+def _headed(label: str) -> re.Match | None:
+    """Where a heading names two things with a stroke between them."""
+    m = _BOTH.search(label.replace("_", " "))
+    return m if m and not any(w and _IN_A_DATE.match(w) for w in m.groups()) else None
+
+
 def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | None:
     """120/80, a blood pressure: two numbers in one answer, the higher first.
     Or 2-1, under a heading that says it is a score.
     None for anything that may be a date (25/12), a fraction (30/50) or a mark
     (45/60, where the second is the same or no less every time)."""
+    two = {a: (float(m[1]), float(m[3])) for a in answers if (m := _ANY_TWO.match(str(a).strip()))} if not _PRESSURE.search(label.replace("_", " ")) else {}
+    if len(two) >= FEWEST and len(two) >= 0.9 * len(answers) and (_headed(label) or not any("/" in str(a) or "|" in str(a) for a in two)):
+        return two                          # 30 x 40, or 12/3 under Max/min
     if _SCORED.search(label.replace("_", " ")) and (scored := {a: (float(m[1]), float(m[2])) for a in answers if (m := _SCORE.match(str(a).strip()))}):
         # 2-1: one side's and the other's. A score sheet of times would run past 59 on neither side, and 7:30 is a time.
         clock = all(":" in a and len(_SCORE.match(str(a).strip())[2]) == 2 for a in scored) and max(low for _, low in scored.values()) < 60
@@ -155,11 +177,21 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
     return found if len({low for _, low in found.values()}) > 1 else None
 
 
-def two_names(label: str) -> tuple[str, str]:
-    """What the two halves are."""
+def two_names(label: str, others=()) -> tuple[str, str]:
+    """What the two halves are. others: the names of the file's variables,
+    as a score beside Home and Away is theirs, in that order."""
+    if (both := _headed(label)) and not _PRESSURE.search(label.replace("_", " ")):
+        return (both[1].lower(), both[2].lower()) if both[1] else (_SIDES[both[3].lower()], _SIDES[both[4].lower()])
     if _SCORED.search(label.replace("_", " ")) and not _PRESSURE.search(label.replace("_", " ")):
-        return ("first", "second")
+        sides = [str(n).lower().split("_")[0] for n in others if re.match(r"(home|away)(_?(team|side|club))?$", str(n), re.I)]
+        return ("home", "away") if sides == ["home", "away"] else ("first", "second")
     return ("systolic", "diastolic") if _PRESSURE.search(label.replace("_", " ")) else ("first number", "second number")
+
+
+def one_of_the_two(label: str, what: str) -> str:
+    """Temp max for the first of Temp max/min."""
+    both = _BOTH.search(label)
+    return f"{label[:both.start()]}{what}{label[both.end():]}" if both and _headed(label) else f"{label} ({what})"
 
 
 _IN_HOURS = re.compile(r"(?<![a-z])(hours?|hrs?|overtime|worked)(?![a-z])", re.I)
@@ -426,7 +458,7 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     None. An answer that is not written as the rest are is left out. label:
     the variable's name and label, which may say what a bare number is in."""
     label = label.replace("_", " ")
-    held = {a: " ".join(str(a).replace("\u2212", "-").split()) for a in answers}
+    held = {a: parts_as_decimals(" ".join(str(a).replace("\u2212", "-").split())) for a in answers}
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() or c in "★⭐🌟" for a in plain[:50] for c in a):
         return None
@@ -469,7 +501,7 @@ def roughly(answers, label: str) -> dict[str, float]:
         return {}
     plain, out, ranges, over = set(), {}, set(), {}
     for a in answers:
-        said = " ".join(str(a).lower().replace("\u2212", "-").split()).rstrip(".!")
+        said = parts_as_decimals(" ".join(str(a).lower().replace("\u2212", "-").split())).rstrip(".!")
         if _BARE.match(said):
             plain.add(_number(said))
             continue

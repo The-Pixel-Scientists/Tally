@@ -357,3 +357,22 @@ def test_a_reading_age_is_years_and_months():
 def test_an_overspend_in_brackets_is_below_nought():
     numbers, sign = textfiles._figures(pd.Series(["14%", "(4%)", "(12.5%)", "0%"], dtype="str"))
     assert numbers.tolist() == [14, -4, -12.5, 0] and sign == "%"
+
+
+def test_a_heading_that_names_two_numbers():
+    assert amounts.two_readings(["6/5", "20/-1", "11/2"], "Temp max/min") == {"6/5": (6, 5), "20/-1": (20, -1), "11/2": (11, 2)}
+    assert amounts.two_names("Temp max/min") == ("max", "min") and amounts.one_of_the_two("Temp max/min", "min") == "Temp min"
+    assert amounts.two_readings(["30 x 40", "20x25cm", "11 x 2"], "Size (L x W)")["20x25cm"] == (20, 25) and amounts.two_names("Size (L x W)") == ("length", "width")
+    assert amounts.two_readings(["3/10", "4/8", "5/12"], "Exercise") is None is amounts.two_readings(["3/10", "4/8", "5/12"], "Day/month")
+    assert amounts.two_names("BP systolic/diastolic") == ("systolic", "diastolic")
+
+
+def test_a_score_beside_home_and_away_is_theirs(study):
+    s = study(pd.DataFrame({"Home": ["Leeds", "York", "Hull"] * 4, "Score": ["2-1", "0-0", "3-2", "1-4"] * 3, "Away": ["York", "Hull", "Leeds"] * 4}))
+    meta = transforms.apply(s.files, s.meta["id"], "split_pair", {"vars": ["Score"]})["meta"]
+    assert [v["name"] for v in meta["variables"]] == ["Home", "Score", "Score_home", "Score_away", "Away"]
+
+
+def test_a_half_typed_as_one_character_is_a_number():
+    assert [quality._as_number(a) for a in ("1½", "½", "£2¼", "½ price")] == [1.5, 0.5, 2.25, None]
+    assert amounts.read(["1½ hours", "2 hours", "¾ hour"], "Time") == ({"1½ hours": 1.5, "2 hours": 2, "¾ hour": 0.75}, "hours")
