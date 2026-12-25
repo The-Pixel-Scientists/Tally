@@ -97,7 +97,7 @@ RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] fo
     "too long|too big|too large|too much|too many|too hard|too difficult|too fast|too high|too hot|too loud|too complicated|too late|too heavy|too thick",
     "basement|lower ground|lower ground floor;ground|ground floor|g;first|first floor|1st|1st floor;second|second floor|2nd|2nd floor;third|third floor|3rd|3rd floor;fourth|fourth floor|4th|4th floor;fifth|fifth floor|5th|5th floor;top|top floor|attic|loft",
     "uc|u;pg;12a|12;15;18;r18", "economy|standard;premium economy|economy plus;business|business class;first|first class",
-    "blue;rare;medium rare|medium-rare;medium;medium well|medium-well;well done|well-done", "a1;a2;b1;b2;c1;c2",
+    "blue;rare;medium rare|medium-rare;medium;medium well|medium-well;well done|well-done",
     "n;nne;ne;ene;e;ese;se;sse;s;ssw;sw;wsw;w;wnw;nw;nnw",
     "bronze;silver;gold;platinum;diamond",
     "free;basic|starter;standard|plus;premium|pro|professional;enterprise",

@@ -1929,13 +1929,13 @@ def date_groups(meta, df, o):
         codes = when.dt.year * 100 + when.dt.month
         labels = {p.year * 100 + p.month: f"{MONTHS[p.month - 1][:3]} {p.year}" for p in periods("M")}
     elif by == "week":
-        start = when.dt.normalize() - pd.to_timedelta(when.dt.weekday, unit="D")
+        start = when.dt.normalize() - pd.to_timedelta(when.dt.day_of_week, unit="D")
         codes = start.dt.year * 10_000 + start.dt.month * 100 + start.dt.day
         labels = {d.year * 10_000 + d.month * 100 + d.day: f"Week of {d.day} {MONTHS[d.month - 1][:3]} {d.year}" for d in (p.start_time for p in periods("W-SUN"))}
     elif by == "month_of_year":
         codes, labels = when.dt.month, dict(enumerate(MONTHS, 1))
     elif by == "weekday":
-        codes, labels = when.dt.weekday + 1, dict(enumerate(DAYS, 1))
+        codes, labels = when.dt.day_of_week + 1, dict(enumerate(DAYS, 1))
     else:
         codes, labels = when.dt.hour, {h: f"{h:02d}:00 to {h:02d}:59" for h in range(24)}
     out = df.copy()

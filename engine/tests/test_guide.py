@@ -434,7 +434,7 @@ def test_a_date_for_each_visit_is_added_up_by_month_with_none_skipped(files):
     weeks = df[df.Seen < "2023-05-01"].reset_index(drop=True)
     w = Study(files, weeks)
     (c,) = chooser.cautions(files, w.meta, "series", {"series": ["Given"], "time": ["Seen"]})
-    assert c["fix"]["every"] == "week" and set(files.read_frame(after(files, w.meta, c))["Seen"].dt.weekday) == {0}
+    assert c["fix"]["every"] == "week" and set(files.read_frame(after(files, w.meta, c))["Seen"].dt.day_of_week) == {0}
 
 
 def test_the_season_comes_from_the_dates(files):

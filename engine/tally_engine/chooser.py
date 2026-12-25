@@ -644,7 +644,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 if len(cats) > 1:              # the averages say nothing of how the groups go together
                     add("summary_table", f"Some are groups and some numbers, so one table sets all of them against {label(cats[0])}, each with a test of whether they go together.", {"vars": [n for n in vs if n != cats[0]], "by": cats[:1]})
                 add("means", f"{'One is' if len(cats) == 1 else 'Some are'} groups and the other{'s' if len(nums) > 1 else ''} numbers, so compare the mean across the groups of {label(cats[0])}.", {"vars": nums, "by": cats[:1]}, {"anova": True})
-                if len(vs) == 2:
+                if len(vs) == 2 and all((variables[n].get("stats") or {}).get("distinct", 0) <= FEW_GROUPS for n in nums):
                     add("crosstabs", "Or treat both as groups in a crosstab.", {"rows": vs[:1], "cols": vs[1:2]})
                 if len(cats) > 1:
                     add("crosstabs", "For the groups alone: how often each pair of answers occurs together, and whether that is more than chance would give.", {"rows": cats[:1], "cols": cats[1:]})

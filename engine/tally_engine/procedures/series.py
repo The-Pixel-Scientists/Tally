@@ -106,7 +106,7 @@ def season(unit: str, when: pd.Series) -> int:
         return THROUGH_THE_DAY[unit][1]
     if unit == "reading":
         return a_day(when)
-    return 5 if unit == "day" and bool((pd.to_datetime(when).dt.weekday < 5).all()) else SPACING[unit][2]
+    return 5 if unit == "day" and bool((pd.to_datetime(when).dt.day_of_week < 5).all()) else SPACING[unit][2]
 
 
 def spacing(when: pd.Series) -> tuple[str, int] | None:
@@ -146,7 +146,7 @@ def absent(when: pd.Series) -> tuple[str, list[pd.Timestamp]] | None:
         return unit, _between(days, pd.Timedelta(days=7))
     have = days.dt.to_period(SPACING[unit][3])
     whole = pd.period_range(have.iloc[0], have.iloc[-1], freq=SPACING[unit][3])
-    if unit == "day" and (days.dt.weekday < 5).all():           # a working week leaves out its weekends
+    if unit == "day" and (days.dt.day_of_week < 5).all():           # a working week leaves out its weekends
         whole = whole[whole.weekday < 5]
     ends = days.dt.is_month_end.all()
     into = days - have.dt.start_time                             # how far into its period a date falls: nothing for the 1st
@@ -190,7 +190,7 @@ def usual_step(dates: pd.Series):
     if months and dates.dt.day.nunique() == 1:
         return pd.DateOffset(months=int(months))
     apart = dates.diff().dropna()
-    if (dates.dt.weekday < 5).all() and (apart == pd.Timedelta(days=1)).mean() > 0.6:
+    if (dates.dt.day_of_week < 5).all() and (apart == pd.Timedelta(days=1)).mean() > 0.6:
         return pd.offsets.BusinessDay()
     return most(apart)
 
@@ -219,7 +219,7 @@ def next_readings(dates: pd.Series, h: int) -> list[pd.Timestamp] | None:
     if not many or many >= 24 and (dates.diff().dropna().mode().iloc[0] * many) >= pd.Timedelta(days=1):
         return None                     # round the clock: a plain step says it
     at = sorted((dates - dates.dt.normalize()).value_counts().index[:many])
-    open_on = set(dates.dt.weekday) if dates.dt.normalize().nunique() >= 14 else set(range(7))
+    open_on = set(dates.dt.day_of_week) if dates.dt.normalize().nunique() >= 14 else set(range(7))
     out, day = [], dates.iloc[-1].normalize()
     while len(out) < h:
         out += [day + x for x in at if day + x > dates.iloc[-1] and day.weekday() in open_on]

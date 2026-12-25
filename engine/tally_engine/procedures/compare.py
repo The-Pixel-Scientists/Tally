@@ -152,7 +152,7 @@ def means(ctx, slots, o):
         if len(shown) > 1 and not (o["total"] and all(r["n"] == 1 for r in shown)):            # the average of one is itself
             res.plain(f"Each group is a single case, so there is nothing to average or test. {ctx.short(name)} runs from {fig(low['mean'])} for {whose(low)} to {fig(top['mean'])} for {whose(top)}." if all(r["n"] == 1 for r in shown) else
                       f"On average, {ctx.short(name)} was {fig(top['mean'])} in every group." if fig(top["mean"]) == fig(low["mean"]) else
-                      f"On average, {ctx.short(name)} was highest for {whose(top)} ({fig(top['mean'])}) and lowest for {whose(low)} ({fig(low['mean'])}).{(' ' + chance(p)).rstrip() if len(by) == 1 else ''}")
+                      f"On average, {ctx.short(name)} was highest for {whose(top)} ({fig(top['mean'])}) and lowest for {whose(low)} ({fig(low['mean'])}).{(' ' + chance(p, slight=bool(varies and a['eta2'] < ETA_CUTS[0]))).rstrip() if len(by) == 1 else ''}")
         if o["chart"] and o["total"] and len(by) == 1 and len(rows) <= 61 and shown:
             res.chart(told(bar_chart(f"{ctx.short(name)} by {ctx.short(by[0])}, added together", [r["g0"] for r in rows[:-1]], [{"name": "Adds up to", "values": [r["sum"] for r in rows[:-1]]}],
                                      y_label=ctx.short(name, 40), decimals=places),

@@ -342,7 +342,7 @@ def test_an_answer_that_says_it_does_not_apply_stands_beside_the_scale():
 
 
 @pytest.mark.parametrize("words", ["None;Some;All", "None;A few;About half;Most;All", "Low;Med;High", "Too short;About right;Too long", "Too little;About right;Too much", "Never;Ex;Current", "Ground;1st;2nd;Top",
-                                   "U;PG;12A;15;18", "Economy;Premium economy;Business;First", "Rare;Medium rare;Medium;Well done", "A1;A2;B1;B2;C1", "Tiny;Small;Medium;Large;Huge", "R;A;G",
+                                   "U;PG;12A;15;18", "Economy;Premium economy;Business;First", "Rare;Medium rare;Medium;Well done", "Tiny;Small;Medium;Large;Huge", "R;A;G",
                                    "Band 5;Band 6;Band 7;Band 8a;Band 8b", "T1;T2;T3a;T3b;T4"])
 def test_more_of_what_runs_in_an_order(words):
     steps = tuple(words.split(";"))
