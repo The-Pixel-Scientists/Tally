@@ -1038,6 +1038,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     refused = next((s["refused"] for s in tried if first and s["procedure"] == first["procedure"] and "refused" in s), "")
     each_one = goal == "groups" and len(by := as_list(slots.get("groups"))) == 1 and by[0] in variables and (variables[by[0]].get("stats") or {}).get("distinct") == int(meta.get("rows") or 0)
     if refused and not ((goal == "describe" or each_one) and any("refused" not in s for s in tried)):          # another way to describe them loses nothing, and a row for each has nothing to test
+        if goal == "predict" and (one := comes_in_clusters(variables, slots)):
+            return out + [one]
         out.append({"kind": "refused", "text": f"{first['title']} is the usual choice for these, but it will not run on them as they are. {refused}"})
     return out + empty
 
@@ -1132,6 +1134,18 @@ def both_climb(files, meta: dict, variables: dict, slots: dict) -> dict | None:
         return {**out, "fills": {"vars": pair, "allow": [t["name"]]}, "fix_label": f"Hold {over} steady"}
     into, last = free_name(f"Days_since_{t['name'][:45]}", list(variables)), (t.get("stats") or {}).get("max", "")[:10]
     return {**out, "fills": {"vars": pair, "allow": [into]}, "fix": {"op": "time_between", "start": t["name"], "unit": "days", "until": last, "into": into}, "fix_label": f"Hold {over} steady"}
+
+
+def comes_in_clusters(variables: dict, slots: dict) -> dict | None:
+    """Sixty schools among the predictors: too many for a coefficient each,
+    and what is wanted is that pupils of one school are alike."""
+    given = list(dict.fromkeys(as_list(slots.get("predictors"))))
+    many = [n for n in given if n in variables and variables[n].get("measure") == "nominal" and 50 < (s := variables[n].get("stats") or {}).get("distinct", 0) <= s.get("valid", 0) / 2]
+    if len(many) != 1 or len(given) < 2 or as_list(slots.get("cluster")):
+        return None
+    name, called = many[0], variables[many[0]].get("label") or many[0]
+    return {"kind": "comes_in_clusters", "variable": name, "text": f"{called} has {variables[name]['stats']['distinct']:,} groups with several cases in each, too many to give every one a figure of its own. Cases of the same {called} are likely to be alike, and a model that allows for that says how far the groups differ, and what the rest predict within them.",
+            "fills": {"predictors": [n for n in given if n != name], "cluster": [name]}, "fix_label": f"Allow for {called}"}
 
 
 A_YEAR = re.compile(r"(calendar |financial |school )?(year|yr)s?( no| number)?", re.I)

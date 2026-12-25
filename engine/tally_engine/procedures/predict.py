@@ -1478,7 +1478,7 @@ def coefficient_chart(rows: list[dict], outcome: str, n: int, *, beta: bool = Fa
     what = f"Beta, the change in {outcome} in standard deviations for one standard deviation more of it" if beta else f"B, the change in {unit or outcome} for one more unit of it"
     return told(forest_chart("Coefficients with 95% confidence intervals", [{"label": r["term"], "est": r[k], "lo": r[lo], "hi": r[hi]} for r in shown],
                              x_label="Beta (standard deviations)" if beta else f"B (change in {unit or outcome[:30]})", ref=0.0),
-                headline=(f"{len(clear)} of the {len(shown)} coefficients {'was' if len(clear) == 1 else 'were'} clear of zero" if clear else "No coefficient was clearly away from zero"),
+                headline=(f"The coefficient of {clear[0]['term']} was clear of zero" if len(clear) == len(shown) == 1 else f"{len(clear)} of the {len(shown)} coefficients {'was' if len(clear) == 1 else 'were'} clear of zero" if clear else "No coefficient was clearly away from zero"),
                 description=(f"Each predictor's {what}, with the others held steady, as a dot with its 95% confidence interval, against a line at zero. "
                              + (("Clear of zero: " + ", ".join(f"{r['term']} {fmt_num(r[k])} ({fmt_num(r[lo])} to {fmt_num(r[hi])})" for r in clear[:6]) + (" and more" if len(clear) > 6 else "") + ".") if clear else "Every interval crosses zero.")),
                 n=n)

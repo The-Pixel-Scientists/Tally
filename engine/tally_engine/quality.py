@@ -51,7 +51,7 @@ NO_ANSWER_HIGH = (77, 88, 96, 97, 98, 99, 777, 888, 996, 997, 998, 999, 9996, 99
 NO_ANSWER_LOW = (-1, -2, -3, -7, -8, -9, -77, -88, -97, -98, -99, -777, -888, -997, -998, -999, -9999)
 NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\bn/?a\b|no answer|no response|prefer not|missing|not stated|not asked", re.I)
 # What a spreadsheet leaves in a cell that has no answer.
-NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "null", "none", "nan", "nil", "-", "--", ".", "..", "?", "missing", "#div/0!", "#value!", "#ref!", "#name?", "#num!", "#null!"}
+NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "n/k", "n.k.", "n/r", "null", "none", "nan", "nil", "-", "--", ".", "..", "?", "missing", "#div/0!", "#value!", "#ref!", "#name?", "#num!", "#null!"}
 # Beside numbers, what says why there is none. As answers to a question they are answers, so they count for nothing elsewhere.
 _WHY_NO_FIGURE = re.compile(r"undetermined|indeterminate|errors?|err|invalid|void|insufficient( sample)?|qns|h[ae]+molysed|failed|lost|broken|spoil(t|ed)|not (done|tested|recorded|measured|taken|available|known|reported|collected|weighed|stated)|"
                             r"(unknown|unk)( ?\d{1,3})?|absent|refused|declined|dna|did not attend|pending|awaiting( result)?|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|late|exc?|excused?|exempt|not (submitted|handed in|sat)|no show|abs|ill|sick|on leave|holiday|closed|shut|cancell?ed|postponed|abandoned|no (reading|sample|result|data|record)", re.I)

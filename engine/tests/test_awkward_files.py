@@ -9,10 +9,12 @@ import json
 import re
 
 import numpy as np
+import pandas as pd
 import pytest
 from conftest import Study, data
 from test_compare import KNOWN
 
+from tally_engine import datasets
 from tally_engine.datasets import Problem
 from tally_engine.procedures import load_all, run
 
@@ -163,3 +165,13 @@ def test_a_code_whose_first_nought_comes_late_keeps_it():
     # a space after each comma, and a cell of nothing but a space
     spaced = look_at_text("n, id\n1, 001234\n2, \n3, 000077\n")
     assert spaced.read().iloc[:, 1].tolist()[::2] == ["001234", "000077"] and spaced.notes
+
+
+def test_a_number_that_names_a_school_is_no_amount():
+    measure = lambda said, answers: datasets.guess_measure(pd.Series(answers, dtype="float64"), "number", 0, said=said)
+    each = lambda n, times, start=1: [i for i in range(start, start + n) for _ in range(times)]
+    assert measure("school", each(65, 10)) == measure("Hospital no", each(22, 2)) == measure("district", each(6, 4)) == "nominal"
+    assert measure("school", each(17, 40, 3)) == "scale"                # years at school
+    assert measure("family", each(13, 40)) == "scale"                   # how many are in it
+    assert measure("hospital", each(12, 40, 0)) == "scale"              # stays in one, and most had none
+    assert measure("Trials", each(14, 20)) == "scale" and measure("Shop", [1250, 980, 1410, 1105, 2210, 1870]) == "scale"
