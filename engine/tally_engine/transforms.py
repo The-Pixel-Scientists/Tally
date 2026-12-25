@@ -1505,8 +1505,11 @@ def spread_names(ids: list[str], names: list[str], levels: list) -> dict[tuple, 
 
 
 def restructure(meta, df, o):
-    """Wide to long (several columns become rows) or long to wide: a new file."""
+    """Wide to long (several columns become rows), long to wide, or the whole table turned round: a new file."""
     info = _vars(meta)
+    if o.get("to") == "flip":
+        from .sideways import flip
+        return flip(meta, df, o)
     if (o.get("to") or "long") == "long":
         ids = _need(meta, o.get("id") or [])
         names = _need(meta, o.get("vars"))

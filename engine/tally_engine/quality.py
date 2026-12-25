@@ -839,6 +839,20 @@ def _counted(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
     return [_finding("counted_up", "look", found["title"], found["detail"], [{"name": n, "note": found["note"]} for n in found["names"]], fix=found["fix"])]
 
 
+def _on_its_side(df: Columns, variables: list[dict]) -> list[dict]:
+    from . import sideways
+
+    found = sideways.finding(df, variables)
+    if not found:
+        return []
+    return [_finding(
+        "on_its_side", "fix", "This table lies on its side",
+        f"Its rows are {', '.join(found['such'])}{' and so on' if len(df) > 3 else ''}, and its columns are the cases, so each column holds numbers and words together. Tally needs a case in each row and a variable in each column. "
+        "Turn it round in a new file, and leave this one as it is.",
+        [{"name": n, "note": "a case, not a variable"} for n in found["names"]],
+        fix={"label": "Turn the table round", "op": "restructure", "args": {"to": "flip", "id": [found["of"]]}})]
+
+
 def _named_once(df: Columns, variables: list[dict]) -> list[dict]:
     """Groups named on their first row only, and a button that fills the rest in."""
     from .layout import written_once
@@ -867,7 +881,7 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     variables = [v for v in meta["variables"] if v["name"] in df.columns]
     waiting = (meta.get("source") or {}).get("kind") == "blank" and all((v.get("stats") or {}).get("distinct") == 0 for v in variables)        # started empty, and nothing typed in it yet
     added = [] if waiting else _counted(df, meta, variables)
-    named = [] if waiting else _named_once(df, variables)
+    named = [] if waiting else _on_its_side(df, variables) or _named_once(df, variables)
     apart = {v["name"] for f in added + named for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
     findings = [] if waiting else _opening(meta) + added + named + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))

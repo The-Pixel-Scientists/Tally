@@ -448,7 +448,7 @@ export const CHANGES: Change[] = [
     op: 'restructure',
     title: msg('Restructure into a new file'),
     group: 'Combine and reshape files',
-    about: msg('Makes a new file with the measurements turned round: several columns into rows (long), or rows into columns (wide).'),
+    about: msg('Makes a new file with the measurements turned round: several columns into rows (long), rows into columns (wide), or the whole table on its other side.'),
     start: { to: 'long' },
     fields: [
       {
@@ -458,10 +458,12 @@ export const CHANGES: Change[] = [
         options: [
           { value: 'long', label: msg('Long: one row per measurement'), hint: msg('Such as score1, score2 and score3 becoming three rows of score.') },
           { value: 'wide', label: msg('Wide: one row per case'), hint: msg('Such as three rows of score becoming score_1, score_2 and score_3.') },
+          { value: 'flip', label: msg('Turned round: rows become columns'), hint: msg('For a table with the people along the top, and Age, Town and Score down the side.') },
         ],
       },
       { kind: 'vars', id: 'id', label: msg('Identifies each case'), hint: msg('Kept on every row.'), min: 0, max: 3, when: (v) => one(v, 'to') === 'long' },
       { kind: 'vars', id: 'id', label: msg('Identifies each case'), min: 1, max: 3, when: (v) => one(v, 'to') === 'wide' },
+      { kind: 'vars', id: 'id', label: msg('Names the new columns'), hint: msg('Optional. The column that says what each row is.'), min: 0, max: 1, when: (v) => one(v, 'to') === 'flip' },
       { kind: 'vars', id: 'vars', label: msg('Measurements to stack'), hint: msg('At least two, all numbers or all text.'), min: 2, max: null, when: (v) => one(v, 'to') === 'long' },
       { kind: 'text', id: 'index_name', label: msg('Name for which measurement'), placeholder: 'index', name: true, when: (v) => one(v, 'to') === 'long' },
       { kind: 'text', id: 'value_name', label: msg('Name for the value'), placeholder: 'value', name: true, when: (v) => one(v, 'to') === 'long' },
@@ -470,7 +472,9 @@ export const CHANGES: Change[] = [
       { kind: 'text', id: 'name', label: msg('Name of the new file'), placeholder: msg('Optional') },
     ],
     body: (v) =>
-      one(v, 'to') === 'long'
+      one(v, 'to') === 'flip'
+        ? { to: 'flip', id: many(v, 'id'), ...(text(v, 'name') ? { name: text(v, 'name') } : {}) }
+        : one(v, 'to') === 'long'
         ? { to: 'long', id: many(v, 'id'), vars: many(v, 'vars'), ...(text(v, 'index_name') ? { index_name: text(v, 'index_name') } : {}), ...(text(v, 'value_name') ? { value_name: text(v, 'value_name') } : {}), ...(text(v, 'name') ? { name: text(v, 'name') } : {}) }
         : { to: 'wide', id: many(v, 'id'), index: one(v, 'index'), vars: many(v, 'vars'), ...(text(v, 'name') ? { name: text(v, 'name') } : {}) },
     verb: msg('Make the file'),
