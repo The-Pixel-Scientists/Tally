@@ -30,6 +30,7 @@ export const ALSO_CALLED: Record<string, string> = {
   path_model: msg('sem structural equation model lavaan amos'),
   correlations: msg('Pearson Spearman Kendall'),
   reliability: msg('Cronbach alpha omega internal consistency'),
+  agreement: msg('kappa Cohen Fleiss Krippendorff icc intraclass inter-rater interrater reliability Bland-Altman limits of agreement repeatability'),
   factor: msg('efa pca exploratory'),
   cfa: msg('cfa sem lavaan'),
   kmeans: msg('segmentation segments'),

@@ -1138,6 +1138,21 @@
    "What each item add/2/sd"
   ]
  },
+ "agreement": {
+  "r": "library(vcd)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[complete.cases(df[c(\"q1\", \"q2\")]), ]\nanswers <- c(1, 2, 3, 4, 5)\nt <- table(factor(df$q1, answers), factor(df$q2, answers)); print(t)\nk <- Kappa(t, weights = \"Equal-Spacing\"); print(k); print(confint(k))\nk <- Kappa(t, weights = \"Fleiss-Cohen\"); print(k); print(confint(k))\n",
+  "said": "   \n      1   2   3   4   5\n  1  14  25  11   1   0\n  2  20  46  45  15   1\n  3   8  56 103  59   9\n  4   2  16  39  49  21\n  5   0   3   9  32  16\n               value        ASE         z     Pr(>|z|)\nUnweighted 0.1669684 0.02629849  6.348971 2.167592e-10\nWeighted   0.3549762 0.02533906 14.009050 1.372275e-44\n            \nKappa                 lwr          upr\n  Unweighted 0.1154242637 0.2185124453\n  Weighted   0.3053125527 0.4046398520\n               value        ASE         z     Pr(>|z|)\nUnweighted 0.1669684 0.02629849  6.348971 2.167592e-10\nWeighted   0.5363306 0.02837043 18.904561 1.046058e-79\n            \nKappa                 lwr          upr\n  Unweighted 0.1154242637 0.2185124453\n  Weighted   0.4807255321 0.5919355784\n",
+  "held": [
+   "Agreement/1/hi",
+   "Agreement/1/lo",
+   "Agreement/1/value",
+   "Agreement/2/hi",
+   "Agreement/2/lo",
+   "Agreement/2/value",
+   "Agreement/3/hi",
+   "Agreement/3/lo",
+   "Agreement/3/value"
+  ]
+ },
  "factor": {
   "r": "library(psych)\nlibrary(GPArotation)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[complete.cases(df[c(\"q1\", \"q2\", \"q3\", \"q4\", \"q5\", \"q6\")]), ]\nprint(eigen(cor(df[c(\"q1\", \"q2\", \"q3\", \"q4\", \"q5\", \"q6\")]))$values, digits = 6)\nprint(KMO(df[c(\"q1\", \"q2\", \"q3\", \"q4\", \"q5\", \"q6\")])$MSA, digits = 6)\nloadings <- unclass(fa(df[c(\"q1\", \"q2\", \"q3\", \"q4\", \"q5\", \"q6\")], 2, rotate = \"none\", fm = \"pa\", max.iter = 1000, min.err = 1e-9)$loadings)\nturned <- oblimin(loadings, normalize = TRUE, eps = 1e-8)\nprint(unclass(turned$loadings), digits = 6)\nprint(turned$Phi, digits = 6)  # correlations between factors\n",
   "said": "[1] 2.304916 1.735588 0.592544 0.543428 0.458176 0.365348\n[1] 0.682985\n           PA1         PA2\nq1  0.01160846  0.76352391\nq2  0.00119405  0.69627948\nq3 -0.01061646  0.66119324\nq4  0.84390015  0.00740122\nq5  0.70745204  0.02060829\nq6  0.61668185 -0.02211505\n         PA1      PA2\nPA1 1.000000 0.179619\nPA2 0.179619 1.000000\n",
@@ -2924,6 +2939,54 @@
    "Tests against the /1/t",
    "score1 by gender/0/mean",
    "score1 by gender/1/mean"
+  ]
+ },
+ "agreement of three": {
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[complete.cases(df[c(\"q1\", \"q2\", \"q3\")]), ]\nanswers <- c(1, 2, 3, 4, 5)\nn <- t(apply(df[c(\"q1\", \"q2\", \"q3\")], 1, function(x) table(factor(x, answers))))\nr <- sum(n[1, ])\nsame <- mean((rowSums(n^2) - r) / (r * (r - 1))); chance <- sum((colSums(n) / sum(n))^2)\nprint(c(same = 100 * same, kappa = (same - chance) / (1 - chance)), digits = 7)\n",
+  "said": "     same     kappa \n38.305085  0.165882 \n",
+  "held": [
+   "Agreement/2/value"
+  ]
+ },
+ "agreement of two on numbers": {
+  "r": "library(psych)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[complete.cases(df[c(\"score1\", \"score2\")]), ]\nprint(ICC(df[c(\"score1\", \"score2\")], lmer = FALSE)$results, digits = 7)  # ICC(A,1) is ICC2 here, and ICC(C,1) is ICC3\ngap <- df$score1 - df$score2\nprint(t.test(gap))\nprint(mean(gap) + c(lower = -1, upper = 1) * qnorm(0.975) * sd(gap))  # the limits of agreement\n",
+  "said": "                         type       ICC         F df1 df2             p lower bound upper bound\nSingle_raters_absolute   ICC1 0.8133787  9.716892 584 585 5.221832e-140   0.7840462   0.8390881\nSingle_random_raters     ICC2 0.8162509 11.672130 584 584 4.335011e-159   0.7155193   0.8738479\nSingle_fixed_raters      ICC3 0.8421733 11.672130 584 584 4.335011e-159   0.8168972   0.8642210\nAverage_raters_absolute ICC1k 0.8970864  9.716892 584 585 5.221832e-140   0.8789528   0.9125045\nAverage_random_raters   ICC2k 0.8988305 11.672130 584 584 4.335011e-159   0.8341722   0.9326775\nAverage_fixed_raters    ICC3k 0.9143258 11.672130 584 584 4.335011e-159   0.8992222   0.9271658\n\n\tOne Sample t-test\n\ndata:  gap\nt = -10.895594, df = 584, p-value < 2.2204e-16\nalternative hypothesis: true mean is not equal to 0\n95 percent confidence interval:\n -2.746877471 -1.907823384\nsample estimates:\n   mean of x \n-2.327350427 \n\n        lower         upper \n-12.453326559   7.798625704 \n",
+  "held": [
+   "Intraclass correla/0/hi",
+   "Intraclass correla/0/lo",
+   "Intraclass correla/0/value",
+   "Intraclass correla/1/hi",
+   "Intraclass correla/1/lo",
+   "Intraclass correla/1/value",
+   "Intraclass correla/2/hi",
+   "Intraclass correla/2/lo",
+   "Intraclass correla/2/value",
+   "Intraclass correla/3/hi",
+   "Intraclass correla/3/lo",
+   "Intraclass correla/3/value",
+   "The gap: score1 le/0/hi",
+   "The gap: score1 le/0/lo",
+   "The gap: score1 le/0/value",
+   "The gap: score1 le/1/value",
+   "The gap: score1 le/2/value"
+  ]
+ },
+ "agreement of three on numbers": {
+  "r": "library(psych)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[complete.cases(df[c(\"score1\", \"score2\", \"score3\")]), ]\nprint(ICC(df[c(\"score1\", \"score2\", \"score3\")], lmer = FALSE)$results, digits = 7)  # ICC(A,1) is ICC2 here, and ICC(C,1) is ICC3\n",
+  "said": "                         type       ICC        F df1  df2             p lower bound upper bound\nSingle_raters_absolute   ICC1 0.7599463 10.49720 584 1170 1.292989e-247   0.7306059   0.7872564\nSingle_random_raters     ICC2 0.7620222 11.78153 584 1168 6.457039e-270   0.7085246   0.8046918\nSingle_fixed_raters      ICC3 0.7823173 11.78153 584 1168 6.457039e-270   0.7551711   0.8074775\nAverage_raters_absolute ICC1k 0.9047365 10.49720 584 1170 1.292989e-247   0.8905441   0.9173655\nAverage_random_raters   ICC2k 0.9057157 11.78153 584 1168 6.457039e-270   0.8794086   0.9251516\nAverage_fixed_raters    ICC3k 0.9151213 11.78153 584 1168 6.457039e-270   0.9024719   0.9263764\n",
+  "held": [
+   "Intraclass correla/0/hi",
+   "Intraclass correla/0/lo",
+   "Intraclass correla/0/value",
+   "Intraclass correla/1/hi",
+   "Intraclass correla/1/lo",
+   "Intraclass correla/1/value",
+   "Intraclass correla/2/hi",
+   "Intraclass correla/2/lo",
+   "Intraclass correla/2/value",
+   "Intraclass correla/3/hi",
+   "Intraclass correla/3/lo",
+   "Intraclass correla/3/value"
   ]
  },
  "path model with factors": {

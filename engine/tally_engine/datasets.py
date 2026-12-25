@@ -350,7 +350,10 @@ def answers_named(var: dict) -> int:
     return len(without_codes(codes, var)) if len(codes) else 0
 
 
-_CODED = re.compile(r"(^|[^a-z])(ids?|codes?|no|nr|num|number|ref|years?|yr|date|class|grade|level|group|type|category|zone|sic|soc)([^a-z]|$)", re.I)
+_CODED = re.compile(r"(^|[^a-z])(ids?|codes?|no|nr|num|number|ref|year|yr|date|class|grade|level|group|type|category|zone|sic|soc)([^a-z]|$)", re.I)
+
+
+_OUT_OF = re.compile(r"(?:(?<!\d)/|\bout of )\s*(?:[2-9]\d|\d{3})\s*[)\]]?\s*$", re.I)         # a mark: Pre-test /20, Score (out of 100)
 
 
 def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | None = None, said: str = "") -> str:
@@ -367,6 +370,8 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
         return "scale"
     valid = series.dropna()
     distinct = valid.nunique() if distinct is None else distinct
+    if distinct > 2 and not labelled and _OUT_OF.search(said) and valid.max() > 5:
+        return "scale"
     whole = bool(len(valid)) and bool(np.all(np.mod(valid.to_numpy(dtype="float64"), 1) == 0))
     if distinct <= 2:
         return "nominal"

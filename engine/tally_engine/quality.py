@@ -54,7 +54,7 @@ NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\b
 NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "null", "none", "nan", "nil", "-", "--", ".", "..", "?", "missing", "#div/0!", "#value!", "#ref!", "#name?", "#num!", "#null!"}
 # Beside numbers, what says why there is none. As answers to a question they are answers, so they count for nothing elsewhere.
 _WHY_NO_FIGURE = re.compile(r"undetermined|indeterminate|errors?|err|invalid|void|insufficient( sample)?|qns|h[ae]+molysed|failed|lost|broken|spoil(t|ed)|not (done|tested|recorded|measured|taken|available|known|reported|collected|weighed|stated)|"
-                            r"unknown|unk|absent|refused|declined|dna|did not attend|pending|awaiting( result)?|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|no (reading|sample|result|data|record)", re.I)
+                            r"(unknown|unk)( ?\d{1,3})?|absent|refused|declined|dna|did not attend|pending|awaiting( result)?|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|no (reading|sample|result|data|record)", re.I)
 # Nobody left these out: they have no allergies, or need no help.
 NONE_IS_AN_ANSWER = re.compile(r"(^|[^a-z])(dietary|diet|allerg(y|ies)|requirements?|(access|support|special|additional|other) needs|needs|adjustments?|conditions?|disabilit(y|ies)|impairments?|medications?|medicines?|illness(es)?|symptoms?|side effects?|restrictions?|injur(y|ies)|complaints?|qualifications?|religion|faith|pets?|benefits?)($|[^a-z])", re.I)
 # What everybody has one of, so that None there is a gap: a town, a gender. Under any other question with a few answers

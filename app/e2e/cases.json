@@ -1,5 +1,19 @@
 [
  {
+  "procedure": "agreement",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "raters": [
+    "q1",
+    "q2"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_agree.py::test_answers_in_order_have_a_weighted_kappa"
+ },
+ {
   "procedure": "anova_factorial",
   "file": "study.csv",
   "known": true,
