@@ -32,7 +32,8 @@ What goes in its boxes:
 
 Its options:
 
-- **Order of the groups**: “As they are coded” (to start with) or “By their mean, highest first”.
+- **Order of the groups**: “As they are coded” (to start with), “By their mean, highest first” or “By what they add up to, highest first”.
+- **What each group adds up to, and its share of the whole**: off to start with. For what can be added together, such as money, hours or numbers of things. The chart then shows the totals.
 - **ANOVA table and eta squared (first grouping variable)**: off to start with.
 - **Bar chart of means**: on to start with.
 

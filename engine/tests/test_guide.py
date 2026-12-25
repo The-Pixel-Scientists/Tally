@@ -468,3 +468,32 @@ def test_a_series_is_offered_the_one_variable_that_says_when(files):
         assert ("time_order" in said) is bool(offered), (name, offered)
     # Two that could say it, and it is for the person to choose.
     assert "time_order" not in kinds(Study(files, df.assign(day=pd.date_range("2024-01-01", periods=24))), "series", {"series": ["sales"]})
+
+
+def test_amounts_are_added_up_for_each_group(files):
+    """The commonest thing asked of a list of donations or hours: how much each comes to."""
+    df = pd.DataFrame({"fund": ["Roof", "Food", "Food", "Roof", "Trips", "Food"] * 5, "Donation (£)": [5.0, 10, 20.5, 5, 2.5, 7] * 5, "rate_per_hour": [12.5, 13, 14, 15, 16, 17] * 5})
+    s = Study(files, df)
+    money, rate = s.meta["variables"][1]["name"], s.meta["variables"][2]["name"]
+    first = chooser.fitting(s.meta, "describe", {"vars": [money], "by": ["fund"]})[0]
+    assert (first["procedure"], first["options"]["total"], first["options"]["order"]) == ("means", True, "total")
+    out = s.run("means", first["options"], **first["slots"])
+    table = next(b for b in out.result["blocks"] if b["type"] == "table")
+    assert [(r["g0"], r["sum"], round(r["share"], 6)) for r in table["rows"]] == [("Food", 187.5, 75), ("Roof", 50, 20), ("Trips", 12.5, 5), ("Total", 250, 100)]
+    assert "comes to 250.00 over 30 cases. The most is from “Food” (187.50, 75%) and the least from “Trips” (12.50, 5%)" in out.result["blocks"][0]["text"]
+    # A rate is not added up, nor anything in a weighted sample; and with no groups the sum is in the one table.
+    assert chooser.fitting(s.meta, "describe", {"vars": [rate], "by": ["fund"]})[0]["procedure"] == "explore"
+    assert "sum" in chooser.fitting(s.meta, "describe", {"vars": [money], "by": []})[0]["options"]["stats"]
+    assert not any(map(chooser.adds_up, ({"name": n, "type": "number", "measure": "scale"} for n in ("salary", "average_spend", "Cost_per_head", "age", "total_score", "income"))))
+
+
+def test_a_few_round_sums_are_money_and_not_groups(files):
+    """£5, £10 and £20 opened as Groups in order, so nobody was told what they came to."""
+    s = Study(files, pd.DataFrame({"Donation": [5, 10, 20] * 9, "Pledge (£)": [25, 50, 100] * 9, "spend_band": [1, 2, 3] * 9, "Spend": [1, 2, 3] * 9, "region": [11, 12, 13] * 9}))
+    assert [v["measure"] for v in s.meta["variables"]] == ["scale", "scale", "ordinal", "ordinal", "ordinal"]
+
+
+def test_money_going_both_ways_has_no_shares(files):
+    s = Study(files, pd.DataFrame({"who": ["a", "b", "c"] * 4, "paid": [10.0, -30, 5] * 4}))
+    table = next(b for b in s.run("means", {"total": True}, vars=["paid"], by=["who"]).result["blocks"] if b["type"] == "table")
+    assert [r["sum"] for r in table["rows"]] == [40, -120, 20, -60] and "share" not in {c["id"] if "id" in c else c.get("key") for c in table["columns"]}

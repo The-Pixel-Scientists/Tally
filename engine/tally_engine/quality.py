@@ -712,7 +712,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         one = len(measured_in) == 1
         out.append(_finding(
             "amounts_as_text", "fix", "Amounts typed with their units",
-            f"{_n(len(measured_in), 'variable')} {'holds amounts' if one else 'hold amounts'} written the way a person says them, with the unit beside each. Text cannot be averaged or used as a measure. Read as numbers, {'its' if one else 'their'} values are all in one unit, and the label says which.",
+            f"{_n(len(measured_in), 'variable')} {'holds amounts' if one else 'hold amounts'} written the way a person says them, such as 1h 20m, 5 kg or £1.2k, and not as plain numbers. Text cannot be averaged or used as a measure. Read as numbers, {'its' if one else 'their'} values are all in one unit, and the label says which.",
             measured_in, fix={"label": "Read them as numbers, all in one unit", "op": "as_numbers", "args": {"vars": [i["name"] for i in measured_in]}}))
     if paired:
         one = len(paired) == 1

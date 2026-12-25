@@ -174,4 +174,4 @@ def put(meta: dict, df: pd.DataFrame, at: dict, rows: list[list[str]], pasted: b
 
 
 def _guess(var: dict, column: pd.Series) -> str:
-    return guess_measure(column, var["type"], answers_named(var))
+    return guess_measure(column, var["type"], answers_named(var), said=f"{var['name']} {var.get('label') or ''}")

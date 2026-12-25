@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { flowLayout } from './flow.ts';
 import type { Chart, DotChart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
-import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, pointsAxis, reachOf, slopeWay, factorLayout, twoLines, onLines, under, beside } from './draw.ts';
+import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, pointsAxis, reachOf, slopeWay, calledBy, factorLayout, twoLines, onLines, under, beside } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
 const palette: ChartTheme = {
@@ -511,5 +511,17 @@ describe('Table figures', () => {
       groups: [{ name: 'a', n: 4, lo: 1, q1: 2, median: 3, q3: 4, hi: 5, mean: 3 }, { name: 'b', n: 4, lo: 1, q1: 2.5, median: 3, q3: 4, hi: 5, mean: 3.25 }],
     } as Chart;
     expect(chartTable(box)?.rows).toEqual([['a', '4', '1', '2.000', '3', '4', '5', '3.000'], ['b', '4', '1', '2.500', '3', '4', '5', '3.250']]);
+  });
+
+  it('leaves room for the figure in the box that names a point, and over the tallest bar', () => {
+    expect(calledBy('value', 'Mean income')).toEqual({ value: 'value', label: 'Mean income' });
+    const { label } = calledBy('value', 'Hours from the start of the shift to the finish of it');
+    expect(label.length).toBeLessThanOrEqual(28);
+    expect(label).toMatch(/^Hours from.*….*finish of it$/);
+    const tall = (bars: number) => {
+      const names = Array.from({ length: bars }, (_, i) => `g${i}`);
+      return Number(build({ kind: 'bar', title: '', x_label: '', y_label: 'Hours', categories: names, series: [{ name: 'Mean', values: names.map((_, i) => i + 1) }], stacked: false, horizontal: false, suffix: '', decimals: 1 }, palette, 680).plot!.getAttribute('height'));
+    };
+    expect(tall(3)).toBe(tall(20) + 14); // a figure over each bar, up to twelve of them
   });
 });

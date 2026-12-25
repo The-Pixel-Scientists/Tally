@@ -91,6 +91,16 @@ def codes_note(names: list[str], example: str) -> str:
 HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(^|[^a-z])(children|kids|dependants|dependents|pets)($|[^a-z])", re.I)
 
 
+# Things that are added up across the rows of a list: what a fund-raiser, a shop or a payroll keeps. A rate or a price is not, and
+# neither is a person's pay or age, which is a fact about each.
+_ADDS_UP = re.compile(r"\b(amounts?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours|total)\b", re.I)
+_NOT_ADDED = re.compile(r"%|/|\b(rates?|price|per|average|mean|median|each|hourly|scores?|balance|share|percent\w*|salary|pay|wages?|income|age|index|ratio)\b", re.I)
+def amounts_to_add(said: str) -> bool:
+    """Whether a heading plainly names amounts to add together: Donations, Hours worked, Cost."""
+    said = said.replace("_", " ")
+    return bool(_ADDS_UP.search(said)) and not _NOT_ADDED.search(said)
+
+
 def is_nobody(name, numbers: pd.Series) -> bool:
     """Whether None beside these numbers is 0: under How many children?, where there is a 1 and no 0."""
     return bool(HOW_MANY.search(str(name).replace("_", " ")) and numbers.min() > 0 and (numbers == 1).any() and (numbers % 1 == 0).all())

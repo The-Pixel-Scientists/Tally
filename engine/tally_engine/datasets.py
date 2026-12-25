@@ -309,11 +309,13 @@ def answers_named(var: dict) -> int:
     return len(without_codes(codes, var)) if len(codes) else 0
 
 
-def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | None = None) -> str:
+def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | None = None, said: str = "") -> str:
     """labelled: how many answers have a label. An income with a word for its
     top code alone, or an age with "90 or over", is still a number.
     distinct: the series' number of different values, when already
-    counted (column_stats does), so a large file is not counted twice."""
+    counted (column_stats does), so a large file is not counted twice.
+    said: its name and label. £5, £10 and £20 are few, and money all the same;
+    1 to 6 under a heading that says money are the codes of its bands."""
     if kind == "text":
         return "nominal"
     if kind == "date":
@@ -327,7 +329,7 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
         return "ordinal"
     if labelled >= distinct / 2:
         return "nominal"
-    if whole and distinct <= 10:
+    if whole and distinct <= 10 and (valid.max() <= 10 or not re.search("[£$€]", said) and not textfiles.amounts_to_add(said)):
         return "ordinal"
     return "scale"
 
@@ -400,7 +402,7 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
             "name": col,
             "label": clean_name(k.get("label") or "", 400),
             "type": kind,
-            "measure": k.get("measure") if k.get("measure") in MEASURES and not (kind == "text" and k.get("measure") == "scale") else guess_measure(without_codes(s, k) if coded else s, kind, answers_named({**k, "values": values}) if kind == "number" else 0, None if coded else stats["distinct"]),
+            "measure": k.get("measure") if k.get("measure") in MEASURES and not (kind == "text" and k.get("measure") == "scale") else guess_measure(without_codes(s, k) if coded else s, kind, answers_named({**k, "values": values}) if kind == "number" else 0, None if coded else stats["distinct"], f"{col} {k.get('label') or ''}"),
             "values": values,
             "missing": list(k.get("missing") or []) if kind != "date" else [],
             "missing_range": k.get("missing_range") if kind == "number" else None,

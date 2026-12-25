@@ -57,6 +57,8 @@ function axisLabel(text: string) {
 
 /** A field of the rows with what a tip calls it, where its axis has no name of its own: never the field's name in the code. */
 const called = (value: string, label: string) => ({ value, label });
+/** The same for a name the person gave. A box that names a point is cut off at a set width, and with a long name the figure was what went. */
+export const calledBy = (value: string, label: string) => called(value, middleOut(label, 28));
 
 /** About how wide a letter of an axis label is, in pixels: on the generous side, since the font is the page's. */
 const LETTER = 6.4;
@@ -254,9 +256,9 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
   const lit = (d: (typeof rows)[number]) => !c.highlight?.length || c.highlight.includes(d.category);
   const common = { fill: (d: (typeof rows)[number]) => (lit(d) ? colour[d.series] : p.grid), rx: 3, 
     channels: {
-      Category: called('category', c.x_label || 'Category'),
+      Category: calledBy('category', c.x_label || 'Category'),
       ...(many ? { Series: called('series', 'Series') } : {}),
-      Figure: called('value', c.y_label || 'Value'),
+      Figure: calledBy('value', c.y_label || 'Value'),
       ...(both.length ? { Interval: { value: (d: (typeof rows)[number]) => (typeof d.lo === 'number' && typeof d.hi === 'number' ? `${fmt(d.lo)} to ${fmt(d.hi)}` : null), label: c.credible ? 'Credible interval' : 'Confidence interval' } } : {}),
     },
     tip: { format: { fill: false, x: false, y: false, fx: false, fy: false, Figure: fmt } },
@@ -319,9 +321,9 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
   const named = { tickFormat: below.tickFormat, tickRotate: below.tickRotate };
   const plot = render({
     width: wide,
-    height: horizontal ? Math.max(180, rows.length * 26 + 60) : 300 + below.room,
+    height: horizontal ? Math.max(180, rows.length * 26 + 60) : 300 + (figures.length ? 14 : 0) + below.room,
     marginLeft: horizontal ? Math.max(120, left.margin) : 52,
-    marginTop: !horizontal && c.notes?.length ? (c.letters?.length ? 64 : 50) : !horizontal && !many && c.letters?.length ? 40 : undefined,
+    marginTop: !horizontal && c.notes?.length ? (c.letters?.length ? 64 : 50) : !horizontal && !many && c.letters?.length ? 40 : figures.length ? 34 : undefined, // the figure over the tallest bar ran into the name of the axis
     marginRight: horizontal && c.notes?.length ? 140 : undefined,
     marginBottom: horizontal ? 40 : (many ? 36 : 40) + below.room,
     style: { color: p.muted, background: 'transparent' },
@@ -357,7 +359,7 @@ function box(c: BoxChart, p: ChartTheme, width: number): Built {
     marks: [
       Plot.gridY({ stroke: p.grid, strokeOpacity: 1, ticks: axis.y.ticks }),
       Plot.ruleX(g, { x: 'name', y1: 'lo', y2: 'hi', stroke: p.ink, strokeWidth: 1.25 }),
-      Plot.barY(g, { x: 'name', y1: 'q1', y2: 'q3', fill: p.surface, stroke: p.ink, strokeWidth: 1.5, rx: 3, tip: { channels: { Group: called('name', c.x_label || 'Group'), Median: 'median', Mean: 'mean', N: 'n', Q1: 'q1', Q3: 'q3' }, format: { y1: false, y2: false, x: false } } }),
+      Plot.barY(g, { x: 'name', y1: 'q1', y2: 'q3', fill: p.surface, stroke: p.ink, strokeWidth: 1.5, rx: 3, tip: { channels: { Group: calledBy('name', c.x_label || 'Group'), Median: 'median', Mean: 'mean', N: 'n', Q1: 'q1', Q3: 'q3' }, format: { y1: false, y2: false, x: false } } }),
       Plot.tickY(g, { x: 'name', y: 'median', stroke: p.ink, strokeWidth: 2.5 }),
       Plot.dot(g, { x: 'name', y: 'mean', symbol: 'diamond2', r: 3.5, fill: p.ink }),
       Plot.dot(outliers, { x: called('name', 'Group'), y: called('v', 'Value'), r: 2.5, stroke: p.muted, fill: 'none', tip: true }),
@@ -618,7 +620,7 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
   const dense = pts.length > 400;
   const colour = (name: string) => (grouped ? (p.series[groups.indexOf(name)] ?? p.muted) : p.mark);
   const lines = (c.lines ?? []).flatMap((l) => l.points.map(([x, y]) => ({ x, y, name: l.name })));
-  const channels: Record<string, string> = {};
+  const channels: Record<string, string | { value: string; label: string }> = { Across: calledBy('x', c.x_label || 'Across'), Up: calledBy('y', c.y_label || 'Up') };
   if (grouped) channels.Group = 'group';
   if (c.labels) channels.Case = 'label';
   const plot = render({
@@ -640,7 +642,7 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
         stroke: dense ? 'none' : p.surface,
         strokeWidth: 1,
         channels,
-        tip: true,
+        tip: { format: { x: false, y: false, Across: true, Up: true } },
       }),
       // A confidence band sits over the cases, light enough to see them through it.
       ...(c.band ? [Plot.areaY(c.band.points, { x: '0', y1: '1', y2: '2', fill: p.series[0], fillOpacity: BAND_OPACITY })] : []),
