@@ -1934,10 +1934,11 @@ def section_names(meta, df, o):
     """Rows that only name the part of the table under them become a
     variable, Section, in front: each row below has its own, and the rows of
     names go."""
+    from .later import ROW
     from .layout import section_rows
 
     var, info = _one(meta, o.get("var")), _vars(meta)
-    names = [var, *(n for n in info if n != var)]
+    names = [var, *(n for n in info if n not in (var, ROW))]            # the count of rows that a later download is given is no answer beside a heading
     at = section_rows(lambda n: df[n].mask(missing_mask(df[n], info[n])), names, len(df))
     if not at:
         raise Problem(f"No row of {var} is a heading with nothing beside it and rows of its own below.")

@@ -44,7 +44,10 @@ def small_figures(column: dict, rows: list[dict]) -> dict:
     biggest = max(here, default=0.0)
     if not 1e-7 <= biggest < 0.01:
         return column
-    return column | {"format": f"num{2 - math.floor(math.log10(biggest))}"}
+    places = 2 - math.floor(math.log10(biggest))
+    if min(v for v in here if v) < 10.0 ** -places:         # a slope of 0.0000003 beside an intercept of 0.002 would be nought
+        return column
+    return column | {"format": f"num{places}"}
 
 
 def column_names(block: dict) -> list[str]:
@@ -85,12 +88,14 @@ def in_step(spreads, values=()):
     how much the measure varies: two places, more where two would leave
     nothing (0.0012, SD = 0.0021), and none for thousands, where pence
     say nothing (35,018,491). spreads: the standard deviations. values: the
-    figures themselves, which are gone by where there is no spread.
+    figures themselves, which are gone by where there is no spread to speak of.
 
     Returns what writes them, so that figures side by side are alike."""
     def most(given):
         return max((abs(x) for x in given if x is not None and math.isfinite(x)), default=0.0)
-    size = most(spreads) or most(values)
+    size, whole = most(spreads), most(values)
+    if size < 1e-9 * whole or not size:             # no spread, or no more than a computer's last figure
+        size = whole
     places = 2 if size == 0 or 0.1 <= size < 1000 else 0 if size >= 1000 else min(12, 1 - math.floor(math.log10(size)))
     return lambda v: fmt_num(v, places)
 

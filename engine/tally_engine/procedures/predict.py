@@ -308,11 +308,11 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bo
         said = f"“{group}” {leans[int(r['b'] < 0)]} than {against}" if group else f"cases higher on {it} {leans[int(r['b'] < 0)]}"
     elif times:
         step, more = (1.0, "") if group else a_step(taken(d, name))
-        change = changed(r["exp"] if step == 1 else math.exp(min(700.0, math.log(r["exp"]) * step)))
+        change = changed(r["exp"] if step == 1 else math.exp(min(700.0, r["b"] * step)))
         said = f"{outcome} was {change} for “{group}” {'as' if r['exp'] >= 10 else 'than'} for {against}" if group else f"{more} of {it} goes with {outcome} {change}"
     elif odds_of is not None:
         step, more = (1.0, "") if group else a_step(taken(d, name))
-        ratio = r["exp"] if step == 1 else math.exp(min(700.0, math.log(r["exp"]) * step))
+        ratio = r["exp"] if step == 1 else math.exp(min(700.0, r["b"] * step))
         change = changed(ratio)
         said = (f"the odds of “{odds_of}” were {change} for “{group}” {'as' if ratio >= 10 else 'than'} for {against}" if group
                 else f"{more} of {it} goes with {change.removesuffix(' as high') + ' the' if ratio >= 10 else change} odds of “{odds_of}”")

@@ -228,6 +228,7 @@ def _money(answers: list[str]):
 
 
 _FAR = re.compile(r"\b(distance|dist|how far|race|run|ran|walked|cycled|ride|swum)\b", re.I)
+_FOR_MONEY = re.compile(r"\b(cost\w*|price\w*|paid|pay|payment\w*|amounts?|raised|budget\w*|spen[dt]\w*|sales|income|salary|fees?|fund\w*|donat\w*|donor\w*|sponsor\w*|worth|value|profit|turnover|revenue|wages?|prizes?|grants?|expenses?)\b", re.I)
 _KILOMETRES = re.compile(r"^(\d+(?:\.\d+)?)\s?k$", re.I)
 _PACE = re.compile(r"^(\d{1,2}):([0-5]\d)\s*(?:(?:min(?:ute)?s?)?\s*(?:/|per|a)\s*(km|k|kilometre|mi|mile|100 ?m|500 ?m))?$", re.I)
 _PACED = re.compile(r"\b(pace|splits?|laps?)\b", re.I)
@@ -333,7 +334,8 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     if not any(c.isdigit() or c in "★⭐🌟" for a in plain[:50] for c in a):
         return None
     ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit)
-    if _FAR.search(label):
+    # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
+    if _FAR.search(label) and not _FOR_MONEY.search(label) and not any(c in a for a in plain for c in "£$€"):
         ways = (_kilometres, *(w for w in ways if w is not _money))
     if _PACED.search(label) or any(re.search(r":\d\d\s*(min\w*)?\s*(/|per)", a) for a in plain[:20]):
         ways = (_pace, *(w for w in ways if w is not _clock))

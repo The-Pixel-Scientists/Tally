@@ -509,3 +509,22 @@ def test_a_single_predictor_is_not_told_as_one_of_several(study):
     within = s.run("regression_linear", dependent=["mark"], covariates=["hours"], fixed=["school"]).plain()[0]
     assert within.startswith("Among cases with the same school, this accounts for ") and "held steady" in within
     assert s.run("regression_linear", dependent=["mark"], covariates=["age"]).plain()[0].endswith("The link with age is no clearer than chance would give.")
+
+
+def test_a_steep_slope_on_a_small_unit_is_told(study):
+    """Its odds ratio for one more unit is e to the -1,500, which a computer has as nought, and that has no logarithm."""
+    rng = np.random.default_rng(12)
+    x = rng.normal(0.005, 0.001, 400)
+    s = study(pd.DataFrame({"dose": x, "ill": np.where(-1500 * (x - 0.005) + rng.logistic(size=400) > 0, "Yes", "No"), "n": rng.poisson(np.exp(1 - 900 * (x - 0.005)))}))
+    assert re.search(r"Each 0\.0001 more of dose goes with \d+% lower odds of “Yes”", s.run("regression_logistic", dependent=["ill"], covariates=["dose"]).plain()[0])
+    assert "Each 0.0001 more of dose goes with n " in s.run("glm", {"family": "poisson"}, dependent=["n"], covariates=["dose"]).plain()[0]
+
+
+def test_a_very_small_figure_beside_a_small_one_is_not_nought():
+    made = results.Result("T").table("Coefficients", [results.col("t", "", "text"), results.col("b", "B")], [{"t": "(Intercept)", "b": 0.002}, {"t": "income", "b": 3e-7}]).to_dict()["blocks"][0]
+    assert export.table_cells(made) == [["(Intercept)", "0.002"], ["income", "3.00e-07"]]
+
+
+def test_a_series_that_never_strays_is_not_forecast_to_twelve_places():
+    assert results.in_step([1e-13], [1995.0, 1996.0])(1995.0) in ("1,995", "1,995.00")
+    assert results.in_step([0.0004], [0.002])(0.00194) == "0.00194"

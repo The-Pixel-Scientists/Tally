@@ -280,3 +280,11 @@ def test_a_pace_is_minutes_and_10k_is_a_distance():
     assert got["25k"] == 25_000
     got, unit = amounts.read(["12 mi", "5 mi", "3 mi"], "Distance")
     assert (got["5 mi"], unit) == (5, "mi")
+
+
+def test_what_a_run_cost_or_raised_is_money_and_no_distance():
+    for heading in ("Cost to run", "Amount raised, charity run", "Budget for the race"):
+        got, unit = amounts.read(["10k", "15k", "25k"], heading)
+        assert got["25k"] == 25_000 and unit != "km", heading
+    got, _ = amounts.read(["£900", "£1.2k", "£750"], "Charity run")
+    assert got["£1.2k"] == 1200
