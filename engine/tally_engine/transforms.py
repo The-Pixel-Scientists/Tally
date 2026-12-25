@@ -523,9 +523,13 @@ def bins(meta, df, o):
     codes = pd.cut(x, bins=edges, labels=False, right=True, include_lowest=True).astype("float64") + 1
     d = _decimals(edges[1:-1], x, var.get("decimals", 0))
     f = lambda v: f"{v:,.{d}f}"
+    whole = d == 0 and all(float(c).is_integer() for c in edges[1:-1]) and bool((x.dropna() % 1 == 0).all())
     labels = {}
     for i in range(len(edges) - 1):
         lo, hi = edges[i], edges[i + 1]
+        if whole and not np.isinf(lo):              # nobody is 24 and a half here, so more than 24, up to 34 is 25 to 34
+            labels[str(i + 1)] = f"{f(lo + 1)} or more" if np.isinf(hi) else f(hi) if hi == lo + 1 else f"{f(lo + 1)} to {f(hi)}"
+            continue
         labels[str(i + 1)] = f"{f(hi)} or less" if np.isinf(lo) else f"More than {f(lo)}" if np.isinf(hi) else f"More than {f(lo)}, up to {f(hi)}"
     out = df.copy()
     out[name] = codes

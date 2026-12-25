@@ -135,7 +135,10 @@ def test_a_band_says_where_it_ends():
     got, _ = change("bins", {"var": "x", "into": "b", "method": "cutpoints", "cuts": [2.5, 4]}, df, {})
     assert got["known"]["b"]["values"] == {"1": "2.5 or less", "2": "More than 2.5, up to 4.0", "3": "More than 4.0"}
     got, _ = change("bins", {"var": "x", "into": "b", "n": 2}, df, {})
-    assert column(got, "b") == [1, 1, 1, 2, 2, 2] and got["known"]["b"]["values"] == {"1": "3 or less", "2": "More than 3"}
+    assert column(got, "b") == [1, 1, 1, 2, 2, 2] and got["known"]["b"]["values"] == {"1": "3 or less", "2": "4 or more"}
+    ages = pd.DataFrame({"x": [18.0, 24, 25, 34, 35, 36, 70]})
+    got, _ = change("bins", {"var": "x", "into": "b", "method": "cutpoints", "cuts": [24, 34, 35]}, ages, {})
+    assert column(got, "b") == [1, 1, 2, 2, 3, 4, 4] and [*got["known"]["b"]["values"].values()] == ["24 or less", "25 to 34", "35", "36 or more"], "as a person says them"
 
 
 @pytest.mark.parametrize("method", ["quantiles", "equal_width"])
@@ -148,6 +151,10 @@ def test_every_band_label_is_true_of_the_cases_in_it(method):
             bands = got["df"].groupby("b")["x"]
             for code, label in got["known"]["b"]["values"].items():
                 numbers = [float(w.replace(",", "")) for w in label.replace(", up", " up").split() if w[0] in "-0123456789"]
+                if "or more" in label or " to " in label and "up to" not in label or len(label.split()) == 1:           # whole numbers, both ends in the band
+                    seen = bands.get_group(float(code)) if float(code) in bands.groups else pd.Series(dtype="float64")
+                    assert ((seen >= numbers[0]) & (seen <= (np.inf if "or more" in label else numbers[-1]))).all(), label
+                    continue
                 seen = bands.get_group(float(code)) if method == "quantiles" or float(code) in bands.groups else pd.Series(dtype="float64")
                 low, high = (numbers if len(numbers) == 2 else [-np.inf, numbers[0]] if "or less" in label else [numbers[0], np.inf]) if numbers else (-np.inf, np.inf)
                 assert ((seen > low) & (seen <= high)).all(), label

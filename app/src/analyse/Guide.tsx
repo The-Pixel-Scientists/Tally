@@ -442,7 +442,7 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
           action={
             (c.fix || c.goal || c.change) && c.fix_label ? (
               <div className="flex flex-wrap gap-2">
-                {[c, ...(c.or ? [{ ...c, ...c.or }] : [])].map((x) => (
+                {[c, ...(c.or ? [{ ...c, fix: undefined, ...c.or }] : [])].map((x) => (
                   <Button key={x.fix_label} onClick={() => mend(x)}><span {...fromEngine(x.fix_label!)} /></Button>
                 ))}
               </div>
