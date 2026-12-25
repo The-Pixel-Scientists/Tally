@@ -138,7 +138,7 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
     text = pd.api.types.infer_dtype(have, skipna=True) == "string"
     if not text and have.map(lambda v: isinstance(v, (bool, np.bool_))).all():
         return s.astype("float64")
-    if text and not any(v in BLANKS or v in NONE or not v.strip() for v in have.unique()):
+    if text and not (have.isin([*BLANKS, *NONE]).any() or have.str.strip().eq("").any()):
         return s
     words = have if text else have[have.map(lambda v: isinstance(v, str))]
     empty = words.str.strip().eq("").to_numpy(dtype=bool)
@@ -177,6 +177,23 @@ _SURE = re.compile(r",\d{3},\d{3}|,\d{3}\.\d")
 _POINT = re.compile(r"[1-9]\d{0,2}\.\d{3}(?!\d)")
 
 
+def _all_alike(s: pd.Series, first: str) -> tuple[pd.Series, str] | None:
+    """A long column of plain amounts in pounds or dollars, or of
+    percentages, read all at once: £1,341.03 and 24.5%, none below nought.
+    None for any other, which is read an answer at a time."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    sign = next((x for x in "£$%" if x in first), None)
+    if sign is None:
+        return None
+    said, whole = pa.array(s, type=pa.large_string(), from_pandas=True), r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]*)(?:\.[0-9]+)?"
+    if not pc.all(pc.match_substring_regex(said, rf"^\s*(?:0|[1-9][0-9]*)(?:\.[0-9]+)?\s*%\s*$" if sign == "%" else rf"^\s*[{sign}]\s*{whole}\s*$")).as_py():
+        return None
+    figures = pc.cast(pc.replace_substring_regex(said, r"[^0-9.]", ""), pa.float64())
+    return pd.Series(figures.to_numpy(zero_copy_only=False), index=s.index, name=s.name), sign
+
+
 def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] | None:
     """A column of words that are all figures typed one way (£1,341.03, 24%
     or 12,500), as numbers, with the sign they had. None for any other, and
@@ -190,6 +207,8 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
     way = next((w for w in (_MONEY, _SHARE, _THOUSANDS) if w.fullmatch(have.iloc[0].strip())), None)          # most columns, told by one answer
     if way is None:
         return None
+    if len(have) > 5_000 and (quick := _all_alike(s, have.iloc[0].strip())) is not None:
+        return quick
     read, signs, sure = {}, set(), way is not _THOUSANDS
     for a in have.unique():
         m = way.fullmatch(a.strip()) if isinstance(a, str) else None

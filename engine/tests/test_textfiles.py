@@ -4,6 +4,7 @@ was meant, or says what is wrong, and never opens neatly with wrong data."""
 import csv
 import datetime as dt
 
+import numpy as np
 import openpyxl
 import pandas as pd
 import pytest
@@ -626,3 +627,15 @@ def test_a_second_table_lower_down_is_left_out_and_named(tmp_path, title):
 ])
 def test_cases_are_not_taken_for_headings_lower_down(rows):
     assert layout.left_out(rows[0], rows[1:], 2) == (set(), [], {})
+
+
+def test_a_long_column_of_amounts_is_read_as_a_short_one_is():
+    rng = np.random.default_rng(4)
+    for form in (lambda x: f"£{x:,.2f}", lambda x: f" $ {x:.0f}", lambda x: f"{x / 90:.1f}%", lambda x: f"£{x:.2f}" if x > 20 else f"-£{x:.2f}", lambda x: f"£{x:.2f}" if x > 20 else "none given", lambda x: f"£{x:.2f}" if x > 20 else f"{x:.2f}"):
+        s = pd.Series([form(x) if i % 7 else None for i, x in enumerate(rng.uniform(1, 9_000, 6_000))], index=range(5, 6_005), name="paid", dtype="str")
+        long, parts = textfiles._figures(s), [textfiles._figures(s.iloc[i:i + 3_000]) for i in (0, 3_000)]
+        if long is None:
+            assert None in parts
+            continue
+        assert long[1] == parts[0][1] and long[0].dtype == "float64"
+        pd.testing.assert_series_equal(long[0], pd.concat([p[0] for p in parts]))
