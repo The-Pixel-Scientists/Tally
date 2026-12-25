@@ -409,19 +409,20 @@ def autorecode(meta, df, o):
                 t["vars"], t["words"] = t["vars"] + [n], t["words"] | said
                 break
 
-    out, known, say, unsaid, beside = df.copy(), {}, [], [], []
+    out, known, say, unsaid, beside, listed = df.copy(), {}, [], [], [], []
     ordered = {n: t for t in together for n in t["vars"]}
     for t in together:
         order = in_order(tuple(t["words"]))
         steps = list(dict.fromkeys(text_key(w) for w in order.steps))
         t["codes"] = {k: float(i + 1) for i, k in enumerate(steps + [k for k in dict.fromkeys(text_key(w) for w in order.beside) if k not in steps])}
-        t["steps"] = len(steps)
+        t["steps"], t["listed"] = len(steps), order.listed
         spelt = pd.concat([df[n].map(words(n)) for n in t["vars"]]).dropna().value_counts()
         t["label"] = {}
         for w in sorted(spelt.index, key=lambda w: (-spelt[w], w)):
             t["label"].setdefault(text_key(w), " ".join(w.split()))
         ends = [(int(t["codes"][k]), t["label"][k]) for k in (steps[0], steps[-1])]
         made = [into[n] for n in t["vars"]]
+        listed += made if order.listed else []
         say.append(f"{_listed(made, 'and')} {'is' if len(made) == 1 else 'are'} numbered from {ends[0][0]} ({ends[0][1]}) to {ends[1][0]} ({ends[1][1]}).")
         beside += [t["label"][text_key(w)] for w in order.beside]
     for n in names:
@@ -444,13 +445,15 @@ def autorecode(meta, df, o):
             labels[code_key(mapping[v])] = (var.get("values") or {}).get(code_key(v), code_key(v))
             gone.append(mapping[v])
         out[into[n]] = df[n].map(mapping).astype("float64")
-        fresh = {"values": labels, "numbered": dict(labels), "measure": "ordinal" if t else "nominal", "missing": gone[:MOST_MISSING]}
+        fresh = {"values": labels, "numbered": dict(labels), "measure": "ordinal" if t and not t["listed"] else "nominal", "missing": gone[:MOST_MISSING]}
         if replace:
             known[n] = {**{k: v for k, v in var.items() if k not in ("missing_range", "decimals")}, "type": "number", **fresh}
         else:
             known[into[n]] = {"label": var.get("label") or n, **fresh}
         if not t:
             say.append(f"{into[n]} {'has' if replace else 'made with'} {len(mapping)} code{'' if len(mapping) == 1 else 's'}.")
+    if listed:
+        say.append(f"The numbers in front of the answers in {_listed(listed, 'and')} may only number a list, so an average of the codes means nothing. If they do run from low to high, set the measurement level to say so.")
     if unsaid:
         say.append(f"The words in {_listed(unsaid, 'and')} do not say which is lowest, so they are numbered as in the alphabet, and an average of the codes means nothing.")
     if beside:

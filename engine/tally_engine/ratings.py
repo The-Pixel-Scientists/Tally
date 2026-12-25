@@ -10,8 +10,10 @@ of one and the same scale, and no two may be the same step.
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
+from datetime import date
 from functools import lru_cache
 
 from .datasets import text_key
@@ -75,10 +77,12 @@ _NOUGHT = ("none", "never", "nothing")
 class Order:
     """steps: the answers from lowest to highest. beside: those that are no
     answer to the question, such as "Don't know". rating: words that say how
-    much, and not bands of a number."""
+    much, and not bands of a number. listed: only the numbers in front give
+    the order ("1. North", "2. South"), which may count nothing at all."""
     steps: tuple[str, ...]
     beside: tuple[str, ...]
     rating: bool = True
+    listed: bool = False
 
 
 def _plain(word: str) -> str:
@@ -228,6 +232,38 @@ TURNS = [[[text_key(w) for w in step.split("|")] for step in turn.split(";")] fo
 )]
 
 
+def _years(said: list[str]):
+    """How to read the years of a list. Those in two figures are taken as one
+    run, wherever the century turns: 98, 99, 00 and 28, 29, 30, 31."""
+    short = sorted({int(y) for y in said if len(y) == 2})
+    if not short or len(short) < len({int(y) for y in said}):
+        return whole_year
+    start = max(zip(short, [short[-1] - 100, *short]), key=lambda pair: pair[0] - pair[1])[0]         # the year after the widest gap
+    first = whole_year(f"{start:02d}")
+    return lambda y: first + (int(y) - start) % 100
+
+
+def _filled(at) -> float:
+    """How much of an evenly spaced run is there: 1 when nothing is missing."""
+    at = sorted({int(v) for v in at})
+    step = math.gcd(*(b - a for a, b in zip(at, at[1:])))
+    return len(at) / ((at[-1] - at[0]) / step + 1) if step else 1.0
+
+
+def _months_or_days(months: dict[str, float], days: dict[str, float]) -> dict[str, float] | None:
+    """Mar-16 is March 2016 in a list of quarters and 16 March in a list of
+    days. The reading that makes an even run of the list is the right one.
+    Where neither does, and it matters, nobody can tell: None."""
+    if sorted(months, key=months.get) == sorted(days, key=days.get):
+        return months
+    (m, d), years = (_filled(months.values()), _filled(days.values())), {v // 12 for v in months.values()}
+    if len(months) > 2 and (m == 1) != (d == 1):
+        return months if m == 1 else days
+    if len(months) > 2 and max(m, d) >= 0.5 and max(m, d) >= 2 * min(m, d):
+        return months if m > d else days
+    return months if len(years) <= max(2, len({v % 12 for v in months.values()})) and max(years) - min(years) < len(years) else None
+
+
 def calendar(words) -> dict[str, float] | None:
     """Months, quarters, days of the week and the like by when they come,
     which the alphabet puts out of order: April before January."""
@@ -244,15 +280,15 @@ def calendar(words) -> dict[str, float] | None:
         at = {w: next((i for i, n in enumerate(names) if re.fullmatch(rf"{n}\.?", p)), None) for w, p in plain.items()}
         if None not in at.values():
             return {w: float(i) for w, i in at.items()}
-    if got := all_of(_MONTH_YEAR, lambda m: whole_year(m[2]) * 12 + month(m[1])):
-        years, months = {v // 12 for v in got.values()}, {v % 12 for v in got.values()}
-        # Jan-03, Jan-14 and Feb-20 are days of the year, and not months of 2003, 2014 and 2020.
-        tails = [re.search(r"\d+$", p)[0] for p in plain.values()]
-        if any(len(t) == 4 or not 1 <= int(t) <= 31 for t in tails) or len(years) <= max(2, len(months)) and max(years) - min(years) < len(years):
+    year = _years([m[2] for p in plain.values() if (m := _MONTH_YEAR.match(p) or _QUARTER_YEAR.match(p))])
+    if got := all_of(_MONTH_YEAR, lambda m: year(m[2]) * 12 + month(m[1])):
+        try:
+            days = all_of(_MONTH_YEAR, lambda m: date(2000, month(m[1]) + 1, int(m[2])).toordinal())
+        except ValueError:                      # there is no 98 January, and no 30 February
             return got
-        return all_of(_MONTH_YEAR, lambda m: month(m[1]) * 100 + int(m[2]) % 100)
+        return _months_or_days(got, days)
     return (all_of(_YEAR_MONTH, lambda m: int(m[1]) * 12 + month(m[2])) or all_of(_NUMBER_YEAR, lambda m: int(m[2]) * 12 + int(m[1])) or all_of(_YEAR_NUMBER, lambda m: int(m[1]) * 12 + int(m[2]))
-            or all_of(_QUARTER_YEAR, lambda m: whole_year(m[2]) * 4 + int(m[1])) or all_of(_YEAR_QUARTER, lambda m: int(m[1]) * 4 + int(m[2]))
+            or all_of(_QUARTER_YEAR, lambda m: year(m[2]) * 4 + int(m[1])) or all_of(_YEAR_QUARTER, lambda m: int(m[1]) * 4 + int(m[2]))
             or all_of(_DAY_MONTH, lambda m: month(m[2]) * 100 + int(m[1])))
 
 
@@ -286,7 +322,7 @@ def _order(words: tuple[str, ...]) -> Order | None:
         at = bands or _numbered(steps) or _named(steps)
     if at is None:
         turn = _in_turn(steps)
-        return Order(tuple(sorted(steps, key=turn.get)), beside, False) if turn and len(set(turn.values())) == len(steps) else None
+        return Order(tuple(sorted(steps, key=turn.get)), beside, False, all(_LED.match(text_key(w)) for w in steps)) if turn and len(set(turn.values())) == len(steps) else None
     if len(set(at.values())) < len(steps) or steps_say_little(steps, bands):
         return None
     return Order(tuple(sorted(steps, key=at.get)), beside, bands is None)
@@ -311,7 +347,7 @@ def in_order(words) -> Order | None:
     if found is None:
         return None
     spread = lambda some: tuple(w for s in some for w in groups[text_key(s)])
-    return Order(spread(found.steps), spread(found.beside), found.rating)
+    return Order(spread(found.steps), spread(found.beside), found.rating, found.listed)
 
 
 def sort_words(words: list) -> list:
