@@ -31,6 +31,8 @@ export function formatValue(v: Cell | boolean | undefined, format: ColumnFormat 
   }
   if (/^num\d$/.test(f)) return commas(fixed(v, Number(f.charAt(3))));
   if (f === 'auto' && whole && Math.abs(v) < 1e15) return commas(fixed(v, 0));
+  // 0.00312 and 0.000348 say more than 0.003 and 3.48e-04.
+  if (f !== 'bf' && Math.abs(v) >= 1e-5 && Math.abs(v) < 0.01) return fixed(v, 2 - Math.floor(Math.log10(Math.abs(v))));
   // A Bayes factor can run to hundreds of digits.
   if ((v !== 0 && Math.abs(v) < 0.001) || (f === 'bf' && v >= 1e6)) {
     const [mantissa, e = '0'] = v.toExponential(2).split('e');

@@ -1,5 +1,6 @@
 """Basic's plain words before the statistics (#275) and Wilcoxon's labels (#277)."""
 
+import io
 import json
 import re
 
@@ -7,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from conftest import data
+from openpyxl import load_workbook
 
 from tally_engine import chooser, export, results
 from tally_engine.datasets import Problem
@@ -494,7 +496,7 @@ def test_a_chart_labels_its_bars_with_figures_that_differ(study):
 def test_a_column_of_small_figures_keeps_enough_places_to_tell_them_apart():
     made = results.Result("T").table("Means", [results.col("g", "Group", "text"), results.col("mean", "Mean"), results.col("sd", "SD"), results.col("b", "B"), results.col("t", "t")], [
         {"g": "North", "mean": 0.00194, "sd": 0.000348, "b": 0.002, "t": None}, {"g": "West", "mean": 0.00286, "sd": 0.0003712, "b": 1.5, "t": 0.0}]).to_dict()["blocks"][0]
-    assert export.table_cells(made) == [["North", "0.00194", "0.000348", "0.002", ""], ["West", "0.00286", "0.000371", "1.500", "0.000"]]
+    assert export.table_cells(made) == [["North", "0.00194", "0.000348", "0.00200", ""], ["West", "0.00286", "0.000371", "1.500", "0.000"]]
 
 
 def test_a_single_predictor_is_not_told_as_one_of_several(study):
@@ -522,7 +524,7 @@ def test_a_steep_slope_on_a_small_unit_is_told(study):
 
 def test_a_very_small_figure_beside_a_small_one_is_not_nought():
     made = results.Result("T").table("Coefficients", [results.col("t", "", "text"), results.col("b", "B")], [{"t": "(Intercept)", "b": 0.002}, {"t": "income", "b": 3e-7}]).to_dict()["blocks"][0]
-    assert export.table_cells(made) == [["(Intercept)", "0.002"], ["income", "3.00e-07"]]
+    assert export.table_cells(made) == [["(Intercept)", "0.00200"], ["income", "3.00e-07"]]
 
 
 def test_a_series_that_never_strays_is_not_forecast_to_twelve_places():
@@ -575,3 +577,11 @@ def test_a_series_with_no_dates_counts_its_periods(study):
     """The 2,001st of 2,000 values was forecast "for 2001", as if that were a year."""
     out = study(pd.DataFrame({"y": np.random.default_rng(2).normal(50, 4, 1200)})).run("smoothing", series=["y"])
     assert " for period 1201, " in out.plain()[0] and "The forecast for period 1212 is " in out.sentences()[0]
+
+
+def test_a_small_figure_in_a_table_is_written_out_on_the_page_and_in_excel():
+    for v, text in ((0.0003484, "0.000348"), (-0.003124, "-0.00312"), (0.0123, "0.012"), (0.00000234, "2.34e-06"), (0.0, "0.000"), (1.5, "1.500")):
+        assert results.format_value(v) == text
+    made = results.Result("T").table("Coefficients", [results.col("t", "", "text"), results.col("b", "B")], [{"t": "(Intercept)", "b": 2.0}, {"t": "age", "b": 0.0003484}]).to_dict()
+    book = load_workbook(io.BytesIO(export.to_xlsx([made], {"name": "x"})))
+    assert next(c.number_format for ws in book for row in ws.iter_rows() for c in row if c.value == 0.0003484) == "0.000000"
