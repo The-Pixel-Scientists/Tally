@@ -35,7 +35,7 @@ from .expressions import FormulaError, names_used
 from .opentext import made_from
 from .ratings import in_order
 from .survey import kish_n
-from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes, two_dates
+from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes, days_of_no_year, span_of, two_dates
 from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, so_many, split_cells
 
 # Raise this when a rule changes what a file is told, so that answers kept
@@ -178,6 +178,7 @@ def as_amounts(series: pd.Series, label: str = "") -> tuple[pd.Series, str] | No
 
 _LIMIT = re.compile(r"^(<=?|>=?|≤|≥|less than|under|below|more than|over|above)\s*(\S.*)$|^(\S.*?)\s*(\+|(?:or|and) (?:more|over|above|older))$", re.I)
 _TOO_LITTLE = re.compile(r"n\.?d\.?|not detect(ed|able)|non-?\s?detect(ed|able)?|undetect(ed|able)|[<≤]?\s?(lod|loq|mdl|lloq)|bdl|bql|bloq|blq|trace|below (the )?(limit of )?(detection|quantification)( limit)?|below (the )?(lod|loq|mdl|limit)", re.I)
+_RAIN = re.compile(r"\b(rain|snow|precip|ppt|mm)", re.I)              # tr is a trace of it
 _TOO_MANY = re.compile(r"tntc|too numerous( to count)?|too many( to count)?|confluent( growth)?|[>≥]\s?(uloq|loq)|above (the )?(range|limit|scale)|over ?range|off (the )?scale", re.I)
 OF_AGE = re.compile(r"(^|[^a-z])(age[ds]?|old)($|[^a-z])", re.I)
 
@@ -200,7 +201,7 @@ def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tup
     if len(figures) < MANY:
         return {}
     for words, low in ((_TOO_LITTLE, True), (_TOO_MANY, False)):            # a laboratory's own words for past the limit
-        if said := [a for a in answers if a not in out and words.fullmatch(str(a).strip()) and (len(str(a).strip()) > 2 or out)]:
+        if said := [a for a in answers if a not in out and (words.fullmatch(str(a).strip()) and (len(str(a).strip()) > 2 or out) or low and text_key(a) == "tr" and _RAIN.search(label))]:
             stated = [x for x, below in out.values() if below is low]
             reading = [x for x in figures if x > 0]
             if stated or reading:
@@ -650,6 +651,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     n = len(df)
     empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, by_hand, spans, paired, clocks, ticked_or_blank, so_many_of = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     part_dates: list[dict] = []
+    no_year: list[dict] = []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
@@ -751,6 +753,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             between = separator_in([spell[i] for i in real_at], [cases[i] for i in real_at]) if len(real_at) > 2 else None
             if (part := beside_words(name, s)) is not None:
                 part_dates.append({"name": name, "note": f"{_list([_show(x) for x in part[2][:3]])}{' and more' if len(part[2]) > 3 else ''} beside {_n(int(part[0].notna().sum()), 'date')}"})
+            elif not ok and real >= 3 and (found := days_of_no_year(s)):
+                no_year.append({"name": name, "note": f"such as {_show(spell[real_at[0]])}, read as {span_of(found[0])}", "_year": found[1]})
             elif len(real_at) > 2 and (many := so_many([spell[i] for i in real_at])):
                 if not any(n.startswith(f"{name[:32]}_") and n.endswith("_in_all") for n in by_name):
                     like = max(many[0], key=lambda a: (len(many[0][a]) in (2, 3), cases[spell.index(a)]))
@@ -944,6 +948,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "far_out", "look", "Values far from the rest",
             f"{_n(len(far), 'measure')} {'has' if len(far) == 1 else 'have'} values a long way outside the range of most cases. They may be real, a slip of a decimal point, or a missing code. A few of them can move a mean or a regression a good deal.",
             far))
+    if no_year:
+        one, year = len(no_year) == 1, max(i.pop("_year") for i in no_year)
+        out.append(_finding(
+            "dates_no_year", "fix", "Dates with no year",
+            f"{_n(len(no_year), 'variable')} {'holds' if one else 'hold'} the day and the month and says no year, as Excel shows a date typed without one. As text they are in no order. Tally takes them as the latest that are not still to come. If they are of an earlier year, put the year in the file first.",
+            no_year, fix={"label": "Read them as dates", "op": "as_dates", "args": {"vars": [i["name"] for i in no_year], "year": year}}))
     if part_dates:
         out.append(_finding(
             "dates_as_text", "fix", "Dates stored as text",

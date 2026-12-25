@@ -29,12 +29,12 @@ _PART = re.compile(r"(\d*)\s?([½¼¾⅓⅔⅛⅜⅝⅞])")
 _CLOCK = re.compile(r"^(\d{1,3}):([0-5]\d):([0-5]\d(?:\.\d+)?)$")
 _MINUTES = re.compile(r"^(\d{1,3}):([0-5]\d(?:\.\d+)?)$")
 _SPAN = re.compile(_N + r"\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|wks?|w|months?|mths?|years?|yrs?|y)(?![a-z])\.?(?:\s*(?:,|and|&)?\s*)", re.I)
-_OUT_OF = re.compile(rf"^{_N}\s*(?:/|out of)\s*{_N}$", re.I)
+_OUT_OF = re.compile(rf"^{_N}\s*(?:/|(?:out )?of)\s*{_N}$", re.I)
 _EVERY = {"a year": r"p\.?a\.?|per annum|(?:per|a|/) ?(?:year|yr)|annually", "a month": r"pcm|(?:per|a|/) ?(?:calendar )?month", "a week": r"pw|(?:per|a|/) ?(?:week|wk)", "an hour": r"p/?h|(?:per|an|/) ?(?:hour|hr)"}
 _MONEY = re.compile(rf"^(-?)([£$€]?)\s*{_N}\s*(k|m|mn|b|bn|thousand|million|billion)?(?:\s*({'|'.join(_EVERY.values())}))?$", re.I)
 _FEET = re.compile(r"^(\d+)\s*(?:'|’|′|ft\.?|feet|foot)\s*(?:(\d+(?:\.\d+)?)\s*(?:\"|”|″|''|’’|ins?\.?|inch(?:es)?)?)?$", re.I)
 _STONES = re.compile(r"^(\d+)\s*(?:stones?|st\.?)\s*(?:(\d+(?:\.\d+)?)\s*(?:lbs?\.?|pounds?)?)?$", re.I)
-_UNIT = re.compile(rf"^(-?){_N}\s*([^\W\d_°µ][^\d,;:]{{0,28}}|[°µ][a-z]{{1,2}}|[a-z]{{1,4}}[²³])$", re.I)
+_UNIT = re.compile(rf"^(-?){_N}\s*([^\W\d_°µ][^\d,;:]{{0,28}}|[°µ][a-z]{{1,2}}|°|[a-z]{{1,4}}[²³])$", re.I)
 _NO_UNIT = re.compile(r"^(st|nd|rd|th|am|pm|a|b|c|d|e|x|or|to|and|plus|up|less|more|under|over|below|above|upwards|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b", re.I)
 _STREET = re.compile(r"\s(st|street|rd|road|ave|avenue|lane|ln|close|drive|dr|way|court|ct|place|terrace|gardens|crescent|square|row|hill|park|grove|mews)\.?$", re.I)          # 12 High Street is where, and no amount
 _TIMES = {"k": 1e3, "thousand": 1e3, "m": 1e6, "mn": 1e6, "million": 1e6, "b": 1e9, "bn": 1e9, "billion": 1e9}
@@ -446,13 +446,22 @@ def _known_by(unit: str) -> str:
     return " ".join([re.sub(r"(?<=[a-z]{2})s$", "", first), *rest.split()])
 
 
+_TENTHS = re.compile(r"-?\d{1,3}\.\d[CF]$")          # 12.7C, and no 5C which is a class
+
+
 def _one_unit(answers: list[str]):
     """12 kg, 5 stars and 1 star: the commonest unit, and what is written with it."""
     by: dict[str, dict[str, float]] = {}
+    warm = sum(bool(_TENTHS.match(a)) for a in answers) >= max(3, len(answers) / 2)
     said: dict[str, str] = {}
     more: dict[str, bool] = {}
     for a in answers:
         m = _UNIT.match(a)
+        if m and (m[3] == "°" or warm and _TENTHS.match(a)):
+            word = "degrees" if m[3] == "°" else f"°{m[3]}"
+            by.setdefault(word, {})[a] = (-1 if m[1] else 1) * _number(m[2])
+            said[word] = word
+            continue
         if not m or _NO_UNIT.match(m[3]) or _STREET.search(m[3]) or len(m[3].strip()) == 1 and m[3].strip() not in "gml":
             continue
         unit = " ".join(m[3].split()).rstrip(".")

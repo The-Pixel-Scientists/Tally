@@ -1818,6 +1818,11 @@ def as_dates(meta, df, o):
         raise Problem("Choose the text variables to read as dates.")
     out, known, said = df.copy(), {}, []
     for n in names:
+        if read := textfiles.days_of_no_year(df[n].mask(missing_mask(df[n], info[n])), int(o["year"]) if str(o.get("year") or "").isdigit() else None):
+            out[n], year = read
+            known[n] = {"label": info[n].get("label") or "", "measure": "scale"}
+            said.append(f"{info[n].get('label') or n} says no year, so it was read as {textfiles.span_of(read[0])}")
+            continue
         read = textfiles.dates_beside_words(df[n].mask(missing_mask(df[n], info[n])))
         if read is None:
             raise Problem(f"{n} does not hold dates with a few words among them, so it is left as it is.")

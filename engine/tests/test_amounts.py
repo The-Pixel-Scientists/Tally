@@ -432,3 +432,12 @@ def test_a_billion_is_said_with_a_b():
 ])
 def test_words_for_nought(answers, nought):
     assert quality.words_for_nought(answers) == nought
+
+
+def test_degrees_and_so_many_of_so_many():
+    assert amounts.read(["96°", "108°", "99.5°"], "Knee flexion")[1] == "degrees"
+    assert amounts.read(["12.7C", "-7.8C", "16.1C"], "Max temp") == ({"12.7C": 12.7, "-7.8C": -7.8, "16.1C": 16.1}, "°C")
+    assert amounts.read(["5C", "6C", "7C"], "Class") is None
+    assert amounts.read(["5 of 6", "4 of 6", "1 of 6"], "Sessions")[1] == "out of 6"
+    rain = ["tr", "0", "0.4", "1.2", "5.6", "3.3", "2.2", "7", "8", "9.1", "10", "11"]
+    assert quality.past_limits(rain, "Rain (mm)") == {"tr": (0.2, True)} and not quality.past_limits(rain, "Score")
