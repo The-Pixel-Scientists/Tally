@@ -97,6 +97,17 @@ reading it, and you choose whether to go ahead.
   go back to before any step. Gone back too far? **Redo** brings the changes
   back, until you change something else.
 
+### Count and compare by month
+
+A date has nearly as many answers as cases. To count or compare by when things
+happened, choose **Change**, **Values**, **Group dates**, and say by year, quarter,
+month, week, day of the week or hour. The groups keep their order and have their
+names, such as Mar 2025, and a month with nobody in it stays on the list. In Basic,
+choose the date itself, and Tally offers to group it.
+
+Words that come one after another keep that order in every table, chart and
+series: Jan-25 and February 2025, 2025 Q1, Monday, Wave 10, Before and After.
+
 ### Remove a file, and bring it back
 
 Press Delete on a file in the side column, or choose **Remove** from its menu.

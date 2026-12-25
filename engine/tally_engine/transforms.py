@@ -409,19 +409,20 @@ def autorecode(meta, df, o):
                 t["vars"], t["words"] = t["vars"] + [n], t["words"] | said
                 break
 
-    out, known, say, unsaid, beside = df.copy(), {}, [], [], []
+    out, known, say, unsaid, beside, listed = df.copy(), {}, [], [], [], []
     ordered = {n: t for t in together for n in t["vars"]}
     for t in together:
         order = in_order(tuple(t["words"]))
         steps = list(dict.fromkeys(text_key(w) for w in order.steps))
         t["codes"] = {k: float(i + 1) for i, k in enumerate(steps + [k for k in dict.fromkeys(text_key(w) for w in order.beside) if k not in steps])}
-        t["steps"] = len(steps)
+        t["steps"], t["listed"] = len(steps), order.listed
         spelt = pd.concat([df[n].map(words(n)) for n in t["vars"]]).dropna().value_counts()
         t["label"] = {}
         for w in sorted(spelt.index, key=lambda w: (-spelt[w], w)):
             t["label"].setdefault(text_key(w), " ".join(w.split()))
         ends = [(int(t["codes"][k]), t["label"][k]) for k in (steps[0], steps[-1])]
         made = [into[n] for n in t["vars"]]
+        listed += made if order.listed else []
         say.append(f"{_listed(made, 'and')} {'is' if len(made) == 1 else 'are'} numbered from {ends[0][0]} ({ends[0][1]}) to {ends[1][0]} ({ends[1][1]}).")
         beside += [t["label"][text_key(w)] for w in order.beside]
     for n in names:
@@ -444,13 +445,15 @@ def autorecode(meta, df, o):
             labels[code_key(mapping[v])] = (var.get("values") or {}).get(code_key(v), code_key(v))
             gone.append(mapping[v])
         out[into[n]] = df[n].map(mapping).astype("float64")
-        fresh = {"values": labels, "numbered": dict(labels), "measure": "ordinal" if t else "nominal", "missing": gone[:MOST_MISSING]}
+        fresh = {"values": labels, "numbered": dict(labels), "measure": "ordinal" if t and not t["listed"] else "nominal", "missing": gone[:MOST_MISSING]}
         if replace:
             known[n] = {**{k: v for k, v in var.items() if k not in ("missing_range", "decimals")}, "type": "number", **fresh}
         else:
             known[into[n]] = {"label": var.get("label") or n, **fresh}
         if not t:
             say.append(f"{into[n]} {'has' if replace else 'made with'} {len(mapping)} code{'' if len(mapping) == 1 else 's'}.")
+    if listed:
+        say.append(f"The numbers in front of the answers in {_listed(listed, 'and')} may only number a list, so an average of the codes means nothing. If they do run from low to high, set the measurement level to say so.")
     if unsaid:
         say.append(f"The words in {_listed(unsaid, 'and')} do not say which is lowest, so they are numbered as in the alphabet, and an average of the codes means nothing.")
     if beside:
@@ -1605,6 +1608,70 @@ def swap_dates(meta, df, o):
     return {"df": out, "known": known, "say": f"Day and month swapped in {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}."}
 
 
+DATE_GROUPS = {"year": "year", "quarter": "quarter", "month": "month", "week": "week", "month_of_year": "month of the year", "weekday": "day of the week", "hour": "hour of the day"}
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+MOST_PERIODS = 400              # labels for weeks and months with nobody in them, up to this many
+
+
+def date_groups(meta, df, o):
+    """The year, month, week and so on that each date falls in, as groups in
+    their order. The codes say the period themselves (202503, 20250303), so
+    they mean the same in every file, and a later download's too."""
+    n, by = _one(meta, o.get("var")), str(o.get("by") or "month")
+    var = _vars(meta)[n]
+    if var["type"] != "date":
+        raise Problem("Choose a date, such as the day someone answered.")
+    if by not in DATE_GROUPS:
+        raise Problem("Dates go by year, quarter, month, week, month of the year, day of the week or hour of the day.")
+    taken = set(df.columns) | set(_vars(meta))
+    if o.get("into"):
+        name = _name(o["into"], taken)
+    else:
+        stem, lower = f"{n[:50]}_{by}", {t.lower() for t in taken}
+        name = next(x for x in (stem, *(f"{stem}{i}" for i in range(2, 10_000))) if x.lower() not in lower)
+    when = pd.to_datetime(df[n], errors="coerce")
+    have = when.dropna()
+    if have.empty:
+        raise Problem(f"{n} has no dates in it.")
+    if by == "hour" and (have == have.dt.normalize()).all():
+        raise Problem(f"{n} holds days with no time of day, so there are no hours to group by.")
+    first, last = have.min(), have.max()
+
+    def periods(freq):
+        """Every period from the first date to the last, or only those with a date in them when there would be too many."""
+        have_in = have.dt.to_period(freq)
+        whole = (last.to_period(freq) - first.to_period(freq)).n + 1
+        return pd.period_range(first, last, freq=freq) if whole <= MOST_PERIODS else pd.PeriodIndex(sorted(have_in.unique()), freq=freq)
+
+    if by == "year":
+        codes, labels = when.dt.year, {}
+    elif by == "quarter":
+        codes = when.dt.year * 10 + when.dt.quarter
+        labels = {p.year * 10 + p.quarter: f"{MONTHS[3 * p.quarter - 3][:3]} to {MONTHS[3 * p.quarter - 1][:3]} {p.year}" for p in periods("Q")}
+    elif by == "month":
+        codes = when.dt.year * 100 + when.dt.month
+        labels = {p.year * 100 + p.month: f"{MONTHS[p.month - 1][:3]} {p.year}" for p in periods("M")}
+    elif by == "week":
+        start = when.dt.normalize() - pd.to_timedelta(when.dt.weekday, unit="D")
+        codes = start.dt.year * 10_000 + start.dt.month * 100 + start.dt.day
+        labels = {d.year * 10_000 + d.month * 100 + d.day: f"Week of {d.day} {MONTHS[d.month - 1][:3]} {d.year}" for d in (p.start_time for p in periods("W-SUN"))}
+    elif by == "month_of_year":
+        codes, labels = when.dt.month, dict(enumerate(MONTHS, 1))
+    elif by == "weekday":
+        codes, labels = when.dt.weekday + 1, dict(enumerate(DAYS, 1))
+    else:
+        codes, labels = when.dt.hour, {h: f"{h:02d}:00 to {h:02d}:59" for h in range(24)}
+    out = df.copy()
+    out[name] = codes.astype("float64")
+    made = int(out[name].nunique())
+    word = DATE_GROUPS[by]
+    # Only years are as far apart as their codes: a model would take December 2024 (202412) and January 2025 (202501) for 89 apart.
+    measure = "ordinal" if by == "year" else "nominal"
+    return {"df": out, "known": {name: {"label": f"{var.get('label') or n} ({word})", "values": {str(k): v for k, v in labels.items()}, "measure": measure}},
+            "say": f"{name} made: {n} by {word}, in {_plural(made, 'group')}."}
+
+
 def tidy_text(meta, df, o):
     """Give each answer of a text variable one spelling: the commonest of
     those that differ only in capitals and spaces."""
@@ -1634,14 +1701,14 @@ OPS = {
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "swap_dates": swap_dates,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "swap_dates": swap_dates, "date_groups": date_groups,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 
 
-COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "tidy_text", "swap_dates"}
+COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "tidy_text", "swap_dates", "date_groups"}
 
 
 def _named(value) -> list[str]:

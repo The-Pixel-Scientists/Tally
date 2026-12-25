@@ -226,7 +226,7 @@ function Look({ goal }: { goal: Goal }) {
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <p className="text-muted">{t('The right test depends on how each variable is measured. If one is wrong here, change it, and the recommendation follows.')}</p>
-      <Cautions goal={goal} />
+      <Cautions goal={goal} saidBelow="numbers_as_text" />
       {/* A series with no time order is read in the order of the cases (#193): say so before a test is chosen. */}
       {goal.id === 'series' && !(guide.slots['time'] ?? []).length && (
         <Notice tone="info" title={t('Taken in file order')}>
@@ -252,28 +252,30 @@ function Look({ goal }: { goal: Goal }) {
                   <span className="font-semibold">{v.label || v.name}</span>
                   {v.label && v.label !== v.name && <span className="text-sm text-muted">{v.name}</span>}
                 </div>
-                <div className="flex items-center gap-2 text-sm">
-                  {/* The select says its own value; its name reads "How it is measured: <the question>" (#281). */}
-                  <span aria-hidden="true" className="inline-flex">
-                    <MeasureIcon measure={v.measure} className="text-ink" />
-                  </span>
-                  <select
-                    aria-label={t('How it is measured: {name}', { name: v.label || v.name })}
-                    value={v.measure}
-                    onChange={(e) => void transform({ op: 'variable', name: v.name, measure: e.target.value })}
-                    className="min-h-control rounded-md border border-edge bg-surface px-2 text-sm"
-                  >
-                    {(['nominal', 'ordinal', 'scale'] as const)
-                      .filter((m) => m !== 'scale' || v.type !== 'text')
-                      .map((m) => (
-                        <option key={m} value={m}>
-                          {measureWords[m]}
-                        </option>
-                      ))}
-                  </select>
-                </div>
+                {v.type !== 'date' && (
+                  <div className="flex items-center gap-2 text-sm">
+                    {/* The select says its own value; its name reads "How it is measured: <the question>" (#281). */}
+                    <span aria-hidden="true" className="inline-flex">
+                      <MeasureIcon measure={v.measure} className="text-ink" />
+                    </span>
+                    <select
+                      aria-label={t('How it is measured: {name}', { name: v.label || v.name })}
+                      value={v.measure}
+                      onChange={(e) => void transform({ op: 'variable', name: v.name, measure: e.target.value })}
+                      className="min-h-control rounded-md border border-edge bg-surface px-2 text-sm"
+                    >
+                      {(['nominal', 'ordinal', 'scale'] as const)
+                        .filter((m) => m !== 'scale' || v.type !== 'text')
+                        .map((m) => (
+                          <option key={m} value={m}>
+                            {measureWords[m]}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
               </div>
-              <p className="text-sm text-muted">{tr(MEASURE_HELP[v.measure])}</p>
+              <p className="text-sm text-muted">{v.type === 'date' ? t('Dates, such as the day someone answered.') : tr(MEASURE_HELP[v.measure])}</p>
               <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
                 <div className="flex gap-1.5">
                   <dt className="text-muted">{t('Answers')}</dt>
@@ -371,8 +373,10 @@ const CAUTION_TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
   no_overlap: msg('No case answers all of these'),
   constant: msg('One of these does not vary here'),
-  few_cases: msg('Very few cases answer all of these'),
+  few_cases: msg('Not many cases answer all of these'),
   case_number: msg('Nearly every case has its own value'),
+  dates_apart: msg('A date, day by day'),
+  numbers_as_text: msg('Numbers stored as text'),
   needs_bands: msg('A number where categories are needed'),
   refused: msg('The usual test will not run on these'),
 };
@@ -382,10 +386,17 @@ const CAUTION_TITLES: Record<string, string> = {
  * where there is one. Basic warns and never refuses: the person can carry on
  * (Aaron, 22 Dec 2026).
  */
-function Cautions({ goal, saidBelow = false }: { goal: Goal; saidBelow?: boolean }) {
-  const { transform } = useStore();
-  // At the last step, a test that will not run says so on its own card.
-  const cautions = useCautions(goal).filter((c) => !(saidBelow && c.kind === 'refused'));
+function Cautions({ goal, saidBelow }: { goal: Goal; saidBelow?: string }) {
+  const { transform, guide, setGuide } = useStore();
+  const now = useRef(guide);
+  now.current = guide;
+  const mend = async (c: Caution) => {
+    if (!(await transform(c.fix!)) || !c.becomes || now.current.goal !== goal.id) return;
+    const { slots } = now.current;
+    setGuide({ ...now.current, slots: Object.fromEntries(Object.entries(slots).map(([role, names]) => [role, names.map((n) => (n === c.variable ? c.becomes! : n))])) });
+  };
+  // A test that will not run says so on its own card, and so does a variable held as the wrong thing.
+  const cautions = useCautions(goal).filter((c) => c.kind !== saidBelow);
   if (!cautions.length) return null;
   return (
     <div className="flex flex-col gap-3" role="status">
@@ -396,7 +407,7 @@ function Cautions({ goal, saidBelow = false }: { goal: Goal; saidBelow?: boolean
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
           action={
             c.fix && c.fix_label ? (
-              <Button onClick={() => void transform(c.fix!)}><span {...fromEngine(c.fix_label)} /></Button>
+              <Button onClick={() => void mend(c)}><span {...fromEngine(c.fix_label)} /></Button>
             ) : undefined
           }
         >
@@ -472,7 +483,7 @@ function Found({ goal, found }: { goal: Goal; found: Suggestion[] }) {
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
-      <Cautions goal={goal} saidBelow={Boolean(featured.refused)} />
+      <Cautions goal={goal} saidBelow={featured.refused ? 'refused' : undefined} />
       <section aria-labelledby="best" className="flex flex-col gap-3 rounded-xl border border-divider bg-surface p-5 shadow-(--shadow-raised)">
         <p className="text-xs font-semibold tracking-wide text-muted uppercase">{picked ? t('Your choice') : featured.best ? t('Recommended') : t('The nearest fit')}</p>
         <h2 ref={best} id="best" tabIndex={-1} className="text-xl font-semibold tracking-tight outline-none">

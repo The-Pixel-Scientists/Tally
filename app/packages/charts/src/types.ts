@@ -34,12 +34,16 @@ export interface BarChart {
   notes?: { at: string; text: string }[];
 }
 
+/** What the points of a rating say, by their numbers, for the value axis to name them: {"1": "Never", "2": "Sometimes"}. */
+export type Words = Record<string, string>;
+
 export interface BoxChart {
   kind: 'box';
   title: string;
   x_label: string;
   y_label: string;
   groups: { name: string; q1: number; median: number; q3: number; lo: number; hi: number; mean: number; n: number; outliers: number[] }[];
+  words?: Words;
 }
 
 export interface HistChart {
@@ -210,6 +214,7 @@ export interface SlopeChart {
   centre?: 'mean' | 'median';
   /** Cases higher, lower and the same on the second measure, from every case. */
   counts: { up: number; down: number; same: number };
+  words?: Words;
   decimals: number;
   note?: string;
 }

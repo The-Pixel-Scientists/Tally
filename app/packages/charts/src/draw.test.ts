@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { flowLayout } from './flow.ts';
 import type { Chart, DotChart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
-import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, slopeWay, factorLayout, twoLines, onLines, under, beside } from './draw.ts';
+import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, pointsAxis, reachOf, slopeWay, factorLayout, twoLines, onLines, under, beside } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
 const palette: ChartTheme = {
@@ -56,6 +56,51 @@ describe('charts', () => {
     const built = build(chart, palette, 600);
     expect(built.plot).not.toBeNull();
     expect(built.plot?.querySelector('g')).not.toBeNull();
+  });
+
+  it('cuts short an interval many times as wide as the rest, and says how far it goes', () => {
+    const errors: [number, number][] = [[-327.4, 407.4], [5, 40], [14, 26], [16, 28], [12, 30]];
+    const chart: Chart = { kind: 'bar', title: 'Gifts by month', x_label: '', y_label: 'Mean', categories: ['Sep', 'Oct', 'Nov', 'Dec', 'Jan'], series: [{ name: 'Mean', values: [40, 22, 20, 22, 21] }], stacked: false, horizontal: true, suffix: '', decimals: 1, errors: [errors] };
+    const drawn = build(chart, palette, 600);
+    expect(drawn.plot!.textContent).toContain('← -327.4');
+    expect(drawn.plot!.textContent).toContain('407.4 →');
+    expect(drawn.plot!.textContent).not.toContain('200');
+    expect(drawn.legend![0]!.name).toBe('Confidence interval, cut short where an arrow says how far it goes');
+    expect(JSON.stringify(chartTable(chart)!.rows[0])).toContain('-327.4 to 407.4');
+    const upright = build({ ...chart, horizontal: false }, palette, 600);
+    expect(upright.plot!.textContent).toContain('↑ 407.4');
+    const asDots = build({ kind: 'dots', title: '', x_label: '', decimals: 1, rows: errors.map(([lo, hi], i) => ({ label: `g${i}`, est: (lo + hi) / 2, lo, hi })) }, palette, 600);
+    expect(asDots.plot!.textContent).toContain('407.4 →');
+  });
+
+  it('draws every interval whole where that crushes nothing, or where most are wide', () => {
+    expect(reachOf([0, 5, 6], [[4, 6], [2, 10]])).toBeUndefined();
+    expect(reachOf([0, 5, 6], [[-300, 300], [-250, 260], [4, 6]])).toBeUndefined();
+    expect(reachOf([0, 5, 5.2], [[-30, 40], [-28, 38]])).toBeUndefined();
+    expect(reachOf([0, 5, 6], [[5, 7], [4, 6], [-300, 5]])).toEqual([-1.75, 7]);
+    expect(reachOf([], [])).toBeUndefined();
+  });
+
+  it('names the answers of a rating on its axis, and draws one line for everybody who went the same way', () => {
+    const words = { 1: 'Not at all', 2: 'Slightly', 3: 'Very' };
+    const pairs: [number, number][] = [...Array.from({ length: 9 }, (): [number, number] => [1, 3]), [1, 2], [3, 2], [2, 2]];
+    const slope: Chart = { kind: 'slope', title: '', y_label: 'Value', labels: ['Before', 'How confident do you feel after it?'], pairs, means: [{ mean: 1, lo: 1, hi: 2 }, { mean: 3, lo: 2, hi: 3 }], centre: 'median', counts: { up: 10, down: 1, same: 1 }, decimals: 2, words };
+    const { plot, legend } = build(slope, palette, 600);
+    for (const w of Object.values(words)) expect(plot!.textContent).toContain(w);
+    expect(plot!.textContent).not.toContain('1.5');
+    const widths = [...plot!.querySelectorAll('g[aria-label=line] path')].map((l) => Number(l.getAttribute('stroke-width'))).filter(Boolean);
+    expect(widths).toEqual([9, 1, 1, 1]);
+    expect(legend!.map((l) => l.name)).toEqual(['Higher on the second (10)', 'Lower on the second (1)', 'The same (1)', 'A wider line is more cases', 'Median, with its 95% confidence interval']);
+    // Measurements keep their figures, and a line each.
+    const measured = build({ ...slope, pairs: pairs.map(([a, b]) => [a + 0.5, b]) }, palette, 600);
+    expect(measured.plot!.textContent).not.toContain('Slightly');
+    expect(measured.legend!.some((l) => l.name.includes('wider'))).toBe(false);
+
+    const box = build({ kind: 'box', title: '', x_label: '', y_label: '', words, groups: [{ name: 'a', q1: 1, median: 2, q3: 2.5, lo: 1, hi: 3, mean: 2, n: 9, outliers: [] }] }, palette, 600);
+    for (const w of Object.values(words)) expect(box.plot!.textContent).toContain(w);
+    expect(pointsAxis([0, 4]).y.ticks).toEqual([0, 1, 2, 3, 4]);
+    expect(pointsAxis([0, 40]).y).toEqual({});
+    expect(pointsAxis([]).y).toEqual({});
   });
 
   it('draws no bar for a group with nothing to show, rather than one at nought', () => {

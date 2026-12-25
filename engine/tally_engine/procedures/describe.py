@@ -537,7 +537,7 @@ def explore(ctx, slots, o):
                         ex.append({"group": label, "kind": kind, "rank": rank, "case": int(idx) + 1, "value": v})
             res.table(f"{ctx.short(name)}: extreme values", [col("group", ctx.short(by) if by else "", "text", merge=True), col("kind", "", "text", merge=True), col("rank", "", "int"), col("case", "Case number", "int"), col("value", "Value", "auto")], ex)
         if "box" in o["plots"]:
-            c = box_chart(ctx.label(name), boxes, y_label=ctx.short(name), x_label=ctx.short(by) if by else "")
+            c = box_chart(ctx.label(name), boxes, y_label=ctx.short(name), x_label=ctx.short(by) if by else "", words=ctx.words(name))
             if c:
                 res.chart(told(c, headline=(f"How {ctx.short(name)} is spread in each group of {ctx.short(by)}" if by else f"How {ctx.short(name)} is spread"),
                                description=(f"Box plots of {ctx.short(name)} for each of {len(boxes)} groups of {ctx.short(by)}" if by else f"A box plot of {ctx.short(name)}")

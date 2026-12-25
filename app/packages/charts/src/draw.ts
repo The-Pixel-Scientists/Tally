@@ -12,7 +12,7 @@ import { describeChart } from './describe.ts';
 import { fixed } from './number.ts';
 import type { ChartTheme } from './theme.ts';
 import { clearSpot, flowLayout, throughPoints } from './flow.ts';
-import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, FactorsChart, FlowChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, SurvivalChart, PanelsChart, MissingnessChart, TreeChart, TreeNode, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
+import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, FactorsChart, FlowChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, SurvivalChart, PanelsChart, MissingnessChart, TreeChart, TreeNode, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart, Words } from './types.ts';
 
 export interface LegendEntry {
   name: string;
@@ -54,6 +54,9 @@ const BAND_OPACITY = 0.22;
 function axisLabel(text: string) {
   return text || null;
 }
+
+/** A field of the rows with what a tip calls it, where its axis has no name of its own: never the field's name in the code. */
+const called = (value: string, label: string) => ({ value, label });
 
 /** About how wide a letter of an axis label is, in pixels: on the generous side, since the font is the page's. */
 const LETTER = 6.4;
@@ -171,15 +174,74 @@ export function beside(names: readonly string[], lines = 2): { margin: number; l
   return { margin: 16 + most * 6.5, label: (n) => said.get(n) ?? n };
 }
 
+/**
+ * The value axis of a rating or a small count: a mark at every whole number
+ * and none between, named in words where the points of the rating have them.
+ * Nothing for measurements, or for more points than there is room to name.
+ */
+export function pointsAxis(values: readonly number[], words: Words = {}): { margin: number; y: { ticks?: number[]; tickFormat?: (v: number) => string } } {
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  if (values.length === 0 || hi === lo || hi - lo > 10 || values.some((v) => !Number.isInteger(v))) return { margin: 0, y: {} };
+  const ticks = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+  const names = ticks.map((v) => words[String(v)] ?? String(v));
+  // Two points of a rating may say the same, and are named apart by nothing here.
+  const cut = new Map(names.map((n) => [n, onLines(n, Math.min(20, Math.max(4, ...names.map((x) => x.length))), 2)]));
+  const longest = Math.max(...[...cut.values()].flatMap((n) => n.split('\n')).map((l) => l.length));
+  return { margin: 16 + longest * 6.5, y: { ticks, tickFormat: (v) => cut.get(words[String(v)] ?? String(v)) ?? String(v) } };
+}
+
+/**
+ * How far a chart of estimates runs. An interval from two or three cases can
+ * be many times as wide as all the rest together, and the bars or dots people
+ * came to compare would shrink to stubs. The intervals are taken in from the
+ * nearest out, until one would make the chart more than four times as long;
+ * those from there on are cut short, and say how far they go. Undefined when
+ * all have room, or when so many are wide that they are what there is to see.
+ */
+export function reachOf(values: readonly number[], intervals: readonly (readonly [number, number])[]): [number, number] | undefined {
+  if (values.length === 0) return undefined;
+  let lo = Math.min(...values);
+  let hi = Math.max(...values);
+  const out = ([a, b]: readonly [number, number]) => Math.max(b, hi) - Math.min(a, lo);
+  const first = new Map(intervals.map((v) => [v, out(v)]));
+  const order = [...intervals].sort((a, b) => first.get(a)! - first.get(b)!);
+  let taken = 0;
+  for (const v of order) {
+    if (taken > 0 && out(v) > 4 * (hi - lo)) break;
+    lo = Math.min(lo, v[0]);
+    hi = Math.max(hi, v[1]);
+    taken += 1;
+  }
+  if (taken === order.length || taken < order.length / 2) return undefined;
+  const more = (hi - lo) * 0.25;
+  const left = order.slice(taken);
+  return [left.some((v) => v[0] < lo) ? lo - more : lo, left.some((v) => v[1] > hi) ? hi + more : hi];
+}
+
+const CUT_SHORT = 'cut short where an arrow says how far it goes';
+
+/** An interval as much of it as is drawn, and what the arrow at each end cut short says. */
+function drawnTo<T extends { lo: number; hi: number }>(rows: readonly T[], reach: [number, number] | undefined, fmt: (v: number) => string) {
+  const shown = rows.map((r) => ({ ...r, from: Math.max(r.lo, reach?.[0] ?? r.lo), to: Math.min(r.hi, reach?.[1] ?? r.hi) }));
+  return {
+    shown,
+    low: shown.filter((r) => r.from > r.lo).map((r) => ({ ...r, says: fmt(r.lo) })),
+    high: shown.filter((r) => r.to < r.hi).map((r) => ({ ...r, says: fmt(r.hi) })),
+  };
+}
+
 function bar(c: BarChart, p: ChartTheme, width: number): Built {
   const many = c.series.length > 1;
   const series = c.series.slice(0, MAX_SERIES);
+  const both = series.flatMap((_, si) => (c.errors?.[si] ?? []).filter((e) => e && typeof e[0] === 'number' && typeof e[1] === 'number'));
+  const reach = reachOf([0, ...series.flatMap((s) => s.values.filter((v) => v !== null))], both);
   const rows = series.flatMap((s, si) =>
     c.categories.map((cat, ci) => {
       const value = s.values[ci] ?? null;
       const lo = c.errors?.[si]?.[ci]?.[0];
       const hi = c.errors?.[si]?.[ci]?.[1];
-      return { at: ci, category: cat, series: s.name, value: value ?? 0, lo, hi, top: Math.max(value ?? 0, hi ?? value ?? 0), empty: value === null };
+      return { at: ci, category: cat, series: s.name, value: value ?? 0, lo, hi, top: Math.max(value ?? 0, Math.min(hi ?? value ?? 0, reach?.[1] ?? Infinity)), empty: value === null };
     }),
   ).filter((r) => !r.empty); // a group with nothing to show has no bar, which is not a bar of nought
   const names = series.map((s) => s.name);
@@ -190,7 +252,15 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
   const horizontal = c.horizontal;
   // A highlight keeps its categories in colour and mutes the rest, so the eye goes where the person wants it.
   const lit = (d: (typeof rows)[number]) => !c.highlight?.length || c.highlight.includes(d.category);
-  const common = { fill: (d: (typeof rows)[number]) => (lit(d) ? colour[d.series] : p.grid), rx: 3, tip: { format: { fill: false, y: horizontal ? true : (v: number) => fmt(v), x: horizontal ? (v: number) => fmt(v) : true } } } as const;
+  const common = { fill: (d: (typeof rows)[number]) => (lit(d) ? colour[d.series] : p.grid), rx: 3, 
+    channels: {
+      Category: called('category', c.x_label || 'Category'),
+      ...(many ? { Series: called('series', 'Series') } : {}),
+      Figure: called('value', c.y_label || 'Value'),
+      ...(both.length ? { Interval: { value: (d: (typeof rows)[number]) => (typeof d.lo === 'number' && typeof d.hi === 'number' ? `${fmt(d.lo)} to ${fmt(d.hi)}` : null), label: c.credible ? 'Credible interval' : 'Confidence interval' } } : {}),
+    },
+    tip: { format: { fill: false, x: false, y: false, fx: false, fy: false, Figure: fmt } },
+  } as const;
   const marks: Plot.Markish[] = [];
   const figures: Plot.Markish[] = [];
   if (horizontal) {
@@ -200,14 +270,22 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
     if (!many && c.categories.length <= 12) figures.push(Plot.text(rows, { x: 'category', y: 'top', text: (d: (typeof rows)[number]) => fmt(d.value), dy: -11, fill: p.ink, fontSize: 11 }));
   }
   if (c.errors) {
-    const drawn = rows.filter((r) => typeof r.lo === 'number' && typeof r.hi === 'number');
+    const drawn = drawnTo(rows.filter((r): r is (typeof rows)[number] & { lo: number; hi: number } => typeof r.lo === 'number' && typeof r.hi === 'number'), reach, fmt);
     // A halo in the surface colour keeps the half inside a dark bar in sight.
     for (const line of [{ stroke: p.surface, strokeWidth: 4.5 }, { stroke: p.ink, strokeWidth: 1.5 }])
       marks.push(
         horizontal
-          ? Plot.ruleY(drawn, { y: many ? 'series' : 'category', fy: many ? 'category' : undefined, x1: 'lo', x2: 'hi', ...line })
-          : Plot.ruleX(drawn, { x: many ? 'series' : 'category', fx: many ? 'category' : undefined, y1: 'lo', y2: 'hi', ...line }),
+          ? Plot.ruleY(drawn.shown, { y: many ? 'series' : 'category', fy: many ? 'category' : undefined, x1: 'from', x2: 'to', ...line })
+          : Plot.ruleX(drawn.shown, { x: many ? 'series' : 'category', fx: many ? 'category' : undefined, y1: 'from', y2: 'to', ...line }),
       );
+    const said = { fill: p.ink, fontSize: 10, stroke: p.surface, strokeWidth: 3 } as const;
+    if (horizontal) {
+      const at = { y: many ? 'series' : 'category', fy: many ? 'category' : undefined, dy: -7, ...said } as const;
+      figures.push(Plot.text(drawn.low, { ...at, x: 'from', text: (d) => `← ${d.says}`, textAnchor: 'start' }), Plot.text(drawn.high, { ...at, x: 'to', text: (d) => `${d.says} →`, textAnchor: 'end' }));
+    } else {
+      const at = { x: many ? 'series' : 'category', fx: many ? 'category' : undefined, dx: 5, textAnchor: 'start', ...said } as const;
+      figures.push(Plot.text(drawn.low, { ...at, y: 'from', dy: -5, text: (d) => `↓ ${d.says}` }), Plot.text(drawn.high, { ...at, y: 'to', dy: 5, text: (d) => `↑ ${d.says}` }));
+    }
   }
   marks.push(...figures);
   if (c.notes?.length) {
@@ -256,7 +334,7 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
   });
   // The interval lines are named in the legend, so they are never read as part of the bars.
   const legend: LegendEntry[] = many ? series.map((s) => ({ name: s.name, colour: colour[s.name]! })) : [];
-  if (c.errors) legend.push({ name: c.credible ? 'Credible interval' : 'Confidence interval', colour: p.ink, line: 'solid' });
+  if (c.errors) legend.push({ name: `${c.credible ? 'Credible' : 'Confidence'} interval${reach ? `, ${CUT_SHORT}` : ''}`, colour: p.ink, line: 'solid' });
   if (c.bounds?.length) legend.push({ name: c.bounds_name ?? 'Reference', colour: p.muted, line: 'dashed' });
   return { plot, legend };
 }
@@ -264,23 +342,25 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
 function box(c: BoxChart, p: ChartTheme, width: number): Built {
   const g = c.groups;
   const outliers = g.flatMap((d) => d.outliers.map((v) => ({ name: d.name, v })));
-  const wide = Math.min(width, 160 + g.length * 140);
-  const { room, ...named } = under(g.map((d) => d.name), (wide - 84) / (g.length + 0.55));
+  const axis = pointsAxis(g.flatMap((d) => [d.lo, d.hi, ...d.outliers]), c.words);
+  const left = Math.max(64, axis.margin);
+  const wide = Math.min(width, 96 + left + g.length * 140);
+  const { room, ...named } = under(g.map((d) => d.name), (wide - left - 20) / (g.length + 0.55));
   const plot = render({
     width: wide,
     height: 300 + room,
-    marginLeft: 64,
+    marginLeft: left,
     marginBottom: 40 + room,
     style: { color: p.muted, background: 'transparent' },
     x: { label: axisLabel(c.x_label), domain: g.map((d) => d.name), padding: 0.55, ...named },
-    y: { label: axisLabel(c.y_label), nice: true },
+    y: { label: axisLabel(c.y_label), nice: axis.y.ticks === undefined, ...axis.y },
     marks: [
-      Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }),
+      Plot.gridY({ stroke: p.grid, strokeOpacity: 1, ticks: axis.y.ticks }),
       Plot.ruleX(g, { x: 'name', y1: 'lo', y2: 'hi', stroke: p.ink, strokeWidth: 1.25 }),
-      Plot.barY(g, { x: 'name', y1: 'q1', y2: 'q3', fill: p.surface, stroke: p.ink, strokeWidth: 1.5, rx: 3, tip: { channels: { Median: 'median', Mean: 'mean', N: 'n', Q1: 'q1', Q3: 'q3' }, format: { y1: false, y2: false, x: true } } }),
+      Plot.barY(g, { x: 'name', y1: 'q1', y2: 'q3', fill: p.surface, stroke: p.ink, strokeWidth: 1.5, rx: 3, tip: { channels: { Group: called('name', c.x_label || 'Group'), Median: 'median', Mean: 'mean', N: 'n', Q1: 'q1', Q3: 'q3' }, format: { y1: false, y2: false, x: false } } }),
       Plot.tickY(g, { x: 'name', y: 'median', stroke: p.ink, strokeWidth: 2.5 }),
       Plot.dot(g, { x: 'name', y: 'mean', symbol: 'diamond2', r: 3.5, fill: p.ink }),
-      Plot.dot(outliers, { x: 'name', y: 'v', r: 2.5, stroke: p.muted, fill: 'none', tip: true }),
+      Plot.dot(outliers, { x: called('name', 'Group'), y: called('v', 'Value'), r: 2.5, stroke: p.muted, fill: 'none', tip: true }),
     ],
   });
   return { plot, legend: [] };
@@ -289,7 +369,7 @@ function box(c: BoxChart, p: ChartTheme, width: number): Built {
 function hist(c: HistChart, p: ChartTheme, width: number): Built {
   const marks: Plot.Markish[] = [
     Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }),
-    Plot.rectY(c.bins, { x1: 'x0', x2: 'x1', y: 'count', fill: p.mark, fillOpacity: 0.85, insetLeft: 1, insetRight: 1, rx: 2, tip: true }),
+    Plot.rectY(c.bins, { x1: 'x0', x2: 'x1', y: 'count', channels: { Cases: 'count', Values: (d: { x0: number; x1: number }) => `${Number(d.x0.toPrecision(5))} to ${Number(d.x1.toPrecision(5))}` }, fill: p.mark, fillOpacity: 0.85, insetLeft: 1, insetRight: 1, rx: 2, tip: { format: { x1: false, x2: false, x: false, y: false } } }),
     Plot.ruleY([0], { stroke: p.muted }),
   ];
   if (c.curve) marks.push(Plot.line(c.curve, { x: '0', y: '1', stroke: p.series[0], strokeWidth: 2, curve: 'basis' }));
@@ -321,7 +401,7 @@ function heatCircles(c: HeatChart, p: ChartTheme, width: number): Built {
     r: { type: 'sqrt', domain: [0, top], range: [0, size * 0.42] },
     marks: [
       Plot.cell(cells, { x: 'col', y: 'r', fill: p.grid, fillOpacity: 0.35, inset: 1, rx: 3 }),
-      Plot.dot(circles, { x: 'col', y: 'r', r: (d: { v: number }) => Math.abs(d.v), fill: 'v', stroke: p.ink, strokeOpacity: 0.25, channels: { Value: 'v' }, tip: { format: { r: false, fill: false, Value: (v: number) => fixed(v, c.decimals) } } }),
+      Plot.dot(circles, { x: called('col', 'Column'), y: called('r', 'Row'), r: (d: { v: number }) => Math.abs(d.v), fill: 'v', stroke: p.ink, strokeOpacity: 0.25, channels: { Value: 'v' }, tip: { format: { r: false, fill: false, Value: (v: number) => fixed(v, c.decimals) } } }),
       Plot.text(figures, { x: 'col', y: 'r', text: (d: { v: number }) => fixed(d.v, c.decimals), fill: p.ink, fontSize: 11 }),
     ],
   });
@@ -358,7 +438,7 @@ function heat(c: HeatChart, p: ChartTheme, width: number): Built {
       ? { type: 'linear', domain: [c.min, c.max], range: [p.diverge[1], p.diverge[2]], interpolate: 'rgb' }
       : { type: 'diverging', domain: [c.min, c.max], range: [p.diverge[0], p.diverge[1], p.diverge[2]], interpolate: 'rgb' },
     marks: [
-      Plot.cell(cells, { x: 'col', y: 'r', fill: 'v', inset: 1, rx: 3, tip: { format: { fill: (v: number) => fixed(v, c.decimals) } } }),
+      Plot.cell(cells, { x: called('col', 'Column'), y: called('r', 'Row'), fill: called('v', 'Value'), inset: 1, rx: 3, tip: { format: { fill: (v: number) => fixed(v, c.decimals) } } }),
       // A strongly coloured cell takes its figure in the surface colour, so it stays legible in either scheme.
       Plot.text(cells, { x: 'col', y: 'r', text: (d: { v: number | null }) => (d.v === null ? '' : fixed(d.v, c.decimals)), fill: (d: { v: number | null }) => (strong(d.v) ? p.surface : p.ink), fontSize: 11 }),
     ],
@@ -420,7 +500,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   }
   marks.push(
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
-    Plot.tip(rows, Plot.pointer({ x: 'x', y: 'y', channels: { Group: 'series' }, format: { y: (v: number) => `${fixed(v, Math.max(1, c.decimals))}${c.suffix}`, x: true } })),
+    Plot.tip(rows, Plot.pointer({ x: called('x', 'At'), y: called('y', 'Value'), channels: { Group: 'series' }, format: { y: (v: number) => `${fixed(v, Math.max(1, c.decimals))}${c.suffix}`, x: true } })),
   );
   const plot = render({
     width,
@@ -792,7 +872,9 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
   const left = beside(rows.map((r) => r.label));
   const fmt = (v: number) => fixed(v, c.decimals);
   // A band with an open end runs to the edge of the chart, so the chart's own ends are settled first.
-  const reach = c.band ? [...rows.flatMap((r) => [r.lo, r.hi]), ...[c.band.lo, c.band.hi, c.ref?.value].filter((v) => v != null)] : [];
+  const far = reachOf([...rows.map((r) => r.est), ...(c.ref ? [c.ref.value] : [])], rows.map((r) => [r.lo, r.hi] as const));
+  const drawn = drawnTo(rows, far, fmt);
+  const reach = c.band ? [...drawn.shown.flatMap((r) => [r.from, r.to]), ...[c.band.lo, c.band.hi, c.ref?.value].filter((v) => v != null)] : [];
   const room = (Math.max(...reach) - Math.min(...reach)) * 0.08 || 1;
   const ends: [number, number] | undefined = c.band && [Math.min(...reach) - room, Math.max(...reach) + room];
   const plot = render({
@@ -811,7 +893,9 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
           ]
         : []),
       c.ref ? Plot.ruleX([c.ref.value], { stroke: p.muted, strokeWidth: 1.5, strokeDasharray: '4 4' }) : null,
-      Plot.ruleY(rows, { y: 'key', x1: 'lo', x2: 'hi', stroke: p.ink, strokeWidth: 2 }),
+      Plot.ruleY(drawn.shown, { y: 'key', x1: 'from', x2: 'to', stroke: p.ink, strokeWidth: 2 }),
+      Plot.text(drawn.low, { y: 'key', x: 'from', text: (d) => `← ${d.says}`, textAnchor: 'start', dy: -8, fill: p.ink, fontSize: 10 }),
+      Plot.text(drawn.high, { y: 'key', x: 'to', text: (d) => `${d.says} →`, textAnchor: 'end', dy: -8, fill: p.ink, fontSize: 10 }),
       Plot.dot(rows, {
         y: 'key',
         x: 'est',
@@ -824,7 +908,7 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
       }),
     ],
   });
-  const legend: LegendEntry[] = [{ name: `${c.level ?? 95}% ${c.credible ? 'credible' : 'confidence'} interval`, colour: p.ink, line: 'solid' }];
+  const legend: LegendEntry[] = [{ name: `${c.level ?? 95}% ${c.credible ? 'credible' : 'confidence'} interval${far ? `, ${CUT_SHORT}` : ''}`, colour: p.ink, line: 'solid' }];
   if (c.band) legend.push({ name: c.band.label, colour: p.series[0]!, opacity: BAND_OPACITY });
   if (c.ref) legend.push({ name: c.ref.label, colour: p.muted, line: 'dashed' });
   return { plot, legend };
@@ -919,33 +1003,47 @@ export const slopeWay = ([a, b]: [number, number]): 'up' | 'down' | 'same' => (b
 
 function slope(c: SlopeChart, p: ChartTheme, width: number): Built {
   const [first, second] = c.labels;
-  const names = { up: `Higher on ${second}`, down: `Lower on ${second}`, same: 'The same' } as const;
+  // A question's name is too long for a legend, and is under the chart.
+  const last = second.length > 24 ? 'the second' : second;
+  const names = { up: `Higher on ${last}`, down: `Lower on ${last}`, same: 'The same' } as const;
   const colour = { up: p.series[0]!, down: p.series[1]!, same: p.muted };
-  const lines = c.pairs.flatMap(([a, b], i) => {
-    const way = slopeWay([a, b]);
+  // On a rating many cases go the same way between the same two answers: one line for them all, as wide as they are many.
+  const axis = pointsAxis(c.pairs.flat(), c.words);
+  const together = new Map<string, { pair: [number, number]; n: number }>();
+  for (const pair of c.pairs) {
+    const key = pair.join(' ');
+    together.set(key, { pair, n: (together.get(key)?.n ?? 0) + 1 });
+  }
+  const merged = axis.y.ticks !== undefined && together.size < c.pairs.length;
+  const most = Math.max(...[...together.values()].map((t) => t.n));
+  const ways = merged ? [...together.values()].sort((a, b) => b.n - a.n) : c.pairs.map((pair) => ({ pair, n: 1 }));
+  const lines = ways.flatMap(({ pair, n }, i) => {
+    const way = slopeWay(pair);
+    const of = { id: i, way, n, thick: merged ? Math.max(1, (n / most) * 9) : 1 };
     return [
-      { x: 0, v: a, id: i, way },
-      { x: 1, v: b, id: i, way },
+      { x: 0, v: pair[0], ...of },
+      { x: 1, v: pair[1], ...of },
     ];
   });
   const fmt = (v: number) => fixed(v, c.decimals);
   const centre = c.centre === 'median' ? 'Median' : 'Mean';
   const means = c.means.slice(0, 2).map((m, i) => ({ x: i === 0 ? -0.12 : 1.12, mean: m.mean, lo: m.lo ?? m.mean, hi: m.hi ?? m.mean, name: c.labels[i] }));
-  const wide = Math.min(width, 440);
+  const left = Math.max(56, axis.margin);
+  const wide = Math.min(width, 384 + left);
   // The labels are centred under the two measures, so the right-hand edge is nearer than the other label.
-  const { room, ...named } = under([first, second], ((wide - 80) / 1.6) * 0.6 + 48);
+  const { room, ...named } = under([first, second], ((wide - left - 24) / 1.6) * 0.6 + 48);
   const plot = render({
     width: wide,
     height: 340 + room,
-    marginLeft: 56,
+    marginLeft: left,
     marginRight: 24,
     marginBottom: 40 + room,
     style: { color: p.muted, background: 'transparent' },
     x: { domain: [-0.3, 1.3], ticks: [0, 1], tickFormat: (x: number) => named.tickFormat(x === 0 ? first : second), tickRotate: named.tickRotate, tickSize: 0, label: null },
-    y: { nice: true, label: axisLabel(c.y_label) },
+    y: { nice: axis.y.ticks === undefined, label: axisLabel(c.y_label), ...axis.y },
     marks: [
-      Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }),
-      Plot.line(lines, { x: 'x', y: 'v', z: 'id', stroke: (d: (typeof lines)[number]) => colour[d.way], strokeOpacity: 0.4, strokeWidth: 1 }),
+      Plot.gridY({ stroke: p.grid, strokeOpacity: 1, ticks: axis.y.ticks }),
+      Plot.line(lines, { x: 'x', y: 'v', z: 'id', stroke: (d: (typeof lines)[number]) => colour[d.way], strokeOpacity: merged ? 0.55 : 0.4, strokeWidth: 'thick' }),
       Plot.line(means, { x: 'x', y: 'mean', stroke: p.ink, strokeWidth: 2.5 }),
       Plot.ruleX(means, { x: 'x', y1: 'lo', y2: 'hi', stroke: p.ink, strokeWidth: 2 }),
       Plot.dot(means, {
@@ -961,6 +1059,7 @@ function slope(c: SlopeChart, p: ChartTheme, width: number): Built {
     ],
   });
   const legend: LegendEntry[] = (['up', 'down', 'same'] as const).filter((w) => c.counts[w] > 0).map((w) => ({ name: `${names[w]} (${c.counts[w].toLocaleString('en-GB')})`, colour: colour[w], line: 'solid' }));
+  if (merged) legend.push({ name: 'A wider line is more cases', colour: p.grid, line: 'solid' });
   return { plot, legend: [...legend, { name: `${centre}, with its 95% confidence interval`, colour: p.ink, line: 'solid' }] };
 }
 

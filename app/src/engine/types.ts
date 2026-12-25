@@ -421,6 +421,8 @@ export interface Caution {
   /** A change the page can make in one step, sent as a transform. */
   fix?: Record<string, unknown>;
   fix_label?: string;
+  /** The variable the fix makes, to take the place of the one it is about. */
+  becomes?: string;
 }
 
 /** What Expert's dialog says before an analysis runs (engine check-spec): it warns and never blocks. */

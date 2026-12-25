@@ -4,6 +4,7 @@ trend and season, exponential smoothing and ARIMA forecasts."""
 from __future__ import annotations
 
 import math
+import re
 import warnings
 
 import numpy as np
@@ -11,6 +12,8 @@ import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
+from ..ratings import MOST_IN_TURN
+from ..ratings import in_order as in_turn
 from ..results import (
     Result,
     bar_chart,
@@ -35,9 +38,12 @@ def ordered(ctx, slots, extra=()):
     tname = slots["time"][0] if slots["time"] else None
     df = ctx.frame([name] + ([tname] if tname else []) + list(extra), numeric=[name])
     if tname:
-        df = df.sort_values(tname, kind="stable")
+        # Months in words (Jan-20) go by the calendar, and not by the alphabet.
+        turn = {v: i for i, v in enumerate(ctx.levels(tname, df[tname], MOST_IN_TURN))} if ctx.var(tname)["type"] == "text" else None
+        df = df.sort_values(tname, kind="stable", key=turn and (lambda t: t.map(turn)))
         tv = df[tname]
-        labels = [t.strftime("%Y-%m-%d") if hasattr(t, "strftime") else ctx.vlabel(tname, t) for t in tv]
+        months = turn is None and hasattr(tv.dtype, "kind") and tv.dtype.kind == "M" and bool((tv.dt.is_month_start & (tv == tv.dt.normalize())).all())
+        labels = [t.strftime("%b %Y" if months else "%Y-%m-%d") if hasattr(t, "strftime") else ctx.vlabel(tname, t) for t in tv]
         if tv.duplicated().any():
             raise Problem(f"{ctx.short(tname)} has the same value for more than one case; a series needs one case for each period. Aggregate the file first, under Data.")
     else:
@@ -58,19 +64,39 @@ def file_order(res, ctx, slots) -> None:
     """Say so when no variable gave the time order: the cases were taken
     as periods in the order they stand in the file (#193), which on a
     survey of people is no time order at all."""
+    by_the_file(res, ctx, slots)
     if not slots["time"]:
         res.notice(f"Taken in the order of the cases in the file, as no variable gave the time order: case 1 is period 1, and so on. "
                    f"If {ctx.short(slots['series'][0])} is not one value a period in that order, choose the variable that dates each case under Time order.", "warn")
 
 
+def by_the_file(res, ctx, slots) -> None:
+    """Say so when the periods are words that nothing puts in order."""
+    for name in slots["time"]:
+        words = [w for w in pd.unique(ctx.frame([name])[name]) if isinstance(w, str)]
+        if words and in_turn(tuple(words)) is None and not all(re.match(r"\s*\d{4}\b", w) for w in words):
+            res.notice(f"{ctx.short(name)} is words that do not say which comes first, so its periods were taken in the order of the alphabet. "
+                       "If that is not the order they came in, choose a date or a period number under Time order.", "warn")
+
+
+PERIODS = ("%Y-%m-%d", "%b %Y", "%b-%y", "%b-%Y", "%b %y", "%B %Y", "%Y-%m", "%m/%Y", "%d/%m/%Y")
+QUARTER = re.compile(r"^(?:(?P<y>\d{4})(?P<a>\D*q)(?P<q>[1-4])|(?P<b>q)(?P<r>[1-4])(?P<c>\D+)(?P<z>\d{4}))$", re.I)
+
+
 def future_labels(labels: list[str], h: int) -> list[str]:
-    try:
-        dates = pd.to_datetime(pd.Series(labels), format="%Y-%m-%d")
-        freq = pd.infer_freq(dates)
+    """What the periods after these are called, written as these are."""
+    for said in PERIODS:
+        try:
+            dates = pd.to_datetime(pd.Series(labels), format=said)
+            freq = pd.infer_freq(dates)
+        except (ValueError, TypeError):
+            continue
         if freq:
-            return [d.strftime("%Y-%m-%d") for d in pd.date_range(dates.iloc[-1], periods=h + 1, freq=freq)[1:]]
-    except (ValueError, TypeError):
-        pass
+            return [d.strftime(said) for d in pd.date_range(dates.iloc[-1], periods=h + 1, freq=freq)[1:]]
+    if (last := QUARTER.match(labels[-1])) and QUARTER.match(labels[-2]):
+        at = int(last["y"] or last["z"]) * 4 + int(last["q"] or last["r"]) - 1
+        ahead = [divmod(at + i + 1, 4) for i in range(h)]
+        return [f"{y}{last['a']}{q + 1}" if last["y"] else f"{last['b']}{q + 1}{last['c']}{y}" for y, q in ahead]
     try:
         last = float(labels[-1])
         step = last - float(labels[-2])

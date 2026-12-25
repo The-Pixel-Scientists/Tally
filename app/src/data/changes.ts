@@ -181,6 +181,33 @@ export const CHANGES: Change[] = [
     verb: msg('Make bands'),
   },
   {
+    op: 'date_groups',
+    title: msg('Group dates'),
+    group: 'Values',
+    about: msg('Makes groups from a date, in their order and with their names, such as the month each person answered in, to count and compare.'),
+    start: { by: 'month' },
+    fields: [
+      { kind: 'vars', id: 'var', label: msg('Date'), min: 1, max: 1, types: ['date'] },
+      {
+        kind: 'choice',
+        id: 'by',
+        label: msg('Group by'),
+        options: [
+          { value: 'year', label: msg('Year') },
+          { value: 'quarter', label: msg('Quarter'), hint: msg('Such as Jan to Mar 2025.') },
+          { value: 'month', label: msg('Month'), hint: msg('Such as Mar 2025.') },
+          { value: 'week', label: msg('Week'), hint: msg('Weeks start on a Monday.') },
+          { value: 'month_of_year', label: msg('Month of the year'), hint: msg('January to December, whatever the year.') },
+          { value: 'weekday', label: msg('Day of the week') },
+          { value: 'hour', label: msg('Hour of the day'), hint: msg('For dates that hold a time.') },
+        ],
+      },
+      { kind: 'text', id: 'into', label: msg('New variable'), hint: msg('Left empty, it is named after the date, such as visited_month.'), name: true },
+    ],
+    body: (v) => ({ var: one(v, 'var'), by: one(v, 'by'), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) }),
+    verb: msg('Group'),
+  },
+  {
     op: 'autorecode',
     title: msg('Number the categories'),
     group: 'Values',

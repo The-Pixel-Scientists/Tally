@@ -321,7 +321,7 @@ def ttest_paired(ctx, slots, o):
     if o["slope"]:
         sa, sb = ctx.short(a, 40), ctx.short(b, 40)
         c = slope_chart(f"{ctx.short(a)} and {ctx.short(b)}, case by case", [sa, sb], x, y,
-                        [{"mean": da["mean"], "lo": da.get("ci_lo"), "hi": da.get("ci_hi")}, {"mean": db["mean"], "lo": db.get("ci_lo"), "hi": db.get("ci_hi")}], y_label="Value")
+                        [{"mean": da["mean"], "lo": da.get("ci_lo"), "hi": da.get("ci_hi")}, {"mean": db["mean"], "lo": db.get("ci_lo"), "hi": db.get("ci_hi")}], y_label="Value", words=ctx.words(a, b))
         k = c["counts"]
         res.chart(told(c, headline=(f"{ctx.short(b)} was {'lower' if dd['mean'] > 0 else 'higher'} than {ctx.short(a)} for most cases" if significant(p) and k["down" if dd["mean"] > 0 else "up"] > len(x) / 2
                                     else f"{ctx.short(a)} to {ctx.short(b)}: {fmt_n(k['up'])} cases went up and {fmt_n(k['down'])} went down"),
@@ -449,6 +449,8 @@ def letters_for(rows, pairs, test_name) -> dict:
     if not pairs or len(rows) < 3 or any(r.get("mean") is None for r in rows):
         return {}
     letters = group_letters([r["mean"] for r in rows], [(x["i"], x["j"]) for x in pairs if significant(x["p"])])
+    if len(set(letters)) == 1:          # none differed, and a chart of the same letter over every bar says nothing
+        return {}
     return {"letters": letters, "letters_note": f"Groups that share a letter did not differ in {test_name}."}
 
 

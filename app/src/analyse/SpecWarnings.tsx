@@ -25,7 +25,7 @@ const TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
   no_overlap: msg('No case answers all of these'),
   constant: msg('One of these does not vary here'),
-  few_cases: msg('Very few cases answer all of these'),
+  few_cases: msg('Not many cases answer all of these'),
 };
 
 /** The warnings for this analysis on these variables, asked again whenever either, or the file, changes. */

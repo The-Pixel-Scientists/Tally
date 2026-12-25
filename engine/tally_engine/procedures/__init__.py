@@ -36,6 +36,7 @@ never meets a "don't know" code.
 
 from __future__ import annotations
 
+import datetime as dt
 import importlib
 import logging
 import re
@@ -46,7 +47,7 @@ import numpy as np
 import pandas as pd
 
 from .. import survey
-from ..datasets import Problem, apply_missing, base_of_file, code_key, missing_mask
+from ..datasets import Problem, apply_missing, base_of_file, code_key, json_value, missing_mask
 from ..expressions import FormulaError, mask as formula_mask, names_used
 from ..ratings import sort_words
 from ..results import ENOUGH, Result, resting, stamp_charts
@@ -265,6 +266,8 @@ def cut_apart(text: str, others: list[str], limit: int = 60) -> str:
 
 NUMBER_THEM = "If its answers run from low to high, give them numbers first (Data, Change, Number the categories)."
 
+GROUP_DATES = "Group its dates first (Data, Change, Group dates), such as by month."
+
 
 class Ctx:
     """One file, read for analysis: the variables' own missing codes set
@@ -328,15 +331,25 @@ class Ctx:
         if value is None or (isinstance(value, float) and value != value):
             return "Missing"
         values = self.vars.get(name, {}).get("values") or {}
-        key = code_key(value)
+        key = str(json_value(value)) if isinstance(value, (dt.date, np.datetime64)) else code_key(value)       # a day, and not the midnight it began at
         return values.get(key, key)
 
-    def levels(self, name: str, series: pd.Series) -> list:
+    def words(self, *names: str) -> dict:
+        """What the points of a rating say, for a chart's value axis to name
+        them ({"1": "Never", ...}), where these variables all say the same."""
+        said = []
+        for n in names:
+            v = self.vars.get(n) or {}
+            gone = {code_key(m) for m in v.get("missing") or []}
+            said.append({k: w for k, w in (v.get("values") or {}).items() if k not in gone and w != k})
+        return said[0] if said and all(s == said[0] for s in said) else {}
+
+    def levels(self, name: str, series: pd.Series, most: int = 120) -> list:
         """The distinct values of a variable, in order: words in the order
         they run in where they say it ("Never" before "Always"), and in the
         order of the alphabet where they do not."""
         vals = list(pd.unique(series.dropna()))
-        if vals and len(vals) <= 120 and all(isinstance(v, str) for v in vals):
+        if vals and len(vals) <= most and all(isinstance(v, str) for v in vals):
             met = self._met.setdefault(name, set())
             met.update(vals)
             every = sort_words(list(met))           # the lines of Python name every answer: one left out would be read as blank
@@ -840,7 +853,7 @@ def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
                 v = ctx.var(n)
                 if v["type"] not in s.types:
                     kind = {"number": "a number", "text": "text", "date": "a date"}[v["type"]]
-                    raise Problem(f"{n} is {kind}, which “{s.label}” cannot take." + (f" {NUMBER_THEM}" if v["type"] == "text" and "number" in s.types else ""))
+                    raise Problem(f"{n} is {kind}, which “{s.label}” cannot take." + (f" {NUMBER_THEM}" if v["type"] == "text" and "number" in s.types else f" {GROUP_DATES}" if v["type"] == "date" and set(s.measures) & {"nominal", "ordinal"} else ""))
         slots[s.id] = names
     options = {}
     for o in proc.options:

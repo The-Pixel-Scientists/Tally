@@ -1087,7 +1087,7 @@ def test_scales_classify_time_series_and_planning_say_their_findings(client):
 
     (parts,) = series_charts("decomposition")
     assert parts["headline"] == "The trend rose from 209.15 to 310.72, with a strong season highest at position 1 of 12 and lowest at 9" and len(parts["panels"]) == 4
-    assert series_charts("arima")[0]["headline"].startswith("The forecast for 2026-12-01 is ")
+    assert series_charts("arima")[0]["headline"].startswith("The forecast for Dec 2026 is ")
     assert series_charts("autocorrelation")[1]["headline"] == "Partial autocorrelations stood out at lags 1, 2, 4, 8, 9, 10, 13"
     assert charts("power")[0]["headline"] == "64 cases in each group give 80.1% power"
     forest = charts("meta_analysis", effect=["score1"], se=["wt"])[0]
