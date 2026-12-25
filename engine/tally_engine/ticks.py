@@ -24,6 +24,7 @@ import re
 
 import pandas as pd
 
+from .amounts import a_unit
 from .datasets import Problem, clean_name, code_key, missing_mask, safe_var_name, text_key
 
 SEPARATORS = {";": "semicolons", "|": "bars", "\n": "new lines", ",": "commas"}
@@ -272,6 +273,75 @@ def _short(text: str, most: int) -> str:
     return out or str(text)[:most]
 
 
+# 2 adults, 3 x Tea and 1x Tea; Adult x2; Tea (2)
+_SO_MANY = (re.compile(r"^(\d{1,3})\s*(?:[x×*]\s*|\s)([^\W\d].*)$", re.I), re.compile(r"^([^\W\d].*?)\s*(?:(?<=\s)[x×*]\s?|×\s?|:\s?)(\d{1,3})$", re.I), re.compile(r"^([^\W\d].*?)\s*\((\d{1,3})\)$"))
+_AND = re.compile(r"\s+(?:and|[&+])\s+(?=\d)|(?<=[\d)])\s*(?:\band\b|[&+])\s+|(?<=[a-z])\s+(?=\d{1,2}\s+[a-z])", re.I)         # 2 adults and 1 child, 2 adults 1 child
+_NO_THING = re.compile(r"(jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*(\s.*)?|(st|nd|rd|th|am|pm|to|or)\b.*", re.I)
+_MOST_THINGS = 40
+
+
+def _one_of(thing: str) -> str:
+    """adult for Adults, child for children: what a thing counted is known by."""
+    k = text_key(thing)
+    k = re.sub(r"(?<![a-z])children(?![a-z])", "child", re.sub(r"(?<![a-z])people(?![a-z])", "person", k))
+    return re.sub(r"(?<=[a-z]{2}[^s\W])s$", "", re.sub(r"(?<=[a-z]{2})(ies)$", "y", k))
+
+
+def _pieces(cell: str) -> list[str]:
+    """What a cell lists, apart: a comma inside brackets belongs to its answer."""
+    parts = re.split(r"[,;|\n](?![^()]*\))", cell)
+    return [x for p in parts for q in (_AND.split(p) if "(" not in p or _SO_MANY[0].match(p.strip()) else [p]) if (x := " ".join(q.split()).strip(" ."))]
+
+
+def so_many(cells: list[str]) -> tuple[dict[str, dict[str, int]], dict[str, str]] | None:
+    """How many of each thing every cell says, where cells say how many of
+    several things: "2 adults, 1 child", "Adult x2, Child x1" or "1x Tea +
+    2x Cake". By cell, then by thing; and what each thing is called. None
+    where they do not, or where nothing is ever there in two amounts."""
+    if not any(c.isdigit() for cell in cells[:50] for c in cell):
+        return None
+    held: dict[str, dict[str, int]] = {}
+    called: dict[str, collections.Counter] = {}
+    counted = bare = several = times = 0
+    for cell in cells[:ENOUGH]:
+        here: dict[str, int] = {}
+        for piece in _pieces(cell):
+            m = next((m for way in _SO_MANY if (m := way.match(piece))), None)
+            n, thing = (int(m[1]), m[2]) if m and m[1].isdigit() else (int(m[2]), m[1]) if m else (1, piece)
+            if _NO_THING.fullmatch(thing) or m and a_unit(thing):                # 3 March; 2 years, 3 months
+                return None
+            counted, bare, times = counted + bool(m), bare + (not m), times + bool(re.search(r"[x×*(]\s?\d|\d\s?[x×*]", piece))
+            k = _one_of(thing)
+            here[k] = here.get(k, 0) + n
+            called.setdefault(k, collections.Counter())[" ".join(thing.split())] += 1 + (n > 1) * len(cells)        # as it is written of more than one
+        held[cell] = here
+        several += len(here) > 1
+    amounts = {k: {h[k] for h in held.values() if k in h} for k in called}
+    uses = [sum(k in h for h in held.values()) for k in called]
+    if (not 2 <= len(called) <= _MOST_THINGS or several < (1 if times >= counted else 2) or counted < 2 * bare or all(len(a) == 1 for a in amounts.values())
+            or times < counted and sum(n for n in uses if n > 1) < 0.7 * sum(uses)):
+        return None
+    return held, {k: c.most_common(1)[0][0] for k, c in called.items()}
+
+
+def _count_each(name: str, v: dict, text: pd.Series, found, taken: set[str], out: pd.DataFrame, known: dict) -> str:
+    """A number for each thing the cells count, nought where a cell says nothing of it, and one for all of them."""
+    held, called = found
+    asked = str(v.get("label") or name).rstrip(" :.")
+    given = text.map({c: bool(h) for c, h in held.items()}).eq(True)
+    most = sorted(called, key=lambda k: -sum(k in h for h in held.values()))
+    for k in most:
+        new = safe_var_name(f"{_short(name, 32)}_{_short(called[k], 26)}", taken)
+        out[new] = text.map({c: float(h.get(k, 0)) for c, h in held.items()}).astype("float64").where(given)
+        known[new] = {"label": clean_name(f"{asked}: {called[k]}", 400), "measure": "scale"}
+    new = safe_var_name(f"{_short(name, 32)}_in_all", taken)
+    out[new] = text.map({c: float(sum(h.values())) for c, h in held.items()}).astype("float64").where(given)
+    known[new] = {"label": clean_name(f"{asked}: in all", 400), "measure": "scale"}
+    blank = int((~given).sum())
+    return (f"“{clean_name(asked, 80)}” now has a number for each of {len(most):,}, {', '.join(called[k] for k in most[:6])}{' and more' if len(most) > 6 else ''}, and one for all of them together."
+            + (f" {blank:,} {'case' if blank == 1 else 'cases'} with no answer {'is' if blank == 1 else 'are'} missing in all of them." if blank else ""))
+
+
 def split_answers(meta: dict, df: pd.DataFrame, o: dict) -> dict:
     """Make the ticks. o: vars, text variables with several answers in a
     cell, and sep, what stands between them (worked out when not said);
@@ -302,6 +372,9 @@ def split_answers(meta: dict, df: pd.DataFrame, o: dict) -> dict:
             text = text.where(text != "")
             counts = text.value_counts()
             cells, times = list(counts.index), [int(n) for n in counts]
+            if o.get("sep") in (None, "auto") and len(cells) <= ENOUGH and (found := so_many(cells)):
+                said.append(_count_each(cell, v, text, found, taken, out, known))
+                continue
             by = sep or separator_in(cells, times)
             if by is None and any(c[:2] == '["' for c in cells):
                 by = ","

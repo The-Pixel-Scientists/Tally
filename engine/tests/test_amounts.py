@@ -393,3 +393,51 @@ def test_lengths_of_time_in_a_file_are_all_in_one_unit(study):
     after = s.files.read_frame(meta)
     assert [v["label"] for v in meta["variables"]] == ["Estimate (hours)", "Spent (hours)", "Break (mins)", "Load (seconds)"]
     assert after["Spent"].tolist()[:4] == [1.3333, 4, 48, 3.0833] and after.iloc[:4, 2].tolist() == [60, 20, 25, 10] and after["Load"].tolist()[:4] == [2, 3, 4, 1]
+
+
+def test_grams_beside_kilograms_are_in_what_the_heading_says():
+    assert amounts.read(["3.2", "203g", "1.3kg", "655g", "4.1"], "Yield (kg)") == ({"3.2": 3.2, "203g": 0.203, "1.3kg": 1.3, "655g": 0.655, "4.1": 4.1}, "kg")
+    read = amounts.read(["9 lb", "10 lb", "11 lb", "5", "6"], "Weight in kg")
+    assert read is None or "5" not in read[0]                      # may be pounds
+
+
+def test_units_a_week_however_they_are_said():
+    plain = [f"{n} units/week" for n in (2, 3, 5, 8, 10)]
+    table, unit = amounts.read([*plain, "14 units", "4 units per week", "10-15 units/week", "20+ units", "0"], "Alcohol")
+    assert unit == "units per week" and (table["14 units"], table["4 units per week"], table["10-15 units/week"], table["20+ units"], table["0"]) == (14, 4, 12.5, 20, 0)
+    assert amounts.a_guess("10-15 units/week") and not amounts.a_guess("5 units/week") and not amounts.a_guess("09:00-17:30")
+    assert amounts.read(["1 person found this helpful", "7 people found this helpful", "20 people found this helpful"], "Votes")[1] == "people found this helpful"
+
+
+def test_times_of_day_run_on_past_midnight():
+    assert amounts.hours_on(["22:30", "23:45", "00:30"]) == {"22:30": 22.5, "23:45": 23.75, "00:30": 24.5}
+    assert amounts.hours_on(["09:00", "17:30", "0710"]) == {"09:00": 9, "17:30": 17.5, "0710": 7 + 10 / 60}
+    assert amounts.hours_on(["09:00", "late"]) == {}
+    assert amounts.start_and_finish({"a": "What time did you go to bed?", "b": "What time did you wake up?"}) == ("a", "b")
+
+
+def test_ages_from_weeks_to_years():
+    table, unit = amounts.read(["12 wks", "3m", "2y 6m", "8y"], "Age")
+    assert unit == "years" and (table["12 wks"], table["3m"], table["2y 6m"], table["8y"]) == (0.23, 0.25, 2.5, 8)
+    assert amounts.read(["12 wks", "3m", "10 weeks", "14 wks"], "Age of kitten") == ({"12 wks": 2.76, "3m": 3, "10 weeks": 2.3, "14 wks": 3.22}, "months")
+    assert amounts.read(["2 years", "3 hours", "4 hours", "5 hours"], "Wait") is None or "2 years" not in amounts.read(["2 years", "3 hours", "4 hours", "5 hours"], "Wait")[0]
+
+
+def test_a_billion_is_said_with_a_b():
+    assert amounts.read(["$846K", "$1.80B", "$44.5M", "$2B"], "Box office")[0] == {"$846K": 846e3, "$1.80B": 1.8e9, "$44.5M": 44.5e6, "$2B": 2e9}
+
+
+@pytest.mark.parametrize("answers, nought", [
+    (["£2.50", "Free", "£3.00"], {"Free"}), (["-4", "E", "+3", "-1"], {"E"}), (["A", "E", "+3", "4"], set()), (["2", "Free", "3"], set()), (["1", "2", "3", "E"], set()),
+])
+def test_words_for_nought(answers, nought):
+    assert quality.words_for_nought(answers) == nought
+
+
+def test_degrees_and_so_many_of_so_many():
+    assert amounts.read(["96°", "108°", "99.5°"], "Knee flexion")[1] == "degrees"
+    assert amounts.read(["12.7C", "-7.8C", "16.1C"], "Max temp") == ({"12.7C": 12.7, "-7.8C": -7.8, "16.1C": 16.1}, "°C")
+    assert amounts.read(["5C", "6C", "7C"], "Class") is None
+    assert amounts.read(["5 of 6", "4 of 6", "1 of 6"], "Sessions")[1] == "out of 6"
+    rain = ["tr", "0", "0.4", "1.2", "5.6", "3.3", "2.2", "7", "8", "9.1", "10", "11"]
+    assert quality.past_limits(rain, "Rain (mm)") == {"tr": (0.2, True)} and not quality.past_limits(rain, "Score")

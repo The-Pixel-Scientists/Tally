@@ -353,3 +353,85 @@ def finding(df, variables: list[dict]) -> dict | None:
                       f"To chart it over time, or look for a trend, it takes a row for each {word}{f", and a column for each of the {df.one(several).nunique()} things under {of[several].get('label') or several}" if several else ""}. Tally can lay it out so in a new file, and leave this one as it is.",
             "fix": {"label": f"Make a row for each {word}", "op": "restructure",
                     "args": {"to": "long", "id": rest, "vars": names, "index_name": index, "value_name": "Value", "value_label": label[:200], "periods": True, **({"measures_in": several} if several else {})}}}
+
+
+# ---------------------------------------------------------------- everybody beside men and women
+
+_FOR_ALL = re.compile(r"(?:grand |overall )?totals?|overall|combined|all|everyone|everybody|both|both sexes|both genders|all (?:the )?(?!of |the time|my |or )[^\W\d]+(?: [^\W\d]+)?|all ages?|(?:total|combined)[ :,(-].{1,40}|[^\W\d]+ total", re.I)
+_BY_SEX = {"male", "female", "males", "females", "men", "women", "boys", "girls", "m", "f"}
+_NATIONS = {"england", "scotland", "wales", "northern ireland"}
+_AN_ANSWER = {"none", "some", "neither", "most", "never", "nobody", "no one", "a few", "part"}
+
+
+def for_all_of(answers) -> set[str]:
+    """The answers that stand for all the others together: Persons beside Male
+    and Female, All ages, Total, England among its counties and the United
+    Kingdom among its nations."""
+    keys = {a: " ".join(str(a).split()).casefold() for a in answers}
+    held = set(keys.values())
+    if len(held) < 3 or held & _AN_ANSWER or all(len(k) < 4 for k in held) and not held & _BY_SEX:          # ALL is Albania's money
+        return set()
+    whole = {k for k in held if _FOR_ALL.fullmatch(k)}
+    if len(held & _BY_SEX) > 1:
+        whole |= held & {"persons", "people", "all persons"}
+    if len(held & _NATIONS) > 2:
+        whole |= held & {"united kingdom", "uk", "great britain", "gb", "england and wales"}
+    elif len(held) > 5 and not held & (_NATIONS - {"england"}):
+        whole |= held & {"england"}
+    return {a for a, k in keys.items() if k in whole} if len(held) - len(whole) > 1 else set()
+
+
+def everybody_too(read, variables: list[dict], names: list[str] | None = None) -> dict[str, set[str]]:
+    """The variables in which some rows are for all of the others together, as
+    a published table has a row for Persons beside those for Male and Female:
+    {variable: its answers that are for all}. Only where the rest of the file
+    is laid out as such a table is: the rows for all are for the same places
+    and years as the others, and no two rows are for the same. In a survey
+    "All" is an answer like another. read(names) gives a frame."""
+    words = [v for v in variables if v["type"] == "text" and 3 <= (v.get("stats") or {}).get("distinct", 0) <= 2_000]
+    if not words or len(variables) > 60 or not any(v["type"] == "number" for v in variables):
+        return {}
+    found = {}
+    for v in words:
+        if names is not None and v["name"] not in names:
+            continue
+        answers = read([v["name"]])[v["name"]].dropna()
+        if whole := for_all_of(answers.unique()):
+            found[v["name"]] = whole
+    if not found:
+        return {}
+    keys = [v["name"] for v in variables if v["type"] in ("text", "date") or v.get("measure") in ("nominal", "ordinal") and v["type"] == "number"]
+    df = read(keys)
+    df = df[[k for k in keys if df[k].notna().all() and df[k].nunique() > 1]]
+    use: list[str] = [n for n in found if n in df]                      # as many of them as it takes to tell the rows apart
+    if not use:
+        return {}
+    for k in df:
+        if k in use or not df.duplicated(use).any():
+            continue
+        if len(df[[*use, k]].drop_duplicates()) > len(df[use].drop_duplicates()):
+            use.append(k)
+    if df.duplicated(use).mean() > 0.02:
+        return {}
+    out = {}
+    for n, whole in found.items():
+        if n not in use:
+            continue
+        rest = [k for k in use if k != n and df.groupby(n)[k].nunique().max() > 1]          # an area's code says no more than its name
+        if not rest:
+            if len(df) <= min(60, df[n].nunique()):                     # Total is an oil company in a long list of firms
+                out[n] = whole
+            continue
+        where = df[rest].astype(str).agg("\0".join, axis=1)
+        own = {a: set(g) for a, g in where.groupby(df[n])}
+        all_ = set().union(*(own.get(a, set()) for a in whole))
+        parts = [s for a, s in own.items() if a not in whole]
+        if all_ and sum(len(s & all_) >= 0.8 * len(s) for s in parts) >= 0.8 * len(parts):
+            out[n] = whole
+    return out
+
+
+def only(rows: dict[str, set[str]], kept: bool) -> str:
+    """The condition that keeps only those rows, or leaves only them out."""
+    one = lambda n, said: f" {'or' if kept else 'and'} ".join(f'{n} {"=" if kept else "<>"} "{a}"' for a in sorted(said))
+    return " and ".join(f"({one(n, said)})" if kept and len(said) > 1 else one(n, said) for n, said in rows.items())

@@ -22,7 +22,7 @@ from . import amounts, cells, counted, dated, duck, later, opentext, published, 
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
-from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, past_limits, text_key, to_numbers
+from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, past_limits, text_key, to_numbers, words_for_nought
 from .ratings import in_order
 
 
@@ -356,6 +356,20 @@ def _listed(items: list[str], word: str) -> str:
     return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} {word} {items[-1]}"
 
 
+_ITS_NUMBER = re.compile(r"(\d{1,3})(?:\s*[-\u2013\u2014.:)=(\[]\s*(?=[^\W\d]).*)?")
+
+
+def _own_numbers(steps: list[str]) -> list[float] | None:
+    """0, 5, 7 and 10 of 0 - Not at all likely, 5, 7 and 10 - Extremely
+    likely, which are the scores people gave: nobody's 5 is to become a 2 as
+    no one chose 1 to 4. None where the numbers do not run up with the answers."""
+    found = [_ITS_NUMBER.fullmatch(s) for s in steps]
+    if len(steps) < 2 or not all(found):
+        return None
+    own = [float(m[1]) for m in found]
+    return own if all(a < b for a, b in zip(own, own[1:])) else None
+
+
 def autorecode(meta, df, o):
     """Text, or numbers with gaps, into the codes 1, 2, 3... with the old
     values as labels: in new variables, or (replace) in place of the words.
@@ -416,7 +430,10 @@ def autorecode(meta, df, o):
         order = in_order(tuple(t["words"]))
         steps = list(dict.fromkeys(text_key(w) for w in order.steps))
         t["codes"] = {k: float(i + 1) for i, k in enumerate(steps + [k for k in dict.fromkeys(text_key(w) for w in order.beside) if k not in steps])}
-        t["steps"], t["listed"] = len(steps), order.listed
+        t["steps"], t["listed"], t["scored"] = len(steps), order.listed, False
+        if own := _own_numbers(steps):
+            t["codes"] = dict(zip(steps, own)) | {k: own[-1] + i + 1 for i, k in enumerate(k for k in t["codes"] if k not in steps)}
+            t["steps"], t["scored"] = own[-1], own[-1] >= 7 and sum(s.isdigit() for s in steps) >= len(steps) / 2
         spelt = pd.concat([df[n].map(words(n)) for n in t["vars"]]).dropna().value_counts()
         t["label"] = {}
         for w in sorted(spelt.index, key=lambda w: (-spelt[w], w)):
@@ -432,8 +449,8 @@ def autorecode(meta, df, o):
             said = words(n)
             mapping = {v: t["codes"][text_key(w)] for v, w in said.items()}
             gone = [c for c in t["codes"].values() if c > t["steps"] and c in mapping.values()]
-            labels = {code_key(c): t["label"][k] for k, c in t["codes"].items() if c <= t["steps"] or c in gone}
-            more = len(t["codes"])
+            labels = {code_key(c): t["label"][k] for k, c in t["codes"].items() if (c <= t["steps"] or c in gone) and not (t["scored"] and k.isdigit())}
+            more = int(max(t["codes"].values()))
         else:
             said = sorted((v for v in held[n] if v not in marked[n]), key=lambda v: (str(type(v)), v))
             mapping = {v: float(i + 1) for i, v in enumerate(said)}
@@ -446,7 +463,7 @@ def autorecode(meta, df, o):
             labels[code_key(mapping[v])] = (var.get("values") or {}).get(code_key(v), code_key(v))
             gone.append(mapping[v])
         out[into[n]] = df[n].map(mapping).astype("float64")
-        fresh = {"values": labels, "numbered": dict(labels), "measure": "ordinal" if t and not t["listed"] else "nominal", "missing": gone[:MOST_MISSING]}
+        fresh = {"values": labels, "numbered": {code_key(c): t["label"][k] for k, c in t["codes"].items() if c <= t["steps"]} | labels if t else dict(labels), "measure": "scale" if t and t["scored"] else "ordinal" if t and not t["listed"] else "nominal", "missing": gone[:MOST_MISSING]}
         if replace:
             known[n] = {**{k: v for k, v in var.items() if k not in ("missing_range", "decimals")}, "type": "number", **fresh}
         else:
@@ -1756,6 +1773,7 @@ def as_numbers(meta, df, o):
             known[beside] = {"label": clean_name(f"Currency of {var.get('label') or n}", 400), "measure": "nominal"}
             abroad += f" {var.get('label') or n} is in {' and '.join(sorted(set(signs.values())))}, and {beside} says which each one is. Nothing was exchanged, so add up or average one currency at a time."
         if n in amount:
+            by_hand.update(df[n][nums.isna() & amount[n][0].notna()].loc[lambda s: s.map(amounts.a_guess)].tolist())
             nums = (amount[n][0] * alike[n][1]).round(4) if alike[n][1] != 1 else amount[n][0]
         if (label := amounts.named(var.get("label") or n, alike[n][0] if n in amount else "", df[n].dropna().unique())) != (var.get("label") or n):
             var["label"] = label
@@ -1769,6 +1787,8 @@ def as_numbers(meta, df, o):
         if nums.isna().sum() > df[n].isna().sum() and (near := amounts.roughly(answers, said)):
             by_hand.update(df[n][nums.isna() & df[n].isin(list(near))].tolist())
             nums = nums.where(nums.notna(), df[n].map(near))
+        if free := words_for_nought(answers):
+            nums = nums.where(nums.notna(), df[n].map(lambda a: 0.0 if a in free else np.nan))
         if none_is_nought(answers, said):
             nums = nums.where(nums.notna(), df[n].map(lambda a: 0.0 if isinstance(a, str) and text_key(a) == "none" else np.nan))
         marked = {text_key(str(m)) for m in missing_codes_of(var)}
@@ -1798,6 +1818,11 @@ def as_dates(meta, df, o):
         raise Problem("Choose the text variables to read as dates.")
     out, known, said = df.copy(), {}, []
     for n in names:
+        if read := textfiles.days_of_no_year(df[n].mask(missing_mask(df[n], info[n])), int(o["year"]) if str(o.get("year") or "").isdigit() else None):
+            out[n], year = read
+            known[n] = {"label": info[n].get("label") or "", "measure": "scale"}
+            said.append(f"{info[n].get('label') or n} says no year, so it was read as {textfiles.span_of(read[0])}")
+            continue
         read = textfiles.dates_beside_words(df[n].mask(missing_mask(df[n], info[n])))
         if read is None:
             raise Problem(f"{n} does not hold dates with a few words among them, so it is left as it is.")
@@ -1871,6 +1896,23 @@ def one_date(meta, df, o):
     lost = int((made.isna() & df[list(held.values())].notna().all(axis=1)).sum())
     return {"df": out, "known": {name: {"label": name.replace("_", " "), "measure": "scale"}},
             "say": f"{name} made from {_listed(list(held.values()), 'and')}{'' if 'day' in held else ', as the first of each month'}." + (f" {_plural(lost, 'case')} had no such day in the calendar, and {'has' if lost == 1 else 'have'} no date." if lost else "")}
+
+
+def clock_hours(meta, df, o):
+    """Times of day as hours after midnight, in a variable beside each: 23:30
+    is 23.5, and 00:30 is 24.5 where the times run on through the night."""
+    out, known, said = df.copy(), {}, []
+    for n in _need(meta, o.get("vars")):
+        v = _vars(meta)[n]
+        table = amounts.hours_on(df[n].dropna().unique()) if v["type"] == "text" else {}
+        if not table:
+            raise Problem(f"{n} does not hold times of day such as 09:30 or 5.30 pm.")
+        name = free_name(f"{n[:52]}_hours", list(out.columns))
+        late = max(table.values()) >= 24
+        out.insert(list(out.columns).index(n) + 1, name, df[n].map(table).astype("float64").round(4))
+        known[name] = {"label": clean_name(f"{v.get('label') or n} (hours after midnight)", 400), "measure": "scale", "decimals": 2}
+        said.append(f"{name} made from {n}, in hours after midnight: 9.5 is 09:30" + (", and as these run through the night, 24.5 is 00:30." if late else "."))
+    return {"df": out, "known": known, "say": " ".join(said)}
 
 
 def swap_dates(meta, df, o):
@@ -2209,7 +2251,7 @@ OPS = {
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure, "fill_periods": fill_periods,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "date_groups": date_groups, "time_between": time_between, "age": age,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "clock_hours": clock_hours, "date_groups": date_groups, "time_between": time_between, "age": age,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,

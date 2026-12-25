@@ -12,7 +12,7 @@ import pytest
 from conftest import Study, data
 from test_compare import KNOWN
 
-from tally_engine import chooser, transforms
+from tally_engine import chooser, quality, transforms
 from tally_engine.datasets import Problem
 from tally_engine.procedures import cut_apart, load_all, run
 from tally_engine.results import format_value
@@ -735,3 +735,35 @@ def test_how_long_it_took_starts_from_when_it_was_opened(files):
     assert (said["fix"]["start"], said["fix"]["end"]) == ("Created", "Closed")
     (said,) = chooser.cautions(s.files, s.meta, "survival", {"time": ["Created"]})
     assert (said["fix"]["start"], said["fix"]["end"]) == ("Created", "Closed")
+
+
+def test_a_bedtime_is_averaged_across_midnight(files):
+    s = Study(files, pd.DataFrame({"Bedtime": ["22:30", "23:30", "00:30", "23:00", "23:30", "01:00"] * 10, "Coffee": ["yes", "no"] * 30}))
+    (said,) = [c for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Bedtime"], "groups": ["Coffee"]}) if c["kind"] == "clock_hours"]
+    assert "01:00 is 25" in said["text"]
+    s.meta = transforms.apply(s.files, s.meta["id"], "clock_hours", {"vars": ["Bedtime"]})["meta"]
+    plain = next(b["text"] for b in s.run("ttest_independent", vars=[said["becomes"]], by=["Coffee"]).result["blocks"] if b.get("plain"))
+    assert plain.startswith("On average, Bedtime was 23:50 for “no” and 23:30 for “yes”.")
+
+
+def test_rows_for_everybody_are_no_group(files):
+    rows = [(a, s, y) for a in "ABCDEFG" for s in ("Persons", "Male", "Female") for y in (2020, 2021, 2022, 2023)]
+    s = Study(files, pd.DataFrame({"Area": [f"Area {r[0]}" for r in rows], "Sex": [r[1] for r in rows], "Year": [f"{r[2]}/{r[2] - 1999}" for r in rows], "Rate": np.arange(len(rows)) * 1.5}))
+    (said,) = chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Rate"], "groups": ["Sex"]})
+    assert said["kind"] == "for_everybody" and said["fix"]["expr"] == 'Sex <> "Persons"'
+    (said,) = chooser.cautions(s.files, s.meta, "describe", {"vars": ["Rate"]})
+    assert said["fix"]["expr"] == 'Sex = "Persons"'
+    meta = transforms.apply(s.files, s.meta["id"], "select", {"expr": said["fix"]["expr"]})["meta"]
+    assert not any(c["kind"] == "for_everybody" for c in chooser.cautions(s.files, meta, "describe", {"vars": ["Rate"]}))
+    assert quality.signature(meta) != quality.signature(s.meta)              # and the data check looks again
+    # In a survey it is an answer like another.
+    s = Study(files, pd.DataFrame({"Which": ["Tea", "Coffee", "All"] * 20, "Spend": range(60)}))
+    assert not any(c["kind"] == "for_everybody" for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Spend"], "groups": ["Which"]}))
+
+
+def test_the_test_fits_the_cases_in_use(files):
+    rng = np.random.default_rng(2)
+    s = Study(files, pd.DataFrame({"arm": ["A", "B", "C"] * 30, "score": rng.normal(20, 3, 90).round(1)}))
+    first = lambda meta: chooser.suggest_tried(s.files, meta, "groups", {"outcome": ["score"], "groups": ["arm"]})[0]["procedure"]
+    assert first(s.meta) == "anova_oneway"
+    assert first(transforms.apply(s.files, s.meta["id"], "select", {"expr": 'arm <> "C"'})["meta"]) == "ttest_independent"

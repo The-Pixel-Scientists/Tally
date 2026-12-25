@@ -194,17 +194,55 @@ _JOINED = re.compile(r"(?<=[^\W\d_])\s*[-‐‑–]\s*(?=[^\W\d_])")
 _ABBREVIATED = re.compile(r"(?<=[^\W\d_])\.(?=\s)")
 
 
+_LETTERS = re.compile(r"^(?:[^\W\d_]\. ?)+[^\W\d_]$")                 # h.r, once the last point is off
+_COMPANY = re.compile(r"^(.*\S),? (ltd|limited|plc|p\.l\.c|llp|llc|inc|incorporated)$")
+_SAME_COMPANY = {"limited": "ltd", "p.l.c": "plc", "incorporated": "inc"}
+_INITIALS = re.compile(r"^[A-Z]{2,5}$")
+_NO_INITIALS = {"no", "ok", "na", "none", "yes", "high", "low", "true", "mixed", "other", "male"}          # words in capitals
+
+
+def _same_in_short(out: dict[str, str]) -> dict[str, str]:
+    """Acme beside Acme Ltd, Red Lion beside The Red Lion, and HR beside
+    Human Resources, where only one of the answers can be meant."""
+    held, same = set(out.values()), {}
+    companies: dict[str, set[str]] = {}
+    for k in held:
+        if m := _COMPANY.match(k):
+            companies.setdefault(m[1], set()).add(k)
+        if k.startswith("the ") and k[4:] in held:
+            same[k] = k[4:]
+    same |= {bare: next(iter(full)) for bare, full in companies.items() if bare in held and len(full) == 1}
+    short = {k for a, k in out.items() if _INITIALS.match(str(a).strip().replace(".", "")) and k not in _NO_INITIALS}
+    if short:
+        stand: dict[str, set[str]] = {}
+        for k in held:
+            words = re.findall(r"[^\W\d_]+", k)
+            if len(words) > 1:
+                for said in {"".join(w[0] for w in words), "".join(w[0] for w in words if w not in ("and", "of", "the", "for", "in"))}:
+                    stand.setdefault(said, set()).add(k)
+        same |= {k: next(iter(stand[k])) for k in short if k not in same and len(stand.get(k, ())) == 1}
+    return same
+
+
 def one_answer(answers) -> dict[str, str]:
     """What each spelling of an answer is an instance of, by which those that
     are one answer are brought together: "Male" and " MALE", "part-time" and
     "Part time", "Yes." and "yes", "Health & Safety" and "Health and
-    Safety", and M beside Male, where no other letter stands for a word."""
+    Safety", and M beside Male, where no other letter stands for a word.
+    So are Acme and Acme Ltd, or HR and Human Resources (_same_in_short)."""
     out = {}
     for a in answers:
         key = text_key(a)
         plain = _JOINED.sub(" ", key.translate(_MARKS).replace("&", " and ")) if not key.isalnum() else key
         plain = " ".join(_ABBREVIATED.sub("", plain).split())           # J. Smith and J Smith, St. Mary's and St Mary's
-        out[a] = plain.rstrip(".,;") or key
+        plain = plain.rstrip(".,;")
+        if _LETTERS.match(plain):
+            plain = re.sub(r"[. ]", "", plain)
+        if m := _COMPANY.match(plain):
+            plain = f"{m[1].rstrip(',')} {_SAME_COMPANY.get(m[2], m[2])}"
+        out[a] = plain or key
+    same = _same_in_short(out)
+    out = {a: same.get(same.get(k, k), same.get(k, k)) for a, k in out.items()} if same else out
     held = set(out.values())
     letters = {k for k in held if len(k) == 1 and k.isalpha()}
     for short in _IN_SHORT:
@@ -215,7 +253,7 @@ def one_answer(answers) -> dict[str, str]:
 
 def best_spelling(cases: dict[str, int]) -> dict[str, str]:
     """The spelling to keep for each, given how many cases have each: the
-    commonest, or the word where some have only its letter. Of two as common,
+    commonest, or the words where some have only their first letters. Of two as common,
     the first in the alphabet."""
     keys = one_answer(cases)
     times: dict[str, dict[str, int]] = {}
@@ -223,7 +261,7 @@ def best_spelling(cases: dict[str, int]) -> dict[str, str]:
         neat = " ".join(str(a).split())
         by = times.setdefault(keys[a], {})
         by[neat] = by.get(neat, 0) + int(n)
-    best = {k: min(by, key=lambda x: (len(x) == 1 and len(k) > 1, -by[x], x)) for k, by in times.items()}
+    best = {k: min(by, key=lambda x: (len(x) == 1 and len(k) > 1 or len(k) - len(x) > 2, -by[x], x)) for k, by in times.items()}
     return {a: best[k] for a, k in keys.items()}
 
 

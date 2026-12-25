@@ -397,7 +397,7 @@ function useCautions(goal: Goal): Caution[] {
 }
 
 // The finding of the data check that says the same as a caution of the guide's own.
-const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', two_readings: 'two_readings', period_dates: 'period_dates' };
+const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', two_readings: 'two_readings', for_everybody: 'for_everybody', period_dates: 'period_dates' };
 
 const CAUTION_TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
@@ -408,6 +408,7 @@ const CAUTION_TITLES: Record<string, string> = {
   unlike: msg('Two different things'),
   no_event: msg('Not something that happened'),
   counted_up: msg('A table that is already counted up'),
+  for_everybody: msg('Everybody is in here twice'),
   date_in_parts: msg('A date in parts'),
   over_time: msg('A column for each time'),
   date_of_birth: msg('A date of birth, not an age'),
@@ -418,8 +419,10 @@ const CAUTION_TITLES: Record<string, string> = {
   gaps_or_none: msg('One answer, and gaps'),
   ratings_as_words: msg('Ratings held as words'),
   two_readings: msg('Two numbers in one answer'),
+  clock_hours: msg('A time of day'),
   period_dates: msg('Two dates in one answer'),
   several_in_a_cell: msg('Several answers in one cell'),
+  counted_in_words: msg('How many of each, in one cell'),
   several_a_period: msg('More than one row for a period'),
   periods_left_out: msg('Some periods have no figure'),
   time_order: msg('Taken in file order'),
@@ -470,7 +473,7 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
             ) : undefined
           }
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'several_in_a_cell', 'several_a_period', 'time_order'].includes(c.kind) && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'time_order'].includes(c.kind) && t('You can still go on.')}
         </Notice>
       ))}
       {change && file && (

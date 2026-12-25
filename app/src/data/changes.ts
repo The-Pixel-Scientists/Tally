@@ -382,7 +382,7 @@ export const CHANGES: Change[] = [
     op: 'split_answers',
     title: msg('Split several answers in one cell'),
     group: 'Variables',
-    about: msg('For a question where people could choose more than one answer, written as “Email;Phone” in one cell. Makes a 1 or 0 variable for each answer, and a set of them for Multiple response.'),
+    about: msg('For a question where people could choose more than one answer, written as “Email;Phone” in one cell. Makes a 1 or 0 variable for each answer, and a set of them for Multiple response. Where the cell says how many of each, such as “2 adults, 1 child”, it makes a number for each and one for all of them.'),
     fields: [
       { kind: 'vars', id: 'vars', label: msg('Questions'), min: 1, max: null, types: ['text'] },
       {
@@ -682,6 +682,15 @@ export const CHANGES: Change[] = [
     ],
     body: (v) => ({ date: one(v, 'date'), time: one(v, 'time'), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) }),
     verb: msg('Put them together'),
+  },
+  {
+    op: 'clock_hours',
+    title: msg('Times of day as numbers'),
+    group: 'Variables',
+    about: msg('Makes a number of hours after midnight from each time of day, so that 09:30 is 9.5 and times can be averaged. Times that run through the night go on past 24.'),
+    fields: [{ kind: 'vars', id: 'vars', label: msg('Times of day'), hint: msg('Such as 09:30 or 5.30 pm.'), min: 1, max: null, types: ['text'] }],
+    body: (v) => ({ vars: many(v, 'vars') }),
+    verb: msg('Make numbers'),
   },
   {
     op: 'split_pair',

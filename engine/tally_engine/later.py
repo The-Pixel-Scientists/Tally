@@ -115,7 +115,7 @@ def _same_codes(df: pd.DataFrame, known: dict, codes: dict) -> None:
         now = (known.get(name) or {}).get("values")
         if not now or name not in df.columns:
             continue
-        change = numbers_for(now, was)
+        change = numbers_for({**(known[name].get("numbered") or {}), **now}, was)          # a 5 between 0 - Not at all likely and 10 has no label of its own
         df[name] = df[name].map(change)
         missing = [int(change.get(float(m), m)) for m in known[name].get("missing") or [] if isinstance(m, (int, float))]
         values = {code_key(change[float(c)]): label for c, label in now.items()}

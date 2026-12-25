@@ -261,6 +261,24 @@ def just_one(text: str) -> str:
     return re.sub(r"(?<![\d,.])0 ((?:of the [\d,]+ cases )?(?:went|stayed))\b", r"none \1", ONE.sub(r"1 \1", text))
 
 
+FROM_MIDNIGHT = " (hours after midnight)"            # how op clock_hours ends its label
+
+
+def on_the_clock(text: str) -> str:
+    """"Bedtime (hours after midnight) was 23.43 for late coffee" as anyone
+    would say it: Bedtime was 23:26 for late coffee. Only where the times are
+    what the sentence is of, as 0.5 more is no half past midnight."""
+    if not re.match(rf"On average, [^.]*?{re.escape(FROM_MIDNIGHT)} was ", text):
+        return text
+    def clock(m) -> str:
+        if m[0][0] == "“":
+            return m[0]                                 # a name of a group
+        minutes = round(float(m[0]) * 60) % 1440
+        return f"{minutes // 60:02d}:{minutes % 60:02d}"
+    first, stop, rest = text.replace(FROM_MIDNIGHT, "").partition(". ")
+    return re.sub(r"“[^”]*”|(?<![\d.:])\d{1,2}\.\d{1,2}(?![\d.%])", clock, first) + stop + rest
+
+
 class Result:
     def __init__(self, title: str, procedure: str = ""):
         self.title = title
@@ -314,7 +332,7 @@ class Result:
         finding in the usual form, so they leave it out. It goes before
         every other block, after any plain sentence already there."""
         at = next((i for i, b in enumerate(self.blocks) if not b.get("plain")), len(self.blocks))
-        self.blocks.insert(at, {"type": "sentence", "plain": True, "text": just_one(text)})
+        self.blocks.insert(at, {"type": "sentence", "plain": True, "text": just_one(on_the_clock(text))})
         return self
 
     def then(self, label: str, **step) -> Result:

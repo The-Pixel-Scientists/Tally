@@ -8,6 +8,7 @@ import numpy as np
 import openpyxl
 import pandas as pd
 import pytest
+from conftest import Study
 
 from tally_engine import chooser, datasets, layout, quality, readers, textfiles, transforms
 from tally_engine.datasets import Problem
@@ -820,3 +821,27 @@ def test_short_codes_keep_their_noughts_where_the_heading_says_so():
     table = textfiles.look_at_text("Site code,age,FIPS,code\n01,07,001,1\n02,08,013,2\n10,12,055,10\n")
     df = table.read()
     assert df["Site code"].tolist() == ["01", "02", "10"] and df["FIPS"].tolist() == ["001", "013", "055"] and df["age"].tolist() == [7, 8, 12] and df["code"].tolist() == [1, 2, 10]
+
+
+@pytest.mark.parametrize("said, dates", [
+    (["3-Apr", "4-May", "5-Jun", "9-Apr", "11-Jul"], ["2025-04-03", "2025-05-04", "2025-06-05", "2025-04-09", "2025-07-11"]),          # not still to come
+    (["5-Oct", "6 Nov", "3rd Mar", "20-Dec", "14-Jan"], ["2024-10-05", "2024-11-06", "2025-03-03", "2024-12-20", "2025-01-14"]),       # over the New Year
+    (["23-Apr", "24-Apr", "25-May", "26-Jun", "27-Jun"], None),                # may be months of 2023 to 2027
+    (["3-Apr", "31-Feb", "5-Jun", "9-Apr", "11-Jul"], None),
+])
+def test_a_day_and_a_month_with_no_year(said, dates):
+    found = textfiles.days_of_no_year(pd.Series(said), today=dt.date(2026, 1, 20))
+    assert (found and [f"{d:%Y-%m-%d}" for d in found[0]]) == dates
+
+
+def test_the_check_reads_dates_with_no_year(files):
+    df = pd.DataFrame({"Booked": [f"{d}-{m}" for m in ("Apr", "May") for d in range(1, 29)], "n": range(56)})
+    meta = Study(files, df).meta
+    (said,) = [f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "dates_no_year"]
+    meta = transforms.apply(files, meta["id"], said["fix"]["op"], said["fix"]["args"])["meta"]
+    when = files.read_frame(meta)["Booked"]
+    assert when.dt.year.nunique() == 1 and when.max() <= pd.Timestamp.today() and when.is_monotonic_increasing
+
+
+def test_a_time_with_a_full_stop():
+    assert str(textfiles.dates(pd.Series(["01/05/2025 09.30", "22/05/2025 14.05"]))[0][1]) == "2025-05-22 14:05:00"

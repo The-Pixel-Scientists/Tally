@@ -693,7 +693,7 @@ class Table:
         want, first = len(self.header), int(self.headed) + len(self.under)
         long = [i for i in range(first, len(rows)) if len(rows[i]) > want]
         good = [r for r in rows[first:] if len(r) == want]
-        if not long or len(long) > len(good):
+        if not long or len(long) > len(good) or self.headed and rows and len(rows[0]) < want - 1:            # most columns have no heading: nothing says what belongs where
             return None
         kinds = [_what_fits([r[j].strip() for r in good[:2000]]) for j in range(want)]
         a_word = [fits is None or isinstance(fits, _Few) for fits in kinds]
@@ -1031,7 +1031,7 @@ def look_at_text(text: str, laid_out: bool = True) -> Table:
 
 # ---------------------------------------------------------------- dates
 
-_TIME = r"(?:(?:,?\s+(?:at\s+)?|T|:)(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}:?\d{2})?)?"
+_TIME = r"(?:(?:,?\s+(?:at\s+)?|T|:)(\d{1,2})[:.](\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}:?\d{2})?)?"
 # Sun 05 Jul 2026: the day of the week in front adds nothing
 _WEEKDAY = r"^\s*(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\.?,?\s+)?"
 _YEAR_FIRST = rf"{_WEEKDAY}(\d{{4}})([-/])(\d{{1,2}})\2(\d{{1,2}}){_TIME}\s*$"
@@ -1182,6 +1182,48 @@ def dates_with_no_year(s: pd.Series, today: dt.date | None = None) -> tuple[pd.S
         if len(found) == len(made) and max(found).year == year and (max(found) - min(found)).days <= (366 if min(found).year == year else 300):       # a day of the week typed wrong fits the year before as soon as not
             both = min(found).year != year
             return pd.to_datetime(s.astype("object").map({said: dt.datetime.combine(made[said], dt.time()) + x[3] for said, x in read.items()})), f"{year - 1} and {year}" if both else str(year)
+    return None
+
+
+_DAY_AND_MONTH = re.compile(rf"\s*(\d{{1,2}})(?:st|nd|rd|th)?[- ]{_MONTH}\s*", re.I)
+_LONG_GAP = 60          # days with nothing in them, after which a list of dates may be said to begin
+
+
+def span_of(when: pd.Series) -> str:
+    """5 October 2025 to 3 March 2026."""
+    said = lambda d: f"{d.day} {d:%B %Y}"
+    return f"{said(when.min())} to {said(when.max())}"
+
+
+def days_of_no_year(s: pd.Series, latest: int | None = None, today: dt.date | None = None) -> tuple[pd.Series, int] | None:
+    """23-Apr, as Excel shows a date typed with no year: the dates, and the
+    year of the last of them. Nothing says which it is, so it is the latest
+    that puts none of them after today, or the one given. Where they run from
+    October to March, with a long gap in the summer, they are over two years."""
+    have = s.dropna()
+    if len(have) < 3 or not _DAY_AND_MONTH.fullmatch(str(have.iloc[0])):
+        return None
+    read = {}
+    for said in have.unique():
+        got = _DAY_AND_MONTH.fullmatch(str(said))
+        month = MONTHS.index(got[2].lower()) + 1 if got else 0
+        if not got or not 1 <= int(got[1]) <= (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[month - 1]:
+            return None
+        read[said] = (month, int(got[1]))
+    if len({d for _, d in read.values()}) < 5 or not any(d < 13 for _, d in read.values()):           # 23-Apr, 24-Apr and 25-May may be months of 2023 to 2025
+        return None
+    at = sorted({(dt.date(2000, *x) - dt.date(2000, 1, 1)).days for x in read.values()})
+    gap, start = max(((b - a) % 366 or 366, b) for a, b in zip(at, [*at[1:], at[0]]))
+    over = gap >= _LONG_GAP and start != at[0]
+    before = lambda x: over and (dt.date(2000, *x) - dt.date(2000, 1, 1)).days >= start
+    today = today or dt.date.today()
+    for year in [latest] if latest else range(today.year, today.year - 8, -1):
+        try:
+            made = {said: dt.datetime(year - before(x), *x) for said, x in read.items()}
+        except ValueError:                      # 29 February, in a year with none
+            continue
+        if latest or max(made.values()).date() <= today:
+            return pd.to_datetime(s.astype("object").map(made)), year
     return None
 
 

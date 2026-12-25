@@ -384,3 +384,39 @@ def test_questions_in_a_kobotoolbox_group_are_not_one_question():
         return ticks.columns_of_yes_and_no([{"name": n, "label": f"household/{w}", "type": "text"} for n, w in (("a", "electricity"), ("b", "water"))], {"a": a, "b": b})
     assert found({"yes", "no"}, {"yes", "no"}) == []
     assert found({"1", "0"}, {"1", "0"}) == [("household", ["a", "b"])] == found({"true", "false"}, {"true"})
+
+
+@pytest.mark.parametrize("cells, things, first", [
+    (["2 adults, 1 child", "1 adult", "2 adults and 3 children", "3 adults", "1 adult, 2 children"], {"adults", "children"}, {"adult": 2, "child": 1}),
+    (["Adult x2, Child x1", "Adult x1", "Family ticket (2+2)", "Child x3"], {"Adult", "Child", "Family ticket (2+2)"}, {"adult": 2, "child": 1}),
+    (["1x Tea + 2x Cake", "2 x Tea", "1x Tea, 1x Cake", "3x Cake"], {"Tea", "Cake"}, {"tea": 1, "cake": 2}),
+])
+def test_how_many_of_each_in_a_cell(cells, things, first):
+    held, called = ticks.so_many(cells)
+    assert set(called.values()) == things and held[cells[0]] == first
+
+
+@pytest.mark.parametrize("cells", [
+    ["2 years, 3 months", "1 year, 4 months", "3 years", "2 years"],
+    ["3 March, 4 April", "5 March, 6 April", "2 March, 4 April"],
+    ["12 High Street, Leeds", "3 High Street, York", "4 Park Road, York"],
+    ["Email, Phone", "Email", "Phone, Post"],
+    ["Band 5, Band 6", "Band 5", "Band 6, Band 7"],
+])
+def test_other_lists_are_not_counts(cells):
+    assert ticks.so_many(cells) is None
+
+
+def test_a_household_becomes_numbers(files):
+    s = Study(files, pd.DataFrame({"home": ["2 adults, 1 child", "1 adult", None, "2 adults, 2 children", "3 adults"] * 6, "rent": range(30)}))
+    assert found(files, s, "several_answers") is None and "2 for adults and 1 for children" in found(files, s, "counted_in_words")["vars"][0]["note"]
+    meta, df, said = fixed(files, s, "counted_in_words")[:3]
+    assert df["home_children"].tolist()[:2] == [1, 0] and np.isnan(df["home_in_all"][2]) and df["home_in_all"][3] == 4
+    assert found(files, s, "counted_in_words") is None
+
+
+def test_the_guide_goes_by_how_many_there_are_in_all(files):
+    s = Study(files, pd.DataFrame({"home": ["2 adults, 1 child", "1 adult", "2 adults, 2 children", "3 adults"] * 6, "own": ["yes", "no", "no"] * 8}))
+    (said,) = [c for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["home"], "groups": ["own"]}) if c["kind"] == "counted_in_words"]
+    assert said["fix"] == {"op": "split_answers", "vars": ["home"]}
+    assert not any(c["kind"] == "counted_in_words" for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["own"], "groups": ["home"]}))
