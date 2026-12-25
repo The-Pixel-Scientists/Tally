@@ -467,7 +467,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                       aria-label={`${v.name}: ${sort?.key === v.name ? (sort.dir === 'asc' ? t('sorted ascending. Sort descending') : t('sorted descending. Back to file order')) : t('sort ascending')}`}
                       className="group/sort flex h-full min-w-0 flex-1 items-center gap-1.5 px-3 text-left hover:bg-sunken"
                     >
-                      <MeasureIcon measure={v.measure} />
+                      <MeasureIcon measure={v.measure} type={v.type} />
                       <span className="truncate">{pending ?? cutApart(v.name, cols, Math.floor((col.size - 76) / 8))}</span>
                       <SortMark dir={sort?.key === v.name ? sort.dir : null} />
                     </button>
