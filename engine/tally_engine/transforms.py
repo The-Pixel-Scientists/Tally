@@ -1635,8 +1635,9 @@ def as_numbers(meta, df, o):
     """Read text variables as numbers. "1,250", "12,5", "£40" and "35%" read
     as a person would read them, and so do "1h 20m" and "7/10", in the one
     unit the label then gives; anything else becomes missing."""
-    names = [n for n in _need(meta, o.get("vars")) if _vars(meta)[n]["type"] == "text"]
-    if not names:
+    asked = _need(meta, o.get("vars"))
+    names = [n for n in asked if _vars(meta)[n]["type"] == "text"]
+    if not names and not (asked and all(_vars(meta)[n]["type"] == "number" for n in asked)):          # numbers already, as the file opens now, are left so
         raise Problem("Choose the text variables to read as numbers.")
     out, known, lost, past = df.copy(), {}, 0, []
     for n in names:

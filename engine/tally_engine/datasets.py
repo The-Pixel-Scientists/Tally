@@ -656,7 +656,12 @@ def read_in_pieces(path: str, file_name: str) -> Pieces | None:
         if ext in ("csv", "tsv", "txt"):
             table = textfiles.look_at_file(path, ext)
             table.every_row_fits()
-            columns, take, known, notes = table.columns, table.read, table.known, table.notes
+            columns, known, notes = table.columns, table.known, table.notes
+
+            def take(names):
+                got = table.read(names)
+                notes.extend(n for n in textfiles.read_figures(got, known) if n not in notes)
+                return got
             if named in readers.BOOKS:
                 notes.insert(0, readers.AS_EXCEL.format(kind="text"))
         elif ext == "parquet":
@@ -988,6 +993,8 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
         raise Problem("That file is empty: there are no columns in it.")
     if df.shape[1] > MAX_VARIABLES:
         raise Problem(f"That file has {df.shape[1]:,} columns; Tally takes up to {MAX_VARIABLES:,}.")
+    if (ext in ("html", "csv", "tsv", "txt") or ext in readers.BOOKS) and (figures := textfiles.read_figures(df, known)):
+        details["notes"] = [*(details.get("notes") or []), *figures]
     return df, known, details
 
 

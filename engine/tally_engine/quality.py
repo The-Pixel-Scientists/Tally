@@ -65,6 +65,7 @@ CLUSTER_NAME = re.compile(r"(^|_)(v?psu|sdmvpsu|secu|clusters?)($|_|\d)", re.I)
 CLUSTER_LABEL = re.compile(r"\bprimary sampling units?\b|\b(sampling|sample|variance|design)\s+(unit|cluster|point)s?\b", re.I)
 NOT_THE_SAMPLES = re.compile(r"k-means|hierarchical|cluster analysis|latent class", re.I)      # groups somebody made from the answers, Tally's own included
 FEWEST_CLUSTERS = 5  # clusters beyond the first in each stratum: on fewer than this no margin of error could be worked out worth having
+ALL_NUMBERS = "every value is a number"
 RATED = 40           # different spellings of answers that may be a rating in words
 FEW_ANSWERS = 12     # a variable with no more answers than this, each with a label, is a question and not a measurement
 # Short codes that are answers in their own right: Namibia's country code is NA.
@@ -621,7 +622,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None})):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
-                as_text.append({"name": name, "note": "every value is a number" if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
+                as_text.append({"name": name, "note": ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
             else:
                 if own_words([spell[i] for i in real_at], [cases[i] for i in real_at]) and not _is_id(v) and not made_from(meta, name):
                     written.append({"name": name, "note": f"{_n(real, 'answer')}, {len(real_at):,} of them different" if len(real_at) < real else f"{_n(real, 'answer')}, all different"})
@@ -694,7 +695,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         out.append(_finding(
             "numbers_as_text", "fix", "Numbers stored as text",
             f"{_n(len(as_text), 'variable')} {'is' if len(as_text) == 1 else 'are'} stored as text though {'its' if len(as_text) == 1 else 'their'} values are numbers, usually because a few cells hold a word or a stray character. Text cannot be averaged or used as a measure.",
-            as_text, fix={"label": "Read them as numbers (anything that is not a number becomes missing)", "op": "as_numbers", "args": {"vars": [i["name"] for i in as_text]}}))
+            as_text, fix={"label": "Read them as numbers" + ("" if all(i["note"] == ALL_NUMBERS for i in as_text) else " (anything that is not a number becomes missing)"), "op": "as_numbers", "args": {"vars": [i["name"] for i in as_text]}}))
     if measured_in:
         one = len(measured_in) == 1
         out.append(_finding(

@@ -209,6 +209,7 @@ function Look({ goal }: { goal: Goal }) {
   const { engine, file, guide, setGuide, transform } = useStore();
   const remedy = useRemedy();
   const [check, setCheck] = useState<Check | null>(null);
+  const dated = useCautions(goal).some((c) => c.kind === 'time_order');
   const names = chosenNames(goal, guide.slots);
 
   useEffect(() => {
@@ -245,7 +246,7 @@ function Look({ goal }: { goal: Goal }) {
       {together((f) => f.level === 'fix')}
       <Cautions goal={goal} saidBelow={['numbers_as_text', 'ratings_as_words']} />
       {/* A series with no time order is read in the order of the cases (#193): say so before a test is chosen. */}
-      {goal.id === 'series' && !(guide.slots['time'] ?? []).length && (
+      {goal.id === 'series' && !(guide.slots['time'] ?? []).length && !dated && (
         <Notice tone="info" title={t('Taken in file order')}>
           {t('No variable gives the time order, so the cases are read as periods in the order they are in the file. If your file is not already in time order, go back to Variables and add the one that gives it.')}
         </Notice>
@@ -403,6 +404,7 @@ const CAUTION_TITLES: Record<string, string> = {
   numbers_as_text: msg('Numbers stored as text'),
   ratings_as_words: msg('Ratings held as words'),
   several_a_period: msg('More than one row for a period'),
+  time_order: msg('Taken in file order'),
   rows_for_times: msg('A row for each time, not a column'),
   same_people: msg('The same people in more than one group'),
   needs_bands: msg('A number where categories are needed'),
@@ -437,10 +439,10 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
       {cautions.map((c) => (
         <Notice
           key={`${c.kind}:${c.variable ?? ''}`}
-          tone="warning"
+          tone={c.kind === 'time_order' ? 'info' : 'warning'}
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
           action={
-            (c.fix || c.goal || c.change) && c.fix_label ? (
+            (c.fix || c.goal || c.change || c.fills) && c.fix_label ? (
               <div className="flex flex-wrap gap-2">
                 {[c, ...(c.or ? [{ ...c, fix: undefined, ...c.or }] : [])].map((x) => (
                   <Button key={x.fix_label} onClick={() => mend(x)}><span {...fromEngine(x.fix_label!)} /></Button>
@@ -449,7 +451,7 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
             ) : undefined
           }
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'several_a_period'].includes(c.kind) && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'several_a_period', 'time_order'].includes(c.kind) && t('You can still go on.')}
         </Notice>
       ))}
       {change && file && (
