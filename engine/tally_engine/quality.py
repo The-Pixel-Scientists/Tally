@@ -559,7 +559,7 @@ def _weight(df: Columns, meta: dict) -> list[dict]:
     return out
 
 
-_MAY_FALL = re.compile(r"(?<![a-z])(chang\w*|diff|difference\w*|net|balance|swing|variance|gains?|growth|gd|delta|movement|moved|profit|temp|temperature|progress|versus|vs)(?![a-z])", re.I)
+_MAY_FALL = re.compile(r"(?<![a-z])(chang\w*|diff|difference\w*|net|balance|swing|variance|gains?|growth|gd|delta|movement|moved|profit|temp|temperature|progress|versus|vs|delay\w*|late(?:ness)?|early|overrun|time from)(?![a-z])", re.I)
 
 
 def _stands_apart(var: dict, x: float, low: float, high: float) -> bool:

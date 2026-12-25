@@ -980,7 +980,7 @@ def averages(meta, df, o):
         name = _name(into, {*out.columns, *info})
         X = pd.DataFrame({n: df[n].mask(missing_mask(df[n], info[n])).astype("float64") for n in names})
         out[name] = X.mean(axis=1)
-        known[name] = {"label": f"{name.replace('_', ' ')} (average of {len(names)})", "measure": "scale", "decimals": 2}
+        known[name] = {"label": f"{name.replace('_', ' ')} (average)", "measure": "scale", "decimals": 2}
         some = int((X.notna().any(axis=1) & X.isna().any(axis=1)).sum())
         say.append(f"{name} is the average of {_listed(names, 'and')}" + (f", or of those there are, for {_cases(some)}." if some else "."))
     return {"df": out, "known": known, "say": " ".join(say)}

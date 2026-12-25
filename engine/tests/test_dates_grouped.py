@@ -74,7 +74,7 @@ def test_a_date_where_groups_are_wanted_can_be_grouped_in_one_press(files, made)
     meta = made
     for goal, role, more, name in (("describe", "vars", {}, "when_month"), ("groups", "groups", {"outcome": ["amount"]}, "when_month2")):
         (c,) = [c for c in cautions(files, meta, goal, {role: ["when"], **more}) if c["kind"] == "dates_apart"]
-        assert c["fix"]["by"] == "month" and c["becomes"] == name and "different days" in c["text"]
+        assert c["fix"]["by"] == "month" and c["becomes"] == name and "over 91 days" in c["text"] and c["or"]["fix"]["by"] == "hour"
         meta = apply(files, meta["id"], c["fix"]["op"], json.loads(json.dumps({k: v for k, v in c["fix"].items() if k != "op"})))["meta"]
         assert meta["variables"][-1]["name"] == name
         assert not [c for c in cautions(files, meta, goal, {role: [name], **more}) if c["kind"] == "dates_apart"]

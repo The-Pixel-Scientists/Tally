@@ -1079,8 +1079,10 @@ def test_a_date_with_a_time_can_go_by_the_hour(files):
 
 
 def test_how_late_a_bus_was(files):
-    s = Study(files, pd.DataFrame({"Scheduled": [f"{6 + i % 16:02}:{i % 60:02}" for i in range(80)], "Actual": [f"{6 + i % 16:02}:{min(59, i % 60 + i % 7):02}" for i in range(80)]}))
+    s = Study(files, pd.DataFrame({"Scheduled": [f"{6 + i % 16:02}:{i % 60:02}" for i in range(80)], "Actual": [f"{6 + i % 16:02}:{min(59, max(0, i % 60 + i % 7 - 2)):02}" for i in range(80)]}))
     (one,) = chooser.cautions(s.files, s.meta, "repeated", {"measures": ["Scheduled", "Actual"]})
+    made = transforms.apply(s.files, s.meta["id"], "time_between", {k: v for k, v in one["fix"].items() if k != "op"})["meta"]
+    assert not chooser.cautions(s.files, made, "describe", one["fills"])
     assert one["goal"] == "describe" and one["fix"]["op"] == "time_between" and one["fix"]["start"] == "Scheduled" and one["fills"] == {"vars": [one["becomes"]]}
 
 
