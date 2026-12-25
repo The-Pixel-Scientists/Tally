@@ -59,6 +59,8 @@ NONE_IS_AN_ANSWER = re.compile(r"(^|[^a-z])(dietary|diet|allerg(y|ies)|requireme
 # pspwght and anweight (the European Social Survey), PERWT (IPUMS), _LLCPWT (BRFSS).
 WEIGHT_NAME = re.compile(r"(^|_)(wt|wgt|wght|weights?|weighting)($|_|\d)|^wt(mec|int|saf|ss|comb|nr|fin|fact)|(wght|wgt|weight)$|^_?(proj|final|per|hh|asec|llcp|samp)wt($|_|\d)", re.I)
 WEIGHT_LABEL = re.compile(r"\b(survey|sampling|design|post-?\s?strat\w*|population|cross-?sectional|longitudinal|grossing|non-?response)\b[^.]*\bweight\b|\b(interview|sample|respondent)\s+weighting\b|\b(interview|sample)\s+weight\b|\bweight(ing)?\s+(factor|variable)\b", re.I)
+_ANY_WEIGHT = re.compile(r"_?([a-z_]*?)_?(?:wt|wgt|wght|weight)s?_?\d*$", re.I)
+_A_SURVEYS = re.compile(r"(an|d|p|ps|psp|pop\w*|proj|final|fin|per|person|ind\w*|hh|house\w*|asec|llcp|samp\w*|survey|svy|design|rim|rak\w*|cal\w*|resp\w*|post\w*|norm\w*|trim\w*|gross\w*|cross\w*|long\w*|non\w*|eq\w*)$", re.I)
 NOT_A_SURVEY_WEIGHT = re.compile(r"\bkg\b|kilo|\blbs?\b|pound|stone|gram|body|birth|baby|height|bmi|overweight|underweight|lost|gain|current|ideal|desired|self|['’]s\b", re.I)
 # How the sample was drawn, by the names such surveys give it: SDMVSTRA and SDMVPSU, vstrat and vpsu, stratum and psu.
 STRATA_NAME = re.compile(r"(^|_)(v?strat|strata|stratum|sdmvstra|sampstrat|ststr)($|_|\d)", re.I)
@@ -280,6 +282,21 @@ BATCH = 12          # variables read at a time from a file too large to hold who
 WHOLE = 20_000_000  # cases times variables up to which a file is checked as one table
 
 
+def standing_apart(x: np.ndarray) -> np.ndarray:
+    """The values above the rest with a gap below them: far out in Tukey's
+    terms, and twice as far from the middle as the last one before the gap.
+    The long tail of incomes or waiting times runs on without one, and is
+    how such things are, not a slip."""
+    q1, middle, q3 = np.percentile(x, [25, 50, 75])
+    if q3 <= q1:
+        return x[:0]
+    x = np.sort(x)
+    first = int(np.searchsorted(x, q3 + FAR_OUT * (q3 - q1), side="right"))
+    out, before = x[first:], x[first - 1:-1]
+    apart = np.flatnonzero((out - before >= q3 - q1) & (out - middle >= 2 * (before - middle)))
+    return out[apart[0]:] if len(apart) else x[:0]
+
+
 class Columns:
     """A file's table as the check reads it: a batch of variables at a time.
     Several waves of a large survey in one file can be half a million cases by 300
@@ -377,9 +394,22 @@ def _cases(df: Columns, variables: list[dict]) -> list[dict]:
     return out
 
 
-def _like_a_weight(var: dict) -> bool:
-    words = f"{var['name']} {var.get('label') or ''}"
-    return bool(WEIGHT_NAME.search(var["name"]) or WEIGHT_LABEL.search(var.get("label") or "")) and not NOT_A_SURVEY_WEIGHT.search(words)
+def _like_a_weight(var: dict, w: pd.Series, design: bool = False) -> bool:
+    """Whether a variable is a survey's weight, by its name and its label. A
+    column headed weight, or wt, is far more often what somebody or
+    something weighs, so its figures have to be a survey's too: about one on
+    average, or a thousand people and more to a case. design: the file names
+    the strata or clusters of a sample."""
+    label = var.get("label") or ""
+    if NOT_A_SURVEY_WEIGHT.search(f"{var['name']} {label}") or not (WEIGHT_NAME.search(var["name"]) or WEIGHT_LABEL.search(label)):
+        return False
+    m = _ANY_WEIGHT.match(var["name"])
+    if WEIGHT_LABEL.search(label) or not m or _A_SURVEYS.match(m[1]) or design:
+        return True
+    w = w[w.notna()].to_numpy(dtype="float64")
+    if not len(w):
+        return False
+    return 0.7 <= w.mean() <= 1.4 or w.mean() >= 1_000 and bool((w % 1 != 0).any() or w.max() >= 20 * w.min())
 
 
 def _design_named(df: Columns, meta: dict) -> dict[str, str]:
@@ -411,11 +441,10 @@ def _weight(df: Columns, meta: dict) -> list[dict]:
     name = meta.get("weight")
     if not name:
         # no weight is switched on: is there a variable that looks like one?
-        maybe = []
+        maybe, sampled = [], bool(_design_named(df, meta))
         for v in meta["variables"]:
-            if v["type"] != "number" or v["name"] not in df.columns or not _like_a_weight(v):
+            if v["type"] != "number" or v["name"] not in df.columns or not _like_a_weight(v, w := df.one(v["name"]).dropna(), sampled):
                 continue
-            w = df.one(v["name"]).dropna()
             if len(w) >= 20 and (w > 0).mean() >= 0.95 and w.nunique() >= 10:
                 maybe.append(v["name"])
         if not maybe:
@@ -615,15 +644,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     measured.append({"name": name, "note": ", ".join(str(labels[k]) for k in sorted((code_key(x) for x in seen if code_key(x) in labels), key=float)[:3]) + (" and so on" if distinct > 3 else ""),
                                      "_measure": "nominal" if distinct <= 2 else "ordinal"})
             # a survey weight is meant to be uneven, and has its own check (_weight)
-            if v.get("measure") == "scale" and distinct > 10 and not _is_id(v) and name != weight and not _like_a_weight(v):
+            if v.get("measure") == "scale" and distinct > 10 and not _is_id(v) and name != weight and not _like_a_weight(v, s):
                 x = s[~_among(s, found)].to_numpy(dtype="float64") if found else s.to_numpy(dtype="float64")
-                q1, q3 = np.percentile(x, [25, 75])
-                spread = q3 - q1
-                if spread > 0:
-                    above, below = x[x > q3 + FAR_OUT * spread], x[x < q1 - FAR_OUT * spread]
-                    if len(above) + len(below):
-                        bits = ([f"{len(above):,} far above the rest, up to {_show(float(above.max()))}"] if len(above) else []) + ([f"{len(below):,} far below, down to {_show(float(below.min()))}"] if len(below) else [])
-                        far.append({"name": name, "note": "; ".join(bits), "_cases": len(above) + len(below)})
+                above, below = standing_apart(x), -standing_apart(-x)
+                if len(above) + len(below):
+                    bits = ([f"{len(above):,} far above the rest, up to {_show(float(above.max()))}"] if len(above) else []) + ([f"{len(below):,} far below, down to {_show(float(below.min()))}"] if len(below) else [])
+                    far.append({"name": name, "note": "; ".join(bits), "_cases": len(above) + len(below)})
 
         elif kind == "text":
             # Worked out over the different spellings, each with its number of cases, so a long file costs no more than a short one.

@@ -639,3 +639,9 @@ def test_a_long_column_of_amounts_is_read_as_a_short_one_is():
             continue
         assert long[1] == parts[0][1] and long[0].dtype == "float64"
         pd.testing.assert_series_equal(long[0], pd.concat([p[0] for p in parts]))
+
+
+def test_row_names_and_an_answer_with_a_comma_open_together(opened):
+    rows, meta = opened('"","name","place"\n' + "".join(f'"{i}",{i * 3},c(35.{i}, 31.{i})\n' for i in range(1, 9)))
+    assert rows["name"] == [i * 3 for i in range(1, 9)], "each value stays under its heading"
+    assert "more values than there are headings" in notes(meta)

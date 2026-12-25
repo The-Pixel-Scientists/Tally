@@ -744,7 +744,7 @@ def look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
         # Rows longer than the headings. pandas would take the first columns for row names and move
         # every heading along, which is right only of a table R wrote with its row names.
         body = rows[1:]
-        if over == 1 and all(len(r) == len(header) + 1 and r[-1].strip() for r in body) and len({r[0] for r in body}) == len(body):
+        if over == 1 and header[0] != "Unnamed: 0" and all(len(r) == len(header) + 1 and r[-1].strip() for r in body) and len({r[0] for r in body}) == len(body):
             table.header = ["Unnamed: 0", *header]
             table.columns = list(table.header)
         else:

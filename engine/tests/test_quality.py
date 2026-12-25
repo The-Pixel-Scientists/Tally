@@ -530,3 +530,30 @@ def test_names_of_people_and_places_are_not_answers_in_their_own_words():
     assert written(said) and written(said, "What would you change") and written([x.upper() for x in said]) and not written(said, "Title")
     assert written([f"Leiter der {x} im Werk" for x in "ABCDEFGH"], "Job title"), "people word their own"
     assert written([f"我 想 {x} 更多" for x in "一二三四五六七八"]), "a script with no capitals"
+
+
+def test_a_long_tail_is_not_a_slip_and_a_slip_in_one_is_found():
+    waits = np.round(np.random.default_rng(5).lognormal(3, 1, 400), 1)
+    assert not len(quality.standing_apart(waits)) and not len(quality.standing_apart(-waits))
+    ages = np.append(np.random.default_rng(6).integers(18, 90, 300), [250, 260]).astype(float)
+    assert list(quality.standing_apart(ages)) == [250, 260]
+    heights = np.append(np.random.default_rng(7).normal(170, 9, 300), 17.2)
+    assert list(-quality.standing_apart(-heights)) == [17.2] and not len(quality.standing_apart(heights))
+    assert not len(quality.standing_apart(np.array([4.0] * 30 + [90])))
+
+
+
+
+def test_what_somebody_weighs_is_not_the_weight_of_a_survey():
+    rng = np.random.default_rng(8)
+    def flagged(name, w, **more):
+        return "weight_not_set" in run(pd.DataFrame({"q": rng.integers(1, 4, 200).astype(float), name: w, **more}))
+
+    people, cars, babies = rng.normal(72, 12, 200).round(1), rng.normal(2900, 400, 200).round(), rng.normal(3.2, .5, 200).round(2)
+    for name, w in (("weight", people), ("Wt", people), ("wgt", babies), ("curbWeight", cars), ("Weight", cars), ("litter_weight", people)):
+        assert not flagged(name, w), name
+    assert flagged("weight", rng.lognormal(0, .4, 200)) and flagged("weight", rng.lognormal(8, 1, 200)) and flagged("weight", rng.lognormal(8, 1, 200).round())
+    assert flagged("dweight", people) and flagged("wt_final", people)
+    assert flagged("weight", people, stratum=np.repeat(np.arange(1.0, 6), 40), psu=np.repeat(np.arange(1.0, 21), 10)), "a file with a sample's strata and clusters in it"
+    slip = np.r_[people[:-1], [720.0]]
+    assert names(run(pd.DataFrame({"weight": slip}))["far_out"]) == ["weight"], "and a slip in it is found"
