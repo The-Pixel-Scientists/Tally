@@ -325,3 +325,88 @@ def test_headings_with_accents_or_none_become_plain_names(client, tmp_path):
     assert got == [("Region", "Région"), ("Ore", "Øre"), ("column_3", "Column 3 (no heading)"), ("Strasse", "Straße"), ("naive_cafe", "naïve café")]
     pasted = client.post("/files/paste", json={"text": "Ålesund\t\n1\t2\n3\t4"}).json()["file"]
     assert [v["name"] for v in client.get(f"/files/{pasted['id']}").json()["file"]["variables"]] == ["Alesund", "column_2"]
+
+
+def test_every_statistics_file_opens(tmp_path):
+    """No SAS file opened at all: its readers do not take the choice about
+    value labels that the others do."""
+    import inspect
+
+    import pyreadstat
+
+    from tally_engine.datasets import STATS_READERS, _stats_reader, adopt_frame, read_in_pieces
+
+    for ext in STATS_READERS:
+        reader, kwargs = _stats_reader(ext)
+        inspect.signature(reader).bind("a." + ext, usecols=["A"], disable_datetime_conversion=True, metadataonly=True, **kwargs)
+    df = pd.DataFrame({"AGE": [31.0, 45.0, None], "REGION": ["North", "South", "East"]})
+    for ext, write in (("sav", pyreadstat.write_sav), ("por", pyreadstat.write_por), ("dta", pyreadstat.write_dta), ("xpt", pyreadstat.write_xport)):
+        path = str(tmp_path / f"a.{ext}")
+        write(df, path, column_labels={"AGE": "Age in years", "REGION": "Region"})
+        got, known, _ = read_upload(path, f"a.{ext}")
+        pieces = read_in_pieces(path, f"a.{ext}")
+        for data in (adopt_frame(got, known)[0], adopt_frame(pieces.take(["AGE", "REGION"]), pieces.known)[0]):
+            assert data["AGE"].tolist()[:2] == [31, 45] and data["AGE"].isna().tolist() == [False, False, True] and data["REGION"].tolist() == ["North", "South", "East"], ext
+        assert known["AGE"]["label"] == "Age in years", ext
+
+
+def test_a_time_longer_than_a_day_is_a_length_of_time(tmp_path):
+    """SPSS holds a time as seconds, and 30:01:01 was read as 06:01:01."""
+    import pyreadstat
+
+    from tally_engine.datasets import adopt_frame, read_in_pieces
+
+    df = pd.DataFrame({"away": [30 * 3600 + 61.0, 5000, None], "began": [9 * 3600.0, 10 * 3600, 7], "wait": [60.0, 2 * 86400 + 30, 120]})
+    path = str(tmp_path / "t.sav")
+    pyreadstat.write_sav(df, path, variable_format={"away": "TIME8", "began": "TIME8", "wait": "DTIME12"})
+    got, known, _ = read_upload(path, "t.sav")
+    pieces = read_in_pieces(path, "t.sav")
+    for data, variables in (adopt_frame(got, known), adopt_frame(pieces.take(pieces.columns), pieces.known)):
+        assert data["away"].tolist()[:2] == pytest.approx([1801 + 1 / 60, 83 + 1 / 3], abs=1e-5) and data["wait"].tolist() == [1, 2880.5, 2]
+        assert data["began"].tolist() == ["09:00:00", "10:00:00", "00:00:07"]
+        assert [v["label"] for v in variables] == ["away (minutes)", "", "wait (minutes)"]
+
+
+@pytest.fixture
+def stata(tmp_path):
+    """A Stata file as a survey has it: whole numbers with gaps, .a and .b, a
+    top code and yes and no with words."""
+    import pyreadstat
+
+    df = pd.DataFrame({"kids": [1, 2, None, 3] * 5, "q1": [1, 2, "a", "b"] * 5, "pay": ["a", *range(1_000, 20_000, 1_000)], "when": [pd.Timestamp("2024-01-05"), None] * 10, "region": ["North", "South"] * 10})
+    path = str(tmp_path / "s.dta")
+    pyreadstat.write_dta(df.assign(kids=df["kids"].astype("Int64")), path, variable_value_labels={"q1": {1: "Yes", 2: "No", "a": "Refused"}, "pay": {19_000: "19,000 or more", "a": "Refused"}}, missing_user_values={"q1": ["a", "b"], "pay": ["a"]})
+    return path
+
+
+def test_a_stata_file_with_gaps_keeps_its_numbers_and_its_reasons(files, stata):
+    """A whole number with a gap in it came in as text and lost its labels,
+    and so did any with .a to .z."""
+    from tally_engine.datasets import apply_missing, read_in_pieces
+
+    df, known, details = read_upload(stata, "s.dta")
+    for meta in (files.adopt("s", df, known, details), files.adopt("s", pieces := read_in_pieces(stata, "s.dta"), pieces.known, pieces.details)):
+        v, data = {x["name"]: x for x in meta["variables"]}, files.read_frame(meta)
+        assert {n: x["type"] for n, x in v.items()} == {"kids": "number", "q1": "number", "pay": "number", "when": "date", "region": "text"}
+        assert v["q1"]["values"] == {"1": "Yes", "2": "No", "-1": "Refused", "-2": "No answer (.b)"} and v["q1"]["missing"] == [-1, -2]
+        assert v["pay"]["measure"] == "scale", "one word for the top does not make an income a list of categories"
+        left = apply_missing(data, meta)
+        assert left["q1"].value_counts().to_dict() == {1: 5, 2: 5} and left["pay"].min() == 1_000 and data["kids"].isna().sum() == 5
+        assert sum(n.startswith("Stata's own codes") for n in meta["source"]["notes"]) == 1
+
+
+def test_a_transport_file_with_several_data_sets_offers_them(tmp_path):
+    """The reader took the second data set for more cases of the first."""
+    import pyreadstat
+
+    for name, df in (("PEOPLE", pd.DataFrame({"AGE": [31.0, 45.0]})), ("VISITS", pd.DataFrame({"WHERE": ["Leeds", "Hull", "York"], "LONG": [90_000.0, 60.0, 120.0]}))):
+        pyreadstat.write_xport(df, str(tmp_path / name), table_name=name, file_format_version=5, variable_format={"LONG": "TIME8."} if "LONG" in df else None)
+    people, visits = (tmp_path / "PEOPLE").read_bytes(), (tmp_path / "VISITS").read_bytes()
+    path = tmp_path / "both.xpt"
+    path.write_bytes(people + visits[240:])
+    with pytest.raises(Problem) as asked:
+        read_upload(str(path), "both.xpt")
+    assert [(t["name"], t["about"]) for t in asked.value.extra["choose_table"]["tables"]] == [("PEOPLE", "AGE"), ("VISITS", "WHERE, LONG")]
+    got, _, details = read_upload(str(path), "both.xpt", table="VISITS")
+    assert got["WHERE"].tolist() == ["Leeds", "Hull", "York"] and got["LONG"].tolist() == [pd.Timedelta(hours=25), pd.Timedelta(minutes=1), pd.Timedelta(minutes=2)] and details["table"] == "VISITS"
+    assert read_upload(str(path), "both.xpt", table="PEOPLE")[0]["AGE"].tolist() == [31, 45]

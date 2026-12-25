@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from . import textfiles
-from .datasets import Problem, guess_measure, maybe_dates, name_and_label
+from .datasets import Problem, answers_named, guess_measure, maybe_dates, name_and_label
 
 MOST_CELLS = 1_000_000              # more than this is a file, and is opened as one
 FURTHEST = 10_000                   # how far past the last case or variable a value may be typed
@@ -174,4 +174,4 @@ def put(meta: dict, df: pd.DataFrame, at: dict, rows: list[list[str]], pasted: b
 
 
 def _guess(var: dict, column: pd.Series) -> str:
-    return guess_measure(column, var["type"], bool(var.get("values")))
+    return guess_measure(column, var["type"], answers_named(var))

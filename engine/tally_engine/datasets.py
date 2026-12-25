@@ -32,6 +32,7 @@ import io
 import json
 import keyword
 import math
+import mmap
 import os
 import re
 import unicodedata
@@ -45,7 +46,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import layout, memory, readers, textfiles
+from . import amounts, layout, memory, readers, textfiles
 from .storage import Busy, now
 
 UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memory.py)
@@ -261,8 +262,16 @@ def without_codes(series: pd.Series, known: dict) -> pd.Series:
     return out
 
 
-def guess_measure(series: pd.Series, kind: str, labelled: bool, distinct: int | None = None) -> str:
-    """distinct: the series' number of different values, when already
+def answers_named(var: dict) -> int:
+    """How many of a number variable's labels name an answer, not a reason for having none."""
+    codes = pd.to_numeric(pd.Series(list(var.get("values") or {}), dtype="object"), errors="coerce").dropna()
+    return len(without_codes(codes, var)) if len(codes) else 0
+
+
+def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | None = None) -> str:
+    """labelled: how many answers have a label. An income with a word for its
+    top code alone, or an age with "90 or over", is still a number.
+    distinct: the series' number of different values, when already
     counted (column_stats does), so a large file is not counted twice."""
     if kind == "text":
         return "nominal"
@@ -273,8 +282,10 @@ def guess_measure(series: pd.Series, kind: str, labelled: bool, distinct: int | 
     whole = bool(len(valid)) and bool(np.all(np.mod(valid.to_numpy(dtype="float64"), 1) == 0))
     if distinct <= 2:
         return "nominal"
-    if labelled:
-        return "nominal" if distinct > 12 else "ordinal"
+    if labelled and distinct <= 12:
+        return "ordinal"
+    if labelled >= distinct / 2:
+        return "nominal"
     if whole and distinct <= 10:
         return "ordinal"
     return "scale"
@@ -347,7 +358,7 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
             "name": col,
             "label": clean_name(k.get("label") or "", 400),
             "type": kind,
-            "measure": k.get("measure") if k.get("measure") in MEASURES and not (kind == "text" and k.get("measure") == "scale") else guess_measure(without_codes(s, k) if coded else s, kind, bool(values), None if coded else stats["distinct"]),
+            "measure": k.get("measure") if k.get("measure") in MEASURES and not (kind == "text" and k.get("measure") == "scale") else guess_measure(without_codes(s, k) if coded else s, kind, answers_named({**k, "values": values}) if kind == "number" else 0, None if coded else stats["distinct"]),
             "values": values,
             "missing": list(k.get("missing") or []) if kind != "date" else [],
             "missing_range": k.get("missing_range") if kind == "number" else None,
@@ -456,7 +467,9 @@ def _stats_reader(ext: str):
     reader = {"sav": pyreadstat.read_sav, "zsav": pyreadstat.read_sav, "por": pyreadstat.read_por, "dta": pyreadstat.read_dta,
               "sas7bdat": pyreadstat.read_sas7bdat, "xpt": pyreadstat.read_xport}[ext]
     # read_por cannot keep the codes marked as no answer, as the others do: they come as blanks (PORTABLE says so).
-    kwargs = {"user_missing": True} if ext in ("sav", "zsav", "dta") else {}
+    kwargs: dict = {"user_missing": True} if ext in ("sav", "zsav", "dta") else {}
+    if ext not in ("sas7bdat", "xpt"):          # SAS keeps the words for its codes in a file of their own, so its readers have no such choice
+        kwargs["apply_value_formats"] = False
     return reader, kwargs
 
 
@@ -491,6 +504,113 @@ def _described(m) -> dict[str, dict]:
             k["missing_range"] = span
         known[col] = k
     return known
+
+
+DAY = 86_400
+REASONS = "Stata's own codes for no answer, .a to .z, are kept as numbers marked as no answer: .a as {a}, .b as {b} and so on."
+
+
+def _as_held(path: str, reader: Callable, kwargs: dict, df: pd.DataFrame, m, known: dict[str, dict], notes: list) -> pd.DataFrame:
+    """What the reader makes of two things put back as the file holds them,
+    and known with it."""
+    if kwargs.get("user_missing") and getattr(m, "file_format", "") == "dta":
+        _numbers_with_gaps(df, m, known, notes)
+    return _past_a_day(path, reader, kwargs, df, m, known)
+
+
+def _numbers_with_gaps(df: pd.DataFrame, m, known: dict[str, dict], notes: list) -> None:
+    """A whole number of Stata's with a gap in it comes as a column of
+    objects, which would be text; and .a to .z, which say why there is no
+    answer, as letters among the numbers. Each letter becomes a number
+    below any in the column, marked as no answer and labelled as it was."""
+    for c in df.columns:
+        kind = (getattr(m, "readstat_variable_types", None) or {}).get(c)
+        if kind == "string" or df[c].dtype != object:
+            continue
+        letters = df[c].map(lambda v: isinstance(v, str))
+        if _holds(df[c], (dt.date, dt.time), but=letters):
+            df[c] = df[c].mask(letters, None)
+            continue
+        numbers = pd.to_numeric(df[c].mask(letters), errors="coerce").astype("float64")
+        said = known.setdefault(c, {})
+        labels = said.get("values") or {}
+        used = sorted({*df[c][letters], *(k for k in labels if len(k) == 1 and k.isalpha())})
+        if used:
+            taken = {*numbers[numbers < 0], *(float(k) for k in labels if k.startswith("-"))}
+            below = next(b for b in (0, 1_000, 1_000_000, 10 ** 12) if not any(-b - 26 <= t < -b for t in taken))
+            code = {a: -below - (ord(a.lower()) - ord("a") + 1) for a in used}
+            numbers = numbers.where(~letters, df[c].where(letters).map(code)).astype("float64")
+            said["values"] = {str(code.get(k, k)): v for k, v in labels.items()} | {str(code[a]): f"No answer (.{a})" for a in used if a not in labels}
+            said["missing"] = [float(v) for v in code.values()]
+            if not any(n.startswith(REASONS[:20]) for n in notes):
+                notes.append(REASONS.format(a=-below - 1, b=-below - 2))
+        df[c] = numbers
+
+
+def _holds(s: pd.Series, kinds: tuple, but: pd.Series | None = None) -> bool:
+    """Whether the first value there is one of these kinds."""
+    s = s if but is None else s[~but]
+    at = s.first_valid_index() if s.dtype == object else None
+    return at is not None and isinstance(s[at], kinds)
+
+
+def _past_a_day(path: str, reader: Callable, kwargs: dict, df: pd.DataFrame, m, known: dict[str, dict]) -> pd.DataFrame:
+    """SPSS and SAS hold a time as seconds, and it may be a length of time:
+    30:01:01, or two days. The reader gives each as a time of day, 06:01:01.
+    So a column of times is read again as its seconds, and is lengths of
+    time where any of them could not be a time of day. The codes it marks
+    as no answer are blanks: 99:59:59 is not a length either."""
+    kinds = getattr(m, "original_variable_types", None) or {}
+    lasting = {c for c in df.columns if str(kinds.get(c, "")).upper().startswith("DTIME")}
+    times = [c for c in df.columns if c in lasting or _holds(df[c], (dt.time,))]
+    if not times:
+        return df
+    raw = reader(path, usecols=times, disable_datetime_conversion=True, **kwargs)[0]
+    for c in times:
+        seconds, said = pd.to_numeric(raw[c], errors="coerce"), known.setdefault(c, {})
+        none = missing_mask(seconds, {"type": "number", **said})
+        said.pop("missing", None)
+        said.pop("missing_range", None)
+        seconds = seconds.mask(none)
+        if c in lasting or (seconds < 0).any() or (seconds >= DAY).any():
+            df[c] = pd.to_timedelta(seconds, unit="s")
+        elif none.any():
+            df[c] = df[c].mask(none)
+    return df
+
+
+def _transported(path: str) -> dict[str, tuple[int, int, int]]:
+    """The data sets in a SAS transport file, which may hold several, one
+    after another: {name: (where the first begins, where it begins, where it
+    ends)}. The reader takes the rest of the file for cases of the first."""
+    mark, at, starts = b"HEADER RECORD*******MEMB", 0, []
+    with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as whole:
+        while (at := whole.find(mark, at)) >= 0:
+            if at % 80 == 0:
+                starts.append(at)
+            at += 1
+        out: dict[str, tuple[int, int, int]] = {}
+        for start, end in zip(starts, [*starts[1:], len(whole)]):
+            wide = 32 if whole[start + 20:start + 26] == b"MEMBV8" else 8
+            name = whole[start + 168:start + 168 + wide].decode("ascii", "replace").strip() or "DATA"
+            n = 2
+            while name in out:
+                name, n = f"{name.split(' (')[0]} ({n})", n + 1
+            out[name] = (starts[0], start, end)
+    return out
+
+
+def _alone(path: str, spans: tuple[int, int, int], to: str) -> str:
+    """One data set of a SAS transport file, as a file of its own."""
+    top, start, end = spans
+    with open(path, "rb") as f, open(to, "wb") as out:
+        out.write(f.read(top))
+        f.seek(start)
+        left = end - start
+        while left and (part := f.read(min(left, 1 << 22))):
+            out.write(part)
+            left -= len(part)
+    return to
 
 
 def _asked_as_one(m) -> list[dict]:
@@ -545,16 +665,17 @@ def read_in_pieces(path: str, file_name: str) -> Pieces | None:
             def take(names):
                 return pd.read_parquet(path, columns=list(names)).reset_index(drop=True)[list(names)]
             known = {}
-        elif ext in STATS_READERS:
+        elif ext in STATS_READERS and not (ext == "xpt" and len(_transported(path)) > 1):
             reader, kwargs = _stats_reader(ext)
-            _, m = reader(path, apply_value_formats=False, metadataonly=True, **kwargs)
+            _, m = reader(path, metadataonly=True, **kwargs)
             columns = list(m.column_names)
             known = _described(m)
             details["sets"] = _asked_as_one(m)
             notes = [PORTABLE] if ext == "por" else []
 
             def take(names):
-                return reader(path, apply_value_formats=False, usecols=list(names), **kwargs)[0][list(names)]
+                got, held = reader(path, usecols=list(names), **kwargs)
+                return _as_held(path, reader, kwargs, got[list(names)], held, known, notes)
         else:
             return None
     except Exception:            # noqa: BLE001  (read_upload will read it whole and say what is wrong)
@@ -727,11 +848,18 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
             df, known, details = snapshot.read_table(path, table, history)
         else:
             reader, kwargs = _stats_reader(ext)
-            df, m = reader(path, apply_value_formats=False, **kwargs)
-            known = _described(m)
-            details["sets"] = _asked_as_one(m)
-            if ext == "por":
-                details["notes"] = [PORTABLE]
+            with tempfile.TemporaryDirectory() as place:
+                if ext == "xpt" and len(held := _transported(path)) > 1:
+                    alone = {n: _alone(path, spans, f"{place}/{i}.xpt") for i, (n, spans) in enumerate(held.items())}
+                    use, asked = _which(table, [_offered(n, reader(p, metadataonly=True)[1].column_names) for n, p in alone.items()], "table")
+                    path = alone[use]
+                    if asked:
+                        details["table"] = use
+                df, m = reader(path, **kwargs)
+                known = _described(m)
+                details["sets"] = _asked_as_one(m)
+                details["notes"] = [PORTABLE] if ext == "por" else []
+                df = _as_held(path, reader, kwargs, df, m, known, details["notes"])
     except Problem:
         raise
     except readers.ReadError as e:
@@ -761,6 +889,18 @@ def maybe_dates(df: pd.DataFrame, told: dict[str, dict] | None = None) -> pd.Dat
         if told is not None and (way or lost):
             told[col] = {"way": way, "lost": lost, "swap": way == "either" and textfiles.could_be_swapped(parsed)}
     return out
+
+
+def measured(s: pd.Series, name: str, info: dict) -> pd.Series:
+    """Lengths of time, as Excel's [h]:mm:ss and Parquet hold them, as
+    numbers: whole days where all of them are, and minutes where not. The
+    label then says which. Any other column as it is."""
+    if not pd.api.types.is_timedelta64_dtype(s):
+        return s
+    days = s / pd.Timedelta(days=1)
+    whole = days.notna().any() and bool((days.dropna() % 1 == 0).all())
+    info["label"] = amounts.named(info.get("label") or name, "days" if whole else "minutes")
+    return days if whole else (s / pd.Timedelta(minutes=1)).round(6)
 
 
 NO_HEADING = re.compile(r"^Unnamed: (\d+)(?:_level_\d+)?$")       # what pandas calls a column whose heading was blank
@@ -798,7 +938,8 @@ def adopt_frame(df: pd.DataFrame, known: dict[str, dict] | None = None) -> tuple
         if not k.get("label") and label:
             k["label"] = label
         info[name] = k
-    df = tidy_frame(df.rename(columns=renamed))
+    df = df.rename(columns=renamed)
+    df = tidy_frame(pd.DataFrame({n: measured(df[n], n, info[n]) for n in df.columns}, index=df.index))
     return df, build_variables(df, info)
 
 
@@ -1338,14 +1479,8 @@ class Files:
         known = known or {}
         taken: set[str] = set()
         info: dict[str, dict] = {}
-        names = []
-        for col in original:
-            n, label = name_and_label(col, taken)
-            names.append(n)
-            k = dict(known.get(col) or {})
-            if not k.get("label") and label:
-                k["label"] = label
-            info[n] = k
+        named_as = [name_and_label(col, taken) for col in original]
+        names = [n for n, _ in named_as]
         variables, arrays, empties = [], [], {}
         for i in range(0, len(original), batch):
             got = take(original[i:i + batch])
@@ -1358,11 +1493,15 @@ class Files:
             if len(got) != rows:
                 raise Problem("That file changed while it was being read. Open it again.")
             index = pd.RangeIndex(rows)
+            for col, (n, label) in zip(original[i:i + batch], named_as[i:i + batch]):          # once read, as only then is all of it known
+                info[n] = dict(known.get(col) or {})
+                if not info[n].get("label") and label:
+                    info[n]["label"] = label
             part = {}
             for col, n in zip(original[i:i + batch], names[i:i + batch]):
                 s = got.pop(col)
                 s.index = index
-                part[n] = s
+                part[n] = measured(s, n, info[n])
             del got
             frame = tidy_frame(pd.DataFrame(part, index=index))
             del part

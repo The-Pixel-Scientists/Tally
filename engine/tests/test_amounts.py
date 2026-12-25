@@ -2,11 +2,13 @@
 """Amounts typed with their units (amounts.py): read as a person reads them,
 all in one unit, and nothing that is not an amount."""
 
+import datetime as dt
+
 import pandas as pd
 import pytest
 
 from conftest import Study
-from tally_engine import amounts, chooser, quality, textfiles, transforms
+from tally_engine import amounts, chooser, datasets, quality, textfiles, transforms
 
 
 @pytest.mark.parametrize("typed, numbers, unit", [
@@ -94,3 +96,22 @@ def test_dates_with_two_figures_for_the_year(typed, first, way):
 ])
 def test_what_may_not_be_a_date_stays_as_it_is(typed):
     assert textfiles.dates(pd.Series(typed))[0] is None
+
+
+def test_lengths_of_time_in_a_workbook_are_numbers(files, tmp_path):
+    """Excel's [h]:mm:ss came in as the text "0 days 01:07:00"."""
+    from openpyxl import Workbook
+
+    book = Workbook()
+    book.active.append(["Call length", "Leave", "Team"])
+    for i in range(6):
+        book.active.append([dt.timedelta(minutes=67 * i, seconds=30) if i != 2 else None, dt.timedelta(days=i + 1), "AB"[i % 2]])
+    for r in book.active.iter_rows(min_row=2):
+        r[0].number_format = r[1].number_format = "[h]:mm:ss"
+    book.save(tmp_path / "calls.xlsx")
+    df, known, details = datasets.read_upload(str(tmp_path / "calls.xlsx"), "calls.xlsx")
+    frame, variables = datasets.adopt_frame(df.copy(), known)
+    meta = files.adopt("calls", df, known, {"kind": "upload", **details}, dates=True)
+    for described in (variables, meta["variables"]):
+        assert [(v["name"], v["type"], v.get("label")) for v in described] == [("Call_length", "number", "Call length (minutes)"), ("Leave", "number", "Leave (days)"), ("Team", "text", "")]
+    assert frame["Call_length"].iloc[1] == 67.5 and files.read_frame(meta)["Leave"].tolist() == [1, 2, 3, 4, 5, 6]
