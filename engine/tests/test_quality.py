@@ -596,3 +596,11 @@ def test_heights_in_metres_and_centimetres(files):
     assert said["fix"]["label"] == "Put them all in centimetres" and [v["name"] for v in said["vars"]] == ["Height"]
     meta = transforms.apply(files, s.meta["id"], said["fix"]["op"], said["fix"]["args"])["meta"]
     assert files.read_frame(meta)["Height"].tolist()[:5] == [172, 168, 181, 165, 190]
+
+
+def test_a_change_of_minus_one_and_a_score_of_88_are_answers():
+    from tally_engine.quality import _no_answer_codes
+
+    codes = lambda name, values: _no_answer_codes({"name": name, "type": "number"}, pd.Series(values, dtype="float64"))
+    assert codes("Change", [3, 5, -1, 4, 0]) == codes("Score_100", [78, 71, 88]) == []
+    assert codes("Children", [3, 5, -1, 4, 0]) == [-1] and codes("Rating", [1, 4, 5, 2, 99]) == [99] and codes("Age", [21, 35, 60, 44, 99]) == [99]

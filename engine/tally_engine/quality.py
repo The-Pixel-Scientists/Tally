@@ -536,6 +536,18 @@ def _weight(df: Columns, meta: dict) -> list[dict]:
     return out
 
 
+_MAY_FALL = re.compile(r"(?<![a-z])(chang\w*|diff|difference\w*|net|balance|swing|variance|gains?|growth|gd|delta|movement|moved|profit|temp|temperature|progress|versus|vs)(?![a-z])", re.I)
+
+
+def _stands_apart(var: dict, x: float, low: float, high: float) -> bool:
+    """A usual code well clear of every real answer: 99 on a scale of 1 to
+    5, but not 99 among ages up to 95, nor 88 out of 100 beside 71 and 78.
+    A change of -1 is a change."""
+    if x in NO_ANSWER_HIGH:
+        return x - high >= max(3.0, 0.5 * (high - low), 0.25 * high)
+    return low >= 0 and not (x > -10 and _MAY_FALL.search(f"{var.get('name') or ''} {var.get('label') or ''}".replace("_", " ")))
+
+
 def _no_answer_codes(var: dict, s: pd.Series, distinct: int | None = None) -> list:
     """Values of a number variable that look like "no answer" codes and are
     not marked as missing. `s` already has the marked ones taken out.
@@ -559,14 +571,12 @@ def _no_answer_codes(var: dict, s: pd.Series, distinct: int | None = None) -> li
     rest = [x for x in values if x not in codes and x not in found]
     if maybe and len(rest) >= 2:
         low, high = min(rest), max(rest)
-        clear = max(3.0, 0.5 * (high - low))
         # in a measure with many values, one stray case proves nothing: the code has to come up more than once
         often = 2 if len(values) > 20 else 1
         for x in maybe:
             if counts[x] < often:
                 continue
-            # a code well clear of every real answer: 99 on a scale of 1 to 5, but not 99 among ages up to 95
-            if (x in NO_ANSWER_HIGH and x - high >= clear) or (x in NO_ANSWER_LOW and low >= 0):
+            if _stands_apart(var, x, low, high):
                 found.append(x)
     return sorted(found)
 
@@ -624,11 +634,10 @@ def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
     rest = s[~_among(s, codes | set(found))]
     if maybe and len(rest) and rest.min() < rest.max():          # at least two different values besides the codes
         low, high = float(rest.min()), float(rest.max())
-        clear = max(3.0, 0.5 * (high - low))
         for x in maybe:
             if present[x] < 2:                                     # many values: a code has to come up more than once
                 continue
-            if (x in NO_ANSWER_HIGH and x - high >= clear) or (x in NO_ANSWER_LOW and low >= 0):
+            if _stands_apart(var, x, low, high):
                 found.append(x)
     return sorted(found)
 

@@ -93,3 +93,12 @@ def test_the_guide_says_so_before_a_test_of_four_rows(study):
 def test_the_same_share_everywhere_is_not_said_to_differ_most(study):
     s = study(pd.DataFrame({"v": ["A", "A", "B", "B"], "bought": ["Yes", "No"] * 2}))
     assert s.run("crosstabs", rows=["bought"], cols=["v"]).plain()[0] == "For bought, every answer has the same share in each group."
+
+
+def test_a_two_by_two_table_and_a_table_of_frequencies_are_counted_up():
+    trial = {"Arm": ["Vaccine", "Placebo"], "Infected": [8, 162], "Not infected": [21712, 21566]}
+    assert told(trial)["fix"]["args"] == {"counts": ["Infected", "Not infected"]}
+    ages = {"Age band": ["18-24", "25-34", "35-44", "45-54", "55+"], "Frequency": [45, 80, 70, 60, 45], "Percent": [15, 26.7, 23.3, 20, 15], "Cumulative percent": [15, 41.7, 65, 85, 100]}
+    assert told(ages)["fix"]["args"] == {"var": "Frequency", "kind": "frequency"}
+    assert told({"Name": ["Ann", "Bob"], "Ran": [3, 4], "Swam": [5, 6]}) is None
+    assert told({"Town": ["Hull", "York", "Leeds"], "Count": [45, 80, 70], "Percent unemployed": [5, 7, 4]}) is None
