@@ -46,7 +46,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import amounts, layout, memory, readers, sheets, textfiles
+from . import amounts, layout, memory, published, readers, sheets, textfiles
 from .storage import Busy, now
 
 UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memory.py)
@@ -1020,6 +1020,10 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
             read = textfiles.look_at_text(pages[use])
             df, known, details["notes"] = read.read(), read.known, [readers.AS_EXCEL.format(kind="web page"), *read.notes]
         elif ext in ("csv", "tsv", "txt"):
+            if (series := published.ons_file(path)) is not None:
+                use, asked = _which(table, [_offered(n, list(d.columns), len(d)) for n, (d, _, _) in series.items()][::-1], "table")
+                df, known, said = series[use]
+                return df, known, {**details, "notes": [said], **({"table": use} if asked else {})}
             read = textfiles.look_at_file(path, ext)
             df, known, details["notes"], commas_part = read.read(), read.known, read.notes, read.sep == ","
             if named in readers.BOOKS:

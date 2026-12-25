@@ -1,0 +1,282 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Published statistics, as the office that made them hands them out.
+
+They are tables, but not of cases as a survey is: a column for each year,
+columns lined up with spaces, several headings in one cell, and a mark
+beside a figure or in place of it (9.9 e, [c], :) to say that it is an
+estimate or is held back. Here those are read for what they are."""
+
+from __future__ import annotations
+
+import collections
+import csv
+import io
+import re
+
+import pandas as pd
+
+# In place of a figure: not available, held back, does not apply. A letter alone is an answer, so it needs its brackets.
+IN_PLACE = re.compile(r"[!*:~†‡#]{1,3}|\[(?:[a-z]{1,2}|low)\]|\((?:D|S|X|Z|N|NA|c|x)\)|\.{1,3}|[-–—]{1,3}|:\s?[a-z]{1,2}")
+A_LETTER = re.compile(r"[cxzuk]|low")             # the same without its brackets, as in the government's open data: taken for one only among many figures
+_FIGURE = r"(?P<n>[-+\u2212]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)"
+BESIDE = re.compile(rf"{_FIGURE}\s*(?P<mark>[*†‡#]{{1,3}}|\[[a-z]{{1,3}}\]|\s[a-z]{{1,2}})")
+_PLAIN = re.compile(_FIGURE)
+A_MARK = re.compile(f"{IN_PLACE.pattern}|{BESIDE.pattern}")
+A_YEAR = re.compile(r"(?:19|20)\d\d(?:\s?[-/–]\s?(?:19|20)?\d\d)?")
+MOST_LINED_UP = 200_000                 # lines of a file whose columns are lined up by hand or by an old program
+
+
+def marked(s: pd.Series, heading: str) -> tuple[pd.Series, list[str], list[str]] | None:
+    """A column of figures with marks among them, as numbers: (the numbers,
+    marks that stood in place of one, figures that had one beside them).
+    None where most of it is not plain figures. A letter after a figure is a
+    mark in a column of decimals or under a year; 14 b is also a house."""
+    have = s.dropna()
+    fits = lambda a: (a := str(a).strip()) and (_PLAIN.fullmatch(a) or IN_PLACE.fullmatch(a) or BESIDE.fullmatch(a) or A_LETTER.fullmatch(a))
+    if len(have) < 3 or not all(map(fits, have.iloc[:50])):        # most columns of words are told by their first few
+        return None
+    kinds = [str(a) for a in have.unique()]
+    read, gaps, beside, plain, letters = {}, [], [], [], False
+    for raw in kinds:
+        a = raw.strip()
+        if m := _PLAIN.fullmatch(a):
+            plain.append(a)
+        elif IN_PLACE.fullmatch(a) or A_LETTER.fullmatch(a):
+            gaps.append(a)
+            letters = letters or bool(A_LETTER.fullmatch(a))
+            continue
+        elif m := BESIDE.fullmatch(a):
+            beside.append(a)
+        else:
+            return None
+        read[raw] = float(m["n"].replace(",", "").replace("\u2212", "-"))
+    year = bool(A_YEAR.fullmatch(heading.strip()))
+    if not gaps and not beside or len(plain) < (1 if year else 2) or len(plain) < len(beside) and not year or any(re.match(r"0\d", a) for a in plain):
+        return None
+    if any(re.search(r"\s[a-z]{1,2}$", a) for a in beside) and not year and 2 * sum("." in a for a in plain) < len(plain):
+        return None
+    if letters and (len(plain) < 10 or have.isin(read).mean() < 0.6):          # c among a few numbers may be an answer
+        return None
+    if any("," in a for a in read) and not any(re.search(r",\d{3}(,\d{3}|\.\d)", a) or "," not in a and float(a) >= 1000 for a in map(str.strip, read) if _PLAIN.fullmatch(a)):
+        return None                     # 1,234 could be one and a bit
+    out = have.map(lambda a: read.get(str(a))).astype("float64").reindex(s.index)
+    return out, gaps, beside
+
+
+def marks_note(columns: list[str], gaps: collections.Counter, beside: list[str]) -> str:
+    """What to say of those columns."""
+    columns = [c.strip() for c in columns]
+    some = f"{', '.join(f'“{c}”' for c in columns[:3])}{f' and {len(columns) - 3:,} more' if len(columns) > 3 else ''}"
+    out = f"{some} {'holds' if len(columns) == 1 else 'hold'} figures with marks among them, as published statistics do, and {'was' if len(columns) == 1 else 'were'} read as numbers."
+    if gaps:
+        out += f" {' and '.join(f'“{g}”' for g, _ in gaps.most_common(3))} {'stands' if len(gaps) == 1 else 'stand'} in place of a figure, so {'it counts' if len(gaps) == 1 else 'they count'} as missing."
+    if beside:
+        out += f" A mark after a figure, as in {beside[0]}, was left out: see the notes of whoever published it for what it means."
+    return out
+
+
+def _spans(line: str, gap: str) -> list[tuple[int, int]]:
+    return [m.span() for m in re.finditer(rf"\S+(?:(?!{gap})\s\S+)*", line)]
+
+
+def _by_its_gaps(lines: list[str]) -> str | None:
+    """The same where one space may be all that parts two columns, as in what
+    R prints: columns are parted where every line has a space."""
+    worded = lambda line: len(line.split()) > 1 and not any(_PLAIN.fullmatch(c) for c in line.split())
+    figures = lambda line: any(_PLAIN.fullmatch(c) for c in line.split())
+    top = next((i for i in range(min(20, len(lines) - 3)) if worded(lines[i]) and all(map(figures, lines[i + 1:i + 4]))), None)
+    if top is None:
+        return None
+    rows = [line for line in lines[top:] if line.strip()]
+    long = max(map(len, rows))
+    ink = [any(at < len(r) and not r[at].isspace() for r in rows) for at in range(long)]
+    starts = [at for at in range(long) if ink[at] and (at == 0 or not ink[at - 1])]
+    heads = lines[top].split()
+    held = lambda j, part: [x for r in part if (x := r[starts[j]:starts[j + 1] if j + 1 < len(starts) else long].strip())]
+    while len(starts) > len(heads):                 # where every name happens to have a space in one place
+        bare = next((j for j in range(len(starts) - 1) if not held(j, rows[:1])), None)
+        if bare is None:
+            return None
+        if len(starts) == len(heads) + 1 and bare == 0 and (after := held(1, rows[1:])) and all(map(_PLAIN.fullmatch, after)):          # names of rows, with nothing over them
+            break
+        del starts[bare + 1]
+    cells = [[r[a:b].strip() for a, b in zip(starts, [*starts[1:], long])] for r in rows]
+    if len(starts) < 3 or [c for c in cells[0] if c] != heads or len(heads) < len(starts) - 1 or not all(cells[0][1:]):
+        return None
+    if sum(all(_PLAIN.fullmatch(r[j]) or IN_PLACE.fullmatch(r[j]) or r[j] in ("", "NA") for r in cells[1:]) for j in range(len(starts))) < len(starts) / 2:
+        return None
+    out = io.StringIO()
+    csv.writer(out, delimiter="\t", lineterminator="\n").writerows([[x.strip()] for x in lines[:top] if x.strip()] + cells)
+    return out.getvalue()
+
+
+def lined_up(open_) -> str | None:
+    """A text file whose columns are lined up with spaces, as tab-separated
+    text: what stands above the table on lines of its own, then its headings,
+    the units under them if there are any, and the rows. None for any other."""
+    with open_() as f:
+        lines = [line.rstrip("\r\n") for line, _ in zip(f, range(MOST_LINED_UP + 1))]
+    if len(lines) > MOST_LINED_UP or not any("  " in line for line in lines[:200]):
+        return None
+    figures = lambda line: 2 * sum(bool(_PLAIN.fullmatch(c)) for c in line.split()) >= max(len(line.split()), 1)
+    first = next((i for i, line in enumerate(lines) if line.strip() and figures(line)), 0)          # past the title and what is said of it
+    for gap, least in ((r"\s", 0.98), ("", 1), (r"\s{2,}", 0.8), (r"\s", 0.8)):          # the surest way first
+        if not gap:
+            if found := _by_its_gaps(lines):
+                return found
+            continue
+        widths = [len(_spans(line, gap)) for line in lines]
+        body = [w for w in widths[first:] if w > 1]
+        if not body:
+            continue
+        wide, many = collections.Counter(body).most_common(1)[0]
+        if wide < 3 or many < min(least * len(body), len(body) - (len(body) > 4)):
+            continue
+        top = next((i for i, w in enumerate(widths) if w == wide), None)
+        if top is None:
+            continue
+        worded = lambda i: not any(_PLAIN.fullmatch(c) and not A_YEAR.fullmatch(c) for c in lines[i].split())
+        rows_named = not worded(top) and top > 0 and widths[top - 1] == wide - 1 and worded(top - 1)          # as R prints a table: nothing over the names of its rows
+        top -= rows_named
+        if not worded(top) and (top or min(widths) < wide or max(widths) > wide):          # figures for headings, where nothing else can be meant
+            continue
+        under = [lines[i][a:b] for i in range(top + 1, len(lines)) if widths[i] == wide for a, b in _spans(lines[i], gap)]
+        if sum(bool(_PLAIN.fullmatch(c)) for c in under) < 0.3 * len(under) or len(under) < 3 * wide:
+            continue
+        heads = [(0, 0)] * rows_named + _spans(lines[top], gap)
+        if any(widths[i] > wide and _spans(lines[i], gap)[wide][0] <= heads[-1][1] for i in range(top + 1, len(lines))):          # a word too many, and not at the end
+            continue
+        out = io.StringIO()
+        write = csv.writer(out, delimiter="\t", lineterminator="\n").writerow
+        more = max(widths[top:]) - wide                 # Provisional, after the last figure of a few rows
+        for i, line in enumerate(lines):
+            at = _spans(line, gap)
+            cells = [""] * (rows_named and i == top) + [line[a:b] for a, b in at] + (["Note", *(f"Note {j}" for j in range(2, more + 1))][:more] if i == top else [])
+            if i < top:
+                write([line.strip()] if line.strip() else [])
+                continue
+            if i > top and 1 < len(cells) and len(cells) != wide:       # by where they stand, as a gap has nothing in it
+                near = [min(range(wide), key=lambda j: abs(heads[j][1] - b) if a >= heads[0][0] else j) for a, b in at]
+                if len(set(near[:wide])) == min(len(near), wide):
+                    row = [""] * wide
+                    for j, c in zip(near[:wide], cells):
+                        row[j] = c
+                    cells = row + cells[wide:]
+            write(cells)
+        return out.getvalue()
+    return None
+
+
+def several_in_first(open_, first: str) -> str | None:
+    """Eurostat's own layout, with what the rows are in one cell: freq,unit,geo\\TIME_PERIOD, then a tab.
+    The same text with a column for each."""
+    if not re.fullmatch(r"\w+(?:,\w+)*\\\w+\s*", first):
+        return None
+    parts = first.count(",")
+    out = []
+    with open_() as f:
+        for i, line in enumerate(f):
+            head, tab, rest = line.partition("\t")
+            if i == 0:
+                head = head.rpartition("\\")[0]
+            elif head.count(",") != parts and head.strip():
+                return None
+            out.append(head.replace(",", "\t") + tab + rest)
+    return "".join(out)
+
+
+# ---------------------------------------------------------------- a series from the Office for National Statistics
+
+_ONS = {"Years": re.compile(r"\d{4}"), "Quarters": re.compile(r"(\d{4}) Q([1-4])"), "Months": re.compile(r"(\d{4}) (JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)")}
+
+
+def ons_file(path: str) -> dict | None:
+    with open(path, "rb") as f:
+        if f.read(12).lstrip(b"\xef\xbb\xbf\"")[:5] != b"Title":
+            return None
+    with open(path, encoding="utf-8-sig", errors="replace", newline="") as f:
+        rows = [r for r, _ in zip(csv.reader(f), range(20_000))]
+    return ons_series(rows) if len(rows) < 20_000 else None
+
+
+def ons_series(rows: list[list[str]]) -> dict[str, tuple[pd.DataFrame, dict, str]] | None:
+    """The time series the ONS hands out as CSV: what is known of each at the
+    top, and under it the years, then the quarters, then the months, one
+    after another in one column. Each as a table of its own: its data, what
+    is known of its variables, and what to say. None for any other file."""
+    if len(rows) < 8 or not rows[0] or rows[0][0].strip() != "Title" or not any(r and r[0].strip() == "CDID" for r in rows[1:4]):
+        return None
+    top = next((i for i, r in enumerate(rows) if r and any(x.fullmatch(r[0].strip()) for x in _ONS.values())), None)
+    if top is None:
+        return None
+    about = {r[0].strip(): [c.strip() for c in r[1:]] for r in rows[:top] if r}
+    wide = max(len(r) for r in rows)
+    get = lambda what, j: (about.get(what) or [])[j] if j < len(about.get(what) or []) else ""
+    out = {}
+    for kind, shape in _ONS.items():
+        held = [r for r in rows[top:] if r and shape.fullmatch(r[0].strip())]
+        if not held:
+            continue
+        at = [r[0].strip() for r in held]
+        one = kind[:-1]
+        df = pd.DataFrame({one: pd.to_numeric(pd.Series(at)).astype("float64") if kind == "Years" else pd.to_datetime(pd.Series(at).str.title(), format="%Y %b") if kind == "Months" else at})
+        known = {one: {"label": one, "measure": "scale" if kind != "Quarters" else "ordinal"}}
+        for j in range(wide - 1):
+            title, unit = get("Title", j), get("Unit", j)
+            name = get("CDID", j) or title or f"Series {j + 1}"
+            df[name] = pd.to_numeric(pd.Series([r[j + 1].strip() if j + 1 < len(r) else "" for r in held]), errors="coerce").astype("float64")
+            known[name] = {"label": f"{title} ({unit})" if title and unit and unit.casefold() not in title.casefold() else title or name, "measure": "scale"}
+        said = f"This is a series from the Office for National Statistics{f", released on {released}" if (released := get("Release date", 0)) else ""}. Its {kind.lower()} were opened, and what stands above them was left out."
+        out[kind] = df, known, said
+    return out or None
+
+
+# ---------------------------------------------------------------- a column for each year
+
+MOST_MEASURES = 40
+MEASURE = re.compile(r"\b(indicator|series|measure|variable|statistic|item|unit)\b", re.I)
+
+
+def said(v: dict) -> str:
+    """A variable's heading, without the World Bank's second telling of the year: 2021 [YR2021]."""
+    return re.sub(r"\s*\[YR\d{4}\]$", "", " ".join(str(v.get("label") or v["name"]).split()))
+
+
+def periods(variables: list[dict]) -> tuple[str, list[str]] | None:
+    """Columns that hold one measure at different times, headed 2019, 2020 and
+    so on, or by months or quarters: (what each is, their names in turn)."""
+    from .ratings import calendar
+    from .sheets import called
+
+    number = [v for v in variables if v["type"] == "number"]
+    dated = {said(v): v["name"] for v in number if not v.get("values") and re.search(r"(19|20)\d\d|^[a-z]{3,9}$", said(v), re.I)}
+    kind = called([n for n in dated if (called([n], ()) in ("Year", "Month", "Quarter"))], ()) if dated else None
+    if kind not in ("Year", "Month", "Quarter"):
+        return None
+    dated = {n: x for n, x in dated.items() if called([n], ()) in ("Year", "Month", "Quarter")}
+    turn = {n: float(n) for n in dated} if all(re.fullmatch(r"\d{4}", n) for n in dated) else calendar(list(dated))
+    if len(dated) < 3 or turn is None or len(set(turn.values())) < len(dated) or 2 * len(dated) <= len(number):
+        return None
+    return kind, sorted(dated.values(), key={x: turn[n] for n, x in dated.items()}.get)
+
+
+def finding(df, variables: list[dict]) -> dict | None:
+    """What the data check says of a table with a column for each year, and
+    the change that gives each year a row."""
+    found = periods(variables)
+    if not found:
+        return None
+    kind, names = found
+    of = {v["name"]: v for v in variables}
+    rest = [v["name"] for v in variables if v["name"] not in names and not df.one(v["name"]).isna().all()]
+    if not any(of[n]["type"] == "text" for n in rest) and len(df) > 1 or all(df.one(n).nunique() < 3 and len(df) > 5 for n in names):          # ticks, in a survey
+        return None
+    several = next((n for n in rest if of[n]["type"] == "text" and MEASURE.search(str(of[n].get("label") or n)) and 2 <= df.one(n).nunique() <= MOST_MEASURES and not df.one(n).isna().any()
+                    and not pd.DataFrame({m: df.one(m) for m in rest}).duplicated().any()), None)
+    label = next((str(df.one(n).dropna().iloc[0]) for n in rest if of[n]["type"] == "text" and MEASURE.search(str(of[n].get("label") or n)) and df.one(n).nunique() == 1 and " " in str(df.one(n).dropna().iloc[0])), "Value")
+    a, z = (said(of[n]) for n in (names[0], names[-1]))
+    return {"title": f"A column for each {kind.lower()}", "names": names, "each": {n: said(of[n]) for n in names},
+            "detail": f"{a} to {z} are {len(names)} columns of {'one measure' if not several else 'the same measures'}, a {kind.lower()} in each. That is right for comparing one {kind.lower()} with another. "
+                      f"To chart it over time, or look for a trend, it takes a row for each {kind.lower()}{f", and a column for each of the {df.one(several).nunique()} things under {of[several].get('label') or several}" if several else ""}. Tally can lay it out so in a new file, and leave this one as it is.",
+            "fix": {"label": f"Make a row for each {kind.lower()}", "op": "restructure",
+                    "args": {"to": "long", "id": rest, "vars": names, "index_name": kind, "value_name": "Value", "value_label": label[:200], "periods": True, **({"measures_in": several} if several else {})}}}

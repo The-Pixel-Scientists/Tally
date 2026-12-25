@@ -1,0 +1,175 @@
+"""Published statistics opened as their makers hand them out."""
+import numpy as np
+import pandas as pd
+import pytest
+
+from tally_engine import chooser, published, quality, transforms
+from tally_engine.datasets import Files, Problem, read_upload
+from tally_engine.procedures import run
+from tally_engine.storage import LocalStore
+
+
+@pytest.fixture()
+def opened(tmp_path):
+    files = Files(LocalStore(str(tmp_path / "kept")))
+
+    def one(text: str, name: str):
+        path = tmp_path / name
+        path.write_text(text, encoding="utf-8")
+        df, known, details = read_upload(str(path), name)
+        meta = files.adopt(name, df, known, {"kind": "upload", **details}, dates=True)
+        return files, meta, files.read_frame(meta)
+    return one
+
+
+def notes(meta) -> str:
+    return " ".join(meta["source"].get("notes") or [])
+
+
+WORLD_BANK = '"Data Source","World Development Indicators",\n\n"Last Updated Date","2025-10-07",\n\n"Country Name","Country Code","Indicator Name","2005","2006","2007","2008","2009","2010",\n' + "".join(
+    f'"{n}","{c}","Life expectancy at birth (years)",{",".join("" if y == 5 else str(at + y * step) for y in range(6))},\n' for n, c, at, step in (("Aruba", "ABW", 54.5, 1.5), ("Chad", "TCD", 50.25, 0.25), ("Chile", "CHL", 70.5, 1.0), ("Peru", "PER", 66.5, 0.5)))
+
+
+def test_a_column_for_each_year_under_a_title(opened):
+    files, meta, df = opened(WORLD_BANK, "API_SP.csv")
+    assert [v["label"] for v in meta["variables"]][:4] == ["Country Name", "Country Code", "Indicator Name", "2005"] and len(df) == 4 and df["v2008"].tolist() == [59.0, 51.0, 73.5, 68.0]
+    found = next(f for f in quality.check(meta, df)["findings"] if f["title"] == "A column for each year")
+    made = transforms.apply(files, meta["id"], found["fix"]["op"], found["fix"]["args"])
+    long = files.read_meta(made["new_file"]["id"])
+    d = files.read_frame(long)
+    assert len(d) == 20 and d["Year"].unique().tolist() == [2005, 2006, 2007, 2008, 2009], "2010 has no figures yet"
+    assert next(v for v in long["variables"] if v["name"] == "Value")["label"] == "Life expectancy at birth (years)"
+    # and then a line for each country, before anything else
+    first = chooser.suggest_tried(files, long, "describe", {"vars": ["Value"], "by": ["Year"]})[0]
+    assert first["procedure"] == "chart" and first["slots"]["colour"] == ["Country_Name"] and "refused" not in first
+    c = chooser.cautions(files, meta, "series", {"series": ["v2005"]})
+    assert [x["kind"] for x in c] == ["over_time"] and c[0]["fix"]["op"] == "restructure"
+
+
+def test_several_measures_each_get_a_column(opened):
+    rows = [(c, code, m, mc, *[k + y for y in range(3)]) for k, (c, code) in enumerate((("Aruba", "ABW"), ("Chad", "TCD"))) for m, mc in (("Population, total", "SP.POP"), ("GDP (US$)", "NY.GDP"))]
+    files, meta, df = opened(pd.DataFrame(rows, columns=["Country Name", "Country Code", "Series Name", "Series Code", *(f"{y} [YR{y}]" for y in (2021, 2022, 2023))]).to_csv(index=False), "databank.csv")
+    fix = next(f for f in quality.check(meta, df)["findings"] if f["title"] == "A column for each year")["fix"]
+    d = files.read_frame(files.read_meta(transforms.apply(files, meta["id"], fix["op"], fix["args"])["new_file"]["id"]))
+    assert list(d.columns) == ["Country_Name", "Country_Code", "Year", "Population_total", "GDP_US"] and len(d) == 6 and d["Year"].tolist()[:3] == [2021, 2022, 2023]
+
+
+@pytest.mark.parametrize("columns,kind", [(["Jan 2024", "Feb 2024", "Mar 2024"], "Month"), (["Q1 2024", "Q2 2024", "Q3 2024"], "Quarter"), (["2021-22", "2022-23", "2023-24"], "Year"), (["Leeds", "York", "Hull"], None), (["2023", "2024"], None)])
+def test_what_the_columns_are(columns, kind):
+    found = published.periods([{"name": f"c{i}", "label": c, "type": "number"} for i, c in enumerate(columns)])
+    assert (found and found[0]) == kind
+
+
+def test_ticks_for_the_years_somebody_came_are_answers(opened):
+    _, meta, df = opened("Name,2021,2022,2023\n" + "".join(f"P{i},{i % 2},{i % 3 % 2},1\n" for i in range(12)), "came.csv")
+    assert not any(f["title"].startswith("A column for each") for f in quality.check(meta, df)["findings"])
+
+
+def test_nomis_with_a_title_marks_and_notes(opened):
+    text = ('"annual population survey"\n"ONS Crown Copyright Reserved"\n\n"date","Jan 2024-Dec 2024"\n"units","Percent"\n\n"local authority","employment rate","conf","unemployment rate","conf"\n'
+            + "".join(f'"{a}",{70 + i}.1,3.{i},{u},1.{i}\n' for i, (a, u) in enumerate((("Leeds", "4.1"), ("York", "!"), ("Hull", "6.2"), ("Selby", "*"), ("Craven", "3.9"), ("Kirklees", "5.0"))))
+            + '\n"!   Estimate is not available."\n"*   Estimate based on a small sample."\n')
+    _, meta, df = opened(text, "nomis.csv")
+    assert len(df) == 6 and df["unemployment_rate"].tolist()[0] == 4.1 and df["unemployment_rate"].isna().sum() == 2
+    assert "count as missing" in notes(meta)
+
+
+def test_eurostat_with_what_the_rows_are_in_one_cell(opened):
+    text = "freq,sex,geo\\TIME_PERIOD\t2021 \t2022 \t2023 \n" + "A,F,AT\t9.1 b\t: \t7.6 \nA,M,AT\t8.0 \t8.4 e\t5.2 \nA,F,BE\t: \t7.9 \t6.1 d\nA,M,BE\t6.6 \t: c\t7.0 \n"
+    _, meta, df = opened(text, "une.tsv")
+    assert list(df.columns) == ["freq", "sex", "geo", "v2021", "v2022", "v2023"] and df["geo"].tolist() == ["AT", "AT", "BE", "BE"]
+    assert df["v2021"].tolist()[:2] == [9.1, 8.0] and df["v2022"].isna().sum() == 2 and "9.1 b" in notes(meta)
+
+
+OXFORD = """Oxford
+Location: 450900E 207200N, Lat 51.761 Lon -1.262, 63 metres amsl
+Estimated data is marked with a * after the value.
+Missing data is marked by  ---.
+   yyyy  mm   tmax    tmin      af    rain     sun
+              degC    degC    days      mm   hours
+   2005   1    8.9     3.8       3    28.5    58.7
+   2005   2    7.2     1.9       7    31.0*   69.7
+   2005   3   10.9     3.9       5    40.8     ---
+   2005   4   13.6     5.7       2    48.7   147.4#
+   2005   5   17.1     7.8       0    35.4   210.2
+   2005   6   21.4    11.8       0    41.0   200.0  Provisional
+"""
+
+
+def test_columns_lined_up_with_spaces(opened):
+    _, meta, df = opened(OXFORD, "oxforddata.txt")
+    assert list(df.columns)[:7] == ["yyyy", "mm", "tmax", "tmin", "af", "rain", "sun"] and len(df) == 6 and df["Note"].dropna().tolist() == ["Provisional"]
+    assert df["rain"].tolist() == [28.5, 31.0, 40.8, 48.7, 35.4, 41.0] and df["sun"].isna().sum() == 1 and df["sun"].iloc[3] == 147.4
+    assert next(v for v in meta["variables"] if v["name"] == "tmax")["label"] == "tmax (degC)"
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_a_table_as_r_prints_it(opened, named):
+    cars = pd.DataFrame({"mpg": [21.0, 21.0, 22.8, 21.4, 18.7, 18.1], "cyl": [6, 6, 4, 6, 8, 6], "disp": [160, 160.5, 108, 258, 360, 225]}, index=["Mazda RX4", "Mazda RX4 Wag", "Datsun 710", "Hornet 4 Drive", "Hornet Sportabout", "Valiant"])
+    text = cars.to_string(justify="right") if named else cars.to_string(index=False)
+    _, _, df = opened(text, "cars.txt")
+    assert df["mpg"].tolist() == cars["mpg"].tolist() and df["disp"].tolist() == cars["disp"].tolist()
+    assert not named or df.iloc[:, 0].tolist() == list(cars.index)
+
+
+@pytest.mark.parametrize("text", ["Comments\nIt was  fine\nToo loud, too late\nI came  in 2019\n", "To do\n  milk  2\n  eggs\n"])
+def test_words_with_two_spaces_are_no_table(opened, text):
+    assert opened(text, "words.txt")[2].shape[1] == 1
+
+
+@pytest.mark.parametrize("cells,want", [
+    (["1.5", "2.5 [e]", "[c]", "3.5"], [1.5, 2.5, None, 3.5]), (["10", "12", "(D)", "15"], [10, 12, None, 15]), (["12", "14 b", "16", "18"], None), (["3", "Leeds", "4", "[c]"], None),
+    ([str(i) for i in range(12)] + ["c", "z", "low"], [*range(12), None, None, None]), (["1", "2", "3", "x"], None),
+    (["007", "[c]", "012"], None), (["1,234", "[c]", "2,345,678"], [1234, None, 2345678]), (["1,234", "[c]", "2,345"], None), (["3*", "4*", "5"], None),
+])
+def test_marks_among_figures(cells, want):
+    got = published.marked(pd.Series(cells, dtype=object), "Rate")
+    if want is None:
+        assert got is None
+    else:
+        assert np.allclose(got[0], [np.nan if w is None else w for w in want], equal_nan=True)
+
+
+def test_a_line_for_each_place_over_the_years(tmp_path):
+    files = Files(LocalStore(str(tmp_path)))
+    d = pd.DataFrame([(p, y, a + s * (y - 2010)) for p, a, s in (("Leeds", 50.0, 1.0), ("York", 60.0, -0.5)) for y in range(2010, 2020)], columns=["Town", "Year", "Score"])
+    meta = files.adopt("s", d, {}, {"kind": "upload"})
+    first = chooser.suggest_tried(files, meta, "describe", {"vars": ["Score"], "by": ["Year"]})[0]
+    assert first["procedure"] == "chart" and first["slots"]["colour"] == ["Town"] and first["why"].startswith("A line for each Town")
+    assert not any(c["kind"] == "needs_bands" for c in chooser.cautions(files, meta, "describe", {"vars": ["Score"], "by": ["Year"]}))
+    out = run("chart", {"slots": first["slots"], "options": first["options"]}, files, meta)
+    said = " ".join(b["text"] for b in out["blocks"] if b.get("plain"))
+    assert "went up most for “Leeds”, which rose from 50.00 in 2010 to 59.00 in 2019. It went down most for “York”, which fell from 60.00 in 2010 to 55.50 in 2019." in said
+    c = next(b["chart"] for b in out["blocks"] if b["type"] == "chart")
+    assert c["kind"] == "line" and c["y_label"] == "Score" and [s["name"] for s in c["series"]] == ["Leeds", "York"], "one figure a year is no average"
+
+
+def test_a_sheet_with_years_for_headings_under_its_title(tmp_path):
+    path = tmp_path / "table.xlsx"
+    rows = [["Table 3: Rate by area", None, None, None, None], ["Source: a survey", None, None, None, None], [None] * 5, ["Area", 2021, 2022, 2023, 2024], ["North", 9.5, "[c]", 8.25, 8.5], ["South", 7.5, 7.25, "7.1 [p]", 6.75], ["East", 6.5, 6.0, 6.25, "[x]"], ["West", 5.5, 5.25, 5.5, 5.0]]
+    pd.DataFrame(rows).to_excel(path, header=False, index=False)
+    df, _, details = read_upload(str(path), "table.xlsx")
+    assert [str(c) for c in df.columns] == ["Area", "2021", "2022", "2023", "2024"] and len(df) == 4
+    assert df.iloc[1, 3] == 7.1 and int(df.isna().sum().sum()) == 2 and "[c]" in " ".join(details["notes"])
+
+
+def test_a_series_from_the_ons_has_years_quarters_and_months(tmp_path):
+    path = tmp_path / "series-171225.csv"
+    at = [str(y) for y in range(2019, 2025)] + [f"{y} Q{q}" for y in range(2019, 2025) for q in range(1, 5)] + [f"{y} {m}" for y in range(2019, 2025) for m in "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split()]
+    head = [("Title", "CPIH INDEX: ALL ITEMS"), ("CDID", "L522"), ("Source dataset ID", "MM23"), ("PreUnit", ""), ("Unit", "Index"), ("Release date", "17-12-2025"), ("Next release", "21 January 2026"), ("Important notes", "")]
+    path.write_text("".join(f'"{a}","{b}"\n' for a, b in [*head, *((a, 100 + i / 10) for i, a in enumerate(at))]))
+    with pytest.raises(Problem) as asked:
+        read_upload(str(path), path.name)
+    assert [(t["name"], t["rows"]) for t in asked.value.extra["choose_table"]["tables"]] == [("Months", 72), ("Quarters", 24), ("Years", 6)]
+    files = Files(LocalStore(str(tmp_path / "kept")))
+    df, known, details = read_upload(str(path), path.name, table="Months")
+    meta = files.adopt("cpih", df, known, {"kind": "upload", **details}, dates=True)
+    assert [(v["name"], v["label"], v["type"]) for v in meta["variables"]] == [("Month", "Month", "date"), ("L522", "CPIH INDEX: ALL ITEMS", "number")] and "17-12-2025" in details["notes"][0]
+    slots = {"vars": ["L522"], "by": ["Month"]}
+    first = chooser.suggest_tried(files, meta, "describe", slots)[0]
+    assert first["procedure"] == "chart" and chooser.cautions(files, meta, "describe", slots) == []
+    out = run("chart", {"slots": first["slots"], "options": first["options"]}, files, meta)
+    assert next(b["text"] for b in out["blocks"] if b.get("plain")) == "CPIH INDEX: ALL ITEMS rose from 103.00 in January 2019 to 110.10 in December 2024."
+    c = next(b["chart"] for b in out["blocks"] if b["type"] == "chart")
+    assert len(c["x"]) == 72 and c["x_label"] == "Month"
+    assert read_upload(str(path), path.name, table="Years")[0]["Year"].tolist() == [2019, 2020, 2021, 2022, 2023, 2024]

@@ -406,6 +406,7 @@ const CAUTION_TITLES: Record<string, string> = {
   few_cases: msg('Not many cases answer all of these'),
   case_number: msg('Nearly every case has its own value'),
   counted_up: msg('A table that is already counted up'),
+  over_time: msg('A column for each time'),
   date_of_birth: msg('A date of birth, not an age'),
   dates_apart: msg('A date, day by day'),
   dates_to_time: msg('A date where a length of time is needed'),
