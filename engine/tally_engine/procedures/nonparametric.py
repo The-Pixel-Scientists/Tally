@@ -12,7 +12,8 @@ from scipy import stats
 
 from ..datasets import Problem
 from ..happened import told_of
-from ..results import Result, bar_chart, chance, box_chart, col, diverging_chart, dot_chart, fmt_n, fmt_num, in_a_line, in_step, fmt_p, histogram, line_chart, listed, significant, size_word, slope_chart, told
+from ..ratings import side_by_side
+from ..results import Result, bar_chart, chance, box_chart, col, diverging_chart, dot_chart, fmt_n, fmt_num, in_a_line, in_step, fmt_p, higher_or_lower, histogram, line_chart, listed, significant, size_word, slope_chart, told
 from . import Opt, Slot, plain_code, procedure
 from .compare import two_groups
 from .describe import proportion_ci, shape
@@ -557,7 +558,9 @@ def wilcoxon(ctx, slots, o):
     fig = in_step([float(stats.iqr(x)), float(stats.iqr(y))], [ma, mb])
     up, down, same = int((d > 0).sum()), int((d < 0).sum()), int((d == 0).sum())
     first, second = ctx.short_pair(a, b)
-    res.plain(f"From “{first}” to “{second}”, {fmt_n(up)} of the {fmt_n(len(d))} cases went up, {fmt_n(down)} went down and {fmt_n(same)} stayed the same. {chance(p)}")
+    beside = side_by_side([ctx.short(a), ctx.short(b)])
+    res.plain((f"Of the same {fmt_n(len(d))} cases, {higher_or_lower(first, second, up, down, same, True)}." if beside else
+               f"From “{first}” to “{second}”, {fmt_n(up)} of the {fmt_n(len(d))} cases went up, {fmt_n(down)} went down and {fmt_n(same)} stayed the same.") + f" {chance(p)}")
     res.sentence(f"{ctx.short(b)} (Mdn = {fig(mb)}) was {'significantly ' + ('higher' if pos > neg else 'lower') + ' than' if significant(p) else 'not significantly different from'} {ctx.short(a)} (Mdn = {fig(ma)}), z = {fmt_num(z)}, {fmt_p(p)}, r = {fmt_num(r)}.")
     if o["sign"]:
         k, m = int((nz > 0).sum()), len(nz)
@@ -570,6 +573,7 @@ def wilcoxon(ctx, slots, o):
         c["centre"] = "median"
         k = c["counts"]
         res.chart(told(c, headline=(f"{ctx.short(b)} tended to be {'higher' if pos > neg else 'lower'} than {ctx.short(a)}" if significant(p)
+                                    else f"{ctx.short(b)} was higher for {fmt_n(k['up'])} cases and {ctx.short(a)} for {fmt_n(k['down'])}" if beside
                                     else f"{ctx.short(a)} to {ctx.short(b)}: {fmt_n(k['up'])} cases went up and {fmt_n(k['down'])} went down"),
                        description=(f"Each case as a line from its {sa} to its {sb}: {fmt_n(k['up'])} went up, {fmt_n(k['down'])} went down and {fmt_n(k['same'])} stayed the same. "
                                     f"The medians are {fig(ma)} and {fig(mb)}, each with a distribution-free 95% interval ({fmt_p(p)})."),

@@ -962,6 +962,30 @@ def weight_cases(meta, df, o):
     return {"say": f"Cases are weighted by {name}" + (", with " + " and ".join(parts) if parts else "") + "."}
 
 
+def averages(meta, df, o):
+    """The same readings taken more than once, put together as their average:
+    {"sets": {"WT": ["WT_1", "WT_2", "WT_3"], "KO": [...]}}. A case with some
+    of them has the average of those."""
+    asked = o.get("sets") if isinstance(o.get("sets"), dict) else {}
+    if not asked:
+        raise Problem("Choose at least two variables to average.")
+    info, out, known, say = _vars(meta), df.copy(), {}, []
+    for into, vars_ in asked.items():
+        names = _need(meta, vars_)
+        if len(names) < 2:
+            raise Problem("Choose at least two variables to average.")
+        for n in names:
+            if info[n]["type"] != "number":
+                raise Problem(f"{n} is not a number, so it has no average.")
+        name = _name(into, {*out.columns, *info})
+        X = pd.DataFrame({n: df[n].mask(missing_mask(df[n], info[n])).astype("float64") for n in names})
+        out[name] = X.mean(axis=1)
+        known[name] = {"label": f"{name.replace('_', ' ')} (average)", "measure": "scale", "decimals": 2}
+        some = int((X.notna().any(axis=1) & X.isna().any(axis=1)).sum())
+        say.append(f"{name} is the average of {_listed(names, 'and')}" + (f", or of those there are, for {_cases(some)}." if some else "."))
+    return {"df": out, "known": known, "say": " ".join(say)}
+
+
 def measures(meta, df, o):
     """Say of several variables at once what they are: {"measures": {name:
     nominal, ordinal or scale}}."""
@@ -2088,13 +2112,44 @@ def _day(d: pd.Timestamp) -> str:
     return f"{d.day} {MONTHS[d.month - 1][:3]} {d.year}"
 
 
+def _how_long_ago(meta, df, o):
+    """Length of service from the day each person started, up to one day for everybody."""
+    info, start = _vars(meta), _one(meta, o.get("start"))
+    unit = str(o.get("unit") or "days")
+    if info[start]["type"] != "date":
+        raise Problem("Choose a date to count from, such as the day each person started.")
+    if unit not in SPANS or unit in ("minutes", "hours"):
+        raise Problem("How long ago a day was can be in days, weeks, months or years.")
+    upto = pd.to_datetime(str(o["until"]), errors="coerce", format="ISO8601") if o.get("until") else pd.Timestamp.now()
+    if pd.isna(upto):
+        raise Problem("Give the date to count to as a day, such as 2025-06-30, or leave it empty.")
+    upto = upto.tz_localize(None).normalize()
+    spent = (upto - pd.to_datetime(df[start], errors="coerce").dt.normalize()).dt.total_seconds() / 86400 / SPANS[unit]
+    later = spent < 0
+    spent = spent.mask(later).round(2 if unit != "days" else 0)
+    if not spent.notna().any():
+        raise Problem(f"None of the dates in {start} is before {_day(upto)}.")
+    taken = {t.lower() for t in [*df.columns, *info]}
+    name = _name(o["into"], set(df.columns) | set(info)) if o.get("into") else next(x for x in (f"{unit}_since_{start}"[:60], *(f"{unit}_since_{start}"[:55] + str(i) for i in range(2, 10_000))) if x.lower() not in taken)
+    out = df.copy()
+    out[name] = spent.astype("float64")
+    say = f"{name} made: the {unit} from {start} to {_day(upto)}, {_figure(spent.min())} to {_figure(spent.max())}."
+    if n := int(later.sum()):
+        say += f" {_cases(n)} {'has' if n == 1 else 'have'} a later date than that, and no figure here."
+    label = clean_name(f"{unit.capitalize()} from {info[start].get('label') or start} to {_day(upto)}", 400)
+    return {"df": out, "known": {name: {"label": label, "measure": "scale", "decimals": 0 if unit == "days" else 2}}, "say": say, "settled": {"until": upto.date().isoformat()}}
+
+
 def time_between(meta, df, o):
     """How long from one date to another for each case, and whether the
     second has come at all: what a question such as "how long until a case
     is closed" is answered from. A case still open is counted as far as the
     last date there is (or the date given), and a second variable says that
-    it is not over yet, so that an analysis of times can allow for it."""
+    it is not over yet, so that an analysis of times can allow for it. With
+    no second date it is how long ago each was, on the day given or today."""
     info = _vars(meta)
+    if not o.get("end"):
+        return _how_long_ago(meta, df, o)
     start, end = _one(meta, o.get("start")), _one(meta, o.get("end"))
     if start != end and all(info[n]["type"] == "text" for n in (start, end)):
         return _between_times(meta, df, o, start, end)
@@ -2358,7 +2413,7 @@ OPS = {
     "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "clock_hours": clock_hours, "first_part": first_part, "study_effects": study_effects, "date_groups": date_groups, "time_between": time_between, "age": age,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
-    "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,
+    "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 

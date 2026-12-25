@@ -371,10 +371,18 @@ SETS_OFF = re.compile(r"(?<![a-z])(?:depart(?:s|ed|ure|ing)?|left|leaves?|set of
 _GETS_THERE = re.compile(r"(?<![a-z])(?:arriv(?:es?|ed|al|ing)|land(?:s|ed|ing)|got (?:there|in|home))(?![a-z])", re.I)
 
 
+DUE = re.compile(r"(?<![a-z])(?:scheduled|due|timetabled?|planned|expected|target|booked|appointment|appt)(?![a-z])", re.I)
+_IN_FACT = re.compile(r"(?<![a-z])(?:actual(?:ly)?|real|observed|recorded)(?![a-z])", re.I)
+
+
 def start_and_finish(labels: dict[str, str]) -> tuple[str, str] | None:
     """Of the variables that hold times of day, in the order of the file, the
     one that says when something began and the next that says when it ended:
     Arrived and then Left is a stay, and Depart and then Arrive a journey."""
+    said = {n: x.replace("_", " ") for n, x in labels.items()}
+    due, real = ([n for n, x in said.items() if one.search(x) and not other.search(x)] for one, other in ((DUE, _IN_FACT), (_IN_FACT, DUE)))
+    if len(due) == len(real) == 1:                      # the timetable, and when the bus came
+        return due[0], real[0]
     began = off = None
     for name, label in labels.items():
         if off and _GETS_THERE.search(label.replace("_", " ")):
@@ -492,6 +500,23 @@ def _flagged(answers: list[str]):
     if len(bare) < 3 or not high or statistics.median(high) <= statistics.median(bare) or low and statistics.median(low) >= statistics.median(bare):
         return None
     return {a: n for a, (_, n) in marked.items()} | {a: _number(a) for a in answers if _BARE.match(a)}, ""
+
+
+_SIGNIFICANT = re.compile(rf"^(-?){_N}\s?(\*{{1,4}}|[†‡§]{{1,2}})$")
+
+
+def _with_stars(answers: list[str]):
+    """.62** and -.41*, as a paper marks what is significant or has a note
+    at its foot; and hotels of 3* and 5*, where every one has its star."""
+    marked = {a: m for a in answers if (m := _SIGNIFICANT.match(a))}
+    bare = {a: _number(a.lstrip("-")) * (-1 if a.startswith("-") else 1) for a in answers if re.match(r"^-?" + _BARE.pattern[1:], a)}
+    if not marked or len(marked) + len(bare) < 2:
+        return None
+    hotels = not bare and all(m[3] == "*" and m[2] in "1234567" for m in marked.values())
+    return {a: (-1 if m[1] else 1) * _number(m[2]) for a, m in marked.items()} | bare, "stars" if hotels else ""
+
+
+_AFTER_THE_FIRST = re.compile(r"^\+(?:(\d{1,2}):)?([0-5]?\d):([0-5]\d(?:\.\d+)?)$")
 
 
 _PENCE = re.compile(rf"^(-?){_N}\s?(?:p|pence)$", re.I)
@@ -693,11 +718,13 @@ def _unlike(answers: list[str]):
         elif m := _STONES.match(a):
             held[a] = ("lb", int(m[1]) * 14 + float(m[2] or 0))
     best = None
-    for kind in _KINDS:
+    metres = [n for u, n in held.values() if u == "m"]
+    long = {"km": 1.0, "miles": 1.609344, **({"m": 0.001} if metres and min(metres) >= 50 else {})}          # swims of 1500m beside runs of 10 km; 26.2m is miles
+    for kind in (*(k for k in _KINDS if "km" not in k), long):
         some = {a: x for a, x in held.items() if x[0] in kind}
         used = [u for u, _ in some.values()]
         if len(set(used)) > 1 and (best is None or len(some) > len(best[0])):
-            into = max(dict.fromkeys(used), key=used.count)
+            into = max(dict.fromkeys(u for u in used if kind is not long or u != "m"), key=used.count)
             best = {a: n if u == into else round(n * kind[u] / kind[into], 2) for a, (u, n) in some.items()}, into
     return best
 
@@ -923,6 +950,24 @@ def _on_earth(answers: list[str]):
     return (out, "degrees") if out and (ways <= {"N", "S"} or ways <= {"E", "W"}) else None
 
 
+_A_SHARE = re.compile(r"^(\d[\d,]*)\s*(?:/|of|out of)\s*(\d[\d,]*)\s*(?:\(|=|:|-)?\s*(\d+(?:\.\d+)?)\s?%\)?$", re.I)
+
+
+def _with_its_share(plain: list[str]) -> dict[str, float] | None:
+    """42/69 (61%): a percentage, with what it is of. The two numbers have to
+    make it, and it is worked out from them, as the one typed was rounded."""
+    if not plain or not any("%" in a for a in plain[:LOOK]):
+        return None
+    found = {}
+    for a in plain:
+        if m := _A_SHARE.match(a):
+            part, whole = (float(m[i].replace(",", "")) for i in (1, 2))
+            if not whole or abs(100 * part / whole - float(m[3])) > 1.01:
+                return None
+            found[a] = 100 * part / whole
+    return found if len(found) >= FEWEST and len(found) >= 0.8 * len(plain) else None
+
+
 def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out. label:
@@ -932,12 +977,16 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     if len(answers) > 20 * LOOK and read(answers[:: len(answers) // (2 * LOOK)], label) is None:           # names and references, by the hundred thousand
         return None
     held = {a: parts_as_decimals(" ".join(times_as_figures(_iso_time(with_signs(str(a)))).replace("\u2212", "-").split())) for a in answers}
+    if any(t.startswith("+") for t in held.values()) and not re.search(r"\b(utc|gmt|(time ?)?zone|offset)\b", label, re.I):                 # +0:37 behind the winner is minutes and seconds
+        held = {a: f"{int(m[1] or 0)}:{int(m[2]):02}:{m[3]}" if (m := _AFTER_THE_FIRST.match(t)) else t for a, t in held.items()}
     if re.search(r"\bmin(ute)?s?\b", label, re.I):                    # 88' under Mins, as a match report has it
         held = {a: re.sub(r"(?<=\d)['’′]$", " min", t) for a, t in held.items()}
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() or c in "★⭐🌟✓✔" for a in plain[:50] for c in a):
         return None
-    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike, _ten_to, _same_ending, _both_ways, _two_grades, lambda some: _degrees(some, label), lambda some: _acuity(some, label))
+    if (shares := _with_its_share(plain)):              # 42/69 (68%)
+        return {a: shares[t] for a, t in held.items() if t in shares}, "%"
+    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike, _ten_to, _same_ending, _both_ways, _two_grades, lambda some: _degrees(some, label), lambda some: _acuity(some, label), _with_stars)
     # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
     if _FAR.search(label) and not FOR_MONEY.search(label) and not any(c in a for a in plain for c in "£$€"):
         ways = (_kilometres, *(w for w in ways if w is not _money))

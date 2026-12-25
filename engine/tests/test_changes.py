@@ -349,3 +349,13 @@ def test_a_scale_refuses_what_it_cannot_score():
             mood(**o)
     with pytest.raises(Problem, match="not a number"):
         change("scale", {"vars": ["q", "t"], "into": "s"})
+
+
+def test_how_long_ago_with_no_second_date():
+    df = pd.DataFrame({"start": pd.to_datetime(["2020-06-30", "2024-12-31", "2025-08-01", None])})
+    got, _ = change("time_between", {"start": "start", "unit": "years", "until": "2025-06-30"}, df=df, about={})
+    assert column(got, "years_since_start") == [5.0, 0.5, None, None] and got["settled"] == {"until": "2025-06-30"} and "1 case has a later date" in got["say"]
+    got, _ = change("time_between", {"start": "start"}, df=df, about={})
+    assert set(got["settled"]) == {"until"} and got["df"]["days_since_start"][0] > 2000
+    with pytest.raises(Problem, match="days, weeks, months or years"):
+        change("time_between", {"start": "start", "unit": "hours"}, df=df, about={})

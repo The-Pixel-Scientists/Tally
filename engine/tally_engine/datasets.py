@@ -186,7 +186,8 @@ def text_key(value) -> str:
 
 
 # A letter for a word, beside the word itself: a column with M, F and Female in it.
-_IN_SHORT = ({"m": "male", "f": "female"}, {"y": "yes", "n": "no"}, {"t": "true", "f": "false"})
+_IN_SHORT = ({"m": "male", "f": "female"}, {"y": "yes", "n": "no"}, {"t": "true", "f": "false"}, {"n": "north", "s": "south", "e": "east", "w": "west"},
+             {"s": "small", "m": "medium", "l": "large"}, {"l": "low", "m": "medium", "h": "high"})
 _MARKS = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"'})
 _JOINED = re.compile(r"(?<=[^\W\d_])\s*[-‐‑–]\s*(?=[^\W\d_])")
 
@@ -201,6 +202,18 @@ _INITIALS = re.compile(r"^[A-Z]{2,5}$")
 _NO_INITIALS = {"no", "ok", "na", "none", "yes", "high", "low", "true", "mixed", "other", "male"}          # words in capitals
 
 
+# Words cut short, which are the whole word only where some other answer spells it out: High St beside High Street.
+_CUT_SHORT = {
+    "v": "very", "str": "strongly", "s": "strongly", "dissat": "dissatisfied", "sat": "satisfied", "ext": "extremely", "st": "street", "rd": "road", "ave": "avenue", "dept": "department", "univ": "university", "uni": "university",
+    "mgr": "manager", "mgmt": "management", "asst": "assistant", "sr": "senior", "snr": "senior", "jr": "junior", "jnr": "junior", "govt": "government", "gov't": "government", "admin": "administration", "intl": "international", "hosp": "hospital",
+    "sch": "school", "coll": "college", "eng": "engineering", "tech": "technology", "approx": "approximately", "temp": "temporary", "perm": "permanent", "max": "maximum", "min": "minimum",
+}
+
+
+def _spelt_out(k: str) -> str:
+    return " ".join(_CUT_SHORT.get(w, w) for w in k.split())
+
+
 def _same_in_short(out: dict[str, str]) -> dict[str, str]:
     """Acme beside Acme Ltd, Red Lion beside The Red Lion, and HR beside
     Human Resources, where only one of the answers can be meant."""
@@ -211,6 +224,8 @@ def _same_in_short(out: dict[str, str]) -> dict[str, str]:
             companies.setdefault(m[1], set()).add(k)
         if k.startswith("the ") and k[4:] in held:
             same[k] = k[4:]
+    if any(w in _CUT_SHORT for k in held for w in k.split()):
+        same |= {k: whole for k in held if (whole := _spelt_out(k)) != k and whole in held}
     same |= {bare: next(iter(full)) for bare, full in companies.items() if bare in held and len(full) == 1}
     short = {k for a, k in out.items() if _INITIALS.match(str(a).strip().replace(".", "")) and k not in _NO_INITIALS}
     if short:
@@ -229,7 +244,8 @@ def one_answer(answers) -> dict[str, str]:
     are one answer are brought together: "Male" and " MALE", "part-time" and
     "Part time", "Yes." and "yes", "Health & Safety" and "Health and
     Safety", and M beside Male, where no other letter stands for a word.
-    So are Acme and Acme Ltd, or HR and Human Resources (_same_in_short)."""
+    So are Acme and Acme Ltd, High St and High Street, or HR and Human
+    Resources (_same_in_short)."""
     out = {}
     for a in answers:
         key = text_key(a)

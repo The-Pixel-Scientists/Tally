@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import data, ref, run_shown
+from conftest import Study, data, ref, run_shown
 from tally_engine import chooser
 
 KNOWN = {"region": {"values": {"1": "North", "2": "South", "3": "East", "4": "West"}, "measure": "nominal", "label": "Region"},
@@ -378,3 +378,32 @@ def test_an_average_of_unlike_things_is_said_to_be(study):
     assert chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Users"], "groups": ["Step"]}) == []
     s = study(FUNNEL.rename(columns={"Step": "Name"}))
     assert not any(c["kind"] == "row_for_each" for c in chooser.cautions(s.files, s.meta, "describe", {"vars": ["Users"]}))
+
+
+@pytest.mark.parametrize("names, beside", [(["Lab", "Con", "Grn"], True), (["Red", "Blue"], True), (["Before", "After"], False), (["Score 1", "Score 2", "Score 3"], False), (["autumn", "spring", "again"], False), (["Left eye", "Right eye"], True)])
+def test_things_side_by_side_are_not_told_as_occasions(files, names, beside):
+    rng = np.random.default_rng(6)
+    s = Study(files, pd.DataFrame({n: rng.normal(50 + 4 * i, 6, 60) for i, n in enumerate(names)}))
+    out = s.run("ttest_paired" if len(names) == 2 else "anova_repeated", **(dict(zip(("first", "second"), [[v["name"]] for v in s.meta["variables"]])) if len(names) == 2 else {"measures": [v["name"] for v in s.meta["variables"]]}))
+    said = " ".join(out.plain())
+    assert ("went from" in said or "occasions" in said) is not beside
+    if len(names) == 3:
+        assert out.charts()[-1]["kind"] == ("bar" if beside else "line")
+        assert ("between the 3 measures" in str(out.result["blocks"])) is beside
+
+
+def test_a_published_table_says_where_men_and_women_part(files):
+    s = Study(files, pd.DataFrame({"Answer": ["Very", "Fairly", "Not very", "Not at all", "Don't know"], "Male (%)": [27.0, 43, 20, 8, 2], "Female (%)": [35.0, 41, 16, 6, 2]}))
+    men, women = (v["name"] for v in s.meta["variables"][1:])
+    for goal, slots in (("describe", {"vars": [men, women]}), ("repeated", {"measures": [men, women]})):
+        first = chooser.suggest_tried(s.files, s.meta, goal, slots)[0]
+        assert first["procedure"] == "means" and not first["options"].get("total")
+        assert not [c for c in chooser.cautions(s.files, s.meta, goal, slots) if c["kind"] == "few_cases"]
+    out = s.run("means", first["options"], **first["slots"])
+    assert out.plain() == ["The widest gap is at “Very”: 35% for Female against 27% for Male."]
+
+
+def test_half_days_added_up_need_one_place(files):
+    s = Study(files, pd.DataFrame({"Reason": ["Cold", "Back", "Cold", "Back"], "Days lost": [1.5, 2, 3, 4], "Cost (£)": [10.5, 20, 30, 40]}))
+    said = " ".join(s.run("means", {"total": True}, vars=[v["name"] for v in s.meta["variables"][1:]], by=["Reason"]).plain())
+    assert "comes to 10.5 over" in said and "comes to 100.50 over" in said

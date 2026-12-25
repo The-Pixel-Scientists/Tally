@@ -13,9 +13,9 @@ from scipy import stats
 from .. import survey
 from ..counted import got_through
 from ..datasets import Problem
-from ..ratings import calendar, in_order
+from ..ratings import calendar, in_order, side_by_side
 from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
-from ..results import Result, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
+from ..results import Result, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, higher_or_lower, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
 from .describe import describe_numbers, scale_words, small_base_notice, weights_note
 
@@ -81,11 +81,29 @@ def shared_out(d: pd.DataFrame, names: list[str]) -> bool:
     return len(names) > 1 and len(x) > 0 and bool(np.isfinite(x).all() and (x >= 0).all()) and any(np.abs(x.sum(axis=1) - whole).max() <= 0.01 * whole * max(1.0, len(names) / 3) for whole in (100, 1))
 
 
+def answers_down(d: pd.DataFrame, names: list[str]) -> bool:
+    """Percentages of each column that share it out, as a published table of
+    a survey has them: 35 of 100 women very concerned, 41 fairly, and so on."""
+    x = d[names].to_numpy(dtype="float64")
+    if len(x) < 3 or not np.isfinite(x).all() or (x < 0).any() or x.max() == 1:
+        return False
+    whole = 100 if x.max() > 1 else 1
+    rounded = 1.5 if whole == 100 and (x == np.round(x)).all() else 0.3
+    return bool(np.abs(x.sum(axis=0) - whole).max() <= rounded * whole / 100 + 1e-9)
+
+
 def _as_filed(ctx, by: str, values: pd.Series) -> list:
     """The names down the side of a table with a row for each, in the order
     somebody put them in, unless they have one of their own, as months do."""
     kinds = list(values.dropna().unique())
     return kinds if ctx.var(by)["type"] == "text" and len(kinds) > 2 and in_order([str(k) for k in kinds]) is None else ctx.levels(by, values)
+
+
+def _decimals(values: list[float], label: str) -> int:
+    """How many places what is added up needs: 372.5 days off sick, and £372.50."""
+    if all(float(v).is_integer() for v in values):
+        return 0
+    return 1 if not re.search(r"[£$€¥]", label) and all(abs(10 * v - round(10 * v)) < 1e-6 for v in values) else 2
 
 
 def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
@@ -108,17 +126,22 @@ def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
     if len(units) > 1:                  # kilograms beside centimetres
         return False
     unit = units.pop()
+    if o["total"] and (whole or unit == "%"):          # percentages add up to nothing
+        return False
     series = [re.sub(r"\s*(?:\([^()]*\)|%)\s*$", "", s) or s for s in short] if unit else short
     order = in_order(series) if whole else None
     rated = bool(order and order.rating and not order.beside and len(order.steps) == len(series) > 2)
     if rated:
         steps, k = [names[series.index(s)] for s in order.steps], len(series)
         upper = slice(k // 2 + k % 2, k)
-    if o["order"] == "mean":            # by the first of them, or by all the answers above the middle
+    if o["order"] in ("mean", "total"):            # by the first of them, or by all the answers above the middle
         df = df.loc[(df[steps[upper]].sum(axis=1) if rated else df[names[0]]).sort_values(ascending=False, kind="stable", na_position="last").index]
     else:
         df = df.set_index(by).loc[_as_filed(ctx, by, df[by])].reset_index()
     rows = [{"g0": ctx.vlabel(by, r[by]), **{f"v{i}": None if pd.isna(r[n]) else float(r[n]) for i, n in enumerate(names)}} for r in df.to_dict("records")]
+    if o["total"]:
+        _added_up(ctx, res, rows, names, by, short, series, unit, o)
+        return True
     res.table(f"{in_a_line(series) if len(series) < 4 else f'{len(series)} figures'} by {ctx.short(by)}", [col("g0", ctx.short(by), "text")] + [col(f"v{i}", s, "auto") for i, s in enumerate(short)], rows, [])
     gaps = [float(df[n].max() - df[n].min()) for n in names]
     at = int(np.argmax(gaps))
@@ -126,11 +149,18 @@ def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
     places, own = (0 if np.nanmax(np.abs(x - np.round(x))) < 1e-9 else 1 if whole else 2 for x in (figures, figures[:, at]))
     say = lambda v: f"{fmt_num(v, own)}{'%' if unit == '%' else ''}"
     low, high = (df.loc[df[names[at]].idxmin()], df.loc[df[names[at]].idxmax()])
+    down = not whole and answers_down(df, names)
+    if down:
+        apart = df[names].max(axis=1) - df[names].min(axis=1)
+        widest = df.loc[apart.idxmax()]
+        line = widest[names].to_numpy(dtype="float64")
+        percent, answer = lambda v: f"{fmt_num(v * (100 if figures.sum(axis=0).max() < 2 else 1), places if unit == '%' else 0)}%", ctx.vlabel(by, widest[by])
+        gap = f"{percent(line.max())} for {series[int(line.argmax())]} against {percent(line.min())} for {series[int(line.argmin())]}" if line.max() > line.min() else ""
     if rated:
         scale = 1 if float(np.nansum(figures[0])) > 2 else 100
         items = [(ctx.vlabel(by, g), [float(v) * scale for v in line]) for g, line in zip(df[by], df[steps].to_numpy(dtype="float64"))]
         lean = sorted(((sum(v[upper]), n) for n, v in items), reverse=True)
-    res.plain(f"Each {ctx.short(by)} is a single case, so there is nothing to average or test. " + (
+    res.plain((f"The widest gap is at “{answer}”: {gap}." if gap else f"The answers are the same for {in_a_line(series)}.") if down else f"Each {ctx.short(by)} is a single case, so there is nothing to average or test. " + (
         f"“{lean[0][1]}” had the most answers of {' or '.join(f'“{s}”' for s in order.steps[upper])} ({fmt_num(lean[0][0], 0)}%) and “{lean[-1][1]}” the fewest ({fmt_num(lean[-1][0], 0)}%)." if rated and lean[0][0] > lean[-1][0] else
         f"They differ most on “{series[at]}”: {say(low[names[at]])} for “{ctx.vlabel(by, low[by])}” and {say(high[names[at]])} for “{ctx.vlabel(by, high[by])}”." if gaps[at] > 0 else "They are all the same."))
     if o["chart"]:
@@ -142,9 +172,45 @@ def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
             along = not whole and len(rows) > 3 and calendar([str(v) for v in labels])          # a month after a month is a line
             res.chart(told(line_chart(title, labels, lines, y_label=unit, decimals=places) if along else
                            bar_chart(title, labels, lines, y_label="%" if whole else unit, stacked=whole, percent_stack=whole, horizontal=max(len(x) for x in labels) > 18 or len(labels) > 8, suffix="%" if unit == "%" else "", decimals=places),
-                           headline=f"{series[at]} ran from {say(low[names[at]])} for “{ctx.vlabel(by, low[by])}” to {say(high[names[at]])} for “{ctx.vlabel(by, high[by])}”" if gaps[at] > 0 else "The figures are the same for all",
+                           headline=(f"“{answer}”: {gap}" if gap else "The answers are the same for all") if down else f"{series[at]} ran from {say(low[names[at]])} for “{ctx.vlabel(by, low[by])}” to {say(high[names[at]])} for “{ctx.vlabel(by, high[by])}”" if gaps[at] > 0 else "The figures are the same for all",
                            description=f"{'Bars split into' if whole else 'A line each for' if along else 'Bars side by side for'} {in_a_line(series)}, over the {len(rows)} cases of {ctx.short(by)}.", n=len(rows)))
     return True
+
+
+def _added_up(ctx, res: Result, rows: list[dict], names: list[str], by: str, short: list[str], series: list[str], unit: str, o: dict) -> None:
+    """Budget beside actual, or this year beside last, for each thing: what
+    each comes to, and of two, how far the second is from the first."""
+    keys, labels = [f"v{i}" for i in range(len(names))], [r["g0"] for r in rows]
+    sums = [math.fsum(r[k] for r in rows if r[k] is not None) for k in keys]
+    places = _decimals([r[k] for r in rows for k in keys if r[k] is not None], short[0])
+    total = {"g0": "Total", **dict(zip(keys, sums)), "_total": True}
+    cols = [col("g0", ctx.short(by), "text")] + [col(k, s, "auto") for k, s in zip(keys, short)]
+    pair = len(names) == 2
+    both = [r for r in rows if pair and r["v0"] is not None and r["v1"] is not None]
+    if pair:
+        of = all(r["v0"] >= 0 for r in both) and sums[0] > 0
+        for r in (*both, total):
+            r["gap"] = r["v1"] - r["v0"]
+            r["of"] = 100 * r["v1"] / r["v0"] if of and r["v0"] > 0 else None
+        cols += [col("gap", "Difference", "auto")] + ([col("of", f"{series[1]} as a share of {series[0]}", "pct")] if of else [])
+    say = lambda x: fmt_num(x, places)
+    res.table(f"{in_a_line(series) if len(series) < 4 else f'{len(series)} figures'} by {ctx.short(by)}", cols, [*rows, total], [])
+    if not pair:
+        res.plain(f"Added together, {in_a_line([f'{s} comes to {say(x)}' for s, x in zip(short, sums)])}.")
+        headline = f"{series[int(np.argmax(sums))]} adds up to the most, {say(max(sums))}" if max(sums) > min(sums) else f"Each adds up to {say(sums[0])}"
+    else:
+        gap = total["gap"]
+        share = f" ({fmt_num(abs(100 * gap / sums[0]), 1 if abs(gap) < 0.1 * sums[0] else 0)}%)" if sums[0] > 0 else ""
+        apart = f"{say(abs(gap))}{share} {'more' if gap > 0 else 'less'}" if gap else "the same"
+        most = max(both, key=lambda r: abs(r["gap"]), default=None)
+        up, down = sum(r["gap"] > 0 for r in both), sum(r["gap"] < 0 for r in both)
+        res.plain(f"Added together, {short[0]} comes to {say(sums[0])} and {short[1]} to {say(sums[1])}, which is {apart}."
+                  + (f" {series[1]} is higher than {series[0]} for {up or 'none'} of the {len(both)} and lower for {down or 'none'}. The widest gap is at “{most['g0']}”: {say(most['v0'])} and {say(most['v1'])}." if most and most["gap"] else ""))
+        headline = f"{series[1]} comes to {apart if gap else 'the same'} {'than' if gap else 'as'} {series[0]}"
+    if o["chart"]:
+        res.chart(told(bar_chart(f"{in_a_line(series) if len(series) < 4 else 'Figures'} for each {ctx.short(by)}", labels, [{"name": s, "values": [r[k] for r in rows]} for s, k in zip(series, keys)],
+                                 y_label=unit, horizontal=max(map(len, labels)) > 18 or len(labels) > 8, decimals=places),
+                       headline=headline, description=f"Bars side by side for {in_a_line(series)}, over the {len(rows)} cases of {ctx.short(by)}.", n=len(rows)))
 
 
 @procedure(
@@ -158,7 +224,7 @@ def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
 def means(ctx, slots, o):
     res = Result("Totals and means" if o["total"] else "Means")
     by = slots["by"]
-    if len(by) == 1 and not o["total"] and not o["anova"] and _side_by_side(ctx, res, slots["vars"], by[0], o):
+    if len(by) == 1 and not o["anova"] and _side_by_side(ctx, res, slots["vars"], by[0], o):
         res.code = ctx.code_intro(slots["vars"] + by) + f"print(df.set_index({by[0]!r})[{slots['vars']!r}])\n"
         return res
     for name in res.each(slots["vars"], ctx.short):
@@ -238,7 +304,7 @@ def means(ctx, slots, o):
             fig = lambda x: fmt_num(x, 0)
         if o["total"] and shown:
             most, least = max(shown, key=lambda r: r["sum"]), min(shown, key=lambda r: r["sum"])
-            places = 0 if all(float(r["sum"]).is_integer() for r in shown) else 2
+            places = _decimals([r["sum"] for r in shown], ctx.label(name))
             of = lambda r: f"{fmt_num(r['sum'], places)}{', ' + fmt_num(r['share'], 0) + '%' if shares else ''}"
             res.plain(f"Added together, {ctx.short(name)} comes to {fmt_num(whole, places)} over {fmt_n(tot['n'])} cases." + (f" The most is from {whose(most)} ({of(most)}) and the least from {whose(least)} ({of(least)})." if most["sum"] > least["sum"] else ""))
         if steps:
@@ -460,8 +526,11 @@ def ttest_paired(ctx, slots, o):
     up, down = int((diff < 0).sum()), int((diff > 0).sum())
     first, second = ctx.short_pair(a, b)
     fig = in_step([da["sd"], db["sd"]], [da["mean"], db["mean"]])
-    res.plain(f"For the same {fmt_n(len(diff))} cases, the average went from {of_which(fig(da['mean']), first)} to {of_which(fig(db['mean']), second)}: "
-              f"{fmt_n(up)} went up, {fmt_n(down)} went down and {fmt_n(len(diff) - up - down)} stayed the same. {chance(p, slight=abs(dz) < D_CUTS[0])}")
+    if beside := side_by_side([ctx.short(a), ctx.short(b)]):          # nobody went from tea to coffee
+        averages = f"was {fig(da['mean'])} for {first} and {fig(db['mean'])} for {second}"
+    else:
+        averages = f"went from {of_which(fig(da['mean']), first)} to {of_which(fig(db['mean']), second)}"
+    res.plain(f"For the same {fmt_n(len(diff))} cases, the average {averages}: {higher_or_lower(first, second, up, down, len(diff) - up - down, beside)}. {chance(p, slight=abs(dz) < D_CUTS[0])}")
     if significant(p):
         res.sentence(f"{ctx.short(a)} (M = {fig(da['mean'])}, SD = {fig(da['sd'])}) was significantly {direction(da['mean'], db['mean'])} {ctx.short(b)} (M = {fig(db['mean'])}, SD = {fig(db['sd'])}), "
                      f"t({dfree}) = {fmt_num(t)}, {fmt_p(p)}, d = {fmt_num(dz)} (a {size_word(dz, D_CUTS)} difference).")
@@ -479,6 +548,7 @@ def ttest_paired(ctx, slots, o):
                         [{"mean": da["mean"], "lo": da.get("ci_lo"), "hi": da.get("ci_hi")}, {"mean": db["mean"], "lo": db.get("ci_lo"), "hi": db.get("ci_hi")}], y_label="Value", words=ctx.words(a, b))
         k = c["counts"]
         res.chart(told(c, headline=(f"{ctx.short(b)} was {'lower' if dd['mean'] > 0 else 'higher'} than {ctx.short(a)} for most cases" if significant(p) and k["down" if dd["mean"] > 0 else "up"] > len(x) / 2
+                                    else f"{ctx.short(b)} was higher for {fmt_n(k['up'])} cases and {ctx.short(a)} for {fmt_n(k['down'])}" if beside
                                     else f"{ctx.short(a)} to {ctx.short(b)}: {fmt_n(k['up'])} cases went up and {fmt_n(k['down'])} went down"),
                        description=(f"Each case as a line from its {sa} to its {sb}: {fmt_n(k['up'])} went up, {fmt_n(k['down'])} went down and {fmt_n(k['same'])} stayed the same. "
                                     f"The means, with 95% intervals, are {fig(da['mean'])} and {fig(db['mean'])}."),
@@ -903,6 +973,8 @@ def anova_repeated(ctx, slots, o):
     names = slots["measures"]
     bname = slots["between"][0] if slots["between"] else None
     fac = (o["factor"] or "Time").strip()[:40] or "Time"
+    beside = fac == "Time" and side_by_side([ctx.short(n) for n in names])          # four parties in each ward are not four occasions
+    fac = "Measure" if beside else fac
     df = ctx.frame(names + ([bname] if bname else []), numeric=names)
     glev = ctx.levels(bname, df[bname]) if bname else []
     if len(glev) > 1:
@@ -951,7 +1023,7 @@ def anova_repeated(ctx, slots, o):
     pick = lambda F, df1: float(stats.f.sf(F, df1 * eps, r["df_err"] * eps))
     p_time = pick(r["F_time"], r["df_time"])
     dfs = lambda df1: f"{fmt_num(df1 * eps, 2)}, {fmt_num(r['df_err'] * eps, 2)}" if violated else f"{int(df1)}, {int(r['df_err'])}"
-    text = f"{'Scores changed' if significant(p_time) else 'Scores did not change significantly'} across {fac.lower()}, F({dfs(r['df_time'])}) = {fmt_num(r['F_time'])}, {fmt_p(p_time)}, partial η² = {fmt_num(eta_time)}" + (" (Greenhouse-Geisser corrected)" if violated else "") + "."
+    text = f"{'The averages differed' if beside and significant(p_time) else 'The averages did not differ significantly' if beside else 'Scores changed' if significant(p_time) else 'Scores did not change significantly'} {f'between the {k} measures' if beside else f'across {fac.lower()}'}, F({dfs(r['df_time'])}) = {fmt_num(r['F_time'])}, {fmt_p(p_time)}, partial η² = {fmt_num(eta_time)}" + (" (Greenhouse-Geisser corrected)" if violated else "") + "."
     if bname:
         p_int = pick(r["F_int"], r["df_int"])
         p_b = float(stats.f.sf(r["F_between"], r["df_between"], r["df_between_err"]))
@@ -959,7 +1031,7 @@ def anova_repeated(ctx, slots, o):
         res.table("Tests of between-subjects effects", ANOVA_COLS, [
             {"source": ctx.short(bname), "ss": r["ss_between"], "df": r["df_between"], "ms": r["ss_between"] / r["df_between"], "F": r["F_between"], "p": p_b, "eta": eta_b},
             {"source": "Error", "ss": r["ss_between_err"], "df": r["df_between_err"], "ms": r["ss_between_err"] / r["df_between_err"]}])
-        text += f" The change {'differed' if significant(p_int) else 'did not differ significantly'} between the groups of {ctx.short(bname)}, F({dfs(r['df_int'])}) = {fmt_num(r['F_int'])}, {fmt_p(p_int)}, partial η² = {fmt_num(eta_int)}; "
+        text += f" {'How they compared' if beside else 'The change'} {'differed' if significant(p_int) else 'did not differ significantly'} between the groups of {ctx.short(bname)}, F({dfs(r['df_int'])}) = {fmt_num(r['F_int'])}, {fmt_p(p_int)}, partial η² = {fmt_num(eta_int)}; "
         text += f"and overall the groups {'differed' if significant(p_b) else 'did not differ significantly'}, F({r['df_between']}, {r['df_between_err']}) = {fmt_num(r['F_between'])}, {fmt_p(p_b)}."
     res.sentence(text)
     means = Y.mean(axis=0)
@@ -968,13 +1040,16 @@ def anova_repeated(ctx, slots, o):
     steady = {low, high} == {0, k - 1} or low == high       # otherwise it rose and fell, and the two ends say nothing of that
     plain = (f"For the same {fmt_n(n)} cases, the average went from {of_which(fig(means[0]), labels[0])} to {of_which(fig(means[-1]), labels[-1])}" + (f" across {k} occasions" if k > 2 else "") if steady else
              f"For the same {fmt_n(n)} cases over {k} occasions, the average was lowest at {fig(means[low])} ({labels[low]}) and highest at {fig(means[high])} ({labels[high]})")
-    plain += f". {chance(p_time, 'change' if steady else 'difference')}"
+    if beside:
+        plain = f"For the same {fmt_n(n)} cases, the average was highest for {labels[high]} ({fig(means[high])}) and lowest for {labels[low]} ({fig(means[low])})" + (f", of the {k}" if k > 2 else "") if low != high else f"For the same {fmt_n(n)} cases, the average was {fig(means[0])} for each of the {k}"
+    plain += f". {chance(p_time, 'change' if steady and not beside else 'difference')}"
     if bname:
         # over more occasions the groups may part in the middle, where the two ends do not show it
         grew = {l: float(Y[groups == l, -1].mean() - Y[groups == l, 0].mean()) for l in glev}
         least, most = min(grew, key=grew.get), max(grew, key=grew.get)
         by = lambda d: "no change" if fig(abs(d)) == fig(0.0) else f"{'up' if d > 0 else 'down'} {fig(abs(d))}"
-        plain += (f" There is no clear sign that the change differed between the groups of {ctx.short(bname)}." if not significant(p_int) else
+        plain += (f" {'How they compare was' if significant(p_int) else 'There is no clear sign that how they compare is'} not the same in every group of {ctx.short(bname)}." if beside else
+                  f" There is no clear sign that the change differed between the groups of {ctx.short(bname)}." if not significant(p_int) else
                   f" The change was not the same in every group of {ctx.short(bname)}" + (f": {by(grew[most])} for “{ctx.vlabel(bname, most)}” and {by(grew[least])} for “{ctx.vlabel(bname, least)}”." if k == 2 else "."))
     res.plain(plain)
     if o["posthoc"] and not bname and 2 < k <= 10:
@@ -992,10 +1067,16 @@ def anova_repeated(ctx, slots, o):
             series = [{"name": ctx.vlabel(bname, l), "values": [float(Y[groups == l, i].mean()) for i in range(k)]} for l in glev]
         else:
             series = [{"name": "Mean", "values": [float(Y[:, i].mean()) for i in range(k)]}]
-        res.chart(told(line_chart(f"Means across {fac.lower()}", labels, series, x_label=fac, y_label="Mean"),
-                       headline=(f"Scores changed across {fac.lower()}" if significant(p_time) else f"No clear change in scores across {fac.lower()}"),
-                       description=f"A line of the mean score on each of the {k} occasions ({fac})" + (f", one line for each group of {ctx.short(bname)}" if bname else "") + f", for the same {fmt_n(n)} cases ({fmt_p(p_time)}).",
-                       n=n))
+        if beside:
+            res.chart(told(bar_chart(f"Means of the {k} measures", labels, series, y_label="Mean", decimals=2),
+                           headline=(f"{labels[high]} was highest on average, and {labels[low]} lowest" if significant(p_time) else f"No clear difference between the {k} averages"),
+                           description=f"Bars for the mean of {listed([(s, float(m)) for s, m in zip(labels, means)], suffix='', fig=fig)}" + (f", for each group of {ctx.short(bname)}" if bname else "") + f", for the same {fmt_n(n)} cases ({fmt_p(p_time)}).",
+                           n=n))
+        else:
+            res.chart(told(line_chart(f"Means across {fac.lower()}", labels, series, x_label=fac, y_label="Mean"),
+                           headline=(f"Scores changed across {fac.lower()}" if significant(p_time) else f"No clear change in scores across {fac.lower()}"),
+                           description=f"A line of the mean score on each of the {k} occasions ({fac})" + (f", one line for each group of {ctx.short(bname)}" if bname else "") + f", for the same {fmt_n(n)} cases ({fmt_p(p_time)}).",
+                           n=n))
     res.code = ctx.code_intro(names) + f"from statsmodels.stats.anova import AnovaRM\nwide = df[{names!r}].dropna().reset_index(names='person')\nlong = wide.melt(id_vars='person', var_name='occasion', value_name='score')\nprint(AnovaRM(long, 'score', 'person', within=['occasion']).fit())  # sphericity assumed\n"
     return res
 

@@ -168,7 +168,7 @@ export const CHANGES: Change[] = [
     start: { unit: 'days', open: 'so_far' },
     fields: [
       { kind: 'vars', id: 'start', label: msg('From'), min: 1, max: 1, types: ['date', 'text'] },
-      { kind: 'vars', id: 'end', label: msg('To'), min: 1, max: 1, types: ['date', 'text'] },
+      { kind: 'vars', id: 'end', label: msg('To'), min: 0, max: 1, types: ['date', 'text'], hint: msg('Leave it empty for how long ago each was, such as a length of service.') },
       {
         kind: 'choice',
         id: 'unit',
@@ -191,7 +191,7 @@ export const CHANGES: Change[] = [
           { value: 'leave', label: msg('Has no time'), hint: msg('Left empty.') },
         ],
       },
-      { kind: 'text', id: 'until', label: msg('Count up to'), hint: msg('The day the file was made, such as 2025-06-30. Left empty, it is the last date in either variable.'), when: (v) => one(v, 'open') !== 'leave' },
+      { kind: 'text', id: 'until', label: msg('Count up to'), hint: msg('The day the file was made, such as 2025-06-30. Left empty, it is the last date in either variable, or today where there is only one.'), when: (v) => one(v, 'open') !== 'leave' },
       { kind: 'text', id: 'into', label: msg('New variable'), hint: msg('Left empty, it is named after the second date, such as days_to_closed.'), name: true },
     ],
     body: (v) => ({ start: one(v, 'start'), end: one(v, 'end'), unit: one(v, 'unit'), open: one(v, 'open'), ...(one(v, 'open') !== 'leave' && text(v, 'until') ? { until: text(v, 'until') } : {}), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) }),
@@ -429,6 +429,7 @@ export const CHANGES: Change[] = [
           { value: ';', label: msg('Semicolons') },
           { value: ',', label: msg('Commas') },
           { value: '|', label: msg('Upright bars') },
+          { value: '/', label: msg('Slashes') },
           { value: '\n', label: msg('New lines') },
         ],
       },

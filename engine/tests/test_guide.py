@@ -636,6 +636,49 @@ def test_ref_among_parties_is_a_party_and_no_reference(files):
     assert "case_number" in kinds(s, "describe", {"vars": ["Ref"]})
 
 
+def test_budget_and_actual_are_added_up_side_by_side(files):
+    s = Study(files, pd.DataFrame({"Category": ["Staff", "Travel", "IT", "Rent", "Training"], "Budget (£)": [120000.0, 8000, 15000, 36000, 5000], "Actual (£)": [118400.0, 9650, 14100, 36000, 1200], "Used (%)": [99.0, 121, 94, 100, 24], "Variance": ["1,600", "(1,650)", "900", "0", "3,800"]}))
+    budget, actual, used = (v["name"] for v in s.meta["variables"][1:4])
+    first = chooser.suggest_tried(s.files, s.meta, "repeated", {"measures": [budget, actual]})[0]
+    assert first["procedure"] == "means" and first["slots"]["by"] == ["Category"]
+    assert not chooser.cautions(s.files, s.meta, "repeated", {"measures": [budget, actual]})
+    out = s.run("means", first["options"], **first["slots"])
+    (table,) = out.tables()
+    foot = table["rows"][-1]
+    assert (foot["v0"], foot["v1"], foot["gap"]) == (184000, 179350, -4650) and round(foot["of"], 2) == 97.47
+    said = str(out.result["blocks"])
+    assert "which is 4,650 (2.5%) less" in said and "higher than Budget for 1 of the 5 and lower for 3" in said and "“Training”: 5,000 and 1,200" in said
+    assert len(out.charts()) == 1
+    shares = s.run("means", {"total": True}, vars=[budget, used], by=["Category"])          # money beside percentages has no one total
+    assert len(shares.charts()) == 2
+
+
+def test_pupils_marks_twice_over_are_still_tested(files):
+    s = Study(files, pd.DataFrame({"Pupil": list("ABCDEFGH"), "Before": [4.0, 6, 5, 7, 3, 5, 6, 4], "After": [6.0, 7, 7, 8, 5, 5, 8, 6]}))
+    assert chooser.suggest_tried(s.files, s.meta, "repeated", {"measures": ["Before", "After"]})[0]["procedure"] != "means"
+
+
+@pytest.mark.parametrize("left", [False, True])
+def test_a_start_date_gives_a_length_of_service(files, left):
+    start = pd.date_range("2008-02-01", periods=60, freq="110D")
+    df = pd.DataFrame({"Start date": start, "Sick days": np.arange(60) % 9 * 1.0})
+    if left:
+        df["Leaving date"] = [d + pd.Timedelta(days=60) if i % 6 == 0 else pd.NaT for i, d in enumerate(start)]
+    df = df[df["Start date"] < "2025-12-01"]
+    s = Study(files, df)
+    (one,) = chooser.cautions(s.files, s.meta, "relate", {"vars": ["Start_date", "Sick_days"]})
+    assert one["kind"] == "long_since" and one["fix"]["unit"] == "years" and one["or"]["fix"]["by"] == "year"
+    assert ("to Leaving date where there is one" in one["text"]) is left
+    got = transforms.OPS["time_between"](s.meta, s.files.read_frame(s.meta), {**one["fix"], "until": "2026-02-01"})
+    made = got["df"][one["becomes"]]
+    assert made[0] == pytest.approx(0.16 if left else 18.0, abs=0.01) and made.notna().all() and made[1] > 17
+
+
+def test_a_start_date_this_year_is_no_length_of_service(files):
+    s = Study(files, pd.DataFrame({"Start date": pd.date_range("2025-01-01", periods=60, freq="D"), "Cost": np.arange(60) % 7 * 1.5}))
+    assert [c["kind"] for c in chooser.cautions(s.files, s.meta, "relate", {"vars": ["Start_date", "Cost"]})] == ["dates_apart"]
+
+
 def test_a_list_with_a_row_for_each_thing_is_set_side_by_side(files):
     """A box plot of one case, and a histogram of it, for every line of a budget."""
     s = Study(files, pd.DataFrame({"Item": ["Rent", "Food", "Travel", "Phone"], "Level": [6937.5, 6195, 7278, 634]}))
@@ -655,6 +698,33 @@ def test_a_rating_is_averaged_by_period_first_and_sales_added_up(files):
     first = {n: next(c for c in chooser.cautions(s.files, s.meta, "series", {"series": [n], "time": ["When"]}) if c["kind"] == "several_a_period") for n in ("Rating", "Room_temp", "Sales", "Visits")}
     assert {n: c["fix_label"].split()[0] for n, c in first.items()} == {"Rating": "Average", "Room_temp": "Average", "Sales": "Add", "Visits": "Add"}
     assert first["Rating"]["or"]["fix_label"].startswith("Add up") and first["Rating"]["fills"]["series"] == "Rating_mean"
+
+
+def test_a_few_answers_beside_many_gaps_leave_people_out(study):
+    df = pd.DataFrame({"SEN": ["K", "E", None, None] * 20, "House": ["Red", "Blue", "Red", None] * 20, "Total": np.random.default_rng(2).normal(40, 9, 80).round(2)})
+    s = study(df)
+    (one,) = chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Total"], "groups": ["SEN"]})
+    assert one["kind"] == "gaps_beside" and "empty for 40 of the 80 cases" in one["text"]
+    transforms.apply(s.files, s.meta["id"], "recode", one["fix"])
+    assert set(s.files.read_frame(s.files.read_meta(s.meta["id"]))["SEN"]) == {"K", "E", "None"}
+    assert not chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Total"], "groups": ["House"]})
+
+
+def test_enps_is_told_as_a_net_promoter_score_first(study):
+    rng = np.random.default_rng(4)
+    s = study(pd.DataFrame({"eNPS": rng.integers(0, 11, 90), "Pain": rng.integers(0, 11, 90), "Team": ["A", "B", "C"] * 30}))
+    ids = lambda goal, slots: [x["procedure"] for x in chooser.suggest(s.meta, goal, slots)]
+    assert ids("groups", {"outcome": ["eNPS"], "groups": ["Team"]})[0] == ids("describe", {"vars": ["eNPS"]})[0] == "net_score"
+    pain = ids("groups", {"outcome": ["Pain"], "groups": ["Team"]})
+    assert pain[0] != "net_score" and "net_score" in pain
+
+
+def test_questions_marked_right_or_wrong_share_a_table(study):
+    rng = np.random.default_rng(5)
+    s = study(pd.DataFrame({f"Q{i}": rng.integers(0, 2, 60).astype(float) for i in range(1, 5)} | {"Score": rng.integers(0, 5, 60).astype(float)}))
+    first = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["Q1", "Q2", "Q3", "Q4"]})
+    assert first[0]["procedure"] == "question_grid" and sum(x["best"] for x in first) == 1
+    assert chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["Q1", "Q2"]})[0]["procedure"] == "frequencies"
 
 
 def test_one_word_and_gaps_can_be_two_groups(study):
@@ -946,3 +1016,92 @@ def test_a_postcode_is_grouped_by_its_area(files):
     leeds = [f"LS{i % 9 + 1} {i % 7 + 1}A{'BDEFGH'[i % 6]}" for i in range(n)] + ["M1 1AA"]
     assert beginnings.of(leeds)[0] == "postcode district" and beginnings.of(leeds)[1]["M1 1AA"] == "M1"
     assert beginnings.of(["Q1", "Q2", "Q3", "Q4", "Q5"]) is None is beginnings.of(["A1", "B2", "C3", "D4", "E5", "F6"])
+
+
+def test_a_case_opened_is_timed_to_when_it_closed_and_not_to_its_deadline(files):
+    opened = pd.Series(pd.date_range("2025-01-01", periods=40, freq="3D"))
+    s = Study(files, pd.DataFrame({"Opened": opened, "Due": opened + pd.Timedelta(days=5), "Resolved": opened + pd.to_timedelta([i % 30 + 10 for i in range(40)], unit="D")}))
+    (one,) = [c for c in chooser.cautions(s.files, s.meta, "survival", {"time": ["Opened"], "event": []}) if c["kind"] == "dates_to_time"]
+    assert one["fix"]["end"] == "Resolved"
+
+
+def test_no_name_is_given_to_two_patterns():
+    """The second would quietly take the place of the first, everywhere it is used."""
+    import ast
+    import pathlib
+
+    import tally_engine
+
+    for f in pathlib.Path(tally_engine.__file__).parent.rglob("*.py"):
+        named = [t.id for x in ast.parse(f.read_text(encoding="utf-8")).body if isinstance(x, ast.Assign) for y in x.targets for t in (y.elts if isinstance(y, ast.Tuple) else [y]) if isinstance(t, ast.Name)]
+        twice = {n for n in named if named.count(n) > 1 and n.isupper()}
+        assert not twice, f"{f.name}: {twice}"
+
+
+def test_a_baby_s_age_is_in_months(files):
+    born = pd.date_range("2022-01-01", periods=40, freq="17D").repeat(3)
+    s = Study(files, pd.DataFrame({"DOB": born, "Date measured": born + pd.to_timedelta(np.tile([60, 120, 180], 40), unit="D"), "Weight": np.tile([4.5, 5.9, 7.3], 40)}))
+    (one,) = chooser.cautions(s.files, s.meta, "relate", {"vars": ["DOB", "Weight"]})
+    assert one["kind"] == "date_of_birth" and one["fix"]["unit"] == "months"
+    got = transforms.OPS["time_between"](s.meta, s.files.read_frame(s.meta), one["fix"])["df"][one["becomes"]]
+    assert got.min() == pytest.approx(1.97, abs=0.01) and got.max() == pytest.approx(5.91, abs=0.01)
+
+
+def test_three_readings_each_of_two_things_are_not_six_occasions(files):
+    rng = np.random.default_rng(3)
+    names = ["WT_1", "WT_2", "WT_3", "KO_1", "KO_2", "KO_3"]
+    s = Study(files, pd.DataFrame({n: rng.normal(200 + 40 * n.startswith("KO"), 20, 40).round(1) for n in names}))
+    (one,) = chooser.cautions(s.files, s.meta, "repeated", {"measures": names})
+    assert one["kind"] == "taken_again" and "three readings each of WT and KO" in one["text"]
+    assert one["fills"] == {"measures": ["WT", "KO"]}
+    made = transforms.OPS["averages"](s.meta, s.files.read_frame(s.meta), one["fix"])
+    assert made["df"]["WT"].equals(s.files.read_frame(s.meta)[names[:3]].astype("float64").mean(axis=1))
+    said = " ".join(s.run("anova_repeated", {}, measures=names).plain())
+    assert "occasion" not in said
+
+
+@pytest.mark.parametrize("words, sets", [
+    (["BP before 1", "BP before 2", "BP after 1", "BP after 2"], {"BP before": [0, 1], "BP after": [2, 3]}),
+    (["Control rep1", "Treated rep1", "Control rep2", "Treated rep2"], {"Control": [0, 2], "Treated": [1, 3]}),
+    (["Week 1", "Week 2", "Day 1", "Day 2"], None), (["HR_visit1", "HR_visit2", "BP_visit1", "BP_visit2"], None),
+    (["Q1", "Q2", "Q3"], None), (["Test 1", "Test 2"], None), (["Sales 2023", "Sales 2024", "Costs 2023", "Costs 2024"], None)])
+def test_readings_taken_again(words, sets):
+    from tally_engine import ratings
+    assert ratings.taken_again(words) == sets
+
+
+def test_a_date_with_a_time_can_go_by_the_hour(files):
+    s = Study(files, pd.DataFrame({"Onset": pd.date_range("2025-06-03 01:00", periods=60, freq="3h"), "One day": pd.date_range("2025-06-03 08:00", periods=60, freq="7min")}))
+    (one,) = chooser.cautions(s.files, s.meta, "describe", {"vars": ["Onset"]})
+    assert "a date and a time, over 8 days" in one["text"] and one["fix"]["by"] == "weekday" and one["or"]["fix"]["by"] == "hour"
+    (one,) = chooser.cautions(s.files, s.meta, "describe", {"vars": ["One_day"]})
+    assert "over 1 day." in one["text"] and one["fix"]["by"] == "hour"
+
+
+def test_how_late_a_bus_was(files):
+    s = Study(files, pd.DataFrame({"Scheduled": [f"{6 + i % 16:02}:{i % 60:02}" for i in range(80)], "Actual": [f"{6 + i % 16:02}:{min(59, max(0, i % 60 + i % 7 - 2)):02}" for i in range(80)]}))
+    (one,) = chooser.cautions(s.files, s.meta, "repeated", {"measures": ["Scheduled", "Actual"]})
+    made = transforms.apply(s.files, s.meta["id"], "time_between", {k: v for k, v in one["fix"].items() if k != "op"})["meta"]
+    assert not chooser.cautions(s.files, made, "describe", one["fills"])
+    assert one["goal"] == "describe" and one["fix"]["op"] == "time_between" and one["fix"]["start"] == "Scheduled" and one["fills"] == {"vars": [one["becomes"]]}
+
+
+def test_first_second_and_third_choices_and_who_got_their_first(files):
+    rng = np.random.default_rng(8)
+    picks = [list(rng.permutation(["Art", "Drama", "French", "Music"])[:3]) for _ in range(80)]
+    s = Study(files, pd.DataFrame(picks, columns=["Choice A", "Choice B", "Choice C"]).assign(Got=[p[i % 3 and i % 2] for i, p in enumerate(picks)], Sex=["F", "M"] * 40))
+    a, b, c = (v["name"] for v in s.meta["variables"][:3])
+    found = {x["procedure"]: x for x in chooser.suggest_tried(s.files, s.meta, "describe", {"vars": [a, b, c]})}
+    assert found["multiple_response"]["options"]["kind"] == "category"
+    assert "multiple_response" not in {x["procedure"] for x in chooser.suggest_tried(s.files, s.meta, "describe", {"vars": [a, "Sex"]})}
+    first = chooser.suggest_tried(s.files, s.meta, "repeated", {"measures": [a, "Got"]})[0]
+    assert first["procedure"] == "crosstabs"
+    same = sum(p[0] == p[i % 3 and i % 2] for i, p in enumerate(picks))
+    assert f"were the same for {same} of the 80 cases" in s.run("crosstabs", first["options"], **first["slots"]).plain()[0]
+
+
+def test_boxes_ticked_with_y(files):
+    s = Study(files, pd.DataFrame({"Vomiting": ["Y", "N", "N", "Y"] * 10, "Fever": ["N", "N", "Y", "Y"] * 10}))
+    found = {x["procedure"]: x for x in chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["Vomiting", "Fever"]})}
+    assert found["multiple_response"]["options"] == {"kind": "dichotomy", "counted": "Y"}
+    s.run("multiple_response", found["multiple_response"]["options"], vars=["Vomiting", "Fever"])

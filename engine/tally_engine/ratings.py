@@ -53,7 +53,7 @@ DEGREES = (
 BARE = 3.0
 # Words for the two ends of one thing. Any other word is its own upper end: Very proud, Not very proud.
 PAIRS = {low: (high, -1) for low, high in (
-    ("disagree", "agree"), ("dissatisfied", "satisfied"), ("unsatisfied", "satisfied"), ("unlikely", "likely"), ("improbable", "probable"), ("unimportant", "important"), ("unhappy", "happy"), ("unsafe", "safe"),
+    ("disagree", "agree"), ("dissatisfied", "satisfied"), ("unsatisfied", "satisfied"), ("unlikely", "likely"), ("improbable", "probable"), ("unimportant", "important"), ("unhappy", "happy"), ("sad", "happy"), ("unsafe", "safe"),
     ("difficult", "easy"), ("hard", "easy"), ("uninterested", "interested"), ("unhelpful", "helpful"), ("uncomfortable", "comfortable"), ("unclear", "clear"), ("unfamiliar", "familiar"), ("unwilling", "willing"),
     ("ineffective", "effective"), ("irrelevant", "relevant"), ("unfavourable", "favourable"), ("unfavorable", "favorable"), ("negative", "positive"), ("oppose", "support"), ("dislike", "like"),
     ("unacceptable", "acceptable"), ("inappropriate", "appropriate"), ("unfair", "fair"), ("unconcerned", "concerned"), ("worse", "better"), ("less", "more"), ("fewer", "more"), ("lower", "higher"), ("low", "high"),
@@ -74,7 +74,9 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "not at all|none|nothing|none at all;hardly any|very little|hardly at all;a little|slightly|a small amount|a little bit|not very much|not much|to a small extent;some|somewhat|to some extent;a moderate amount|moderately|to a moderate extent;a fair amount|quite a bit|quite a lot;"
     "a lot|very much|a great deal|a large amount|to a great extent|to a large extent;extremely|completely|to a very great extent|an extreme amount",
     "definitely not|no way|definitely no|definitely would not|definitely will not|definitely won't;probably not|probably no|probably would not|probably will not|probably won't;might or might not|maybe|possibly|perhaps;probably|probably yes|probably would|probably will;definitely|definitely yes|definitely would|definitely will",
-    "no;partly|to some extent|somewhat|sometimes|maybe|in part;yes",
+    "no|no not at all|no not really|no never;partly|to some extent|somewhat|sometimes|maybe|in part|yes to some extent|yes somewhat|yes partly|yes sometimes|yes a little|yes a bit|yes in part|yes to a limited extent;"
+    "yes|yes definitely|yes completely|yes always|yes fully|yes very much|yes a lot|yes very much so|yes to a great extent",
+    "no|not at all|no not at all;not really|no not really;a little|a bit|somewhat|sort of|kind of|partly|to some extent|yes a little|yes somewhat;mostly|yes mostly;yes|very much so|very much|absolutely|definitely|completely|yes definitely|yes very much",
     "none|none of them|none of it;hardly any|very few|almost none;a few|few|a little|a minority;some|some of them|some of it;half|about half|around half;most|most of them|most of it|a majority;nearly all|almost all;all|all of them|all of it|everyone",
     "none|nil|no|no risk;very low;low;medium|med|moderate|average|middle|mid;high;very high;extreme|critical",
     "low|lower;lower middle|lower-middle;middle;upper middle|upper-middle;upper|high|higher",
@@ -90,7 +92,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "novice;advanced beginner;competent;proficient;expert",
     "not met;partly met|partially met|nearly met;met|fully met;exceeded",
     "none;partial|partly|in part;full|fully|complete",
-    "complete beginner;beginner|novice;elementary;pre-intermediate|pre intermediate|lower intermediate;intermediate;upper intermediate|upper-intermediate;advanced;expert|fluent|native|proficient|proficiency",
+    "complete beginner;beginner|novice;improver;elementary;pre-intermediate|pre intermediate|lower intermediate;intermediate;upper intermediate|upper-intermediate;advanced;expert|fluent|native|proficient|proficiency",
     "pre-key stage|well below;below|working below;towards|working towards|working towards expected|wts;at|working at|expected|exs;greater depth|working above|exceeding|gds",
     "beginning|beginner|entering;emerging;developing;secure|expected;exceeding|mastery|mastered|advanced",
     "not important|not at all important|unimportant;slightly important|a little important;quite important|fairly important|somewhat important|moderately important;important;very important;extremely important;essential|critical|vital",
@@ -173,8 +175,20 @@ class Order:
     ranked: bool = False
 
 
+# Words cut short in front of others, as people type them: "v good", "Str. agree", "Dissat".
+_CUT_SHORT = tuple((re.compile(short), whole) for short, whole in (
+    (r"\b(?:v|vry)\s+(?=[^\W\d]{3})", "very "), (r"\b(?:s|st|str|strng|strgly)\s+(?=(?:dis)?agree)", "strongly "), (r"\bext(?=\s+[^\W\d]{3})", "extremely"), (r"\bmod(?=\s+(?:dis)?(?:agree|sat))", "moderately"),
+    (r"\bsl(?=\s+(?:dis)?(?:agree|sat))", "slightly"), (r"\bdis\s?sat\b", "dissatisfied"), (r"\bunsat\b", "unsatisfied"), (r"(?:(?<=very )|(?<=fairly )|(?<=quite )|^)sat$", "satisfied"),
+    (r"(?<!\S)\+ ?ve\b", "positive"), (r"(?<!\S)[-\u2212\u2013] ?ve\b", "negative"),
+    (r"^yes (?!to |very )\w+ (?=an? (?:lot|little|bit)$)", "yes "), (r"^no not \w+(?: at all)?$", "no"),              # Yes, limited a lot; Yes, limited a little; No, not limited at all
+))
+
+
 def _plain(word: str) -> str:
-    return re.sub(r"[.,;:!\"“”()\[\]_/]+", " ", text_key(word).replace("’", "'")).strip()
+    said = " ".join(re.sub(r"[.,;:!\"“”()\[\]_/]+", " ", text_key(word).replace("’", "'")).split())
+    for short, whole in _CUT_SHORT:
+        said = short.sub(whole, said)
+    return said
 
 
 _TIMES = {"year": 365.25, "yr": 365.25, "month": 365.25 / 12, "week": 7.0, "day": 1.0, "hour": 1 / 24, "min": 1 / 1440}       # in days
@@ -308,6 +322,18 @@ def _on_a_list(plain: dict[str, str], lists) -> dict[str, float] | None:
                     return found
                 same = same or found
     return same
+
+
+_COVER = re.compile(r"r|\+|<\s?1\s?%?|(\d{1,3}(?:\.\d+)?)\s?%?(?:\s?[-–]\s?\d{1,3}\s?%?)?")
+
+
+def _cover(said: dict[str, str]) -> dict[str, float] | None:
+    """How much of a plot a plant covers: r for one or two of it, + for a
+    little, then the steps from 1 to 5, or percentages."""
+    found = {w: _COVER.fullmatch(p) for w, p in said.items()}
+    if "+" not in said.values() or not all(found.values()) or sum(m[1] is not None for m in found.values()) < 2:
+        return None
+    return {w: float(m[1]) if m[1] else {"r": -3.0, "+": -2.0}.get(m[0], -1.0) for w, m in found.items()}
 
 
 def _between_ends(said: dict[str, str]) -> dict[str, float] | None:
@@ -529,6 +555,9 @@ def _in_turn(words: list[str]) -> dict[str, float] | None:
     parts = {w: re.match(r"^([a-z]+\s?)(\d{1,2})([a-e])?$", p) for w, p in plain.items()}
     if all(parts.values()) and len({m[1] for m in parts.values()}) == 1 and len({bool(m[3]) for m in parts.values()}) == 2:
         return {w: float(m[2]) + " abcde".index(m[3] or " ") / 10 for w, m in parts.items()}
+    places = {w: re.fullmatch(r"(\d{1,2}(?:\.\d)?)\s?(?:st|nd|rd|th)?(?: (?:per)?centile)?", p) for w, p in plain.items()}
+    if len(words) > 2 and all(places.values()) and sum(m[0] != m[1] for m in places.values()) > len(words) / 2:
+        return {w: float(m[1]) for w, m in places.items()}               # the 0.4th, 9th and 25th centile
     led = {w: _LED.match(p) for w, p in plain.items()}
     return {w: float(m[1]) for w, m in led.items()} if all(led.values()) else None
 
@@ -551,7 +580,7 @@ def _order(words: tuple[str, ...]) -> Order | None:
     if at is None:
         plain = {w: text_key(w) for w in steps}
         turn = _in_turn(steps)
-        rank = None if turn or len(steps) > MOST else (len(steps) > 2 or max(map(len, plain.values())) > 1) and _on_a_list(plain, RANKS) or _dafor(plain) or _between_ends(plain) or _marks(plain) or _romans(plain)
+        rank = None if turn or len(steps) > MOST else (len(steps) > 2 or max(map(len, plain.values())) > 1) and _on_a_list(plain, RANKS) or _dafor(plain) or _cover(plain) or _between_ends(plain) or _marks(plain) or _romans(plain)
         turn = turn or rank
         return Order(tuple(sorted(steps, key=turn.get)), beside, False, all(_LED.match(text_key(w)) for w in steps), bool(rank)) if turn and len(set(turn.values())) == len(steps) else None
     if len(set(at.values())) < len(steps) or steps_say_little(steps, bands):
@@ -648,6 +677,40 @@ def one_after_another(words: list[str]) -> bool:
     """1 Dec, 2 Dec and 3 Dec, or Week 1 and Week 2: words for when, whose
     order the words themselves give."""
     return len(words) > 1 and all(_PERIOD.fullmatch(w.strip()) for w in words) and in_order(tuple(words)) is not None
+
+
+_WHEN = re.compile(r"before|after|\bpre|\bpost|baseline|follow|start|begin|\bend|first|second|third|last|again|\bnow\b|\bthen\b|week|month|\bday|daily|year|hour|minute|morning|noon|evening|night|spring|summer|autumn|winter|visit|wave|round|time|trial|session|"
+                   r"occasion|stage|phase|final|\bmid|initial|earl(y|ier)|late(r|st)?\b|\bold\b|\bnew\b|current|previous|past|present|today|yesterday|\btest|\bre-?\w*test|term|quarter|entry|exit|admission|discharge|arriv|depart|intake|outcome|\bin(put)?\b|\bout(put)?\b|"
+                   r"\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)[a-z]*\b", re.I)
+
+
+def side_by_side(words: list[str]) -> bool:
+    """Red and Blue, or Labour, Conservative and Green: things set beside one
+    another for the same cases, where nothing in the names says when."""
+    said = [re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w).replace("_", " ") for w in words]
+    if found := taken_again(words):                             # WT 1 to WT 3 beside KO 1 to KO 3
+        return side_by_side(list(found))
+    return len(set(said)) > 1 and not any(any(c.isdigit() for c in w) or _WHEN.search(w) for w in said) and not one_after_another(said) and in_order(tuple(said)) is None
+
+
+_READING = re.compile(r"(.*?[^\W\d_])[\s_.\-]*(?:\b|_)(?:rep(?:licate|eat)?|reading|run|attempt|measurement)?[\s_.\-]*#?(\d{1,2})", re.I)
+_A_NUMBERED_TIME = re.compile(r"(?:^|[^a-z])(t|w|d|m|q|h|week|day|month|year|yr|wave|round|visit|session|time|hour|hr|min|minute|quarter|phase|stage|term|step|item|question|no|age|year ?group)$", re.I)
+
+
+def taken_again(words: list[str]) -> dict[str, list[int]] | None:
+    """The same few readings taken again of each of several things: WT_1, WT_2,
+    WT_3, KO_1, KO_2 and KO_3 are three of WT and three of KO. Where each
+    word is, by the thing it is a reading of. Week 1 and HR visit 2 are times."""
+    found: dict[str, dict[int, int]] = {}
+    for i, w in enumerate(words):
+        m = _READING.fullmatch(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w.strip()))
+        if not m or _A_NUMBERED_TIME.search(m[1]) or int(m[2]) in (one := found.setdefault(m[1].replace("_", " ").strip(), {})):
+            return None
+        one[int(m[2])] = i
+    sizes = {len(x) for x in found.values()}
+    if len(found) < 2 or min(sizes) < 2 or any(sorted(x) != list(range(1, len(x) + 1)) for x in found.values()):
+        return None
+    return {k: [x[i] for i in sorted(x)] for k, x in found.items()}
 
 
 SCALE_SAID = re.compile(r"[(\[]\s*(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s*[)\]]|\b(?:from|scale of)\s+(\d{1,2})\s+to\s+(\d{1,2})\b|\b(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s+scale\b", re.IGNORECASE)

@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, so_man
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 29
+RULES = 31
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -54,7 +54,7 @@ NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\b
 NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "null", "none", "nan", "nil", "-", "--", ".", "..", "?", "missing", "#div/0!", "#value!", "#ref!", "#name?", "#num!", "#null!"}
 # Beside numbers, what says why there is none. As answers to a question they are answers, so they count for nothing elsewhere.
 _WHY_NO_FIGURE = re.compile(r"undetermined|indeterminate|errors?|err|invalid|void|insufficient( sample)?|qns|h[ae]+molysed|failed|lost|broken|spoil(t|ed)|not (done|tested|recorded|measured|taken|available|known|reported|collected|weighed|stated)|"
-                            r"(unknown|unk)( ?\d{1,3})?|absent|refused|declined|dna|did not attend|pending|awaiting( result)?|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|no (reading|sample|result|data|record)", re.I)
+                            r"(unknown|unk)( ?\d{1,3})?|absent|refused|declined|dna|did not attend|pending|awaiting( result)?|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|late|exc?|excused?|exempt|not (submitted|handed in|sat)|no show|abs|ill|sick|on leave|holiday|closed|shut|cancell?ed|postponed|abandoned|no (reading|sample|result|data|record)", re.I)
 # In a count of birds or of plants: there, and nobody said how many.
 _NOT_COUNTED = re.compile(r"x|p|\+|present|seen|heard|recorded|some|several|many|lots|numerous|uncounted|not counted|too many", re.I)
 # Nobody left these out: they have no allergies, or need no help.
@@ -83,7 +83,7 @@ TICKS = {"y", "yes", "x", "✓", "✔", "✅", "☑", "√", "true", "tick", "ti
 FEW_ANSWERS = 12     # a variable with no more answers than this, each with a label, is a question and not a measurement
 # Short codes that are answers in their own right: Namibia's country code is NA.
 _SHORT_CODE = re.compile(r"^[A-Z]{2,3}$")
-ID_NAME = re.compile(r"(^|_)((id|uuid|guid|key|serial|respondent|record|case|upn|uprn)(_?(id|no|num|number|key))?|(nhs|patient|participant|pupil|student|customer|account|phone|mobile|telephone)_?(no|num|number|ref))($|_)", re.I)
+ID_NAME = re.compile(r"(^|_)((id|uuid|guid|key|serial|respondent|record|case|upn|uprn)(_?(id|no|num|number|key))?|(nhs|patient|participant|pupil|student|customer|account|phone|mobile|telephone)_?(no|num|number|ref)|(pt|pat|subj|subject|resp|emp|employee|client|invoice|rec|row)_?(no|num|number|nr|id))($|_)", re.I)
 
 
 def signature(meta: dict) -> str:
@@ -183,6 +183,7 @@ def as_amounts(series: pd.Series, label: str = "") -> tuple[pd.Series, str] | No
 
 
 _LIMIT = re.compile(r"^(<=?|>=?|≤|≥|less than|under|below|more than|over|above)\s*(\S.*)$|^(\S.*?)\s*(\+|(?:or|and) (?:more|over|above|older))$", re.I)
+_A_P_VALUE = re.compile(r"(^|[^a-z])(p|q|p[ .-]?adj(usted)?|adj(usted)?[ .-]?p|[pq][ .-]?val(ue)?s?|fdr|sig(nificance)?)($|[^a-z])", re.I)
 _TOO_LITTLE = re.compile(r"n\.?d\.?|not detect(ed|able)|non-?\s?detect(ed|able)?|undetect(ed|able)|[<≤]?\s?(lod|loq|mdl|lloq)|bdl|bql|bloq|blq|trace|below (the )?(limit of )?(detection|quantification)( limit)?|below (the )?(lod|loq|mdl|limit)", re.I)
 _RAIN = re.compile(r"\b(rain|snow|precip|ppt|mm)", re.I)              # tr is a trace of it
 _TOO_MANY = re.compile(r"tntc|too numerous( to count)?|too many( to count)?|confluent( growth)?|[>≥]\s?(uloq|loq)|above (the )?(range|limit|scale)|over ?range|off (the )?scale", re.I)
@@ -209,7 +210,7 @@ def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tup
             low = bool(m[1]) and m[1].lower() in ("<", "<=", "≤", "less than", "under", "below")
             out[a] = (at / 2 if low and at > 0 and not OF_AGE.search(label) else at, low)
     figures = {x for a in answers if (x := _as_number(a, comma)) is not None}
-    if len(figures) < (3 if not out and any(x != int(x) for x in figures) else MANY):            # trace beside 0.4 and 12.6 is rain; beside 1, 2 and 3 it is a test strip
+    if len(figures) < (3 if not out and any(x != int(x) for x in figures) or _A_P_VALUE.search(label.replace("_", " ")) and max(figures, default=2) <= 1 else MANY):            # trace beside 0.4 and 12.6 is rain; beside 1, 2 and 3 it is a test strip
         return {}
     for words, low in ((_TOO_LITTLE, True), (_TOO_MANY, False)):            # a laboratory's own words for past the limit
         if said := [a for a in answers if a not in out and (words.fullmatch(str(a).strip()) and (len(str(a).strip()) > 2 or out) or low and text_key(a) == "tr" and _RAIN.search(label))]:
@@ -558,7 +559,7 @@ def _weight(df: Columns, meta: dict) -> list[dict]:
     return out
 
 
-_MAY_FALL = re.compile(r"(?<![a-z])(chang\w*|diff|difference\w*|net|balance|swing|variance|gains?|growth|gd|delta|movement|moved|profit|temp|temperature|progress|versus|vs)(?![a-z])", re.I)
+_MAY_FALL = re.compile(r"(?<![a-z])(chang\w*|diff|difference\w*|net|balance|swing|variance|gains?|growth|gd|delta|movement|moved|profit|temp|temperature|progress|versus|vs|delay\w*|late(?:ness)?|early|overrun|time from)(?![a-z])", re.I)
 
 
 def _stands_apart(var: dict, x: float, low: float, high: float) -> bool:

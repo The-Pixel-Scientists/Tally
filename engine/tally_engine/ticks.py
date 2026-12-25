@@ -27,7 +27,8 @@ import pandas as pd
 from .amounts import a_unit, multiplied
 from .datasets import Problem, clean_name, code_key, missing_mask, safe_var_name, text_key
 
-SEPARATORS = {";": "semicolons", "|": "bars", "\n": "new lines", ",": "commas"}
+SEPARATORS = {";": "semicolons", "|": "bars", "\n": "new lines", ",": "commas", "/": "slashes"}
+_NOT_A_THING = re.compile(r"\d|^.?$|^(yes|no|n/?a|none|other|and|or|he|she|they|him|her|them|male|female)$", re.I)
 MOST = 60                       # answers to one question
 ENOUGH = 2_000                  # different cells looked at to see whether they hold several answers
 REST = "Another answer"
@@ -157,6 +158,17 @@ def split_cells(cells: list[str], sep: str) -> list[list[str]]:
         rows = joined
 
 
+def _on_their_own(rows: list[list[str]], times: list[int]) -> bool:
+    """Driver/Cook where Driver and Cook are answers too: two roles, and not
+    one thing with a stroke in its name, as Asian/Asian British is."""
+    alone = {text_key(r[0]) for r in rows if len(r) == 1}
+    pieces = collections.Counter()
+    for r, n in zip(rows, times):
+        for x in r if len(r) > 1 else ():
+            pieces[text_key(x)] += n
+    return not any(_NOT_A_THING.search(p) for p in pieces) and len(alone & set(pieces)) > 1 and sum(n for p, n in pieces.items() if p in alone) >= 0.7 * pieces.total()
+
+
 def separator_in(cells: list[str], times: list[int]) -> str | None:
     """What stands between the answers when these cells hold several each, or
     None when they do not. cells: the different ones; times: how many cases
@@ -185,6 +197,8 @@ def separator_in(cells: list[str], times: list[int]) -> str | None:
         if not 2 <= len(common) <= MOST or sum(uses[k] for k in common) < 0.8 * sum(uses.values()):
             continue
         if len({frozenset(text_key(x) for x in r) for r, _ in several}) < 3 or sum(len(words[k]) for k in common) > 80 * len(common):
+            continue
+        if sep == "/" and not _on_their_own(rows, times):
             continue
         if sep == "," and all(_WHOLE.match(words[k]) for k in mixes):
             # Codes, such as 1,3,4, and not 1,250 or 3,5 for three and a half.
