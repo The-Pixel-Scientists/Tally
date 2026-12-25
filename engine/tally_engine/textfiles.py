@@ -953,7 +953,10 @@ def bands_back(s: pd.Series) -> tuple[pd.Series, list[str]] | None:
     one = next((v for v in s if isinstance(v, (str, dt.date))), None)
     if one is None or isinstance(one, str) and not _DAY_MONTH.match(one) and not _BAND.match(one):          # most columns, told by one answer
         return None
-    for v in s.dropna().unique():
+    each = s.dropna().unique()
+    if len(each) > 500:                 # no variable has so many bands: these are numbers to be known by, such as 7382-38
+        return None
+    for v in each:
         if isinstance(v, dt.datetime) and v.time() == dt.time() or type(v) is dt.date:
             ways[v] = _may_be(v.day, v.month, v.year % 100 if v.day == 1 else None)
             years[v] = v.year

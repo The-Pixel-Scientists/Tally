@@ -510,3 +510,10 @@ def test_none_is_the_lowest_step_of_a_scale(study):
     assert [v["name"] for v in found["no_answer_text"]["vars"]] == ["town"]
     assert [v["name"] for v in found["ratings_as_words"]["vars"]] == ["reaction"]
     assert [(v["name"], v["note"]) for v in found["numbers_as_text"]["vars"]] == [("Days_lost", "every value but “TBC”")]
+
+
+def test_a_code_that_begins_with_figures_is_no_number_and_what_reads_as_one_still_does():
+    for text in ("7382-38", "12A", "3/4", "10:30", "5 -", "12 days"):
+        assert quality._as_number(text) is None, text
+    for text, value in (("1e5", 1e5), ("-3", -3), ("(12)", -12), ("£1,250", 1250), ("12,5", 12.5), (" 35 %", 35), ("- 4", -4), ("1 250", 1250)):
+        assert quality._as_number(text) == value, text

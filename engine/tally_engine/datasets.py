@@ -269,8 +269,8 @@ def tidy_frame(df: pd.DataFrame) -> pd.DataFrame:
             # not as one Python object a value: a column of a million
             # answers takes tens of megabytes rather than hundreds.
             s = s.astype("str")
-            if any(isinstance(v, str) and not v.strip() for v in s.unique()):
-                s = s.where(~s.str.strip().eq("").fillna(False).to_numpy(dtype=bool))
+            if (bare := s.str.strip().eq("").fillna(False).to_numpy(dtype=bool)).any():
+                s = s.where(~bare)
         else:
             if kinds == "boolean" and s.notna().any():          # yes and no with a gap, as one without a gap is read above
                 s = s.astype("float64")

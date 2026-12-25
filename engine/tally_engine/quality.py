@@ -98,7 +98,8 @@ _EITHER = re.compile(r"^-?[1-9]\d{0,2},\d{3}$")
 _EURO_THOUSANDS = re.compile(r"^\s*[-\u2212(]?\s*€\s*[-\u2212]?\s*[1-9]\d{0,2}(\.\d{3})+\)?\s*$")          # no price has three figures after its point
 
 
-_MAY_BE = re.compile(r"\s*[-+\u2212(£$€.,\d]")          # most words are told from a number by their first letter
+# Most words are told from a number by their first letter, and most codes by what follows their first figures: 7382-38, 12A, 3/4.
+_MAY_BE = re.compile(r"(?!\D{0,3}\d+\s*[-/:A-DF-Za-df-z])\s*[-+\u2212(£$€.,\d]")
 
 
 def _bare(text) -> str:
