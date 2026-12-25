@@ -57,7 +57,7 @@ export function groupFileNames(base: string, groups: readonly Group[], ext: stri
 }
 
 export function GroupReports({ onClose }: { onClose: () => void }) {
-  const { engine, file, output, keepWriting } = useStore();
+  const { engine, file, output, keepWriting, mode } = useStore();
   const { chosen } = themesFor(file, useThemes());
   const [variable, setVariable] = useState('');
   const [found, setFound] = useState<{ title: string; groups: Group[] } | null>(null);
@@ -130,7 +130,7 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
     }
     if (!(await keepWriting())) return; // a note half written goes in as it stands (#392)
     const names = groupFileNames(base, groups, format);
-    const look = exportLook(chosen);
+    const look = { ...exportLook(chosen), basic: mode === 'basic' };
     const zip: ZipEntry[] = [];
     const missed = new Map<string, string[]>();
     const flat = new Map<string, { result: string; variable: string; groups: string[] }>();

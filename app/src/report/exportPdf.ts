@@ -60,7 +60,7 @@ async function fontNotes(theme: ReportTheme): Promise<string[]> {
  * made: a report run for one group, in place of the file's own.
  */
 export async function exportPdf(engine: Engine, fileId: string, results: Result[], path: string, look?: ExportLook, made?: string): Promise<{ path: string; notes: string[] }> {
-  const report = withCharts(await engine.reportBlocks(fileId, { charts: chartTexts(results), ...(made ? { made } : {}) }), results, chartPicture, look?.light, look?.lightPaper);
+  const report = withCharts(await engine.reportBlocks(fileId, { charts: chartTexts(results), ...(look?.basic ? { basic: true } : {}), ...(made ? { made } : {}) }), results, chartPicture, look?.light, look?.lightPaper);
   return themedPdf(report, look?.theme, path);
 }
 

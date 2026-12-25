@@ -190,3 +190,45 @@ def test_excel_shows_the_figures_the_page_shows_and_can_add_them_up(results):
                                                 "rows": [{"a": "x", "n": 38.0}, {"a": "y", "n": 38.4}, {"a": "z", "n": 12345.6}]}]}
     sheet = load_workbook(io.BytesIO(export.to_xlsx([half], META))).worksheets[0]
     assert [c.number_format for c in sheet["B"] if isinstance(c.value, (int, float))] == ["#,##0", "#,##0.0", "#,##0"]
+
+
+# ---------------------------------------------------------------- made in Basic
+
+def test_a_report_made_in_basic_reads_as_basics_page_does(study):
+    d = pd.DataFrame({"g": ["A", "B", "C"] * 30, "x": np.tile(np.arange(1.0, 7.0), 15)})
+    result = {**study(d).run("kruskal_wallis", vars=["x"], by=["g"]).result, "id": "k", "at": "2026-12-24T23:30:00Z"}
+    everyday = next(b["text"] for b in result["blocks"] if b.get("plain"))
+    formal = next(b["text"] for b in result["blocks"] if b["type"] == "sentence" and not b.get("plain"))
+    for expert, made in ((True, [result]), (False, export.for_basic([result]))):
+        said = [b["text"].replace("\u00a0", " ") for b in export.to_blocks(made, META, {})["blocks"] if b["kind"] == "paragraph"]
+        assert (everyday not in said) == expert and formal in said
+        kinds = [b["kind"] for b in export.to_blocks(made, META, {})["blocks"]]
+        assert (kinds.index("table") < kinds.index("chart")) == expert
+        paragraphs = [p.text.replace("\u00a0", " ") for p in word(made).paragraphs]
+        assert (everyday in paragraphs) != expert
+    note = {"id": "n", "kind": "note", "text": "Mine"}
+    assert export.for_basic([note]) == [note]
+
+
+def test_each_group_of_a_split_file_keeps_its_answer_under_its_heading_in_basic():
+    blocks = [{"type": "notice"}, {"type": "heading", "text": "A"}, {"type": "table"}, {"type": "sentence"}, {"type": "chart"}, {"type": "heading", "text": "B"}, {"type": "sentence", "plain": True}, {"type": "table"}, {"type": "sentence"}, {"type": "chart"}]
+    order = export.in_reading_order({"blocks": blocks, "_basic": True})
+    assert [i for i, _ in order] == [0, 1, 3, 4, 2, 5, 6, 9, 7, 8] and all(blocks[i] is b for i, b in order)
+
+
+def test_a_result_is_dated_by_this_computers_clock(monkeypatch):
+    import time
+    if not hasattr(time, "tzset"):
+        pytest.skip("Windows takes its time zone from its settings")
+    monkeypatch.setenv("TZ", "Europe/London")
+    time.tzset()
+    try:
+        assert export.when_words({"at": "2026-07-01T23:30:00Z"}) == "2 July 2026, 00:30"
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert export.when_words({}) == "" and export.when_words({"at": "?"}) == ""
+
+
+def test_a_figure_stays_with_what_it_is_of():
+    assert export.unbroken("H(3) = 3.57, p < .001 = yes") == "H(3)\u00a0=\u00a03.57, p\u00a0<\u00a0.001 = yes"

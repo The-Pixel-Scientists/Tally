@@ -36,7 +36,7 @@ export const FORMATS: { format: ExportFormat | 'pdf' | 'pictures'; label: string
 ];
 
 export function ExportMenu() {
-  const { engine, file, results, say, keepWriting, outOfDate } = useStore();
+  const { engine, file, results, say, keepWriting, outOfDate, mode } = useStore();
   const { chosen } = themesFor(file, useThemes());
   const old = results.filter((r) => outOfDate[r.id] && !r.left_out).length;
   const [grouping, setGrouping] = useState(false);
@@ -61,7 +61,7 @@ export function ExportMenu() {
       }
       const name = `${base} ${choice.format === 'figures' ? 'figures' : 'output'}.${choice.ext}`;
       // The chosen theme colours the charts here and the words in the engine (#102); Fairfold is said outright, as null.
-      const look = exportLook(chosen);
+      const look = { ...exportLook(chosen), basic: mode === 'basic' };
       const path = await pickSavePath(name, { name: tr(choice.kind), extensions: [choice.ext] });
       if (path === null) return;
       if (choice.format === 'pdf') {

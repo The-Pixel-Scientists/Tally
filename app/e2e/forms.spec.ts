@@ -55,3 +55,44 @@ test('a form with a tick-all-that-apply question goes from its download to a tab
   await expect(result.getByRole('columnheader', { name: /^Woman/ })).toBeVisible();
   await clean();
 });
+
+const WANTED = ['More parking at', 'Later buses from', 'Cheaper fares to'];
+const PLACES = ['the station', 'the hospital', 'the old town', 'the college', 'the market', 'the depot', 'the harbour'];
+
+test('a question answered in writing is sorted into categories on the way to its table', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
+  await page.goto('/');
+  await expect(page.getByText('Engine ready')).toBeVisible();
+  const said = WANTED.flatMap((w) => PLACES.map((p) => `${w} ${p}`));
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'e2e wishes.csv', mimeType: 'text/csv', buffer: Buffer.from(['Age,What would make your journey better?', ...said.map((s, i) => `${20 + ((i * 7) % 50)},${s}`)].join('\n')) });
+  await expect(page.getByRole('heading', { name: 'e2e wishes', level: 1 })).toBeVisible();
+
+  await page.keyboard.press('Control+2');
+  await page.getByRole('button', { name: /^Describe/ }).click();
+  await page.getByRole('button', { name: /^Add a variable to/ }).first().click();
+  await page.getByRole('option', { name: /What would make/ }).click();
+  await page.keyboard.press('Tab');
+  await page.getByRole('button', { name: 'Look at these variables' }).click();
+  await page.getByRole('button', { name: 'Sort the answers' }).click();
+
+  await expect(page.getByText('21 answers left to sort, from 21 cases.')).toBeVisible();
+  for (const [word, category] of [['parking', 'Parking'], ['buses', 'Buses'], ['fares', 'Fares']]) {
+    await page.getByRole('textbox', { name: 'New category' }).fill(category!);
+    await page.keyboard.press('Enter');
+    await page.getByRole('searchbox', { name: 'Find' }).fill(word!);
+    await page.getByRole('checkbox', { name: /^All 7 answers shown/ }).check();
+    await page.getByRole('button', { name: `Put 7 answers in ${category}` }).click();
+  }
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/sorted into 3 categories/)).toBeVisible();
+
+  // Back where the person was, with the categories a press away.
+  await page.keyboard.press('Control+2');
+  await page.getByRole('button', { name: 'Use the categories instead' }).click();
+  await expect(page.getByRole('button', { name: 'Use the categories instead' })).toBeHidden();
+  await settled(page);
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()).violations.map((v) => `${v.id} ${v.nodes[0]?.html}`)).toEqual([]);
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: 'Run Frequencies' }).click();
+  await expect(page.getByRole('article', { name: 'Frequencies' }).getByRole('row', { name: /^Parking 7 33/ })).toBeVisible();
+});

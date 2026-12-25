@@ -169,8 +169,9 @@ on the same questions, to see whether they belong together.
 ### Questions where people choose all that apply
 
 Microsoft Forms and Google Forms put everything one person chose in one cell,
-such as “Email;Phone”, and SurveyMonkey gives each answer a column that holds its
-words. The **Data check** finds both. Press **Make a tick for each answer** there.
+such as “Email;Phone”. SurveyMonkey, Typeform and Qualtrics give each answer a
+column that is blank where it was not chosen. The **Data check** finds both.
+Press **Make a tick for each answer** there.
 
 - Each answer becomes a variable: 1 for those who chose it, 0 for those who
   answered the question and did not. Together they are a set, ready for
@@ -182,12 +183,17 @@ words. The **Data check** finds both. Press **Make a tick for each answer** ther
   answers, choose **Change**, **Variables**, **Split several answers in one cell**.
 - The columns they came from stay as they were.
 
+KoboToolbox, REDCap and LimeSurvey give each answer a column that says yes or
+no. The **Data check** offers to **Keep it together** as one question: columns of
+0 and 1 stay as they are, and columns of words get a tick beside them.
+
 The multiple response sets in an SPSS file come with it, and are offered as one
 question too. A set that counts a word and not a number is left out.
 
 ### Sorting answers given in people's own words
 
 Choose **Change**, **Values**, **Sort open-text answers**, then the question.
+The data check points such questions out too, with a **Sort the answers** button.
 
 - Make a category for each kind of answer. Tick answers and choose a category,
   or go down the list with the arrow keys and press the number beside it.

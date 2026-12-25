@@ -5,10 +5,14 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
+import type { Mode } from '../app/store.tsx';
 import type { Slot, Variable } from '../engine/types.ts';
 import { SlotPicker } from './SlotPicker.tsx';
+
+const now = vi.hoisted(() => ({ mode: null as Mode | null }));
+vi.mock('../app/store.tsx', async (real) => ({ ...(await real<typeof import('../app/store.tsx')>()), useMode: () => now.mode }));
 
 const variable = (name: string): Variable => ({
   name,
@@ -136,4 +140,18 @@ it('lists last a question that another slot already holds', async () => {
   render(<SlotPicker slot={slot(null)} variables={['way_bus', 'way_train', 'age'].map((n) => variable(n))} sets={ways} elsewhere={['way_bus', 'way_train']} chosen={[]} onChange={() => {}} />);
   await user.click(screen.getByRole('button', { name: 'Add a variable to Measures' }));
   expect(screen.getAllByRole('group').slice(-2).map((g) => g.getAttribute('aria-label'))).toEqual(['Everything else', 'How do you travel?']);
+});
+
+it('leads with the question in Basic, and with the short name in Expert', () => {
+  const asked = [{ ...variable('q3'), label: 'How old are you?' }];
+  const shown = (mode: Mode) => {
+    now.mode = mode;
+    const { container, unmount } = render(<SlotPicker slot={slot(null)} variables={asked} chosen={['q3']} onChange={() => {}} />);
+    const words = container.textContent!;
+    unmount();
+    now.mode = null;
+    return words.indexOf('How old are you?') < words.indexOf('q3');
+  };
+  expect(shown('basic')).toBe(true);
+  expect(shown('expert')).toBe(false);
 });

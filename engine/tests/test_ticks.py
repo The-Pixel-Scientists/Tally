@@ -16,7 +16,7 @@ import pytest
 from conftest import Study, run_shown
 
 from tally_engine import chooser, textfiles, ticks
-from tally_engine.datasets import Problem, read_in_pieces, read_upload
+from tally_engine.datasets import Problem, build_variables, read_in_pieces, read_upload
 from tally_engine.quality import check
 from tally_engine.transforms import apply
 
@@ -283,3 +283,101 @@ def test_the_sets_in_an_spss_file_are_kept(files, tmp_path):
                                 {"name": "rank", "label": "rank", "kind": "category", "vars": names[2:4], "counted": None}]
         assert "sets" not in meta["source"]
         assert chooser.fitting(meta, "describe", {"vars": names[:2]})[0]["options"]["counted"] == "1"
+
+
+# ---------------------------------------------------------------- a column for each answer, as other tools write them
+
+WAYS = ["Bus", "Train", "Walking"]
+YES_OR_NO = lambda yes, no: lambda way, took: yes if took else no       # noqa: E731
+STYLES = {      # the heading of each answer's column, what a cell holds, the finding, and the question it is known by
+    "LimeSurvey": (lambda k, way: f"How do you travel? [{way}]", YES_OR_NO("Yes", "No"), "ticks_apart", "How do you travel?"),
+    "REDCap with labels": (lambda k, way: f"How do you travel? (choice={way})", YES_OR_NO("Checked", "Unchecked"), "ticks_apart", "How do you travel?"),
+    "REDCap": (lambda k, way: f"travel___{k + 1}", YES_OR_NO("1", "0"), "ticks_apart", "travel"),
+    "KoboToolbox": (lambda k, way: f"trips/travel/{way.lower()}", YES_OR_NO("1", "0"), "ticks_apart", "trips/travel"),
+    "KoboToolbox with labels": (lambda k, way: f"How do you travel?/{way}", YES_OR_NO("TRUE", "FALSE"), "ticks_apart", "How do you travel?"),
+    "Typeform": (lambda k, way: way, lambda way, took: way if took else "", "ticks_as_words", "Bus, Train or Walking"),
+    "Qualtrics, words": (lambda k, way: f"How do you travel? - Selected Choice - {way}", lambda way, took: way if took else "", "ticks_as_words", "How do you travel?"),
+    "Qualtrics, codes": (lambda k, way: f"How do you travel? - Selected Choice - {way}", lambda way, took: "1" if took else "", "ticks_as_words", "How do you travel?"),
+}
+
+
+@pytest.mark.parametrize("tool", STYLES)
+def test_a_column_for_each_answer_becomes_one_question(files, tmp_path, tool):
+    heading, cell, which, question = STYLES[tool]
+    people = chosen(answers=WAYS)
+    rows = [["Response", *(heading(k, w) for k, w in enumerate(WAYS)), "Age"], *([str(i), *(cell(w, w in p) for w in WAYS), "18-24" if i % 2 else "65+"] for i, p in enumerate(people))]
+    (tmp_path / "x.csv").write_bytes(as_csv(rows))
+    df, known, _ = read_upload(str(tmp_path / "x.csv"), "x.csv")
+
+    class s:
+        meta = files.adopt("x", df, known)
+    before = len(s.meta["variables"])
+    meta, d, _ = fixed(files, s, which)
+    kept = meta["sets"][0]
+    assert kept["label"] == question and len(kept["vars"]) == 3
+    blank = "" in {cell(w, False) for w in WAYS}
+    for k, w in enumerate(WAYS):
+        assert d[kept["vars"][k]].tolist() == pytest.approx([np.nan if blank and not p else float(w in p) for p in people], nan_ok=True)
+    label = {v["name"]: v["label"] for v in meta["variables"]}
+    if tool != "REDCap":                        # which only numbers its answers
+        assert [label[v].casefold() for v in kept["vars"]] == [w.casefold() for w in WAYS]
+    assert (len(meta["variables"]) == before) == (cell("Bus", True) in ("1", "TRUE") and not blank), "columns of 0 and 1 are kept as they are"
+    assert found(files, s, which) is None, "and it is not asked again"
+
+
+def test_the_words_typed_for_other_are_a_tick_too(files):
+    people = chosen(answers=WAYS)
+    d = pd.DataFrame({f"q{k}": ["Yes" if w in p else "No" for p in people] for k, w in enumerate(WAYS)} | {"q3": ["By boat" if i == 3 else "Horse" if i == 5 else "Mule" if i == 7 else None for i in range(80)]})
+    s = Study(files, d, known={f"q{k}": {"label": f"How? [{w}]"} for k, w in enumerate([*WAYS, "Other"])})
+    meta, out, _ = fixed(files, s, "ticks_apart")
+    assert out[meta["sets"][0]["vars"]].sum().tolist() == [*(sum(w in p for p in people) for w in WAYS), 3]
+
+
+@pytest.mark.parametrize("columns, labels", [
+    ({"a": ["Yes", "No"], "b": ["No", "Yes"]}, ["Do you smoke?", "Do you drink?"]),               # two questions
+    ({"a": ["Yes", "Maybe"], "b": ["No", "Yes"]}, ["How? [Bus]", "How? [Train]"]),                 # not yes or no
+    ({"a": ["Agree", "Disagree"], "b": ["Agree", "Disagree"]}, ["Views [Polite]", "Views [Quick]"]),
+    ({"a": ["Yes", "Yes"], "b": ["Yes", "Yes"]}, ["How? [Bus]", "How? [Train]"]),                  # nobody said no
+    ({"a": [1.0, 0.0], "b": [0.0, 1.0]}, ["Tea and/or coffee", "Bread and/or butter"]),
+    ({"a": ["Yes", "No"], "b": ["1", "0"]}, ["How? [Bus]", "How? [Train]"]),                       # not said the same way
+])
+def test_other_yes_and_no_questions_are_left_alone(files, columns, labels):
+    s = Study(files, pd.DataFrame({k: v * 30 for k, v in columns.items()}), known={k: {"label": label} for k, label in zip(columns, labels)})
+    assert found(files, s, "ticks_apart") is None and found(files, s, "ticks_as_words") is None
+
+
+@pytest.mark.parametrize("said, meant", [
+    ("Nov 1, 2025", "2025-11-01 00:00:00"), ("November 21st, 2025 2:05 PM", "2025-11-21 14:05:00"),       # Jotform
+    ("2025-11-01T10:07:00.123+01:00", "2025-11-01 10:07:00"), ("2025-11-01 10:07:00-0530", "2025-11-01 10:07:00"),       # KoboToolbox
+])
+def test_the_times_other_tools_write_are_dates(said, meant):
+    got, _, _ = textfiles.dates(pd.Series([said] * 3))
+    assert [str(x) for x in got] == [meant] * 3
+
+
+def test_yes_and_no_can_be_the_answers_themselves():
+    """A box each for "Yes", "No" and "Not sure", blank where not chosen, is not a yes or a no to each."""
+    words = ["Yes", "No", "Not sure"]
+    d = pd.DataFrame({f"q{i}": [w if (at + i) % 3 != 0 else None for at in range(30)] for i, w in enumerate(words)})
+    df = ticks.split_answers({"variables": build_variables(d, {f"q{i}": {"label": f"Would you go again? - {w}"} for i, w in enumerate(words)})}, d, {"groups": [["q0", "q1", "q2"]]})["df"]
+    assert [int(df[f"q{i}_tick"].sum()) for i in range(3)] == [int(d[f"q{i}"].notna().sum()) for i in range(3)]
+
+
+def test_one_no_among_the_answers_is_enough_wherever_it_is():
+    d = pd.DataFrame({"a": ["Yes"] * 10, "b": ["Yes"] * 10, "c": ["Yes", "No"] * 5})
+    df = ticks.split_answers({"variables": build_variables(d, {n: {"label": f"Which do you use? [{w}]"} for n, w in zip("abc", ["Bus", "Train", "Walking"])})}, d, {"groups": [["a", "b", "c"]]})["df"]
+    assert [df[f"{n}_tick"].mean() for n in "abc"] == [1, 1, 0.5]
+
+
+def test_a_yes_or_no_left_empty_is_missing_and_not_a_no():
+    d = pd.DataFrame({"a": ["Yes", "No", "Yes", None] * 5, "b": ["No", None, "Yes", None] * 5})
+    df = ticks.split_answers({"variables": build_variables(d, {n: {"label": f"Do you have these? [{w}]"} for n, w in zip("ab", ["Car", "Bike"])})}, d, {"groups": [["a", "b"]]})["df"]
+    assert df["b_tick"].iloc[:4].tolist()[0] == 0 and df["b_tick"].iloc[:4].isna().tolist() == [False, True, False, True]
+    assert df["a_tick"].iloc[:4].isna().tolist() == [False, False, False, True]
+
+
+def test_questions_in_a_kobotoolbox_group_are_not_one_question():
+    def found(a, b):
+        return ticks.columns_of_yes_and_no([{"name": n, "label": f"household/{w}", "type": "text"} for n, w in (("a", "electricity"), ("b", "water"))], {"a": a, "b": b})
+    assert found({"yes", "no"}, {"yes", "no"}) == []
+    assert found({"1", "0"}, {"1", "0"}) == [("household", ["a", "b"])] == found({"true", "false"}, {"true"})

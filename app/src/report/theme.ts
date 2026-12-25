@@ -207,6 +207,8 @@ export interface ExportLook {
   darkPaper: string;
   /** Sent to the engine with a download; absent for Fairfold. */
   theme?: ReportTheme;
+  /** The file reads as Basic's page does: the answer in everyday words, then the chart, then the figures. */
+  basic?: boolean;
 }
 
 export function exportLook(theme: ReportTheme | undefined): ExportLook {

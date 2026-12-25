@@ -1353,7 +1353,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         """The output as Word, Excel, slides, a web page, LaTeX source ("tex":
         a zip of report.tex and the charts as PNG figures, latex.py) or a
         Python script that works it out again, or as the blocks of a report for the page to lay out
-        ("blocks": export.to_blocks, answered as JSON). The page sends the charts it has drawn as PNG pictures
+        ("blocks": export.to_blocks, answered as JSON). basic: true gives each
+        result in the words and order of Basic's page. The page sends the charts it has drawn as PNG pictures
         (images: {"<result id>/<block>": data URL}), and the words and table
         it shows under each (charts: {"<result id>/<block>": {description,
         table: {caption, columns, rows, note?} | null}}). A web page takes
@@ -1394,6 +1395,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                     raise Problem("The figures for a document are of the whole file's report.")
                 made = figures.build(meta, items, fresh.out_of_date(files, meta, items), data.get("charts"), data.get("drawings"))
                 return send(files, figures.packed(made), "application/json; charset=utf-8", f"{name} figures.json", path)
+            if data.get("basic") is True:           # scripts and the figures for a document are the same from either mode
+                items = exporting.for_basic(items)
             images = {}
             sent = data.get("images") if isinstance(data.get("images"), dict) else {}
             for key, url in exporting.within_reason(sent).items():

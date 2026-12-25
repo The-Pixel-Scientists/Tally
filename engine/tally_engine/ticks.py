@@ -2,26 +2,29 @@
 """Questions where people choose all that apply, made into a tick for each
 answer: the form Multiple response, Tables and every other analysis can use.
 
-Survey tools write such a question in two other ways. Microsoft Forms and
+Survey tools write such a question in other ways. Microsoft Forms and
 Google Forms put everything one person chose in one cell ("Email;Phone;" or
 "Email, Phone"), so each mix of answers looks like an answer of its own.
-SurveyMonkey gives each answer a column that holds its words, or nothing.
-Either way the result here is a variable for each answer, 1 where the person
+SurveyMonkey and Typeform give each answer a column that holds its words, or
+nothing. REDCap, KoboToolbox and LimeSurvey give each a column that says yes
+or no, and only the question is lost. Whichever it was, the result here is a variable for each answer, 1 where the person
 chose it and 0 where they answered and did not, and a multiple response set
 of them. Someone who left the whole question blank is missing in all: nothing
-says whether they saw it. The variables it came from stay as they were.
+says whether they saw it. The variables it came from stay as they were, and
+columns of 0 and 1 are kept together as they are.
 """
 
 from __future__ import annotations
 
 import collections
+import itertools
 import json
 import os
 import re
 
 import pandas as pd
 
-from .datasets import Problem, clean_name, missing_mask, safe_var_name, text_key
+from .datasets import Problem, clean_name, code_key, missing_mask, safe_var_name, text_key
 
 SEPARATORS = {";": "semicolons", "|": "bars", "\n": "new lines", ",": "commas"}
 MOST = 60                       # answers to one question
@@ -29,6 +32,63 @@ ENOUGH = 2_000                  # different cells looked at to see whether they 
 REST = "Another answer"
 BETWEEN = (": ", " - ")         # what stands between a question and one of its answers in a label
 _WHOLE = re.compile(r"^\d+$")
+YES_NO = {"yes": "no", "checked": "unchecked", "selected": "not selected", "true": "false", "y": "n", "1": "0"}
+# How a heading holds a question and one of its answers: LimeSurvey's "Question [answer]", REDCap's "Question (choice=answer)"
+# and question___1, and KoboToolbox's question/answer.
+_ASKED = tuple(re.compile(p) for p in (r"^(.+?)\s*\[([^\[\]]+)\]$", r"^(.+?)\s*\(choice=(.+)\)$", r"^(.+\?)\s*/\s*(.+)$", r"^(\S+)/([^\s/]+)$", r"^(\S+?)___(\w+)$"))
+_GROUPED = re.compile(r"^[^\s?]+/[^\s/]+$")      # KoboToolbox also puts a group's name before each of its questions so
+_KOBO = ({"1", "0"}, {"true", "false"})         # and writes a tick this way, but a question's answer in words
+
+
+def heading_of(v: dict) -> str:
+    return " ".join((v.get("label") or v["name"]).split())
+
+
+def asked_in(v: dict) -> tuple[str, str] | None:
+    """The question and the answer in a column's heading, or None."""
+    return next((m.groups() for m in (p.match(heading_of(v)) for p in _ASKED) if m), None)
+
+
+def plain_question(text: str) -> str:
+    """Without what Qualtrics adds to it."""
+    return re.sub(r"\s*-\s*Selected Choice$", "", text)
+
+
+def _named_by(answers: list[str]) -> str:
+    """For a question the file does not give, as Typeform's does not."""
+    return f"{', '.join(answers[:-1])} or {answers[-1]}" if len(answers) < 5 else f"{', '.join(answers[:3])} and {len(answers) - 3} more"
+
+
+def says_yes(held: list[set[str]]) -> str | None:
+    """The word for yes, where the columns hold nothing but it and its no,
+    and somebody said no. held: what each column holds, by text_key."""
+    every = set().union(*held)
+    return next((yes for yes, no in YES_NO.items() if no in every and every <= {yes, no}), None)
+
+
+def columns_of_yes_and_no(variables: list[dict], held: dict[str, set[str]]) -> list[tuple[str, list[str]]]:
+    """Runs of variables that say yes or no to each answer of one question,
+    with the question. held: what is in each variable that holds one or two
+    different things, by text_key."""
+    out, at = [], 0
+    while at < len(variables):
+        first, run = asked_in(variables[at]), []
+        for v in variables[at:] if first else []:
+            if (asked := asked_in(v)) is None or asked[0] != first[0]:
+                break
+            run.append(v)
+        if run and all(_GROUPED.match(heading_of(v)) for v in run) and not any(set().union(*(held.get(v["name"]) or {"?"} for v in run[:-1] or run)) <= k for k in _KOBO):
+            run = []
+        names: list[str] = []
+        for v in run:
+            if not any(held.get(v["name"]) and set().union(*(held[n] for n in [*names, v["name"]])) <= {yes, no} for yes, no in YES_NO.items()):
+                break
+            names.append(v["name"])
+        if len(names) > 1 and says_yes([held[n] for n in names]):
+            # the words typed for Other, at the end
+            out.append((first[0], names + [v["name"] for v in run[len(names):] if len(run) == len(names) + 1 and v["type"] == "text"]))
+        at += max(1, len(run))
+    return out
 
 
 def parts_of(cell: str, sep: str) -> list[str]:
@@ -135,7 +195,8 @@ def columns_of_ticks(variables: list[dict], only: dict[str, object], full: set[s
     each, with the question: they stand together, are labelled "Question:
     answer" (or "Question - answer", as Qualtrics has it), and each holds
     nothing but its own answer, or one code. A last one may hold what people
-    typed for "Other". only: the one value of each variable that has just
+    typed for "Other". Typeform heads each column with the answer alone, so
+    the question has no words but theirs. only: the one value of each variable that has just
     one, None for a variable with none. full: the variables every case has a
     value for, which boxes to tick are not."""
     def question(v: dict) -> str | None:
@@ -149,8 +210,17 @@ def columns_of_ticks(variables: list[dict], only: dict[str, object], full: set[s
                 return label.rsplit(mark, 1)[0]
         return None
 
+    def alone(v: dict) -> bool:
+        return isinstance(value := only.get(v["name"]), str) and v["type"] == "text" and text_key(value) == text_key(heading_of(v))
+
     out, at = [], 0
     while at < len(variables):
+        bare = [*itertools.takewhile(alone, variables[at:])]
+        if len(bare) > 1 and not full.issuperset(v["name"] for v in bare):
+            other = [v for v in variables[at + len(bare):][:1] if v["type"] == "text" and text_key(heading_of(v)).startswith("other")]
+            out.append((_named_by([heading_of(v) for v in bare + other]), [v["name"] for v in bare + other]))
+            at += len(bare + other)
+            continue
         asked, run = question(variables[at]) if variables[at]["name"] in only else None, []
         for v in variables[at:] if asked else []:
             if not any((v.get("label") or "").startswith(asked + mark) for mark in BETWEEN):
@@ -163,7 +233,7 @@ def columns_of_ticks(variables: list[dict], only: dict[str, object], full: set[s
             break
         names = [v["name"] for v in run]
         if sum(only.get(n) is not None for n in names) > 1 and not full.issuperset(names):
-            out.append((asked, names))
+            out.append((plain_question(asked), names))
         at += max(1, len(run) if out and out[-1][1] == names else 1)
     return out
 
@@ -255,20 +325,45 @@ def split_answers(meta: dict, df: pd.DataFrame, o: dict) -> dict:
             if put_together:
                 ticks.append((REST, text.map({c: bool(s & put_together) for c, s in has.items()}).eq(True)))
         else:
-            columns = {n: (s := df[n].mask(missing_mask(df[n], info[n]))).notna() & (s.map(lambda x: str(x).strip(), na_action="ignore") != "") for n in names}
-            labels = [info[n].get("label") or n for n in names]
-            start = os.path.commonprefix(labels) if len(labels) > 1 else ""
-            mark = max(BETWEEN, key=start.rfind)
-            question = start[: start.rfind(mark)] if mark in start else ""
+            clean = {n: df[n].mask(missing_mask(df[n], info[n])) for n in names}
+            columns = {n: s.notna() & (s.map(lambda x: str(x).strip(), na_action="ignore") != "") for n, s in clean.items()}
             answered = pd.concat(columns, axis=1).any(axis=1)
-            ticks = [(label[len(question) + len(mark):] if question else label, columns[n]) for n, label in zip(names, labels)]
-            base, put_together = question or names[0], set()
-            question = question or names[0]
+            keyed = {n: s.map(lambda x: text_key(code_key(x) if info[n]["type"] == "number" else str(x)), na_action="ignore") for n, s in clean.items()}
+            asked = [asked_in(info[n]) for n in names]
+            labels = [heading_of(info[n]) for n in names]
+            if all(asked) and len({a[0] for a in asked}) == 1:
+                question, answers = asked[0][0], [a[1] for a in asked]
+            else:
+                start = os.path.commonprefix(labels) if len(labels) > 1 else ""
+                mark = max(BETWEEN, key=start.rfind)
+                question = start[: start.rfind(mark)] if mark in start else ""
+                answers = [label[len(question) + len(mark):] if question else label for label in labels]
+            held = [set(k.dropna().unique()) - {""} for k in keyed.values()]
+            own = all(h <= {text_key(a)} for h, a in zip(held[:-1], answers))       # "Yes", "No" and "Not sure" can be the answers themselves
+            yes = None if own or len(names) < 2 else says_yes(held) or (says_yes(held[:-1]) if len(names) > 2 else None)
+            said_so = {n: answered for n in names}
+            if yes:                         # each says yes or no; the last may hold words typed for Other
+                for h, (n, k) in zip(held, keyed.items()):
+                    if h <= {yes, YES_NO[yes]}:
+                        said_so[n] = columns[n]                 # left empty is no answer to this one
+                        columns[n] = k.eq(yes).fillna(False)
+                    else:
+                        columns[n] = columns[n] & ~k.eq(YES_NO[yes]).fillna(False)
+            question = plain_question(question) or _named_by(answers)
+            ticks = [(label, columns[n]) for n, label in zip(names, answers)]
+            base, put_together = names[0], set()
+            if yes and all(info[n]["type"] == "number" for n in names):
+                for n, label in zip(names, answers):
+                    v = info[n]
+                    known[n] = {**v, "label": v.get("label") if label.isdigit() else clean_name(label, 400), "values": v.get("values") or {"0": "Not chosen", "1": "Chosen"}, "measure": "nominal"}
+                sets.append({"name": safe_var_name(f"{_short(names[0], 32)}_ticks", taken), "label": clean_name(question, 200), "kind": "dichotomy", "vars": names, "counted": 1})
+                said.append(f"“{clean_name(question, 80)}” is kept together as one question with {len(names):,} answers, ready for Multiple response.")
+                continue
         short = _short(base, 32)
         made = []
         for at, (label, ticked) in enumerate(ticks):
             name = safe_var_name(f"{short}_{_short(label, 26)}" if cell else f"{names[at][:52]}_tick", taken)
-            out[name] = ticked.astype("float64").where(answered)
+            out[name] = ticked.astype("float64").where(answered if cell else said_so[names[at]])
             known[name] = {"label": clean_name(label, 400), "values": {"0": "Not chosen", "1": "Chosen"}, "measure": "nominal"}
             made.append(name)
         if len(made) > 1:

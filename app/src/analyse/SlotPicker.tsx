@@ -10,6 +10,7 @@ import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import type { ResponseSet, Slot, Variable } from '../engine/types.ts';
+import { useMode } from '../app/store.tsx';
 import { Icon, MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
 import { cutApart } from '../ui/cutApart.ts';
 import { useSteady } from '../ui/useSteady.ts';
@@ -63,6 +64,7 @@ const NO_SETS: ResponseSet[] = [];
 
 export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], chosen, onChange }: { slot: Slot; variables: Variable[]; /** The file's questions with a variable for each answer. */ sets?: ResponseSet[]; /** What the other slots hold. A question or folder that is all in use there is listed last. */ elsewhere?: string[]; chosen: string[]; onChange: (names: string[]) => void }) {
   const measureWords = useMeasureWords();
+  const basic = useMode() === 'basic';
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   // The place in the list the arrows have reached; null is the first variable, so that Enter never adds a whole folder unasked.
@@ -175,8 +177,18 @@ export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], ch
           return (
             <span key={name} className="inline-flex items-center gap-1.5 rounded-md border border-divider bg-surface py-1 pr-1 pl-2 text-sm shadow-(--shadow-raised)">
               {v && <MeasureIcon measure={v.measure} />}
-              <span className="font-medium">{name}</span>
-              {v?.label && <span className="max-w-64 truncate text-muted" title={v.label}>{shortLabel.get(name)}</span>}
+              {/* Basic leads with the question, as the list does; Expert with the short name. */}
+              {basic && v?.label ? (
+                <>
+                  <span className="max-w-80 truncate font-medium" title={`${v.label} (${name})`}>{shortLabel.get(name)}</span>
+                  {v.label !== name && <span className="max-w-32 truncate text-xs text-muted">{name}</span>}
+                </>
+              ) : (
+                <>
+                  <span className="font-medium">{name}</span>
+                  {v?.label && <span className="max-w-64 truncate text-muted" title={v.label}>{shortLabel.get(name)}</span>}
+                </>
+              )}
               <button type="button" data-remove onClick={() => remove(at, [name])} className="inline-flex size-6 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
                 <Icon name="close" className="size-3.5" />
                 <span className="sr-only">{t('Remove {name}', { name })}</span>

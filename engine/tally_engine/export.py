@@ -8,6 +8,7 @@ a chart with no picture is named in the file and left out.
 
 from __future__ import annotations
 
+import datetime as dt
 import html
 import io
 import math
@@ -94,8 +95,10 @@ def in_reading_order(result: dict) -> list[tuple[int, dict]]:
     """A result's blocks as a report gives them, each with its own number,
     which its chart's picture goes by. The sentence that says what was found
     leads its part of the result, before any table or chart, as it does on
-    the page (#388). Basic's everyday sentence (#275) is left out: the file
-    has the finding."""
+    the page (#388). Basic's everyday sentence (#275) is left out, unless
+    the report is made in Basic (for_basic)."""
+    if result.get("_basic"):
+        return answer_first(result.get("blocks") or [])
     out: list[tuple[int, dict]] = []
     seen = None                 # where this part's first table or chart is, until a sentence is found
     for i, block in enumerate(result.get("blocks") or []):
@@ -114,6 +117,42 @@ def in_reading_order(result: dict) -> list[tuple[int, dict]]:
             seen = -1           # what was found is said already
         out.append((i, block))
     return out
+
+
+def for_basic(items: list[dict]) -> list[dict]:
+    """The items of a report made in Basic, which reads as Basic's page does."""
+    return [item if own(item) else {**item, "_basic": True} for item in items]
+
+
+def answer_first(blocks: list[dict]) -> list[tuple[int, dict]]:
+    """Basic's order, as answerFirst has it in the page's ResultCard.tsx: the
+    sentence that answers the question, any warning, the chart, and the
+    statistics after them, under each group's heading."""
+    out: list[tuple[int, dict]] = []
+    starts = [0, *(i for i, b in enumerate(blocks) if b.get("type") == "heading"), len(blocks)]
+    for start, end in zip(starts, starts[1:]):
+        part = [(i, blocks[i]) for i in range(start, end)]
+        said = [n for n, b in part if b.get("type") == "sentence"]
+        lead = next((n for n in said if blocks[n].get("plain")), said[0] if said else None)
+
+        def turn(n: int, kind) -> int:
+            return 0 if kind == "heading" else 1 if n == lead else 2 if kind in ("notice", "chart") else 3
+        out += sorted(part, key=lambda x: turn(x[0], x[1].get("type")))         # sorted keeps the order within a turn
+    return out
+
+
+def when_words(result: dict) -> str:
+    """When a result was run, by this computer's clock, as its page says it."""
+    try:
+        at = dt.datetime.fromisoformat((result.get("at") or "").replace("Z", "+00:00")).astimezone()
+    except (ValueError, OSError):
+        return ""
+    return f"{at.day} {at:%B %Y, %H:%M}"
+
+
+def unbroken(text: str) -> str:
+    """A figure and what it is of kept on one line: "p = .312" never parts at its "="."""
+    return re.sub(r" ([=<>≤≥]) (?=[-+−.\d])", "\u00a0\\1\u00a0", text)
 
 
 def describe_context(result: dict) -> str:
@@ -405,7 +444,7 @@ def to_blocks(items, meta, charts, pictures=None, figure=None, marked=False) -> 
             continue
         blocks.append({"kind": "heading", "level": 1 + under, "text": result.get("title") or "Result"})
         note = describe_context(result)
-        stamp = (result.get("at") or "")[:16].replace("T", " ")
+        stamp = when_words(result)
         if note or stamp:
             blocks.append({"kind": "note", "text": "; ".join(x for x in (stamp, note) if x), **whose("context")})
         for i, block in in_reading_order(result):
@@ -413,7 +452,7 @@ def to_blocks(items, meta, charts, pictures=None, figure=None, marked=False) -> 
             if kind == "heading":
                 blocks.append({"kind": "heading", "level": 2 + under, "text": block["text"]})
             elif kind in ("sentence", "text"):
-                blocks.append({"kind": "paragraph", "text": block["text"]})
+                blocks.append({"kind": "paragraph", "text": unbroken(block["text"])})
             elif kind == "notice":
                 blocks.append({"kind": "note", "text": block["text"]})
             elif kind == "table":
@@ -478,7 +517,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
         turn_docx(doc, wide)            # what leads up to a table on a page on its side goes there with it
         doc.add_heading(result.get("title") or "Result", level=1 + under)
         note = describe_context(result)
-        stamp = (result.get("at") or "")[:16].replace("T", " ")
+        stamp = when_words(result)
         if note or stamp:
             para = doc.add_paragraph()
             para.paragraph_format.keep_with_next = True
@@ -495,7 +534,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
             if kind == "heading":
                 doc.add_heading(block["text"], level=2 + under)
             elif kind in ("sentence", "text"):
-                para = doc.add_paragraph(block["text"])
+                para = doc.add_paragraph(unbroken(block["text"]))
                 if before in ("heading", "") and reading[at + 1: at + 2] and reading[at + 1][1].get("type") in ("table", "chart"):
                     para.paragraph_format.keep_with_next = True      # the line that introduces a table stays with it (#350)
             elif kind == "notice":
@@ -1340,7 +1379,7 @@ def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=
             out.append(note_html(result["text"], "", figure))
             continue
         out.append(f"<h{2 + under}>{e(result.get('title') or 'Result')}</h{2 + under}>")
-        note = "; ".join(x for x in ((result.get("at") or "")[:16].replace("T", " "), describe_context(result)) if x)
+        note = "; ".join(x for x in (when_words(result), describe_context(result)) if x)
         if note:
             out.append(f"<p class=\"meta\">{e(note)}</p>")
         for i, block in in_reading_order(result):
@@ -1348,7 +1387,7 @@ def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=
             if kind == "heading":
                 out.append(f"<h{3 + under}>{e(block['text'])}</h{3 + under}>")
             elif kind == "sentence":
-                out.append(f"<p class=\"finding\">{e(block['text'])}</p>")
+                out.append(f"<p class=\"finding\">{e(unbroken(block['text']))}</p>")
             elif kind == "text":
                 out.append(f"<p>{e(block['text'])}</p>")
             elif kind == "notice":

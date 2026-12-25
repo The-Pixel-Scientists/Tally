@@ -1,11 +1,15 @@
 """Describing data, checked against R."""
 
+import re
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import data, ref
+from conftest import Study, data, ref
 from test_compare import KNOWN, close
+
+from tally_engine.datasets import Problem
 
 
 @pytest.fixture()
@@ -192,3 +196,18 @@ def test_a_question_of_two_answers_is_told_by_its_yes(study, labels, told):
     words = " ".join(str(b) for b in out.result["blocks"])
     assert f"the share answering “{told}”" in words.replace("The share", "the share")
     assert all(f"share answering “{x}”" not in words for x in labels.values() if x != told)
+
+
+def test_a_question_in_a_sentence_goes_in_quotation_marks(files):
+    """Every variable a form exports is labelled with a question."""
+    age, happy = "How old are you?", "How happy are you, from 1 to 5?"
+    s = Study(files, pd.DataFrame({"a": ["18-24", "25-44", "45-64"] * 20, "h": [1.0, 2, 3, 4, 5, 3] * 10}), known={"a": {"label": age}, "h": {"label": happy, "measure": "ordinal"}})
+    out = s.run("crosstabs", rows=["h"], cols=["a"]).result
+    for b in out["blocks"]:
+        text = b.get("text") or (b["chart"]["headline"] + b["chart"]["description"] if b["type"] == "chart" else "")
+        for q in (age, happy):
+            assert text.count(q) == text.count(f"“{q}”"), text
+    assert any(f"“{age}”" in b.get("text", "") for b in out["blocks"])
+    assert not any("“" in b["title"] for b in out["blocks"] if b["type"] == "table"), "a title is no sentence"
+    with pytest.raises(Problem, match=f"^“{re.escape(age)}” has 3 groups"):
+        s.run("mann_whitney", vars=["h"], by=["a"])
