@@ -54,6 +54,9 @@ NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\b
 NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "null", "none", "nan", "nil", "-", "--", ".", "..", "?", "missing"}
 # Nobody left these out: they have no allergies, or need no help.
 NONE_IS_AN_ANSWER = re.compile(r"(^|[^a-z])(dietary|diet|allerg(y|ies)|requirements?|(access|support|special|additional|other) needs|needs|adjustments?|conditions?|disabilit(y|ies)|impairments?|medications?|medicines?|illness(es)?|symptoms?|side effects?|restrictions?|injur(y|ies)|complaints?|qualifications?|religion|faith|pets?|benefits?)($|[^a-z])", re.I)
+# What everybody has one of, so that None there is a gap: a town, a gender. Under any other question with a few answers
+# (smoking, exercise, airbags), None is the answer of those who have none, and marking it as no answer drops them.
+EVERYONE_HAS = re.compile(r"(^|[^a-z])(towns?|city|cities|place|location|region|district|county|country|state|nationality|area|ward|postcode|address|gender|sex|age|ethnic\w*|race|language|name|surname|department|dept|team|office|branch|site|centre|status|category|type|group|date|day|month|year)($|[^a-z])", re.I)
 # A variable named like a survey weight, and not like a person's weight in kilograms.
 # Beside the plain names, those of large published surveys: WTMEC2YR (NHANES), WTSSPS (the General Social Survey),
 # pspwght and anweight (the European Social Survey), PERWT (IPUMS), _LLCPWT (BRFSS).
@@ -503,6 +506,8 @@ def _no_answer_codes(var: dict, s: pd.Series, distinct: int | None = None) -> li
     # A code the file itself names as an answer ("97 = Other") is an answer, whatever its number.
     named = {x for x in values if str(labels.get(code_key(x), "")).strip()} if labels else set()
     maybe = [x for x in values if x in codes and x not in found and x not in named]
+    if len(values) in (5, 7) and sorted(values) == list(range(-(len(values) // 2), len(values) // 2 + 1)):          # -2 to 2 and -3 to 3 are scales with a middle
+        maybe = []
     rest = [x for x in values if x not in codes and x not in found]
     if maybe and len(rest) >= 2:
         low, high = min(rest), max(rest)
@@ -631,8 +636,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             found = _no_answer_codes(v, s, distinct)
             if found:
                 hit = int(_among(s, found).sum())
-                codes.append({"name": name, "note": f"{', '.join(_show(x) for x in found)} ({_n(hit, 'case')})", "_cases": hit})
-                code_fix.append({"name": name, "codes": found})
+                # Beside 0 and 1 alone, -1 is either no answer or worse, the same and better. Which of them, only the person knows.
+                centred = found == [-1] and distinct == 3 and set(s.unique()) == {-1, 0, 1} and hit >= 0.05 * len(s)
+                codes.append({"name": name, "note": f"{', '.join(_show(x) for x in found)} ({_n(hit, 'case')})" + (", unless it is one end of a scale of -1, 0 and 1. Mark it under Variables if it is not" if centred else ""), "_cases": hit})
+                if not centred:
+                    code_fix.append({"name": name, "codes": found})
             labels = v.get("values") or {}
             if labels and distinct <= 60:
                 seen = [float(x) for x in s.unique()]
@@ -667,8 +675,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 blank_at = [i for i in blank_at if keys[i] != "none"]
             if any(keys[i] == "nil" for i in blank_at) and nil_is_nought(spell):
                 blank_at = [i for i in blank_at if keys[i] != "nil"]                # nil beside 1, 2 and 5 is nought
-            if NONE_IS_AN_ANSWER.search(about) or any(keys[i] == "none" for i in blank_at) and len(spell) <= 12 and (turn := in_order(spell)) and any(text_key(x) == "none" for x in turn.steps):          # None, Mild, Moderate, Severe
+            if NONE_IS_AN_ANSWER.search(about) or any(keys[i] == "none" for i in blank_at) and len(spell) <= 12 and (
+                    (turn := in_order(spell)) and any(text_key(x) == "none" for x in turn.steps)          # None, Mild, Moderate, Severe
+                    or not EVERYONE_HAS.search(about) and not all(k in NO_ANSWER_TEXT or _as_number(x) is not None for k, x in zip(keys, spell))):
                 blank_at = [i for i in blank_at if keys[i] != "none"]
+            if {"+", "-"} <= {x.strip() for x in spell}:                              # positive and negative
+                blank_at = [i for i in blank_at if spell[i].strip() != "-"]
             real_at = [i for i in range(len(keys)) if i not in set(blank_at)]
             blank = sorted(spell[i] for i in blank_at)
             real = sum(cases[i] for i in real_at)
@@ -734,7 +746,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         out.append(_finding(
             "no_answer_codes", "fix", "Codes for “no answer” counted as real answers",
             f"{_n(len(codes), 'variable')} {'holds' if len(codes) == 1 else 'hold'} a number that looks like a code for “don’t know”, “refused” or “not applicable”, and it is not marked as missing. Left as it is, it goes into every average and percentage as if it were an answer.",
-            codes, fix={"label": "Mark these codes as missing", "op": "missing_codes", "args": {"items": code_fix}}))
+            codes, fix={"label": "Mark these codes as missing", "op": "missing_codes", "args": {"items": code_fix}} if code_fix else None))
     if together:
         one = len(together) == 1
         out.append(_finding(

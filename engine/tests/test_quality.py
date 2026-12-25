@@ -557,3 +557,19 @@ def test_what_somebody_weighs_is_not_the_weight_of_a_survey():
     assert flagged("weight", people, stratum=np.repeat(np.arange(1.0, 6), 40), psu=np.repeat(np.arange(1.0, 21), 10)), "a file with a sample's strata and clusters in it"
     slip = np.r_[people[:-1], [720.0]]
     assert names(run(pd.DataFrame({"weight": slip}))["far_out"]) == ["weight"], "and a slip in it is found"
+
+
+def test_none_is_an_answer_where_a_person_can_have_none():
+    blank = lambda **c: names(run(pd.DataFrame({k: v * 10 for k, v in c.items()})).get("no_answer_text", {"vars": []}))
+    assert blank(airbags=["None", "Driver", "Both"], smoking=["none", "10 a day", "20 a day"], result=["+", "-", "+"]) == []
+    assert blank(town=["None", "Hull", "York"], gender=["Woman", "None", "Man"], score=["None", "4", "5"], rating=["-", "Good", "Poor"]) == ["town", "gender", "rating"], "the score is offered as numbers, and its None goes with that"
+    assert blank(comments=["none", *(f"I would like more of the {x}, please" for x in "abcdefghijklmn")]) == ["comments"]
+
+
+def test_the_low_end_of_a_scale_is_not_marked_as_no_answer():
+    said = lambda *v: run(pd.DataFrame({"q": np.array(v * 12, float)})).get("no_answer_codes")
+    assert not said(-2, -1, 0, 1, 2) and not said(-3, -2, -1, 0, 1, 2, 3)
+    assert said(-2, -1, 0, 1, 2, 3)["fix"] and said(-1, 1, 2, 3)["fix"]
+    worse = said(-1, 0, 1)
+    assert "one end of a scale" in worse["vars"][0]["note"] and not worse.get("fix"), "said, and not done for them in one press"
+    assert run(pd.DataFrame({"q": np.array([0, 1] * 60 + [-1], float)}))["no_answer_codes"]["fix"]
