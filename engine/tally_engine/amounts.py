@@ -567,6 +567,19 @@ def _unlike(answers: list[str]):
     return best
 
 
+_DEGREES = re.compile(rf"^([-+]?{_N})\s?(°|º|deg(?:rees)?\.?)?\s?(c(?:elsius|entigrade)?|f(?:ahrenheit)?)$", re.I)
+
+
+def _degrees(answers: list[str], label: str):
+    """65F beside 18C: all in the scale that more of them are in."""
+    held = {a: (float(m[1].replace(",", "")), m[4][0].upper()) for a in answers if (m := _DEGREES.match(a)) and (m[3] or re.search(r"(?<![a-z])(temp|temperature|fever|heat)", label, re.I))}
+    used = [scale for _, scale in held.values()]
+    if len(set(used)) < 2:
+        return None
+    into = max("CF", key=used.count)
+    return {a: x if scale == into else round((x - 32) / 1.8 if into == "C" else x * 1.8 + 32, 2) for a, (x, scale) in held.items()}, f"°{into}"
+
+
 def _in_the_headings(answers: list[str], label: str):
     """3.2, 203g and 1.3kg under Yield (kg): all in kilograms, as the heading says."""
     said = [u for u, how in _SAID.items() if u not in _LONG and how.search(label)]
@@ -673,6 +686,15 @@ _AS_FIGURES = tuple((re.compile(rf"\b(?:{said})\b", re.I), now) for said, now in
     (rf"(?:a )?couple (?:of )?({_OF_TIME})", r"2 \1"), (rf"an? ({_OF_TIME})", r"1 \1")))
 
 
+_ISO_TIME = re.compile(r"^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$")
+
+
+def _iso_time(text: str) -> str:
+    """PT34M56S, as a computer writes a length of time, as 34 minutes 56 seconds."""
+    m = _ISO_TIME.match(text) if text[:1] == "P" else None
+    return " ".join(f"{n} {unit}" for n, unit in zip(m.groups(), ("days", "hours", "minutes", "seconds")) if n) or text if m else text
+
+
 def times_as_figures(text: str) -> str:
     """Half an hour, an hour and a half and two hours as 30 minutes, 1.5
     hours and 2 hours; 1hr 15 as 1hr 15 minutes."""
@@ -768,11 +790,11 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     None. An answer that is not written as the rest are is left out. label:
     the variable's name and label, which may say what a bare number is in."""
     label = label.replace("_", " ")
-    held = {a: parts_as_decimals(" ".join(times_as_figures(with_signs(str(a))).replace("\u2212", "-").split())) for a in answers}
+    held = {a: parts_as_decimals(" ".join(times_as_figures(_iso_time(with_signs(str(a)))).replace("\u2212", "-").split())) for a in answers}
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() or c in "★⭐🌟✓✔" for a in plain[:50] for c in a):
         return None
-    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike)
+    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike, lambda some: _degrees(some, label))
     # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
     if _FAR.search(label) and not FOR_MONEY.search(label) and not any(c in a for a in plain for c in "£$€"):
         ways = (_kilometres, *(w for w in ways if w is not _money))

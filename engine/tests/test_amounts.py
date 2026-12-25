@@ -503,6 +503,13 @@ def test_numbers_with_a_times_sign_between_them(label, said, found, names):
         assert amounts.one_of_the_two(label, names[0]) == "Dimensions (length in cm)" and ticks.so_many(said) is None
 
 
+def test_what_a_computer_writes_and_two_scales_of_heat():
+    assert amounts.read(["PT34M56S", "PT1H2M", "PT45S", "PT12M"], "Took") == (pytest.approx({"PT34M56S": 34 + 56 / 60, "PT1H2M": 62, "PT45S": 0.75, "PT12M": 12}), "minutes")
+    assert amounts.read(["18C", "21C", "65F", "19C"], "Temp max") == ({"18C": 18, "21C": 21, "65F": 18.33, "19C": 19}, "°C")
+    assert amounts.read(["98.6°F", "39°C", "99.1°F"], "Reading") == ({"98.6°F": 98.6, "39°C": 102.2, "99.1°F": 99.1}, "°F")
+    assert amounts.read(["18C", "21C", "65F", "19C"], "Seat") is None
+
+
 def test_results_that_a_laboratory_marked():
     said = ["4.1", "4.4", "5.0", "4.8", "5.2 H", "5.9 (H)", "3.1 L"]
     assert amounts.read(said, "Potassium") == ({"4.1": 4.1, "4.4": 4.4, "5.0": 5, "4.8": 4.8, "5.2 H": 5.2, "5.9 (H)": 5.9, "3.1 L": 3.1}, "")
