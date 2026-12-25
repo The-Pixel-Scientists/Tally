@@ -346,12 +346,18 @@ def factor(ctx, slots, o):
         if mine:
             groups.append(f"{word.lower()} {j + 1} gathers {', '.join(mine[:6])}" + (f" and {len(mine) - 6} more" if len(mine) > 6 else ""))
     sets = [[ctx.short(names[i], 40) for i in sort_rows if top[i] == j and abs(Lr[i, j]) >= max(hide, 0.3)] for j in range(m)]
-    if m == 1:
+    if not significant(kb["p"]):
+        res.plain(f"These {p} variables hardly go together: what links there are could easily be chance, so do not make much of the sets below.")
+    elif m == 1:
         out = [ctx.short(names[i], 40) for i in sort_rows if abs(Lr[i, 0]) < max(hide, 0.3)]
         res.plain((f"The {p} variables go together as one set" if not out else f"{in_a_line(sets[0], 5)} go together as one set, and {in_a_line(out)} {'does' if len(out) == 1 else 'do'} not go with them" if len(sets[0]) > 1 else f"These {p} variables hardly go together at all")
                   + (": cases high on one tended to be high, or low, on the rest." if not out else "."))
     elif any(sets):
-        res.plain(f"The {p} variables fall into {m} sets, each of things that go together: {'; '.join(in_a_line(s, 5) for s in sets if s)}.")
+        together, on_its_own = [s for s in sets if len(s) > 1], [s[0] for s in sets if len(s) == 1]
+        neither = [ctx.short(n, 40) for i, n in enumerate(names) if all(ctx.short(n, 40) not in s for s in sets)]
+        res.plain((f"The {p} variables fall into {len(together)} sets, each of things that go together: {'; '.join(in_a_line(s, 5) for s in together)}." if len(together) > 1 else
+                   f"{in_a_line(together[0], 5)} go together as one set." if together else f"None of the {p} variables go together with another.")
+                  + (f" {in_a_line(on_its_own + neither)} {'stands' if len(on_its_own + neither) == 1 else 'stand'} apart." if together and on_its_own + neither else ""))
     res.sentence(f"{m} {word.lower()}{'s' if m != 1 else ''} explained {vals[:m].sum() / p * 100:.1f}% of the variance in the {p} variables (KMO = {fmt_num(kb['kmo'])}; Bartlett's χ²({kb['df']}) = {fmt_num(kb['chi'])}, {fmt_p(kb['p'])}). "
                  + ("; ".join(groups).capitalize() + "." if groups else ""))
     if o["chart"]:

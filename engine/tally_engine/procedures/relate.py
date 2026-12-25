@@ -154,7 +154,7 @@ def correlations(ctx, slots, o):
             top = found[0]
             one = len(found) == 1
             shaky = (resting.get() or {}).get("worth", ENOUGH) < ENOUGH
-            how_many = f"{len(sig) or 'None'} of the {len(found)}"
+            how_many = f"All {len(found)}" if len(sig) == len(found) > 2 else "Both" if len(sig) == len(found) else f"{len(sig) or 'None'} of the {len(found)}"
             # One pair in twenty passes a test at 5% when nothing is related at all, so among many pairs a few always do.
             beyond = len(found) < 30 or len(sig) > len(found) / 15 or (sig and top[3]["p"] < 0.05 / len(found))
             by_luck = f" With so many pairs, about {len(found) / 20:.0f} would do so if nothing were related." if len(found) >= 30 and sig else ""

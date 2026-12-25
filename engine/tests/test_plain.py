@@ -528,3 +528,39 @@ def test_a_very_small_figure_beside_a_small_one_is_not_nought():
 def test_a_series_that_never_strays_is_not_forecast_to_twelve_places():
     assert results.in_step([1e-13], [1995.0, 1996.0])(1995.0) in ("1,995", "1,995.00")
     assert results.in_step([0.0004], [0.002])(0.00194) == "0.00194"
+
+
+def test_a_model_no_better_than_a_guess_says_so(study):
+    rng = np.random.default_rng(21)
+    x = rng.normal(size=500)
+    df = pd.DataFrame({"x": x, "rare": np.where(0.3 * x - 2 + rng.logistic(size=500) > 0, "Yes", "No"), "even": np.where(3 * x + rng.logistic(size=500) > 0, "Yes", "No")})
+    s = study(df)
+    common = 100 * (df["rare"] == "No").mean()
+    assert f"no better than the {common:.0f}% that come of always guessing “No”. " in s.run("regression_logistic", dependent=["rare"], covariates=["x"]).plain()[0]
+    assert re.search(r"on the right side of “Yes” or not, against 5\d% by always guessing “(Yes|No)”\.", s.run("regression_logistic", dependent=["even"], covariates=["x"]).plain()[0])
+
+
+def test_variables_that_hardly_go_together_are_not_called_sets(study):
+    rng = np.random.default_rng(22)
+    a, b = rng.normal(size=300), rng.normal(size=300)
+    noise = lambda: rng.normal(size=300) / 2
+    s = study(pd.DataFrame({"a1": a + noise(), "a2": a + noise(), "a3": a + noise(), "b1": b + noise(), "b2": b + noise(), "b3": b + noise(), "lone": rng.normal(size=300), **{f"n{i}": rng.normal(size=300) for i in range(4)}}))
+    said = s.run("factor", {"count": "fixed", "n": 2}, vars=["a1", "a2", "a3", "b1", "b2", "b3"]).plain()[0]
+    assert said.startswith("The 6 variables fall into 2 sets, each of things that go together: ") and "apart" not in said
+    assert s.run("factor", {"count": "fixed", "n": 3}, vars=["a1", "a2", "a3", "b1", "b2", "b3", "lone"]).plain()[0].endswith(" lone stands apart.")
+    assert "hardly go together" in s.run("factor", {"count": "fixed", "n": 2}, vars=["n0", "n1", "n2", "n3"]).plain()[0]
+
+
+def test_every_pair_is_said_as_every_pair(study):
+    rng = np.random.default_rng(23)
+    x = rng.normal(size=200)
+    s = study(pd.DataFrame({"a": x, "b": x + rng.normal(size=200), "c": x + rng.normal(size=200), "d": rng.normal(size=200)}))
+    assert "All 3 links are larger than chance would easily give." in s.run("correlations", vars=["a", "b", "c"]).plain()[0]
+    assert "There is evidence for a relationship in every pair." in s.run("bayes_correlation", vars=["a", "b", "c"]).plain()[0]
+
+
+def test_filling_gaps_is_not_offered_where_there_are_none(study):
+    df = pd.DataFrame({"a": np.arange(50) % 7, "b": np.arange(50) % 11 / 2})
+    offered = lambda d: [x["procedure"] for x in chooser.fitting(study(d).meta, "missing", {"vars": ["a", "b"]})]
+    assert offered(df) == ["missing_analysis"]
+    assert offered(df.assign(b=df["b"].where(df["a"] != 3))) == ["missing_analysis", "multiple_imputation"]

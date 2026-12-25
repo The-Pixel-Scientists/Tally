@@ -688,7 +688,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         vs = got["vars"]
         add("missing_analysis", "Counts what is missing, shows the patterns and tests whether the gaps are at random.", {"vars": vs})
         nums = [n for n in vs if variables[n]["type"] == "number"]
-        if len(nums) >= 2:
+        gaps = any((v.get("stats") or {}).get("valid", 0) < rows or v.get("missing") or v.get("missing_range") for v in (variables[n] for n in nums))
+        if len(nums) >= 2 and gaps:             # a file with nothing missing has no gaps to fill
             add("multiple_imputation", "Fills the gaps several times over and pools the results, so the uncertainty stays honest.", {"vars": nums, "dependent": []})
     elif goal == "population":
         cats = [n for n in got["vars"] if kind(n) != "scale"]
