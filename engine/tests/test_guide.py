@@ -835,3 +835,9 @@ def test_a_row_for_each_week_is_not_a_list_of_cases(files):
     said = lambda **slots: [c["kind"] for c in chooser.cautions(files, s.meta, "relate" if "vars" in slots else "groups", slots)]
     assert "case_number" not in said(vars=["Week", "Sales"]) and "case_number" in said(vars=["Case", "Sales"])
     assert "case_number" in said(outcome=["id"], groups=["Side"]), "who it is, though there are only eight of them"
+
+
+def test_describing_a_few_cases_needs_no_warning_of_a_test(files):
+    s = Study(files, pd.DataFrame({"Thing": list("abcdefgh"), "Cost": [2218, 885, 1099, 2735, 6937, 410, 5300, 990], "Weight": [21.5, 8.1, 10.2, 27.3, 69.0, 4.4, 53.1, 9.7]}))
+    kinds = lambda goal, **slots: [c["kind"] for c in chooser.cautions(files, s.meta, goal, slots)]
+    assert kinds("describe", vars=["Cost", "Weight"]) == [] and kinds("relate", vars=["Cost", "Weight"]) == ["few_cases"]

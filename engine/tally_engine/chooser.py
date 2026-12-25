@@ -897,7 +897,10 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [*dates, one]
     if goal == "predict" and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
         numbered.append(one)
-    out = dates + bands + numbered + out_of + about_together(files, meta, names)
+    together = about_together(files, meta, names)
+    if goal == "describe" and not as_list(slots.get("by")):         # each is described by itself, and nothing is tested
+        together = [c for c in together if c["kind"] == "long_ordered"]
+    out = dates + bands + numbered + out_of + together
     if any(c["kind"] != "few_cases" for c in out):
         return out                      # what is wrong has been said, and in plainer words than a refusal
     first = next(iter(fitting(meta, goal, slots)), None)
