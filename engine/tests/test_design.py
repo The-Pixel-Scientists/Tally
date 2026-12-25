@@ -112,7 +112,11 @@ def test_groups_with_no_spread_leave_the_means_without_a_test(study, alone):
     assert len(out.tables()[0]["rows"]) == 5 and any(n.startswith("There is no test of") for n in out.notices())
     chart = next(b["chart"] for b in out.result["blocks"] if b["type"] == "chart")
     assert chart["headline"].startswith("The mean of ")
-    with pytest.raises(Problem, match="Combine small groups first|at least two cases"):
+    if few == 1:                    # left out of a one-way ANOVA, which compares the rest
+        rest = st.run("anova_oneway", vars=["score1"], by=["place"])
+        assert any(n.startswith("“C” and “D” have only one case each") for n in rest.notices()) and rest.row("Test")["df1"] == 1
+        return
+    with pytest.raises(Problem, match="Combine small groups first"):
         st.run("anova_oneway", vars=["score1"], by=["place"])
 
 
