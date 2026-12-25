@@ -1,6 +1,7 @@
 """Typed tables with the awkward habits real ones have: each opens as it
 was meant, or says what is wrong, and never opens neatly with wrong data."""
 
+import csv
 import datetime as dt
 
 import openpyxl
@@ -466,3 +467,79 @@ def test_a_comma_in_a_file_parted_by_commas_is_between_thousands(tmp_path):
     assert df["sent"].tolist() == list(range(1234, 60000, 5011)) and isinstance(df["few"].iloc[0], str)
     path.write_text("sent;n\n" + "\n".join(f"{x};1" for x in sent))
     assert isinstance(datasets.read_upload(str(path), "a.csv")[0]["sent"].iloc[0], str)
+
+
+# ---------------------------------------------------------------- headings on two rows, and no headings
+
+def _both_kinds(tmp_path, rows):
+    width = max(map(len, rows))
+    with open(tmp_path / "t.csv", "w", newline="") as f:
+        csv.writer(f).writerows([["" if v is None else v for v in [*r, *[None] * (width - len(r))]] for r in rows])
+    book = openpyxl.Workbook()
+    for r in rows:
+        book.active.append(r)
+    book.save(tmp_path / "t.xlsx")
+    for name in ("t.csv", "t.xlsx"):
+        yield datasets.read_upload(str(tmp_path / name), name)
+
+
+GROUPED = [[None, 2024, None, None, 2025], ["Region", "Men", "Women", "All", "Men", "Women", "All"],
+           *[[s, i, i + 1, 2 * i + 1, i + 3, i + 5, 2 * i + 8] for i, s in enumerate(["North", "South", "East", "West", "Wales"], 11)]]
+
+
+@pytest.mark.parametrize("above", [[], [["Table 4: Injuries by region and sex"], []]])
+def test_years_over_men_and_women_are_put_together(tmp_path, above):
+    for df, known, details in _both_kinds(tmp_path, [*above, *GROUPED]):
+        assert list(df.columns) == ["Region", "Men 2024", "Women 2024", "All 2024", "Men 2025", "Women 2025", "All 2025"]
+        assert len(df) == 5 and all(pd.api.types.is_numeric_dtype(df[c]) for c in df.columns[1:]) and df["Women 2025"].tolist() == [16, 17, 18, 19, 20]
+        assert known["Men 2025"]["label"] == "2025: Men" and "Region" not in known
+        assert textfiles.TWO_ROWS in details["notes"] and len(details["notes"]) == 1 + bool(above)
+
+
+@pytest.mark.parametrize("rows", [
+    [["", "2024", ""], ["Ann", "3", "4"], ["Bob", "5", "6"], ["Cat", "5", "7"]],                                # one group, over nothing with a name
+    [["", "Age", ""], ["a", "Town", "Hull"], ["b", "40", "York"]],
+    [["", "Age", "Town", "", "Score"], ["1", "41", "Hull", "x", "3"], ["2", "40", "York", "y", "4"]],           # row numbers as R writes them, and a column with no name
+    [["", "A", "", "B", ""], ["x", "1", "2", "3", "4"], ["y", "1", "2", "3", "4"]],                             # numbers are answers
+])
+def test_one_row_of_headings_with_gaps_stays_one(rows):
+    assert textfiles.two_rows(rows) is None
+
+
+PEOPLE = [[f"P{i:03d}", ["Male", "Female"][i % 2], 18 + i * 7 % 50, f"{1 + i % 28:02d}/03/2025", 1 + i * 3 % 5] for i in range(30)]
+
+
+def test_a_file_with_no_headings_keeps_its_first_case(tmp_path):
+    for df, _, details in _both_kinds(tmp_path, PEOPLE):
+        assert len(df) == 30 and df.iloc[0, 0] == "P000" and df.iloc[:, 2].tolist() == [r[2] for r in PEOPLE]
+        assert list(df.columns) == [f"Unnamed: {j}" for j in range(5)], "which open as column_1 to column_5"
+        assert details["notes"][0] == textfiles.NO_HEADINGS
+    for df, _, details in _both_kinds(tmp_path, [*PEOPLE, ["Total", None, sum(r[2] for r in PEOPLE)]]):
+        assert len(df) == 30 and df.iloc[-1, 0] == "P029" and "Row 31 only sums up the rows above it" in details["notes"][1]
+
+
+def test_a_long_file_with_no_headings_is_read_the_same(tmp_path):
+    (tmp_path / "t.csv").write_text("sep=;\n" + "".join(f"P{i};{i * 7 % 50 + 18};0{i % 9}\n" for i in range(1, 30_000)))
+    df, _, details = datasets.read_upload(str(tmp_path / "t.csv"), "t.csv")
+    assert len(df) == 29_999 and df.iloc[0].tolist() == ["P1", 25, 1] and textfiles.NO_HEADINGS in details["notes"]
+
+
+@pytest.mark.parametrize("top, under", [
+    (["Town", "2023", "2024"], ["Hull", "210", "340"]),             # years
+    (["Town", "2024"], ["Hull", "2300"]),
+    (["Name", "1", "2", "3"], ["Ann", "3", "2", "3"]),              # questions, in order
+    (["Dose", "0", "5", "10"], ["Ann", "3", "2", "3"]),
+    (["Name", "101", "340", "205"], ["Ann", "3", "2", "3"]),        # nothing like the answers
+    (["", "14", "11", "12"], ["Ann", "13", "12", "13"]),            # nothing over the first column: it names the rows
+    (["Name", "Age"], ["Ann", "13"]),
+    (["Town", "03/01/2025", "04/01/2025"], ["Hull", "3", "5"]),     # days along the top
+])
+def test_numbers_and_dates_can_be_headings(top, under):
+    rows = [top, *[[under[0] + str(i), *[str(int(u) + i % 3) for u in under[1:]]] for i in range(12)]]
+    assert not textfiles.no_headings(rows)
+
+
+@pytest.mark.parametrize("first", [["Ann", "34"], ["Ann", "-2"], ["Ann", "2.125"], ["Ann", "4", "5", "4"], ["Ann", "NA", "3", "2", "4"], ["Ann", "1987"]])
+def test_a_first_row_of_answers_is_a_case(first):
+    rows = [first, *[[f"B{i}", *["NA" if c == "NA" and i % 4 else str(float(c if c != "NA" else 3) + (i % 5) - 2).removesuffix(".0") for c in first[1:]]] for i in range(12)]]
+    assert textfiles.no_headings(rows)

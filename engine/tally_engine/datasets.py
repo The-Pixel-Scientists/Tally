@@ -770,6 +770,8 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.D
     """A sheet as read, without what was put in it for people to read
     (layout.py). above: the rows of the sheet left out so far, from 0."""
     first = next(i for i in range(len(above) + 1) if i not in above) + 1            # where the cases begin: under the headings, and what is left out under those
+    if "header" in how:                    # a sheet with none
+        first = 0
     while first in above:
         first += 1
     if not 0 < len(df) <= layout.MOST or df.size > layout.CELLS:
@@ -834,9 +836,21 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
     how = {"sheet_name": sheet, "keep_default_na": False, "na_values": textfiles.NEVER}
     first = pd.read_excel(book, header=None, nrows=textfiles.TITLE_ROWS + 10, dtype=object, **how).to_numpy(dtype=object).tolist()
     above = 0 if textfiles.two_rows(first) else textfiles.headings_at(first)
+    if above > 1 and (both := textfiles.two_rows(first[above - 1:])):
+        df = _cells(book, skiprows=above, **how)
+        if len(both) == df.shape[1]:
+            df.columns = [name for name, _ in both]
+            df, notes = _laid_out(book, how, list(range(above)), df)
+            return df, {name: {"label": label} for name, label in both if label != name}, [textfiles.title_note(above - 1), textfiles.TWO_ROWS, *notes]
     if above:
         df, notes = _laid_out(book, how, list(range(above)), _cells(book, skiprows=above, **how))
         return df, {}, [textfiles.title_note(above), *notes]
+    if first and textfiles.no_headings([r for r in first if any(textfiles._said(c) for c in r)]):
+        how["header"] = None
+        df = _cells(book, **how)
+        df.columns = [f"Unnamed: {j}" for j in range(df.shape[1])]
+        df, notes = _laid_out(book, how, [], df)
+        return df, {}, [textfiles.NO_HEADINGS, *notes]
     df = _cells(book, **how)
     if len(df) > 1 and textfiles.is_qualtrics(df.iloc[1]):
         known = {c: {"label": " ".join(str(words).split())} for c, words in df.iloc[0].items() if words == words and str(words) != str(c)}
