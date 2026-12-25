@@ -706,6 +706,16 @@ describe('Tally', () => {
     expect(screen.queryByText('The usual test will not run on these')).toBeNull();
     // Basic warns and never blocks: it can still be pressed.
     expect(within(nearest).getByRole('button', { name: 'Run One-way ANOVA' })).toBeTruthy();
+
+    // An engine that did not answer is not the same as no test that fits.
+    suggest.mockRejectedValue(new Error('The engine stopped before it could answer.'));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Find the right test' }));
+    const trouble = await screen.findByText('The test that fits could not be found');
+    expect(screen.queryByText('No test fits these variables yet')).toBeNull();
+    suggest.mockResolvedValue([tests.means]);
+    await user.click(within(trouble.closest('[role=alert]') as HTMLElement).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('region', { name: 'Compare means' })).toBeTruthy();
   });
 
   it('asks for the number only the person can decide on before it runs a test in Basic', async () => {

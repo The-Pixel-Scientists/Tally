@@ -34,6 +34,21 @@ describe('httpEngine', () => {
     ]);
   });
 
+  it('asks once more for the test that fits when the engine stopped, and never repeats a change', async () => {
+    let times = 0;
+    vi.stubGlobal('fetch', async () => {
+      times += 1;
+      if (times === 1) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify({ suggestions: [] }), { status: 200 });
+    });
+    const engine = httpEngine(() => ready);
+    expect(await engine.suggest('f', 'groups', {})).toEqual([]);
+    expect(times).toBe(2);
+    times = 0;
+    await expect(engine.transform('f', { op: 'rename' })).rejects.toThrow(/stopped/);
+    expect(times).toBe(1);
+  });
+
   it('says the engine is starting rather than calling it', async () => {
     const engine = httpEngine(() => ({ ...ready, state: 'restarting' }));
     await expect(engine.files()).rejects.toThrow(/starting/);

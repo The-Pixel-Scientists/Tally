@@ -339,9 +339,12 @@ function Look({ goal }: { goal: Goal }) {
   );
 }
 
-function useSuggestions(goal: Goal): Suggestion[] | null {
+/** The tests that fit, or what went wrong while they were looked for, which is not the same as none that fit. */
+function useSuggestions(goal: Goal): { found: Suggestion[] | null; wrong: string | null; again: () => void } {
   const { engine, file, guide, catalogue } = useStore();
   const [found, setFound] = useState<Suggestion[] | null>(null);
+  const [wrong, setWrong] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   const key = JSON.stringify([goal.id, guide.slots, file?.id, fileVersion(file)]);
   useEffect(() => {
     // Planning needs no variables: offer its analyses as they are.
@@ -353,17 +356,18 @@ function useSuggestions(goal: Goal): Suggestion[] | null {
     if (!engine || !file) return;
     let live = true;
     setFound(null);
+    setWrong(null);
     engine.suggest(file.id, goal.id, guide.slots).then(
       (s) => live && setFound(s),
-      () => live && setFound([]),
+      (error: unknown) => live && setWrong(error instanceof Error ? error.message : String(error)),
     );
     return () => {
       live = false;
     };
     // The key holds everything the answer depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return found;
+  }, [key, tries]);
+  return { found, wrong, again: () => setTries((n) => n + 1) };
 }
 
 /** Warnings about the chosen variables taken together, read again whenever the variables or the file change. */
@@ -462,8 +466,16 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
 
 /** The step's heading has the keyboard while the test is looked for, so what was found is said when it comes. */
 function Choose({ goal }: { goal: Goal }) {
-  const found = useSuggestions(goal);
+  const { found, wrong, again } = useSuggestions(goal);
   const best = found?.find((s) => s.best) ?? found?.[0];
+  if (wrong !== null)
+    return (
+      <div role="alert" className="max-w-3xl">
+        <Notice tone="danger" title={t('The test that fits could not be found')} action={<Button onClick={again}>{t('Try again')}</Button>}>
+          {wrong}
+        </Notice>
+      </div>
+    );
   return (
     <>
       <p role="status" className={found ? 'sr-only' : 'text-muted'}>
