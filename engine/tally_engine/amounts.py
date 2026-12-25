@@ -86,6 +86,31 @@ def time_of_day(answer) -> float | None:
     return hour % 24 + rest if hour < 24 or hour == 24 and not rest else None
 
 
+_SAYS_HALF = re.compile(r"[ap]\.?\s?m\.?$|noon$|midday$|midnight$", re.I)
+
+
+def hours_between(pairs) -> dict[tuple[str, str], tuple[float, str]]:
+    """The hours from the first time of each pair to the second, and why one
+    that ends earlier on the clock than it began does: "night" for 22:00 to
+    06:00, "half" for 9:00 to 5:30 where nothing says which half of the day
+    either is in. A pair with an end that is no time of day is left out."""
+    pairs = [(a, b) for a, b in pairs if time_of_day(a) is not None and time_of_day(b) is not None]
+    says = {t: bool(_SAYS_HALF.search(str(t).strip())) for pair in pairs for t in pair}
+    by_24 = {t: not says[t] and (str(t).strip().startswith("0") or not 1 <= time_of_day(t) < 13) for t in says}
+    whole = any(by_24.values())                                 # one 17:30 or 09:00 in the column, and all are on the 24-hour clock
+    out = {}
+    for a, b in pairs:
+        gap = (time_of_day(b) - time_of_day(a)) % 24
+        turned = time_of_day(b) < time_of_day(a)
+        if says[a] and says[b] or whole and not says[a] and not says[b] or by_24[a] or by_24[b]:
+            out[a, b] = gap, "night" if turned else ""
+        elif says[a] or says[b] or turned:                      # 1:00-5:00pm, 9am-5:30 and 9:00-5:30: the shorter way round the clock
+            out[a, b] = gap - 12 if gap > 12 else gap, "half" if turned and not says[a] and not says[b] else ""
+        else:
+            out[a, b] = gap, ""
+    return out
+
+
 _PAIR = re.compile(r"^(\d{2,3}(?:\.\d)?)\s*/\s*(\d{2,3}(?:\.\d)?)(?:\s*mm\s?hg)?$", re.I)
 _PRESSURE = re.compile(r"(?<![a-z])(bp|blood pressures?)(?![a-z])", re.I)
 
@@ -141,10 +166,9 @@ _FROM_TO = re.compile(r"^(.*\S)\s*(?:-|–|—|\bto\b|\buntil\b|\btill?\b)\s*(\S
 
 def _from_to(answers: list[str]):
     """09:00-17:00 and 10pm to 6am, as the hours between the two."""
-    found = {}
-    for a in answers:
-        if (m := _FROM_TO.match(a)) and (first := time_of_day(m[1])) is not None and (last := time_of_day(m[2])) is not None and first != last:
-            found[a] = (last - first) % 24
+    ends = {a: (m[1], m[2]) for a in answers if (m := _FROM_TO.match(a)) and time_of_day(m[1]) != time_of_day(m[2])}
+    long = hours_between(ends.values())
+    found = {a: long[pair][0] for a, pair in ends.items() if pair in long}
     return (found, "hours") if found else None
 
 

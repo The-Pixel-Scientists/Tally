@@ -762,6 +762,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
 
 
 _PERIOD = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\b|\bq[1-4]\b|\b(week|wk|month|day|year|quarter|period)\s*\d+\b|\b(19|20)\d\d\b", re.I)
+_WHICH_YEAR = re.compile(r"\b(19|20)\d\d\b|\D['’ /-]\d\d\b")
 _COUNTED = re.compile(r"^(year|month|week|day|quarter|period|time)s?([_ ]?(no|num|number))?$", re.I)
 
 
@@ -785,7 +786,8 @@ def time_order(files, meta: dict, slots: dict) -> dict | None:
                 said = files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique().tolist()
             except Exception:       # noqa: BLE001 — a caution must never stop the guide
                 continue
-            if all(isinstance(w, str) and _PERIOD.search(w) for w in said) and in_order(tuple(said)) is not None:
+            # January to December of several years, with the year in a column of its own, is no order by itself
+            if all(isinstance(w, str) and _PERIOD.search(w) for w in said) and (held["distinct"] == rows or all(_WHICH_YEAR.search(w) for w in said)) and in_order(tuple(said)) is not None:
                 found.append(v)
         elif v["type"] == "number" and held["distinct"] == rows and _COUNTED.match(v["name"]):
             found.append(v)

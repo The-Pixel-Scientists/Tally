@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tally_engine import quality
+from tally_engine import quality, transforms
 from tally_engine.datasets import build_variables, tidy_frame
 from test_engine import ME, client, upload  # noqa: F401  (client is a fixture)
 
@@ -430,3 +430,27 @@ def test_answers_in_peoples_own_words_are_pointed_to_the_sorting(client):
     r = client.post(f"/files/{f['id']}/transform", headers=ME, json={"op": "sort_answers", "var": "better", "into": "themes", "many": False, "categories": [{"code": 1, "label": "Anything"}], "sorted": {a["key"]: [1]}})
     assert r.status_code == 200, r.text
     assert "own_words" not in {x["id"] for x in client.get(f"/files/{f['id']}/check", headers=ME).json()["check"]["findings"]}, "sorted already"
+
+
+def test_one_answer_typed_several_ways():
+    from tally_engine.datasets import best_spelling
+
+    assert best_spelling({"M": 9, "F": 8, "Female": 2, "male": 1, "Other": 1}) == {"M": "male", "F": "Female", "Female": "Female", "male": "male", "Other": "Other"}
+    assert best_spelling({"Part-time": 3, "part time": 2, "Yes.": 1, "yes": 4, "Health & Safety": 1, "Health and safety": 2, "Don’t know": 1, "Don't know": 2}) == {
+        "Part-time": "Part-time", "part time": "Part-time", "Yes.": "yes", "yes": "yes", "Health & Safety": "Health and safety", "Health and safety": "Health and safety", "Don’t know": "Don't know", "Don't know": "Don't know"}
+    # Grades, bands and letters that stand for something else are each their own.
+    for apart in (["B", "B-", "B+"], ["18-24", "18 24"], ["M", "S", "D", "Male"], ["Y", "Yo"], ["M", "F"], ["C", "C#", "C++"], ["St. Ives", "St Ives Bay"]):
+        assert best_spelling(dict.fromkeys(apart, 2)) == {a: a for a in apart}
+
+
+def test_a_letter_beside_its_word_is_put_right(study):
+    s = study(pd.DataFrame({"sex": ["M", "F", "Female", "M", "f", "Male"] * 4, "n": range(24)}))
+    found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
+    assert "2 answers" in found["untidy_text"]["vars"][0]["note"]
+    meta = transforms.apply(s.files, s.meta["id"], "tidy_text", {"vars": ["sex"]})["meta"]
+    assert s.files.read_frame(meta)["sex"].value_counts().to_dict() == {"Male": 12, "Female": 12}
+
+
+def test_a_question_about_the_nhs_is_no_identifier(study):
+    s = study(pd.DataFrame({"nhs_satisfaction": [1, 2, 3, 4, 5] * 3 + [1], "nhs_region": ["N", "S", "E", "W", "M"] * 3 + ["N"]}))
+    assert not any(quality._is_id(v) for v in s.meta["variables"]) and quality._is_id({"name": "NHS_no"}) and quality._is_id({"name": "nhs_number"})

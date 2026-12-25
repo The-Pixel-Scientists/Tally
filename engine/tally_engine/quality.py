@@ -30,7 +30,7 @@ import numpy as np
 import pandas as pd
 
 from . import amounts, counted
-from .datasets import apply_missing, clean_name, code_key, json_value, text_key
+from .datasets import apply_missing, clean_name, code_key, json_value, one_answer, text_key
 from .expressions import FormulaError, names_used
 from .opentext import made_from
 from .ratings import in_order
@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, parts_of, separator_
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 11
+RULES = 12
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -70,7 +70,7 @@ RATED = 40           # different spellings of answers that may be a rating in wo
 FEW_ANSWERS = 12     # a variable with no more answers than this, each with a label, is a question and not a measurement
 # Short codes that are answers in their own right: Namibia's country code is NA.
 _SHORT_CODE = re.compile(r"^[A-Z]{2,3}$")
-ID_NAME = re.compile(r"(^|_)((id|uuid|guid|key|serial|respondent|record|case|nhs|upn|uprn)(_?(id|no|num|number|key))?|(patient|participant|pupil|student|customer|account|phone|mobile|telephone)_?(no|num|number|ref))($|_)", re.I)
+ID_NAME = re.compile(r"(^|_)((id|uuid|guid|key|serial|respondent|record|case|upn|uprn)(_?(id|no|num|number|key))?|(nhs|patient|participant|pupil|student|customer|account|phone|mobile|telephone)_?(no|num|number|ref))($|_)", re.I)
 
 
 def signature(meta: dict) -> str:
@@ -92,6 +92,7 @@ _IN_BRACKETS = re.compile(r"^\((\d[\d.,]*)\)$")
 _ONLY_COMMA = re.compile(r"^-?(\d+,(\d{1,2}|\d{4,})|0,\d+|\d{4,},\d+|\d{1,3}(\.\d{3})+,\d+)$")
 _ONLY_POINT = re.compile(r"^-?(\d{1,3}(,\d{3})*\.(\d{1,2}|\d{4,})|\d{4,}\.\d+|0?\.\d+|\d{1,3}(,\d{3}){2,}|\d{1,3}(,\d{3})+\.\d+)$")
 _EITHER = re.compile(r"^-?[1-9]\d{0,2},\d{3}$")
+_EURO_THOUSANDS = re.compile(r"^\s*[-\u2212(]?\s*€\s*[-\u2212]?\s*[1-9]\d{0,2}(\.\d{3})+\)?\s*$")          # no price has three figures after its point
 
 
 _MAY_BE = re.compile(r"\s*[-+\u2212(£$€.,\d]")          # most words are told from a number by their first letter
@@ -113,7 +114,9 @@ def comma_is_decimal(answers) -> bool:
     two, and beside "12,500" it is two thousand."""
     seen = [_bare(a) for a in map(str, answers) if "," in a or "." in a]
     sure = sum(1 for s in seen if _ONLY_COMMA.match(s))
-    return sure > 0 and not any(_ONLY_POINT.match(s) for s in seen) and sure >= sum(1 for s in seen if _EITHER.match(s))
+    if any(_ONLY_POINT.match(s) for s in seen):
+        return False
+    return sure > 0 and sure >= sum(1 for s in seen if _EITHER.match(s)) or any(_EURO_THOUSANDS.match(a) for a in map(str, answers))
 
 
 def _as_number(text, decimal_comma: bool = False):
@@ -644,8 +647,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     rated.append({"name": name, "note": f"{' '.join(ends[0].split())} to {' '.join(ends[1].split())}"})
                 if real and distinct <= 500:
                     groups: dict[str, list[str]] = {}
+                    one = one_answer([spell[i] for i in real_at])
                     for i in real_at:
-                        groups.setdefault(keys[i], []).append(spell[i])
+                        groups.setdefault(one[spell[i]], []).append(spell[i])
                     twice = [sorted(g) for g in groups.values() if len(g) > 1]
                     if twice:
                         untidy.append({"name": name, "note": f"{_n(len(twice), 'answer')} spelt more than one way, such as {_list([_show(x) for x in twice[0][:3]])}"})
@@ -726,7 +730,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     if untidy:
         out.append(_finding(
             "untidy_text", "fix", "The same answer spelt more than one way",
-            f"{_n(len(untidy), 'variable')} {'has' if len(untidy) == 1 else 'have'} answers that differ only in capitals or spaces. Each spelling is counted as a separate group.",
+            f"{_n(len(untidy), 'variable')} {'has' if len(untidy) == 1 else 'have'} answers that differ only in how they were typed: capitals, spaces, a full stop or a hyphen, or M for Male. Each spelling is counted as a separate group.",
             untidy, fix={"label": "Use one spelling for each answer", "op": "tidy_text", "args": {"vars": [i["name"] for i in untidy]}}))
     if (shift := amounts.start_and_finish({n: f"{by_name[n].get('label') or ''} {n}" for n in clocks})) and f"hours_to_{shift[1]}"[:60] not in by_name:
         start, end = shift

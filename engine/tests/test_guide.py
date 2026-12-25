@@ -461,6 +461,7 @@ def test_a_series_is_offered_the_one_variable_that_says_when(files):
     assert c["kind"] == "time_order" and c["fills"] == {"time": "when"} and c["fix_label"] == "Use when for the time order"
     assert "time_order" not in kinds(s, "series", {"series": ["sales"], "time": ["when"]}) and "time_order" not in kinds(s, "series", {}) and "time_order" not in kinds(s, "relate", {"vars": ["sales"]})
     for time, offered in ((pd.date_range("2024-01-01", periods=24), True), ([f"2024 Q{i % 4 + 1}" for i in range(24)], True), (np.arange(2001.0, 2025), "year"), (np.arange(24.0), False),
+                          ([m[:3] for m in months], False), ([f"{m[:3]}-{m[-2:]}" for m in months], True),
                           ([f"Shop {i}" for i in range(24)], False), ([None, *months[1:]], False)):
         name = "year" if offered == "year" else "x"
         said = kinds(Study(files, pd.DataFrame({name: time, "sales": df["sales"]})), "series", {"series": ["sales"]})

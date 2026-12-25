@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from . import amounts, cells, counted, duck, later, opentext, survey, syntax, textfiles, ticks, waves
-from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
+from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import OF_AGE, as_amounts, empty_cases, none_is_nought, past_limits, text_key, to_numbers
@@ -1862,11 +1862,12 @@ def _between_times(meta, df, o, start: str, end: str):
         if read[n].notna().sum() < 0.8 * df[n].notna().sum() or not read[n].notna().any():
             other = next((a for a, at in hours.items() if at is None), "")
             raise Problem(f"Choose two dates, or two times of day such as 09:05 and 5:30 pm. {n} holds answers such as “{str(other)[:40]}”.")
-    spent = read[end] - read[start]
+    pairs = [(a, b) if isinstance(a, str) and isinstance(b, str) else None for a, b in zip(df[start], df[end])]
+    long_ = amounts.hours_between({p for p in pairs if p})
+    spent = pd.Series([long_[p][0] if p in long_ else np.nan for p in pairs], index=df.index, dtype="float64").round(2)
     if not spent.notna().any():
         raise Problem(f"No case has both {start} and {end}.")
-    over = spent < 0
-    spent = spent.mask(over, spent + 24).round(2)
+    turned = [long_[p][1] for p in pairs if p in long_]
     out = df.copy()
     taken = {t.lower() for t in [*df.columns, *info]}
     stem = f"hours_to_{end}"[:60]
@@ -1874,7 +1875,9 @@ def _between_times(meta, df, o, start: str, end: str):
     out[long] = spent
     label = lambda n: info[n].get("label") or n
     say = [f"{long} made: the hours from {start} to {end}, {_figure(spent.min())} to {_figure(spent.max())}."]
-    if nights := int(over.sum()):
+    if halves := turned.count("half"):
+        say.append(f"{_cases(halves)} {'has' if halves == 1 else 'have'} no am or pm and {'ends' if halves == 1 else 'end'} earlier on the clock than {'it starts' if halves == 1 else 'they start'}, as 9:00 to 5:30 does, so the shorter time between the two was taken.")
+    if nights := turned.count("night"):
         say.append(f"{_cases(nights)} {'ends' if nights == 1 else 'end'} earlier on the clock than {'it starts' if nights == 1 else 'they start'}, so {'it is' if nights == 1 else 'they are'} taken to end the next day.")
     if lost := sum(int((read[n].isna() & df[n].notna()).sum()) for n in (start, end)):
         say.append(f"{_plural(lost, 'answer')} could not be read as a time of day.")
@@ -1887,7 +1890,7 @@ def _figure(x: float) -> str:
 
 def tidy_text(meta, df, o):
     """Give each answer of a text variable one spelling: the commonest of
-    those that differ only in capitals and spaces."""
+    those that differ only in how they are typed (datasets.one_answer)."""
     names = [n for n in _need(meta, o.get("vars")) if _vars(meta)[n]["type"] == "text"]
     if not names:
         raise Problem("Choose the text variables to tidy.")
@@ -1896,13 +1899,8 @@ def tidy_text(meta, df, o):
         col = df[n]
         # a value marked as missing is a code, and keeps its spelling
         have = col[~missing_mask(col, _vars(meta)[n])].dropna()
-        neat = have.map(lambda v: " ".join(str(v).split()))
-        keys = neat.map(text_key)
-        # the commonest spelling of each answer; of two as common, the first in the alphabet
-        times = pd.DataFrame({"key": keys, "neat": neat}).value_counts(sort=False).rename("n").reset_index()
-        best = times.sort_values(["n", "neat"], ascending=[False, True]).drop_duplicates("key").set_index("key")["neat"]
         new = col.copy()
-        new.loc[have.index] = keys.map(best)
+        new.loc[have.index] = have.map(best_spelling(have.value_counts(sort=False).to_dict()))
         changed += int((new.loc[have.index] != have).sum())
         out[n] = new
     if not changed:

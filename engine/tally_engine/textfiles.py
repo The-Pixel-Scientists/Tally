@@ -152,6 +152,7 @@ _SHARE = re.compile(r"(?P<less>[-\u2212])?(?P<n>(?:0|[1-9]\d*)(?:\.\d+)?)\s*(?P<
 _THOUSANDS = re.compile(rf"(?P<less>[-\u2212])?(?P<n>{_WHOLE}(?:\.\d+)?)")
 # A comma that can only stand between thousands: two of them, or one beside a decimal point.
 _SURE = re.compile(r",\d{3},\d{3}|,\d{3}\.\d")
+_POINT = re.compile(r"[1-9]\d{0,2}\.\d{3}(?!\d)")
 
 
 def _figures(s: pd.Series) -> tuple[pd.Series, str] | None:
@@ -178,6 +179,8 @@ def _figures(s: pd.Series) -> tuple[pd.Series, str] | None:
     if "," not in "".join(read) and way is _THOUSANDS:
         return None
     if "€" in signs and any("," in a for a in read) and not any(_SURE.search(a) for a in read):          # €5,500 may be five and a half
+        return None
+    if "€" in signs and any(_POINT.search(a) for a in read) and not any(_SURE.search(a) or re.search(r"\.(?!\d{3}\b)", a) for a in read):          # and €5.500 is five thousand five hundred
         return None
     return s.map(read).astype("float64"), signs.pop()
 

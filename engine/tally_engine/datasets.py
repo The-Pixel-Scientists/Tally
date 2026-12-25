@@ -185,6 +185,45 @@ def text_key(value) -> str:
     return " ".join(str(value).split()).casefold()
 
 
+# A letter for a word, beside the word itself: a column with M, F and Female in it.
+_IN_SHORT = ({"m": "male", "f": "female"}, {"y": "yes", "n": "no"}, {"t": "true", "f": "false"})
+_MARKS = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"'})
+_JOINED = re.compile(r"(?<=[^\W\d_])\s*[-‐‑–]\s*(?=[^\W\d_])")
+
+
+def one_answer(answers) -> dict[str, str]:
+    """What each spelling of an answer is an instance of, by which those that
+    are one answer are brought together: "Male" and " MALE", "part-time" and
+    "Part time", "Yes." and "yes", "Health & Safety" and "Health and
+    Safety", and M beside Male, where no other letter stands for a word."""
+    out = {}
+    for a in answers:
+        key = text_key(a)
+        plain = _JOINED.sub(" ", key.translate(_MARKS).replace("&", " and ")) if not key.isalnum() else key
+        plain = " ".join(plain.split())
+        out[a] = plain.rstrip(".,;") or key
+    held = set(out.values())
+    letters = {k for k in held if len(k) == 1 and k.isalpha()}
+    for short in _IN_SHORT:
+        if letters and letters <= short.keys() and any(short[x] in held for x in letters):
+            return {a: short.get(k, k) for a, k in out.items()}
+    return out
+
+
+def best_spelling(cases: dict[str, int]) -> dict[str, str]:
+    """The spelling to keep for each, given how many cases have each: the
+    commonest, or the word where some have only its letter. Of two as common,
+    the first in the alphabet."""
+    keys = one_answer(cases)
+    times: dict[str, dict[str, int]] = {}
+    for a, n in cases.items():
+        neat = " ".join(str(a).split())
+        by = times.setdefault(keys[a], {})
+        by[neat] = by.get(neat, 0) + int(n)
+    best = {k: min(by, key=lambda x: (len(x) == 1 and len(k) > 1, -by[x], x)) for k, by in times.items()}
+    return {a: best[k] for a, k in keys.items()}
+
+
 def code_key(v) -> str:
     """How a value is written as a key of a variable's value labels."""
     if isinstance(v, (float, np.floating)) and float(v).is_integer():

@@ -243,3 +243,19 @@ def test_a_start_and_a_finish_are_offered_as_hours(study):
     assert after["hours_to_Finish_time"].tolist()[:4] == [8.5, 5, 8, 4.75]
     assert "start_and_finish" not in {f["id"] for f in quality.check(meta, after)["findings"]}
     assert amounts.start_and_finish({"a": "Lunch", "b": "Finish"}) is None and amounts.start_and_finish({"a": "Finish", "b": "Start"}) is None
+
+
+def test_a_shift_with_no_am_or_pm_is_the_shorter_way_round():
+    """9:00-5:30 is a day's work and not twenty and a half hours."""
+    read = lambda *shifts: amounts.read(list(shifts), "Shift")[0]
+    assert read("9:00-5:30", "10:00-2:00", "11:00-1:00") == {"9:00-5:30": 8.5, "10:00-2:00": 4, "11:00-1:00": 2}
+    assert read("1:00-5:00pm", "9:00-5:30pm", "11:00-2:00 pm", "9am-4:30") == {"1:00-5:00pm": 4, "9:00-5:30pm": 8.5, "11:00-2:00 pm": 3, "9am-4:30": 7.5}
+    # One time past twelve, or a leading nought, and the column is on the 24-hour clock.
+    assert read("9:00-17:30", "21:00-5:00", "10:00-6:00") == {"9:00-17:30": 8.5, "21:00-5:00": 8, "10:00-6:00": 20}
+    assert read("10pm-6am", "9am-4pm", "8pm-9am") == {"10pm-6am": 8, "9am-4pm": 7, "8pm-9am": 13}
+
+
+def test_a_start_and_finish_with_no_am_or_pm(study):
+    s = study(pd.DataFrame({"start": ["9:00", "8:30", "10:00"], "finish": ["5:30", "12:30", "2:00"]}))
+    said = transforms.time_between(s.meta, s.files.read_frame(s.meta), {"start": "start", "end": "finish"})
+    assert said["df"]["hours_to_finish"].tolist() == [8.5, 4, 4] and "2 cases have no am or pm" in said["say"]

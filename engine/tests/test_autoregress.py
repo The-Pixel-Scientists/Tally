@@ -100,3 +100,14 @@ def test_smoothing_looks_past_the_first_model_it_finds(study):
             fit = ExponentialSmoothing(y, initialization_method="estimated", **spec).fit()
         gains.append(np.sum((y - fit.fittedvalues) ** 2) / np.sum((y - smoothed(y, spec, settled(y, spec, fit), 0)) ** 2) - 1)
     assert min(gains) > -1e-9 and max(gains) > 0.02
+
+
+def test_a_long_season_takes_seconds_and_gives_the_same_figures(monkeypatch):
+    """A long season's likelihood comes from the innovations: a season of 52 took 28 seconds, and takes 4."""
+    rng = np.random.default_rng(5)
+    at = np.arange(200)
+    y = 50 + np.cumsum(rng.normal(0, 0.3, 200)) + 5 * np.sin(2 * np.pi * at / 26) + rng.normal(0, 1, 200)
+    quick = autoregress.fit(y, (1, 0, 1), (0, 1, 1), 26)
+    monkeypatch.setattr(autoregress, "LONG_SEASON", 10 ** 6)
+    slow = autoregress.fit(y, (1, 0, 1), (0, 1, 1), 26)
+    assert quick.llf == pytest.approx(slow.llf, abs=1e-5) and quick.params == pytest.approx(slow.params, rel=1e-3) and quick.se == pytest.approx(slow.se, rel=1e-3, nan_ok=True)
