@@ -168,6 +168,33 @@ def not_cases(rows: list[list]) -> tuple[list[int], list[int], list[str]]:
     return totals, under, said
 
 
+_BASE = re.compile(r"\W*((un)?weighted |effective |total |all )?(bases?|sample|sample size|respondents|number of (people|respondents|responses|cases|participants))( size)?( ?\((un)?weighted\)| ?\(n\))?\W*|\W*((un)?weighted )?n( ?=)?\W*", re.I)
+
+
+def bases(rows: list[list]) -> list[int]:
+    """The rows of a table of percentages that say how many people each
+    column is of: Base, 1020, 1011 under 45%, 43%. As a case it would be
+    averaged with them."""
+    out = []
+    for i, r in enumerate(rows):
+        words = [c.strip() for c in r if isinstance(c, str) and c.strip() and number(c) is None]
+        if len(words) == 1 and _BASE.fullmatch(words[0]) and number(r[0]) is None:
+            out.append(i)
+    if not out or len(rows) - len(out) < 2 or len(out) > 3:
+        return []
+    rest = [r for i, r in enumerate(rows) if i not in out]
+    at = {j for i in out for j, c in enumerate(rows[i]) if number(c) is not None}
+    for j in at:
+        held = [r[j] for r in rest if j < len(r) and not blank(r[j])]
+        shares = [number(c) for c in held]
+        counts = [number(rows[i][j]) for i in out if j < len(rows[i]) and not blank(rows[i][j])]
+        if len(held) < 2 or any(v is None for v in (*shares, *counts)) or any(isinstance(rows[i][j], str) and "%" in rows[i][j] for i in out if j < len(rows[i])):
+            return []
+        if not (all(isinstance(c, str) and "%" in c for c in held) or max(shares) <= 100 < min(counts)):
+            return []
+    return out if at else []
+
+
 def _listed(numbers: list[int]) -> str:
     some = [f"{n:,}" for n in numbers[:5]]
     return ", ".join(some) + f" and {len(numbers) - 5:,} more" if len(numbers) > 5 else " and ".join([", ".join(some[:-1]), some[-1]]) if len(some) > 1 else some[0]
@@ -180,6 +207,11 @@ def left_out(heads: list, rows: list[list], first: int) -> tuple[set[int], list[
     if not 3 <= len(rows) <= MOST or max(map(len, [heads, *rows])) * len(rows) > CELLS:
         return set(), [], {}
     gone, notes, units = _other_headings(heads, rows, first)
+    if of := bases([r if i not in gone else [] for i, r in enumerate(rows)]):
+        some = [f"{int(v):,}" for c in rows[of[0]] if (v := number(c)) is not None]
+        notes.append(f"Row {_listed([first + i for i in of])} says how many people the percentages are of ({', '.join(some[:4])}{' and so on' if len(some) > 4 else ''}), so it is not counted as a case." if len(of) == 1 else
+                     f"Rows {_listed([first + i for i in of])} say how many people the percentages are of, so they are not counted as cases.")
+        gone |= set(of)
     kept = [i for i in range(len(rows)) if i not in gone]
     totals, under, said = not_cases([rows[i] for i in kept])
     return gone | {kept[i] for i in (*totals, *under)}, notes + said_of([kept[i] for i in totals], said, first), units

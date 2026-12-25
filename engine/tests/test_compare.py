@@ -342,3 +342,12 @@ def test_percentages_that_share_out_each_question_are_told_as_a_scale(study):
     chart = out.charts()[0]
     assert chart["kind"] == "diverging" and chart["categories"] == [a.replace(" ", "_") for a in answers[::-1]] and [i["name"] for i in chart["items"]] == ["Like my job", "Listened to", "Paid fairly"]
     assert out.plain()[0].endswith("“Like my job” had the most answers of “Agree” or “Strongly_agree” (65%) and “Paid fairly” the fewest (30%).")
+
+
+def test_a_row_for_each_round_is_not_the_waves_of_a_survey(study):
+    from tally_engine.chooser import cautions, suggest_tried
+
+    s = study(pd.DataFrame({"Round": [1, 2, 3, 4, 5], "Team_A": [8, 6, 10, 7, 9], "Team_B": [7, 9, 8, 6, 9]}))
+    given = {"vars": ["Team_A", "Team_B"], "by": ["Round"]}
+    first = suggest_tried(s.files, s.meta, "describe", given)[0]
+    assert (first["procedure"], first["options"]["order"]) == ("means", "coded") and not cautions(s.files, s.meta, "describe", given)

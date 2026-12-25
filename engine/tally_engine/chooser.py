@@ -489,6 +489,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         vs, by = got["vars"], got["by"]
         cat = [n for n in vs if kind(n) != "scale"]
         num = [n for n in vs if kind(n) == "scale" and variables[n]["type"] == "number"]
+        if by and not num and vs and 3 <= levels(by[0]) == int((meta or {}).get("rows") or 0) <= 60 and all(variables[n]["type"] == "number" and kind(n) == "ordinal" and not variables[n].get("values") for n in vs):
+            num, cat = vs, []               # a score for each round of a quiz, with a row for each: figures, and nothing to count
         # The answers to one question, where people could choose several, are counted together first of all.
         one = one_question(vs)
         if one:
@@ -505,9 +507,9 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         maybe = [n for n in vs if from_nought_to_ten(variables[n]) or maybe_nought_to_ten(variables[n])]
         if len(rated) >= 6 and not by:
             add("careless", "Before you rely on the answers: did anyone give the same one all the way down, or leave most of them blank?", {"vars": rated, "time": []})
-        if by and waves(variables[by[0]]):
+        if by and waves(variables[by[0]]) and levels(by[0]) < int((meta or {}).get("rows") or 0):
             add("wave_change", f"{label(by[0])} looks like the waves of a survey, so this sets them side by side and tests what changed since the one before.", {"vars": vs, "by": by})
-        alone = bool(by and num) and not weighted and 3 <= levels(by[0]) <= 60 and max((variables[n].get("stats") or {}).get("valid") or 0 for n in num) == levels(by[0])
+        alone = bool(by and num) and not weighted and 3 <= levels(by[0]) <= 60 and levels(by[0]) in (int((meta or {}).get("rows") or 0), max((variables[n].get("stats") or {}).get("valid") or 0 for n in num))
         if alone:                               # a row for each: a budget, a league table
             add("means", f"Each {label(by[0])} is one case, so this sets them side by side, from the most to the least.", {"vars": num, "by": by}, {"order": "mean"})
         if len(vs) > 1 and (by or cat and num) and not one:
@@ -684,7 +686,10 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                     add("anova_factorial", f"One is groups and the other{'s' if len(nums) > 1 else ''} numbers, so compare the average across the groups of {label(cats[0])} with {in_a_line([label(n) for n in allow])} held steady.", {"dependent": nums[:1], "factors": [*cats, *steady_groups], "covariates": steady}, {"interactions": False} if steady_groups else None)
                 if len(cats) > 1:              # the averages say nothing of how the groups go together
                     add("summary_table", f"Some are groups and some numbers, so one table sets all of them against {label(cats[0])}, each with a test of whether they go together.", {"vars": [n for n in vs if n != cats[0]], "by": cats[:1]})
-                add("means", f"{'One is' if len(cats) == 1 else 'Some are'} groups and the other{'s' if len(nums) > 1 else ''} numbers, so compare the mean across the groups of {label(cats[0])}.", {"vars": nums, "by": cats[:1]}, {"anova": True})
+                if 3 <= levels(cats[0]) == int((meta or {}).get("rows") or 0) <= 60:           # nothing to compare between groups of one
+                    add("means", f"Each {label(cats[0])} is one case, so this sets them side by side, from the most to the least.", {"vars": nums, "by": cats[:1]}, {"order": "mean"})
+                else:
+                    add("means", f"{'One is' if len(cats) == 1 else 'Some are'} groups and the other{'s' if len(nums) > 1 else ''} numbers, so compare the mean across the groups of {label(cats[0])}.", {"vars": nums, "by": cats[:1]}, {"anova": True})
                 if len(vs) == 2 and all((variables[n].get("stats") or {}).get("distinct", 0) <= FEW_GROUPS for n in nums):
                     add("crosstabs", "Or treat both as groups in a crosstab.", {"rows": vs[:1], "cols": vs[1:2]})
                 if len(cats) > 1:
@@ -899,7 +904,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if goal == "predict" and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
         numbered.append(one)
     together = about_together(files, meta, names)
-    if goal == "describe" and not as_list(slots.get("by")):         # each is described by itself, and nothing is tested
+    if goal == "describe" and (not (by := as_list(slots.get("by"))) or by[0] in variables and groups_in(variables[by[0]]) == int(meta.get("rows") or 0)):         # each is described by itself, and nothing is tested
         together = [c for c in together if c["kind"] == "long_ordered"]
     out = dates + bands + numbered + out_of + together
     if any(c["kind"] != "few_cases" for c in out):
@@ -1530,7 +1535,7 @@ def one_row_each(found: list[dict], files, meta: dict, slots: dict) -> None:
         if by:
             beside = next((s for s in found if s["procedure"] == "means" and s.get("options", {}).get("order") == "mean"), None)
             words = [str(x) for x in files.read_frame(meta, by[:1])[by[0]].dropna().unique()] if beside and variables[by[0]]["type"] == "text" else []
-            if len(words) > 2 and in_order(tuple(words)):
+            if beside and variables[by[0]]["type"] != "text" or len(words) > 2 and in_order(tuple(words)):
                 beside.update(why=beside["why"].replace("from the most to the least", "in their order"), options={**beside["options"], "order": "coded"})
             return
         if len(names) < 3 or design_of_file(meta)["weight"] or any(variables[n]["type"] != "number" for n in names) or any(s["procedure"] == "means" for s in found):

@@ -514,3 +514,18 @@ def test_hours_of_sleep_by_hand_with_few_different_numbers():
     near = amounts.roughly(["6-7", "6 or 7", "5", "9ish", "seven", "8", "7", "7.5", "8 hours"], "How many hours do you sleep on a typical night?")
     assert near == {"6-7": 6.5, "6 or 7": 6.5, "9ish": 9, "seven": 7, "8 hours": 8}
     assert not amounts.roughly(["1-2", "3-4", "5", "6-7", "8"], "Hours"), "bands"
+
+
+def test_blood_pressures_are_known_by_their_size():
+    from tally_engine.amounts import two_names
+
+    assert two_names("Before", (), ["140/90", "150/95", "128/76"]) == ("systolic", "diastolic")
+    assert two_names("Pair", (), ["14/9", "15/20", "12/7"]) == ("first number", "second number")
+
+
+def test_the_two_halves_of_n_and_percent_are_named_by_their_heading():
+    from tally_engine.amounts import one_of_the_two
+
+    assert [one_of_the_two("Drug n (%)", w) for w in ("number", "percent")] == ["Drug n", "Drug (%)"]
+    assert [one_of_the_two("Age mean (SD)", w) for w in ("figure", "bracketed")] == ["Age mean", "Age SD"]
+    assert one_of_the_two("Rating", "reviews") == "Rating (reviews)"

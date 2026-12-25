@@ -604,3 +604,17 @@ def test_a_change_of_minus_one_and_a_score_of_88_are_answers():
     codes = lambda name, values: _no_answer_codes({"name": name, "type": "number"}, pd.Series(values, dtype="float64"))
     assert codes("Change", [3, 5, -1, 4, 0]) == codes("Score_100", [78, 71, 88]) == []
     assert codes("Children", [3, 5, -1, 4, 0]) == [-1] and codes("Rating", [1, 4, 5, 2, 99]) == [99] and codes("Age", [21, 35, 60, 44, 99]) == [99]
+
+
+def test_words_that_say_why_there_is_no_figure_do_not_make_numbers_words():
+    from tally_engine.quality import numbers_as_text
+
+    def found(values, name="Ct"):
+        s = pd.Series(values)
+        return numbers_as_text({"variables": []}, {"name": name, "type": "text", "measure": "nominal", "values": {}}, s)
+
+    assert found(["18.2", "28.1", "Undetermined", "24.9"])["vars"][0]["note"] == "every value but “Undetermined” (1 case)"
+    assert found(["1.2", "#DIV/0!", "0.9", "#DIV/0!", "1.1"])["id"] == "numbers_as_text"
+    assert found(["45", "absent", "61", "58", "absent"])["id"] == "numbers_as_text"
+    assert found(["1", "2", "3", "Other", "Tuesday"]) is None
+    assert found(["0.4", "ND", "0.6", "ND", "0.9"]) is None, "not detected is little, and not missing"

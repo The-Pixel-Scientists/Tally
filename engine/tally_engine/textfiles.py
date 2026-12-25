@@ -387,6 +387,18 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> lis
             about = known.setdefault(name, {})
             about["label"] = _with_sign(str(about.get("label") or name), sign)
             told.setdefault(sign, []).append(f"“{name}”")
+    for i, name in enumerate(df.columns):               # 41% and 44%, too few to be told by themselves, in a table of percentages
+        if "%" in told and (pd.api.types.is_object_dtype(df.dtypes.iloc[i]) or pd.api.types.is_string_dtype(df.dtypes.iloc[i])):
+            have = df.iloc[:, i].dropna()
+            if 0 < len(have) < 3 and all(isinstance(a, str) and re.fullmatch(r"\d+(\.\d+)?\s*%", a.strip()) for a in have):
+                df.isetitem(i, df.iloc[:, i].map(lambda a: float(a.strip().rstrip("% ")) if isinstance(a, str) else np.nan).astype("float64"))
+                about = known.setdefault(name, {})
+                about["label"] = _with_sign(str(about.get("label") or name), "%")
+                told["%"].append(f"“{name}”")
+    if len(told.get("%", ())) > 2:                      # one with a few different ones is no group for that
+        for name in df.columns:
+            if f"“{name}”" in told["%"]:
+                known[name].setdefault("measure", "scale")
     some = lambda names: ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
     out = [f"{some(names)} {'was' if len(names) == 1 else 'were'} read as numbers, with the {sign} kept in the label." for sign, names in told.items()]
     if after:

@@ -233,11 +233,23 @@ def two_names(label: str, others=(), answers=()) -> tuple[str, str]:
     if _SCORED.search(label.replace("_", " ")) and not _PRESSURE.search(label.replace("_", " ")):
         sides = [str(n).lower().split("_")[0] for n in others if re.match(r"(home|away)(_?(team|side|club))?$", str(n), re.I)]
         return ("home", "away") if sides == ["home", "away"] else ("first", "second")
-    return ("systolic", "diastolic") if _PRESSURE.search(label.replace("_", " ")) else ("first number", "second number")
+    return ("systolic", "diastolic") if _PRESSURE.search(label.replace("_", " ")) or _like_pressures(answers) else ("first number", "second number")
+
+
+def _like_pressures(answers) -> bool:
+    """140/90 and 128/76, whatever the heading: a blood pressure before and
+    after is headed Before and After."""
+    two = [(float(m[1]), float(m[3])) for a in answers if (m := _ANY_TWO.match(str(a).strip())) and m[2] == "/"]
+    return len(two) >= FEWEST and len(two) >= 0.9 * len(answers) and all(80 <= a <= 260 and 40 <= b <= 150 and 15 <= a - b <= 130 for a, b in two)
+
+
+_OF_BOTH = re.compile(r"(.*?)((?:n|no|number|count|freq|frequency|mean|median|average|m))[,.]?\s*\((%|sd|se|iqr|percent|range)\)", re.I)
 
 
 def one_of_the_two(label: str, what: str) -> str:
-    """Temp max for the first of Temp max/min."""
+    """Temp max for the first of Temp max/min, and Drug n and Drug (%) for the two of Drug n (%)."""
+    if m := _OF_BOTH.fullmatch(label.strip()):
+        return f"{m[1]}{m[2]}" if what in ("number", "figure") else f"{m[1]}({m[3]})" if m[3] == "%" else f"{m[1]}{m[3]}"
     both = _BOTH.search(label) or _ON_TWO_SIDES.search(label)
     return f"{label[:both.start()]}{what}{label[both.end():]}" if both and _headed(label) else f"{label} ({what})"
 

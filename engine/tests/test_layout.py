@@ -315,3 +315,14 @@ def test_a_remark_written_across_the_foot_is_no_case():
     assert (totals, under, said) == ([], [4, 5, 6, 7], ["Some like to write at the bottom, too!"])
     assert layout.not_cases(rows + [["Dan", None, "absent", None]])[1] == [], "a case"
     assert layout.not_cases(rows + [["Dan", None, None, None]])[1] == [], "somebody who said nothing"
+
+
+def test_the_base_of_a_table_of_percentages_is_no_case():
+    rows = [["Bus", "45%", "43%"], ["Train", "30%", "33%"], ["Car", "70%", "69%"]]
+    base = ["Base", "1020", "1,011"]
+    for given, said in (([*rows, base], "Row 5 says how many people the percentages are of (1,020, 1,011)"), ([["Unweighted base", "1020", "1011"], ["Weighted base", "998", "1003"], *rows], "Rows 2 and 3 say how many")):
+        gone, notes, _ = layout.left_out(["Uses", "2023", "2024"], given, 2)
+        assert notes[0].startswith(said) and len(given) - len(gone) == 3
+    assert layout.bases([["Bus", 45, 43], ["Train", 30, 33], ["Base", 1020, 1011]]) == [2]
+    assert layout.bases([["Bus", 450, 430], ["Train", 300, 330], ["Base", 1020, 1011]]) == [], "counts beside their base"
+    assert layout.bases([["Lead", 45, 43], ["Treble", 30, 33], ["Bass", 1020, 1011]]) == []
