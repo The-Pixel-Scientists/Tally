@@ -145,7 +145,7 @@ _SCORED = re.compile(r"(?<![a-z])(scores?|results?|ft|ht|full[ -]?time|half[ -]?
 
 _BOTH = re.compile(r"(?<![a-z])([a-z]{2,})\s?/\s?([a-z]{2,})(?![a-z])|(?<![a-z])([lwhd])\s?[x×*]\s?([lwhd])(?![a-z])", re.I)          # Temp max/min, Size (L x W)
 _IN_A_DATE = re.compile(r"(days?|months?|years?|dates?|dd|mm|yy(yy)?|and|or|yes|no)$", re.I)
-_ANY_TWO = re.compile(r"^(-?\d+(?:\.\d+)?)\s?([/|x×*]|by)\s?(-?\d+(?:\.\d+)?)\s?(?:[a-z°%\"]{1,6})?$", re.I)
+_ANY_TWO = re.compile(r"^(?!0x)(-?\d+(?:\.\d+)?)\s?([/|x×*]|by)\s?(-?\d+(?:\.\d+)?)\s?(?:[a-z°%\"]{1,6})?$", re.I)
 _SIDES = {"l": "length", "w": "width", "h": "height", "d": "depth"}
 
 
