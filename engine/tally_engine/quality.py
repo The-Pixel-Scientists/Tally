@@ -33,7 +33,7 @@ from . import amounts, counted, dated, published, studies
 from .datasets import TICK_BOX, apply_missing, clean_name, code_key, json_value, one_answer, text_key
 from .expressions import FormulaError, names_used
 from .opentext import made_from
-from .ratings import in_order
+from .ratings import in_letters, in_order
 from .survey import kish_n
 from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes, days_of_no_year, span_of, two_dates, years_typed
 from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, so_many, split_cells
@@ -706,6 +706,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     no_year: list[dict] = []
     any_way: list[dict] = []
     tall: list[dict] = []
+    letters: set[str] = set()                   # the answers of the ratings cut to their first letters, SA and SD
+    short_of: dict[str, list[str]] = {}
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
@@ -872,6 +874,10 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     steps = list(dict.fromkeys(text_key(x) for x in order.steps))
                     ends = [next(x for x in spell if text_key(x) == k) for k in (steps[0], steps[-1])]
                     rated.append({"name": name, "note": f"{' '.join(ends[0].split())} to {' '.join(ends[1].split())}"})
+                    if in_letters(spell):
+                        letters |= {text_key(x) for x in spell}
+                elif 3 <= distinct <= 5 and name not in spoken_for and all(len(x.strip()) <= 4 for x in spell):
+                    short_of[name] = spell
                 if real and distinct <= 500:
                     groups: dict[str, list[str]] = {}
                     one = one_answer([spell[i] for i in real_at])
@@ -986,6 +992,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "start_and_finish", "look", "A start and a finish time",
             f"{start} and {end} are times of day. The time from one to the other can be a variable of its own, in hours, or in minutes where most are under an hour. A finish earlier on the clock than the start is taken to be the next day, unless it is only a little early.",
             [{"name": n, "note": "a time of day"} for n in shift], fix={"label": f"Work out the time from {start} to {end}", "op": "time_between", "args": {"start": start, "end": end}}))
+    for name, spell in short_of.items():                    # A, N and D by themselves could be anything; beside a question with SA and SD as well they are answers to the same scale
+        if {text_key(x) for x in spell} < letters:
+            rated.append({"name": name, "note": f"only {_list(sorted(spell))}, of the same answers"})
     if rated:
         one = len(rated) == 1
         out.append(_finding(

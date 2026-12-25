@@ -512,7 +512,7 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
           tone={['time_order', 'studies', 'row_for_each'].includes(c.kind) ? 'info' : 'warning'}
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
           action={
-            (c.fix || c.goal || c.change || c.fills) && c.fix_label ? (
+            (c.fix || c.goal || c.change || c.fills || c.becomes) && c.fix_label ? (
               <div className="flex flex-wrap gap-2">
                 {[c, ...(c.or ? [{ ...c, fix: undefined, ...c.or }] : [])].map((x) => (
                   <Button key={x.fix_label} onClick={() => mend(x)}><span {...fromEngine(x.fix_label!)} /></Button>

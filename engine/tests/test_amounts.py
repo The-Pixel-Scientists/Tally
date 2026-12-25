@@ -658,3 +658,16 @@ def test_a_gcse_with_a_u_is_nought(files):
     s = Study(files, pd.DataFrame({"Maths": ["9", "8", "7", "5", "4", "3", "U", "X"] * 5, "Rating": ["1", "2", "3", "4", "5", "4", "3", "U"] * 5}))
     found = {v["name"]: v["note"] for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if f["id"] == "numbers_as_text" for v in f["vars"]}
     assert "“U” read as 0" in found["Maths"] and "read as 0" not in found.get("Rating", "")
+
+
+def test_two_readings_made_already_are_used_again(files):
+    s = Study(files, pd.DataFrame({"BP": [f"{120 + i % 30}/{70 + i % 20}" for i in range(40)]}))
+    told = lambda meta: next(c for c in chooser.cautions(files, meta, "describe", {"vars": ["BP"]}) if c["kind"] == "two_readings")
+    first = told(s.meta)
+    meta = transforms.apply(files, s.meta["id"], first["fix"]["op"], first["fix"])["meta"]
+    again = told(meta)
+    assert "fix" not in again and again["becomes"] == first["becomes"] == "BP_systolic"
+
+
+def test_out_of_stock_is_none_in_stock():
+    assert quality.words_for_nought(["12", "40", "OOS"], "In stock In_stock") == {"OOS"} and textfiles.a_count("Stock level") and not textfiles.a_count("Out of stock")

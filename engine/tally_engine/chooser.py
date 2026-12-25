@@ -21,6 +21,7 @@ ranks, which does not.
 
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import itertools
 import json
@@ -1406,6 +1407,16 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
                 "text": f"{label} is a time of day, held as words, so there is no average or trend of it. As hours after midnight it is a number: {like} is {f'{clock[like]:.2f}'.rstrip('0').rstrip('.')}.",
                 "fix": {"op": "clock_hours", "vars": [v["name"]]}, "fix_label": f"Make {label} a number of hours"}
     if pairs:
+        from .transforms import split_pair
+
+        try:                                    # made already, by the data check
+            made = [k.get("label") for k in split_pair(copy.deepcopy(meta), files.read_frame(meta, [v["name"]]), {"vars": [v["name"]]})["known"].values()]
+            have = {x.get("label"): x["name"] for x in meta["variables"] if x["type"] == "number"}
+        except Exception:       # noqa: BLE001 — a caution must never stop the guide
+            made, have = [None], {}
+        if made and all(m in have for m in made):
+            return {"kind": "two_readings", "variable": v["name"], "becomes": have[made[0]], "fix_label": f"Use {have[made[0]]}",
+                    "text": f"{label} holds {len(made)} numbers in each answer, such as {next(iter(pairs))}, so as it is it cannot be averaged. Each has a variable of its own already."}
         first, *rest = amounts.two_names(f"{label} {v['name']}", [x["name"] for x in meta["variables"]], list(pairs))
         stem, taken = f"{v['name'][:50]}_{first.split()[0]}", {x["name"].lower() for x in meta["variables"]}
         into = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
@@ -2017,8 +2028,6 @@ def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str,
     """A question where people could tick several, kept as "R, SPSS" in one
     cell as a form's download has it: one press gives each answer a variable
     of its own, and the guide goes on with those."""
-    import copy
-
     from . import ticks
 
     for r in roles:
