@@ -91,8 +91,23 @@ def same_figures(a, b, path: str = "", close: float = CLOSE, least: float = 0.0)
     return None
 
 
-def how_close(proc: str) -> dict:
+# What is left of a series when its trend and its season are taken away is a small number out of large ones: 0.03 out of
+# 1,060 is only as sure as the sixteenth figure of 1,060. So it is held to 12 figures of the largest number in the result.
+LEFT_OVER = {"decomposition"}
+
+
+def largest(a) -> float:
+    if isinstance(a, dict):
+        return max(map(largest, a.values()), default=0.0)
+    if isinstance(a, list):
+        return max(map(largest, a), default=0.0)
+    return abs(a) if isinstance(a, float) and math.isfinite(a) else 0.0
+
+
+def how_close(proc: str, blocks=None) -> dict:
     """How near two runs of an analysis have to come, for same_figures."""
+    if proc in LEFT_OVER:
+        return {"close": CLOSE, "least": largest(blocks)}
     return {"close": STEPPED[proc], "least": 1.0} if proc in STEPPED else {"close": CLOSE}
 
 
@@ -109,7 +124,7 @@ def run_again(files, meta: dict, result: dict) -> None:
         copy.parent.mkdir(exist_ok=True)
         copy.write_bytes(export_frame(files.read_frame(meta), meta, "parquet", False)[0])
     again = replay.replay(copy, result.get("reading"), result["procedure"], result["spec"]).result
-    why = same_figures(again["blocks"], result["blocks"], **how_close(result["procedure"]))
+    why = same_figures(again["blocks"], result["blocks"], **how_close(result["procedure"], result["blocks"]))
     assert why is None, f"{result['procedure']}: the script a person downloads does not give the result the page gave ({why})"
 
 
