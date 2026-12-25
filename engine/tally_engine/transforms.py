@@ -1504,7 +1504,8 @@ def fill_periods(meta, df, o):
     if how not in ("between", "nought"):
         raise Problem("Fill them in from either side, or with 0.")
     clean = _as_read(meta, df)
-    clean = clean[clean[time].notna()]
+    kept, clean = len(clean), clean[clean[time].notna()]
+    left = [f"{_cases(n)} {why}" for n, why in ((kept - len(clean), f"with nothing in {time}"), (len(df) - kept, "that the filter sets aside")) if n]
     if clean[time].duplicated().any():
         raise Problem(f"{time} has the same value for more than one case, and a series has one case for each period. Summarise the file by {time} first.")
     read = written(clean[time]) if words else (pd.to_datetime(clean[time]).reset_index(drop=True), None)
@@ -1537,7 +1538,8 @@ def fill_periods(meta, df, o):
     known = {**{c: info[c] for c in out.columns if c in info}, flag: {"label": "Was this figure filled in?", "measure": "nominal", "values": {"0": "No, it was in the file", "1": "Yes"}}}
     many = int(made.sum())
     return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (gaps filled)"), "df": out, "known": known},
-            "say": f"{_plural(many, 'figure')} filled in, {'as 0' if how == 'nought' else 'on a line from the figure before to the one after'}. {flag} says which. This is a new file, and the first is as it was."}
+            "say": f"{_plural(many, 'figure')} filled in, {'as 0' if how == 'nought' else 'on a line from the figure before to the one after'}. {flag} says which. This is a new file, and the first is as it was."
+                   + (f" It is without {' and '.join(left)}." if left else "")}
 
 
 def times_in_order(values: pd.Series, var: dict) -> list:

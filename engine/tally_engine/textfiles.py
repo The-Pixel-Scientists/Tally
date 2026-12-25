@@ -246,7 +246,7 @@ def _unmarked(s: pd.Series) -> pd.Series | None:
     if not len(said) or not isinstance(first := said.iloc[0], str) or first[:1] != "'":
         return None
     kinds = said.unique()
-    if not all(isinstance(a, str) and len(a) > 1 and a[0] == "'" and a[1].isdigit() and "'" not in a[1:] for a in kinds):          # the '90s, and 'quoted', are words
+    if not all(isinstance(a, str) and len(a) > 1 and a[0] == "'" and a[1].isdigit() and "'" not in a[1:] and not re.fullmatch(r"'\d\d(?:s|\s?[-/\u2013]\s?\d\d)?", a) for a in kinds):          # the '90s, '98 and 'quoted' are words
         return None
     return s.map({a: a[1:] for a in kinds}).astype(s.dtype)
 
