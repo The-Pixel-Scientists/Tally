@@ -710,11 +710,13 @@ def _unlike(answers: list[str]):
         elif m := _STONES.match(a):
             held[a] = ("lb", int(m[1]) * 14 + float(m[2] or 0))
     best = None
-    for kind in _KINDS:
+    metres = [n for u, n in held.values() if u == "m"]
+    long = {"km": 1.0, "miles": 1.609344, **({"m": 0.001} if metres and min(metres) >= 50 else {})}          # swims of 1500m beside runs of 10 km; 26.2m is miles
+    for kind in (*(k for k in _KINDS if "km" not in k), long):
         some = {a: x for a, x in held.items() if x[0] in kind}
         used = [u for u, _ in some.values()]
         if len(set(used)) > 1 and (best is None or len(some) > len(best[0])):
-            into = max(dict.fromkeys(used), key=used.count)
+            into = max(dict.fromkeys(u for u in used if kind is not long or u != "m"), key=used.count)
             best = {a: n if u == into else round(n * kind[u] / kind[into], 2) for a, (u, n) in some.items()}, into
     return best
 

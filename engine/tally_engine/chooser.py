@@ -1808,12 +1808,19 @@ def as_rates(found: list[dict], files, meta: dict, goal: str, slots: dict) -> No
 
 def same_choices(found: list[dict], files, meta: dict, slots: dict) -> None:
     """Questions answered from one list of choices, such as the shift worked
-    on each day: one table holds them all, before a table and a chart each."""
+    on each day, or marked 1 for right and 0 for wrong: one table holds them
+    all, before a table and a chart each."""
     from .procedures.grid import MOST_CHOICES
 
     names = list(dict.fromkeys(as_list(slots.get("vars"))))
     variables = {v["name"]: v for v in meta.get("variables", [])}
     if len(names) < 3 or as_list(slots.get("by")) or not found or found[0]["procedure"] != "frequencies" or any(s["procedure"] == "question_grid" for s in found):
+        return
+    proc = load_all()["question_grid"]
+    first = {"procedure": proc.id, "title": proc.title, "why": "These questions share the same answers, so one table and one chart can hold them all.", "slots": {"vars": names, "by": []}, "options": {}}
+    stats = [variables.get(n, {}).get("stats") or {} for n in names]
+    if all(variables.get(n, {}).get("type") == "number" for n in names) and all((s.get("min"), s.get("max"), s.get("distinct")) == (0, 1, 2) for s in stats) and len({json.dumps(variables[n].get("values") or {}, sort_keys=True) for n in names}) == 1:
+        found.insert(0, {**found[0], **first})
         return
     if any(n not in variables or variables[n]["type"] != "text" or not 3 <= (variables[n].get("stats") or {}).get("distinct", 0) <= MOST_CHOICES for n in names):
         return
@@ -1825,8 +1832,7 @@ def same_choices(found: list[dict], files, meta: dict, slots: dict) -> None:
     every = set().union(*given)
     if len(every) > MOST_CHOICES or any(len(g) < 0.6 * len(every) for g in given):
         return
-    proc = load_all()["question_grid"]
-    found.insert(0, {**found[0], "procedure": proc.id, "title": proc.title, "why": "These questions share the same answers, so one table and one chart can hold them all.", "slots": {"vars": names, "by": []}, "options": {}})
+    found.insert(0, {**found[0], **first})
 
 
 def put_in_order(found: list[dict], files, meta: dict, slots: dict, role: str) -> None:

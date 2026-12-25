@@ -719,6 +719,14 @@ def test_enps_is_told_as_a_net_promoter_score_first(study):
     assert pain[0] != "net_score" and "net_score" in pain
 
 
+def test_questions_marked_right_or_wrong_share_a_table(study):
+    rng = np.random.default_rng(5)
+    s = study(pd.DataFrame({f"Q{i}": rng.integers(0, 2, 60).astype(float) for i in range(1, 5)} | {"Score": rng.integers(0, 5, 60).astype(float)}))
+    first = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["Q1", "Q2", "Q3", "Q4"]})
+    assert first[0]["procedure"] == "question_grid" and sum(x["best"] for x in first) == 1
+    assert chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["Q1", "Q2"]})[0]["procedure"] == "frequencies"
+
+
 def test_one_word_and_gaps_can_be_two_groups(study):
     df = pd.DataFrame({"Code": (["SAVE10"] + [None] * 3) * 20, "Total": np.random.default_rng(2).normal(40, 9, 80).round(2)})
     s = study(df)

@@ -146,6 +146,14 @@ def fmt_effect(v, d: int = 2, about: float = 0.0, small: float | None = None) ->
 COUNT_WHOLE_FROM = 100      # a weighted count this large is written whole: a tenth of a person in 2,311,442,019.7 says nothing
 
 
+def higher_or_lower(first: str, second: str, up: int, down: int, same: int, beside: bool) -> str:
+    """How many went up from the first to the second; or, of two things side
+    by side, such as tea and coffee, which was the higher for how many."""
+    if beside:
+        return f"{second} was higher for {fmt_n(up)}, {first} for {fmt_n(down)}, and they were the same for {fmt_n(same)}"
+    return f"{fmt_n(up)} went up, {fmt_n(down)} went down and {fmt_n(same)} stayed the same"
+
+
 def of_which(figure: str, label: str) -> str:
     """3.20 (Before), and 0.67 for VA before (logMAR), whose label has brackets of its own."""
     return f"{figure} for {label}" if "(" in label else f"{figure} ({label})"

@@ -616,8 +616,8 @@ def test_a_change_over_time_says_where_it_turned_and_whether_the_groups_differ(f
     assert re.search(r"went from [\d.]+ \(autumn\) to [\d.]+ \(summer\)\. This change is unlikely to be chance alone\. The change was not the same in every group of form: up (8|9)\.\d\d for “7B” and up (0|1)\.\d\d for “7A”\.$", plain), plain
     plain = said(measures=["autumn", "again"], between=["form"])
     assert plain.endswith("There is no clear sign that the change differed between the groups of form.")
-    s = Study(files, pd.DataFrame({"form": form, "a": who + rng.normal(0, 2, 90), "b": who + 10.0 * (form == "7A") + rng.normal(0, 2, 90), "c": who + 10 + rng.normal(0, 2, 90)}))
-    plain = said(measures=["a", "b", "c"], between=["form"])        # the groups part only in the middle
+    s = Study(files, pd.DataFrame({"form": form, "start": who + rng.normal(0, 2, 90), "middle": who + 10.0 * (form == "7A") + rng.normal(0, 2, 90), "finish": who + 10 + rng.normal(0, 2, 90)}))
+    plain = said(measures=["start", "middle", "finish"], between=["form"])        # the groups part only in the middle
     assert "went from" in plain and plain.endswith("The change was not the same in every group of form.")
     s = Study(files, pd.DataFrame({"autumn": who + rng.normal(0, 2, 90), "spring": who + 12 + rng.normal(0, 2, 90), "again": who + 0.5 + rng.normal(0, 2, 90)}))
     plain = said(measures=["autumn", "spring", "again"])         # up and down again: the two ends say nothing of that

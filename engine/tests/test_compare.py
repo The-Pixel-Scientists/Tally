@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import data, ref, run_shown
+from conftest import Study, data, ref, run_shown
 from tally_engine import chooser
 
 KNOWN = {"region": {"values": {"1": "North", "2": "South", "3": "East", "4": "West"}, "measure": "nominal", "label": "Region"},
@@ -378,3 +378,15 @@ def test_an_average_of_unlike_things_is_said_to_be(study):
     assert chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Users"], "groups": ["Step"]}) == []
     s = study(FUNNEL.rename(columns={"Step": "Name"}))
     assert not any(c["kind"] == "row_for_each" for c in chooser.cautions(s.files, s.meta, "describe", {"vars": ["Users"]}))
+
+
+@pytest.mark.parametrize("names, beside", [(["Lab", "Con", "Grn"], True), (["Red", "Blue"], True), (["Before", "After"], False), (["Score 1", "Score 2", "Score 3"], False), (["autumn", "spring", "again"], False), (["Left eye", "Right eye"], True)])
+def test_things_side_by_side_are_not_told_as_occasions(files, names, beside):
+    rng = np.random.default_rng(6)
+    s = Study(files, pd.DataFrame({n: rng.normal(50 + 4 * i, 6, 60) for i, n in enumerate(names)}))
+    out = s.run("ttest_paired" if len(names) == 2 else "anova_repeated", **(dict(zip(("first", "second"), [[v["name"]] for v in s.meta["variables"]])) if len(names) == 2 else {"measures": [v["name"] for v in s.meta["variables"]]}))
+    said = " ".join(out.plain())
+    assert ("went from" in said or "occasions" in said) is not beside
+    if len(names) == 3:
+        assert out.charts()[-1]["kind"] == ("bar" if beside else "line")
+        assert ("between the 3 measures" in str(out.result["blocks"])) is beside

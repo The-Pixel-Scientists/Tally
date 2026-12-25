@@ -18,7 +18,8 @@ from scipy import stats
 from .. import bayes
 from ..datasets import Problem
 from ..models import made_of_the_rest, the_repeat
-from ..results import Result, a_step, bar_chart, col, dot_chart, fmt_effect, fmt_n, fmt_num, format_value, in_step, line_chart, of_which, rare_chart, rare_gap, rare_in_words, told
+from ..ratings import side_by_side
+from ..results import Result, a_step, bar_chart, col, dot_chart, fmt_effect, fmt_n, fmt_num, format_value, higher_or_lower, in_step, line_chart, of_which, rare_chart, rare_gap, rare_in_words, told
 from . import Opt, Slot, plain_code, procedure
 from .compare import without_ones
 from .describe import small_base_notice
@@ -317,13 +318,14 @@ def bayes_ttest_paired(ctx, slots, o):
     fig = in_step([s1["sd"], s2["sd"]], [s1["mean"], s2["mean"]])
     res.table("Paired statistics", [col("variable", "", "text")] + GROUP_COLS, [{"variable": la, **s1}, {"variable": lb, **s2}, {"variable": "Difference", **sd}])
     up, down = int((diff < 0).sum()), int((diff > 0).sum())
+    beside = side_by_side([ctx.short(a), ctx.short(b)])
     one_difference(res, o, lambda w: bayes.one_mean(diff, 0.0, w), {
         "title": f"{ctx.short(a, 30)} and {ctx.short(b, 30)}", "none": "no true difference between the two measures", "if_none": "they do not differ", "gap": f"{ctx.short(a, 30)} minus {ctx.short(b, 30)}", "n": len(diff),
         "either": {"row": "The two measures differ", "claim": f"that {la} and {lb} differ", "against": f"that {la} and {lb} do not differ", "if": "they differ", "short": "a difference"},
         "higher": {"row": f"{la} is higher", "claim": f"that {la} is higher than {lb}", "against": f"against {la} being higher than {lb}", "if": f"{la} is higher", "short": "the first higher"},
         "lower": {"row": f"{la} is lower", "claim": f"that {la} is lower than {lb}", "against": f"against {la} being lower than {lb}", "if": f"{la} is lower", "short": "the first lower"},
-        "plain": (f"For the same {fmt_n(len(diff))} cases, the average went from {of_which(fig(s1['mean']), la)} to {of_which(fig(s2['mean']), lb)}: "
-                  f"{fmt_n(up)} went up, {fmt_n(down)} went down and {fmt_n(len(diff) - up - down)} stayed the same."),
+        "plain": (f"For the same {fmt_n(len(diff))} cases, the average " + (f"was {fig(s1['mean'])} for {la} and {fig(s2['mean'])} for {lb}" if beside else f"went from {of_which(fig(s1['mean']), la)} to {of_which(fig(s2['mean']), lb)}")
+                  + f": {higher_or_lower(la, lb, up, down, len(diff) - up - down, beside)}."),
         "found": f"For the same {fmt_n(len(diff))} cases the average is {fig(s1['mean'])} for {la} and {fig(s2['mean'])} for {lb}" + (f", so {la} is {way(sd['mean'], fig=fig)}." if sd["mean"] else "."),
         "headline": headline(f"Evidence that {la} and {lb} differ", f"Evidence that {la} and {lb} do not differ", f"Too little evidence to say whether {la} and {lb} differ"),
     })

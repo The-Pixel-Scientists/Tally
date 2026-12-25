@@ -15,7 +15,7 @@ from ..counted import got_through
 from ..datasets import Problem
 from ..ratings import calendar, in_order, side_by_side
 from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
-from ..results import Result, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
+from ..results import Result, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, higher_or_lower, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
 from .describe import describe_numbers, scale_words, small_base_notice, weights_note
 
@@ -501,12 +501,11 @@ def ttest_paired(ctx, slots, o):
     up, down = int((diff < 0).sum()), int((diff > 0).sum())
     first, second = ctx.short_pair(a, b)
     fig = in_step([da["sd"], db["sd"]], [da["mean"], db["mean"]])
-    if side_by_side([ctx.short(a), ctx.short(b)]):          # nobody went from tea to coffee
-        res.plain(f"For the same {fmt_n(len(diff))} cases, the average was {fig(da['mean'])} for {first} and {fig(db['mean'])} for {second}: "
-                  f"{second} was higher for {fmt_n(up)}, {first} for {fmt_n(down)}, and they were the same for {fmt_n(len(diff) - up - down)}. {chance(p, slight=abs(dz) < D_CUTS[0])}")
+    if beside := side_by_side([ctx.short(a), ctx.short(b)]):          # nobody went from tea to coffee
+        averages = f"was {fig(da['mean'])} for {first} and {fig(db['mean'])} for {second}"
     else:
-        res.plain(f"For the same {fmt_n(len(diff))} cases, the average went from {of_which(fig(da['mean']), first)} to {of_which(fig(db['mean']), second)}: "
-                  f"{fmt_n(up)} went up, {fmt_n(down)} went down and {fmt_n(len(diff) - up - down)} stayed the same. {chance(p, slight=abs(dz) < D_CUTS[0])}")
+        averages = f"went from {of_which(fig(da['mean']), first)} to {of_which(fig(db['mean']), second)}"
+    res.plain(f"For the same {fmt_n(len(diff))} cases, the average {averages}: {higher_or_lower(first, second, up, down, len(diff) - up - down, beside)}. {chance(p, slight=abs(dz) < D_CUTS[0])}")
     if significant(p):
         res.sentence(f"{ctx.short(a)} (M = {fig(da['mean'])}, SD = {fig(da['sd'])}) was significantly {direction(da['mean'], db['mean'])} {ctx.short(b)} (M = {fig(db['mean'])}, SD = {fig(db['sd'])}), "
                      f"t({dfree}) = {fmt_num(t)}, {fmt_p(p)}, d = {fmt_num(dz)} (a {size_word(dz, D_CUTS)} difference).")
@@ -524,6 +523,7 @@ def ttest_paired(ctx, slots, o):
                         [{"mean": da["mean"], "lo": da.get("ci_lo"), "hi": da.get("ci_hi")}, {"mean": db["mean"], "lo": db.get("ci_lo"), "hi": db.get("ci_hi")}], y_label="Value", words=ctx.words(a, b))
         k = c["counts"]
         res.chart(told(c, headline=(f"{ctx.short(b)} was {'lower' if dd['mean'] > 0 else 'higher'} than {ctx.short(a)} for most cases" if significant(p) and k["down" if dd["mean"] > 0 else "up"] > len(x) / 2
+                                    else f"{ctx.short(b)} was higher for {fmt_n(k['up'])} cases and {ctx.short(a)} for {fmt_n(k['down'])}" if beside
                                     else f"{ctx.short(a)} to {ctx.short(b)}: {fmt_n(k['up'])} cases went up and {fmt_n(k['down'])} went down"),
                        description=(f"Each case as a line from its {sa} to its {sb}: {fmt_n(k['up'])} went up, {fmt_n(k['down'])} went down and {fmt_n(k['same'])} stayed the same. "
                                     f"The means, with 95% intervals, are {fig(da['mean'])} and {fig(db['mean'])}."),
