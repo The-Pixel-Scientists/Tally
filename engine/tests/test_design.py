@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import HERE, data, figures_only
+from conftest import HERE, data, figures_only, how_close, same_figures
 from tally_engine import survey
 from tally_engine.datasets import Problem
 from tally_engine.procedures import load_all
@@ -436,7 +436,7 @@ def test_a_frequency_weight_gives_what_the_written_out_file_gives(study):
         a, b = weighted.run(proc, options, **slots), written_out.run(proc, options, **slots)
         said = [x for x in a.result["blocks"] if not (x["type"] == "notice" and "frequency weight" in x["text"])]
         assert len(said) == len(a.result["blocks"]) - 1, f"{proc}: the result says a frequency weight is on"
-        assert json.dumps(figures_only(said, "subtitle"), sort_keys=True) == json.dumps(figures_only(b.result["blocks"], "subtitle"), sort_keys=True), proc
+        assert (why := same_figures(figures_only(said, "subtitle"), figures_only(b.result["blocks"], "subtitle"), **how_close(proc))) is None, f"{proc}: {why}"
         charts = [x["chart"] for x in said if x["type"] == "chart"]
         assert all(c["subtitle"] == "cases counted by k" for c in charts) and not any("subtitle" in x["chart"] for x in b.result["blocks"] if x["type"] == "chart"), f"{proc}: each chart says how its cases were counted"
         assert a.result["context"]["weight"] == "k" and a.result["context"]["kind"] == "frequency"

@@ -270,6 +270,97 @@ def decomposition(ctx, slots, o):
     return res
 
 
+def smoothed(y: np.ndarray, spec: dict, x: np.ndarray, h: int) -> np.ndarray:
+    """What a smoothing model says of each period, and of the h after them.
+    x: the level's weight, the trend's, the season's and the damping, as far
+    as the model has them, then the level, trend and season it starts from.
+    The sums are statsmodels' own, to the last figure."""
+    n, m, times = len(y), spec.get("seasonal_periods") or 0, spec.get("seasonal") == "mul"
+    x = [float(v) for v in x]
+    alpha = x.pop(0)
+    beta = x.pop(0) if spec["trend"] else 0.0
+    gamma = x.pop(0) if m else 0.0
+    phi = x.pop(0) if spec.get("damped_trend") else 1.0
+    level = x.pop(0)
+    trend = x.pop(0) if spec["trend"] else 0.0
+    season = x or [1.0 if times else 0.0] * (n + 1)
+    said = np.empty(n + h)
+    for i, seen in enumerate(y.tolist()):
+        base, s = level + phi * trend, season[i]
+        said[i] = base * s if times else base + s
+        new = alpha * (seen / s if times else seen - s) + (1 - alpha) * base
+        level, trend = new, beta * (new - level) + (1 - beta) * phi * trend
+        if m:
+            season.append(gamma * (seen / base if times else seen - base) + (1 - gamma) * s)
+    far = 0.0
+    for j in range(h):
+        far += phi ** (j + 1)
+        base, s = level + far * trend, season[n + j % m] if m else season[0]
+        said[n + j] = base * s if times else base + s
+    return said
+
+
+MOST_SETTLED = 20_000               # periods by the length of a season (4 or more), past which the last of the way takes seconds
+
+
+def settled(y: np.ndarray, spec: dict, fit) -> np.ndarray:
+    """The model statsmodels found, taken the last of the way. Its search
+    stops where a step gains next to nothing, and near the best model a long
+    way gains next to nothing: moving the data by one in their 16th figure
+    moved a forecast in its fifth or sixth, so two computers did not agree on
+    the figures shown. From there these steps go by the errors themselves and
+    not by their sum, and settle to nine figures.
+
+    A weight at the end of its range is held there. The trend's weight is a
+    share of the level's, and the season's of what the level's leaves, which
+    is how statsmodels bounds them. A season and the level it starts from can
+    trade any amount without a change to what is said, so that level is kept."""
+    from scipy.optimize import least_squares
+
+    p = fit.params
+    enough = len(y) * max(spec.get("seasonal_periods") or 0, 4) > MOST_SETTLED
+    names = ["alpha"] + ["beta"] * bool(spec["trend"]) + ["gamma"] * bool(spec.get("seasonal")) + ["phi"] * bool(spec.get("damped_trend"))
+    at = {n: i for i, n in enumerate(names)}
+    alpha = float(p["smoothing_level"])
+    weights = {"alpha": alpha, "beta": float(p["smoothing_trend"]) / alpha if alpha > 0 else 0.0, "gamma": float(p["smoothing_seasonal"]) / (1 - alpha) if alpha < 1 else 0.0, "phi": float(p["damping_trend"])}
+    x = np.array([weights[n] for n in names] + [float(p["initial_level"])] + [float(p["initial_trend"])] * bool(spec["trend"]) + [float(s) for s in p["initial_seasons"]] * bool(spec.get("seasonal")))
+    low, high = np.full(len(x), -np.inf), np.full(len(x), np.inf)
+    held = np.zeros(len(x), dtype=bool)
+    for n, i in at.items():
+        low[i], high[i] = (0.8, 0.995) if n == "phi" else (0.0, 1.0)
+        end = low[i] if x[i] - low[i] < 1e-6 else high[i] if high[i] - x[i] < 1e-6 else None
+        if end is not None:
+            x[i], held[i] = end, True
+    if "gamma" in at:
+        held[len(names)] = True
+    for n, end in (("beta", 0.0), ("gamma", 1.0)):          # a share of nothing
+        if n in at and x[0] == end:
+            x[at[n]], held[at[n]] = 0.0, True
+
+    def plain(x):
+        x = x.copy()
+        if "beta" in at:
+            x[at["beta"]] *= x[0]
+        if "gamma" in at:
+            x[at["gamma"]] *= 1 - x[0]
+        return x
+
+    def errors(some):
+        full = x.copy()
+        full[~held] = some
+        return smoothed(y, spec, plain(full), 0) - y
+
+    if enough:
+        return plain(x)
+    before = float(np.sum((y - fit.fittedvalues) ** 2))
+    end = least_squares(errors, x[~held], bounds=(low[~held], high[~held]), jac="3-point", x_scale="jac", ftol=1e-15, xtol=1e-15, gtol=1e-15, max_nfev=60)
+    if not np.isfinite(end.x).all() or 2 * end.cost > before * (1 + 1e-9):
+        x[at["alpha"]:len(names)] = [weights[n] for n in names]
+        return plain(x)
+    x[~held] = end.x
+    return plain(x)
+
+
 @procedure(
     "smoothing", "series", "Exponential smoothing", "What will a series do next, going by its level, trend and season?",
     slots=[SERIES, TIME],
@@ -301,31 +392,27 @@ def smoothing(ctx, slots, o):
     if not fits:
         raise Problem("No smoothing model could be fitted to this series.")
     best = min(fits, key=lambda k: fits[k].aic)
-    r = fits[best]
+    ends = {k: settled(y, specs[k], f) for k, f in fits.items()}
     res = Result("Exponential smoothing")
     file_order(res, ctx, slots)
     if len(fits) > 1:
-        res.table("Models compared", [col("model", "", "text"), col("aic", "AIC"), col("rmse", "RMSE"), col("chosen", "", "text")], [{"model": titles[k], "aic": float(f.aic), "rmse": accuracy(y, f.fittedvalues)["rmse"], "chosen": "Chosen" if k == best else ""} for k, f in fits.items()], ["The lowest AIC is chosen."])
-    params = r.params
-    prow = [{"what": "Level (alpha)", "value": float(params["smoothing_level"])}]
-    if specs[best].get("trend"):
-        prow.append({"what": "Trend (beta)", "value": float(params["smoothing_trend"])})
-    if specs[best].get("damped_trend"):
-        prow.append({"what": "Damping (phi)", "value": float(params["damping_trend"])})
-    if specs[best].get("seasonal"):
-        prow.append({"what": "Season (gamma)", "value": float(params["smoothing_seasonal"])})
-    acc = accuracy(y, r.fittedvalues)
+        res.table("Models compared", [col("model", "", "text"), col("aic", "AIC"), col("rmse", "RMSE"), col("chosen", "", "text")], [{"model": titles[k], "aic": float(f.aic), "rmse": accuracy(y, smoothed(y, specs[k], ends[k], 0))["rmse"], "chosen": "Chosen" if k == best else ""} for k, f in fits.items()], ["The lowest AIC is chosen."])
+    x = ends[best]
+    said = smoothed(y, specs[best], x, h)
+    fitted, mean = said[:len(y)], said[len(y):]
+    have = ["Level (alpha)"] + ["Trend (beta)"] * bool(specs[best].get("trend")) + ["Season (gamma)"] * bool(specs[best].get("seasonal")) + ["Damping (phi)"] * bool(specs[best].get("damped_trend"))
+    prow = [{"what": what, "value": float(v)} for what, v in zip(have, x)]
+    acc = accuracy(y, fitted)
     res.table(f"Model: {titles[best]}", [col("what", "Smoothing weight", "text"), col("value", "Value", "num4")], prow, ["A weight near 1 follows the latest values closely; near 0, it changes slowly.", f"RMSE = {acc['rmse']:.4g}; mean absolute error = {acc['mae']:.4g}" + (f"; mean absolute percentage error = {acc['mape']:.1f}%." if "mape" in acc else ".")])
-    mean = np.asarray(r.forecast(h))
-    sigma = float(np.std(y - r.fittedvalues, ddof=len(prow)))
-    grow = np.sqrt(1 + np.arange(h) * float(params["smoothing_level"]) ** 2)
+    sigma = float(np.std(y - fitted, ddof=len(prow)))
+    grow = np.sqrt(1 + np.arange(h) * float(x[0]) ** 2)
     lo, hi = mean - 1.959964 * sigma * grow, mean + 1.959964 * sigma * grow
     fl = future_labels(labels, h)
     res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)],
               ["The intervals are approximate: they widen with the level's weight and take no account of uncertainty in the trend or season."])
     res.plain(next_plain(ctx, slots, fl, mean, lo, hi))
     res.sentence(f"Exponential smoothing ({titles[best]}) fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}" + (f" ({acc['mape']:.1f}%)" if "mape" in acc else "") + f". The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(lo[-1]))} to {fmt_num(float(hi[-1]))}).")
-    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, np.asarray(r.fittedvalues), fl, mean, lo, hi, ctx.short(name, 40),
+    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, lo, hi, ctx.short(name, 40),
                              mean - 1.281552 * sigma * grow, mean + 1.281552 * sigma * grow))
     args = ", ".join(f"{k}={v!r}" for k, v in specs[best].items() if v is not None)
     res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.holtwinters import ExponentialSmoothing\ny = {in_order(slots)}.to_numpy()\nfit = ExponentialSmoothing(y, initialization_method='estimated'{', ' + args if args else ''}).fit()\nprint(fit.params)\nprint(fit.forecast({h}))\n"

@@ -759,3 +759,19 @@ def test_scatterplot_matrix_draws_cases_with_every_value(s):
     [c] = out.charts()
     assert c["kind"] == "splom" and c["variables"] == ["age", "score1", "score2"] and len(c["rows"][0]) == 3
     assert all(not np.isnan(v) for row in c["rows"] for v in row) and len(c["rows"]) == c["footer"]["n"] <= 600
+
+
+def test_a_forecast_is_the_same_on_every_computer(study):
+    """Moving the data by one in their 16th figure, as another processor's
+    sums do, moved a forecast in its sixth: a script gave 1,291.42 where the
+    page said 1,291.41 (issue #118)."""
+    from statsmodels.tsa.holtwinters import ExponentialSmoothing
+
+    i, r = np.arange(60), np.random.default_rng(1)
+    y = 1000 + 5 * i + 80 * np.sin(i * np.pi / 6) + r.normal(size=60) * 10
+    for kind, spec in (("simple", {}), ("holt", {"trend": "add"}), ("damped", {"trend": "add", "damped_trend": True}), ("hw_add", {"trend": "add", "seasonal": "add", "seasonal_periods": 12}), ("hw_mul", {"trend": "add", "seasonal": "mul", "seasonal_periods": 12})):
+        said = []
+        for wobble in (0, *(r.choice([-1, 0, 1], 60) * 2.2e-16 for _ in range(3))):
+            said.append([row["mean"] for row in study(pd.DataFrame({"y": y * (1 + wobble)})).run("smoothing", {"kind": kind}, series=["y"]).table("Forecast")["rows"]])
+        assert np.allclose(said[1:], said[0], rtol=5e-8, atol=0), kind
+        assert np.allclose(said[0], ExponentialSmoothing(y, initialization_method="estimated", **spec).fit().forecast(12), rtol=2e-5, atol=0), f"{kind}: still the model statsmodels finds"

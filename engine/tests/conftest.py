@@ -50,11 +50,13 @@ _COPIES = tempfile.TemporaryDirectory()
 
 CLOSE = 1e-12          # relative: about the last three of a double's 16 figures
 # These step towards their answer and stop when a step gains next to nothing. A last figure that wobbles (same_figures)
-# moves where they stop, so the answer wobbles too, a little further up: by one or two parts in 100,000,000,000 on an Intel Mac.
-STEPPED = {"smoothing": 1e-9, "arima": 1e-9, "latent_class": 1e-9}
+# moves where they stop, so the answer wobbles too, further up. How far was measured by moving a series' values by one in their
+# 16th figure: 4 parts in a million of an ARIMA forecast, because the best model is a flat place more than a point, and 5 in a
+# thousand million of a smoothing one, which has a last step of its own (series.settled).
+STEPPED = {"smoothing": 1e-7, "arima": 2e-5, "latent_class": 1e-9}
 
 
-def same_figures(a, b, path: str = "", close: float = CLOSE) -> str | None:
+def same_figures(a, b, path: str = "", close: float = CLOSE, least: float = 0.0) -> str | None:
     """None when two results are the same: every word, kind and count
     exactly, and every number with a fraction to 12 significant figures
     (more than the engine ever shows). Otherwise where they first differ.
@@ -62,23 +64,26 @@ def same_figures(a, b, path: str = "", close: float = CLOSE) -> str | None:
     Not bit for bit: the same sums done again can differ in the last
     figure or two when NumPy and BLAS add in another order, which they do
     with memory laid out differently, on some processors only (Intel
-    Macs, issue #118). That is not a different answer."""
+    Macs, issue #118). That is not a different answer.
+
+    least: a number smaller than this is held to what is close for it, as a
+    weight of 0.00000002 and one of 0.00000001 are both nought."""
     if isinstance(a, dict) and isinstance(b, dict):
         if a.keys() != b.keys():
             return f"{path}: keys {sorted(a)} against {sorted(b)}"
         for k in a:
-            if (why := same_figures(a[k], b[k], f"{path}.{k}", close)):
+            if (why := same_figures(a[k], b[k], f"{path}.{k}", close, least)):
                 return why
         return None
     if isinstance(a, list) and isinstance(b, list):
         if len(a) != len(b):
             return f"{path}: {len(a)} items against {len(b)}"
         for i, (x, y) in enumerate(zip(a, b)):
-            if (why := same_figures(x, y, f"{path}[{i}]", close)):
+            if (why := same_figures(x, y, f"{path}[{i}]", close, least)):
                 return why
         return None
     if isinstance(a, float) and isinstance(b, float):
-        if a == b or (math.isnan(a) and math.isnan(b)) or abs(a - b) <= close * max(abs(a), abs(b)):
+        if a == b or (math.isnan(a) and math.isnan(b)) or abs(a - b) <= close * max(abs(a), abs(b), least):
             return None
         return f"{path}: {a!r} against {b!r}"
     if type(a) is not type(b) or a != b:
@@ -86,20 +91,25 @@ def same_figures(a, b, path: str = "", close: float = CLOSE) -> str | None:
     return None
 
 
+def how_close(proc: str) -> dict:
+    """How near two runs of an analysis have to come, for same_figures."""
+    return {"close": STEPPED[proc], "least": 1.0} if proc in STEPPED else {"close": CLOSE}
+
+
 def run_again(files, meta: dict, result: dict) -> None:
     """Every analysis a test runs is run a second time the way a downloaded
     script runs it (engine/replay.py): from the data as a person downloads
     it and the three things the script holds (the reading of the file, the
     analysis and the choices). The two results must be the same, every
-    number to 12 significant figures (same_figures), or 9 for the few that
-    search for their answer (STEPPED). So a script from the page is held to the page's own answer for
+    number to 12 significant figures (same_figures), or fewer for the few
+    that search for their answer (STEPPED). So a script from the page is held to the page's own answer for
     every analysis and option the tests use, not for a chosen few."""
     copy = Path(_COPIES.name) / f"{meta['id']}-{meta.get('tag', '')}" / replay.data_name(meta["name"])   # named as the script asks for it
     if not copy.is_file():
         copy.parent.mkdir(exist_ok=True)
         copy.write_bytes(export_frame(files.read_frame(meta), meta, "parquet", False)[0])
     again = replay.replay(copy, result.get("reading"), result["procedure"], result["spec"]).result
-    why = same_figures(again["blocks"], result["blocks"], close=STEPPED.get(result["procedure"], CLOSE))
+    why = same_figures(again["blocks"], result["blocks"], **how_close(result["procedure"]))
     assert why is None, f"{result['procedure']}: the script a person downloads does not give the result the page gave ({why})"
 
 
