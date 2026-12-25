@@ -116,6 +116,15 @@ def test_many_goes_by_a_few_people_are_averaged_first(study):
     assert then["kind"] == "same_people", "and each can then be compared with themselves"
 
 
+def test_many_goes_each_time_come_to_one_row_a_person_in_two_steps(study):
+    s = study(trials())
+    one, = said(s, "repeated", measures=["Time_ms", "Card"], groups=["Sex"])
+    assert one["kind"] == "several_each" and one["goal"] == "repeated"
+    new = s.files.read_meta(change(s, one["fix"])["new_file"]["id"])
+    then, = chooser.cautions(s.files, new, "repeated", one["fills"])
+    assert then["kind"] == "rows_for_times" and len(then["fills"]["measures"]) == 2 and then["fills"]["groups"] == ["Sex"]
+
+
 def test_a_group_that_people_are_in_for_good_needs_one_row_each(study):
     s = study(trials())
     one, = said(s, "groups", outcome=["Time_ms"], groups=["Sex"])

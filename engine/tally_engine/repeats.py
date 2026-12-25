@@ -170,6 +170,8 @@ def caution(files, meta: dict, goal: str, variables: dict[str, dict], slots: dic
         if when is None or not others:
             return None
         who = who_comes_back(files, meta, variables, when, others, named=not sure)
+        if who is None and (found := checked(several_each(files, meta, "groups", variables, others, when), slots.get("groups"))) and "fix" in found:         # many goes at each time: one figure for each first
+            return {**found, "goal": goal, "fills": {"measures": [*found["fills"]["outcome"], when], "groups": slots.get("groups") or []}}
         if who is None:
             return {"kind": "rows_for_times", "variable": when, "goal": "groups", "fills": {"outcome": others, "groups": [when]},
                     "text": (f"{said(when)} says which time each row is from, and nothing in this file says that the same people come back. So compare the times as groups of different people. "
