@@ -618,6 +618,8 @@ def test_a_second_table_lower_down_is_left_out_and_named(tmp_path, title):
 @pytest.mark.parametrize("rows", [
     [["Name", "Score", "Town"], ["Ann", "absent", "Hull"], ["Bob", "3", "York"], ["Cat", "4", "Hull"], ["Dan", "5", "Hull"]],                                   # a first case with a word
     [["Name", "Score", "Town"], ["", "absent", "Hull"], ["Bob", "3", "York"], ["Cat", "4", "Hull"], ["Dan", "5", "Hull"]],
+    [["Name", "Score"], ["Ann", "3"], ["Bob", "4"], ["Cat", "2"], ["", ""], ["Dan", "absent"], ["Eve", "3"], ["Flo", "4"], ["Guy", "3"]],                        # after a gap
+    [["Name", "First", "Second"], ["Ann", "3", "1"], ["Bob", "4", "2"], ["Cat", "2", "2"], ["", "", ""], ["Dan", "absent", "ill"], ["Eve", "3", "4"], ["Flo", "4", ""], ["Guy", "3", ""]],
     [["Name", "Town"], ["Ann", "Hull"], ["Bob", "York"], ["Cat", "Hull"], ["", ""], ["Dan", "Hull"], ["Eve", "York"], ["Flo", "York"], ["Guy", "Hull"]],
 ])
 def test_cases_are_not_taken_for_headings_lower_down(rows):

@@ -205,7 +205,11 @@ def _other_headings(heads: list, rows: list[list], first: int) -> tuple[set[int]
         above = [r for k, r in enumerate(rows[:top - 1]) if k not in gone]
         below = list(itertools.takewhile(lambda r: not all(blank(c) for c in r), rows[i + 1:]))
         figures = lambda part: {j for j in range(width) if (have := [r[j] for r in part if not blank(r[j])]) and len(have) >= 2 and all(number(c) is not None for c in have)}
-        if not (figures(above) & set(filled)) or not (figures(below) & set(filled)):
+        a, b = figures(above), figures(below)
+        if not a & set(filled) or not b & set(filled):
+            continue
+        # "Dan, absent" after a gap is a case. A table of its own has a column more, or one that holds something else.
+        if not any(blank(heads[j]) or (j in a) != (j in b) and all(sum(not blank(r[j]) for r in part) >= 2 for part in (above, below)) for j in filled):
             continue
         gone |= set(range(top - 1, len(rows)))
         while top > 1 and all(blank(c) for c in rows[top - 2]):
