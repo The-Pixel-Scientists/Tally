@@ -37,8 +37,10 @@ def key_row(read, variables: list[dict], n: int) -> tuple[int, str] | None:
 
 def questions(read, variables: list[dict], at: int, said: str) -> list[str]:
     """The variables that the key marks: a few different answers, the right
-    one among them. A score, whose key is full marks, is not one."""
-    out = []
+    one among them. A score, whose key is full marks, is not one. Once three
+    are sure, one that everybody got right, or nobody did, is known by its
+    answers being the letters the others use."""
+    out, doubtful, letters = [], [], set()
     for v in variables:
         if v["name"] == said or v["type"] not in ("text", "number") or v["type"] == "text" and (v.get("stats") or {}).get("distinct", 0) > OPTIONS + 1:
             continue
@@ -48,12 +50,17 @@ def questions(read, variables: list[dict], at: int, said: str) -> list[str]:
             continue
         given = col.drop(col.index[at]).dropna()
         kinds = {_plain(x) for x in given.unique()}
-        if not 2 <= len(kinds) <= OPTIONS or right not in kinds:
+        if not 1 <= len(kinds) <= OPTIONS or v["type"] == "number" and not all(re.fullmatch(r"\d", k) for k in kinds | {right}):
             continue
-        if v["type"] == "number" and not all(re.fullmatch(r"\d", k) for k in kinds):
+        if len(kinds) == 1 or right not in kinds:
+            doubtful.append((v["name"], kinds | {right}))
             continue
         out.append(v["name"])
-    return out if len(out) >= 3 else []
+        letters |= kinds
+    if len(out) < 3:
+        return []
+    also = {n for n, kinds in doubtful if kinds <= letters}
+    return [v["name"] for v in variables if v["name"] in also or v["name"] in out]
 
 
 def mark(col: pd.Series, at: int) -> pd.Series:

@@ -41,6 +41,17 @@ def test_the_key_is_found_and_the_answers_marked_by_it(study, key, at):
     assert not any(f["id"] == "answer_key" for f in quality.check(s.files.read_meta(s.meta["id"]), out)["findings"])
 
 
+def test_a_question_everybody_got_right_or_wrong_counts_too(study):
+    df = quiz()
+    df["Q5"], df["Q6"], df["Term"] = "A", ["D", *["A", "B"] * 20], ["Spring", *["Autumn"] * 40]
+    s = study(df)
+    assert "Mark the 6 questions" in str(finding(s, df))
+    transforms.apply(s.files, s.meta["id"], "mark_answers", {})
+    out = s.files.read_frame(s.files.read_meta(s.meta["id"]))
+    assert (out["Q5_right"] == 1).all() and (out["Q6_right"] == 0).all() and "Term_right" not in out
+    assert out["Number_right"].tolist() == sum(out[f"Q{i}_right"] for i in range(1, 7)).tolist()
+
+
 def test_marks_come_as_one_question_so_each_has_its_share_right(study):
     s = study(quiz())
     transforms.apply(s.files, s.meta["id"], "mark_answers", {})
