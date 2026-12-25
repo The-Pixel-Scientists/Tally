@@ -82,7 +82,7 @@ def in_order(ctx, by: str, found: set) -> list:
     if not words:
         return sorted(found)
     turn = ratings.in_order(words)
-    if turn is not None and not turn.rating and not turn.beside and len(turn.steps) == len(words):
+    if turn is not None and not turn.rating and not turn.ranked and not turn.beside and len(turn.steps) == len(words):
         return list(turn.steps)
     bare = {re.sub(r"\d+", "#", w.strip().casefold()) for w in words}
     if len(bare) > 1 or not all(len(re.findall(r"\d+", w)) == 1 for w in words):
