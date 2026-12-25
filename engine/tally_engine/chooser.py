@@ -30,6 +30,7 @@ from collections import OrderedDict
 
 from . import amounts, counted
 from .textfiles import a_count, amounts_to_add
+from .textfiles import two_dates as periods_from_to
 from .datasets import Problem
 from .procedures import NUMBER_THEM, design_of_file, load_all, run
 from .ratings import ends_in_words
@@ -1111,9 +1112,15 @@ def said_in_words(files, meta: dict, v: dict) -> dict | None:
     try:
         answers = files.read_frame(meta, [v["name"]])[v["name"]]
         found = quality.numbers_as_text(meta, v, answers)
-        pairs = None if found else amounts.two_readings(answers.dropna().unique().tolist(), f"{label} {v['name']}")
+        spans = None if found else periods_from_to(answers.dropna().unique().tolist())
+        pairs = None if found or spans else amounts.two_readings(answers.dropna().unique().tolist(), f"{label} {v['name']}")
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None
+    if spans:
+        into = next(x for x in (f"{v['name'][:50]}_from", *(f"{v['name'][:50]}_from{k}" for k in range(2, 10_000))) if x.lower() not in {x["name"].lower() for x in meta["variables"]})
+        return {"kind": "period_dates", "variable": v["name"], "becomes": into,
+                "text": f"{label} holds the first and last date of each period, such as {next(iter(spans))}, as words. Give each a variable of its own, and they are dates in their order. {into} is used here, and when each ended is beside it in the file.",
+                "fix": {"op": "split_pair", "vars": [v["name"]]}, "fix_label": f"Make dates of {label}"}
     if pairs:
         first, second = amounts.two_names(f"{label} {v['name']}", [x["name"] for x in meta["variables"]])
         stem, taken = f"{v['name'][:50]}_{first.split()[0]}", {x["name"].lower() for x in meta["variables"]}

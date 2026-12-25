@@ -416,6 +416,11 @@ def _asked_in(label: str) -> str | None:
     return named[0] if len(named) == 1 else None
 
 
+def in_units_of_time(label: str) -> bool:
+    """Whether a heading asks for a length of time: Sickness (days)."""
+    return _asked_in(label.replace("_", " ")) in ("minutes", "hours", "days", "weeks", "months")
+
+
 def _agrees(unit: str, label: str, with_it: int, without: int) -> bool:
     """Whether numbers with no unit may be taken to be in the one others are
     typed with. A heading that names units settles it: "6 months" beside 1, 2

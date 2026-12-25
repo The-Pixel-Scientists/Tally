@@ -18,7 +18,7 @@ from functools import lru_cache
 
 from .datasets import text_key
 from .rates import how_long_ago, how_often
-from .textfiles import whole_year
+from .textfiles import two_dates, whole_year
 
 MOST = 30               # different answers a scale in words may have
 MOST_IN_TURN = 1200     # and as many months as anyone has
@@ -496,6 +496,8 @@ def _in_turn(words: list[str]) -> dict[str, float] | None:
     """Wave 2 before Wave 10, and Before before After."""
     if found := calendar(words):
         return found
+    if spans := two_dates(words):               # Jan 22 - Feb 22
+        return {w: float(a.toordinal()) + b.toordinal() / 1e7 for w, (a, b) in spans.items()}
     plain = {w: text_key(w) for w in words}
     if found := _seasons(plain):
         return found

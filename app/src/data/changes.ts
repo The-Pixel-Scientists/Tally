@@ -687,7 +687,7 @@ export const CHANGES: Change[] = [
     op: 'split_pair',
     title: msg('Two readings in one answer'),
     group: 'Values',
-    about: msg('Gives each number a variable of its own, where an answer holds two, such as a blood pressure of 120/80 or a score of 2-1.'),
+    about: msg('Gives each number a variable of its own, where an answer holds two, such as a blood pressure of 120/80 or a score of 2-1. Two dates, such as Jan 24 - Feb 24, are given one each too.'),
     fields: [{ kind: 'vars', id: 'vars', label: msg('Text variables'), min: 1, max: null, types: ['text'] }],
     body: (v) => ({ vars: many(v, 'vars') }),
     verb: msg('Split'),

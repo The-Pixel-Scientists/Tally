@@ -1815,26 +1815,28 @@ _DATED = "Has a date"
 
 
 def split_pair(meta, df, o):
-    """120/80 as two numbers, each in a variable of its own beside the one
-    they came from."""
+    """120/80 as two numbers, and 1 Jan 2024 to 31 Jan 2024 as two dates, each
+    in a variable of its own beside the one they came from."""
     names, info = _need(meta, o.get("vars")), _vars(meta)
     if not names or any(info[n]["type"] != "text" for n in names):
-        raise Problem("Choose the text variables that hold two numbers in each answer, such as 120/80.")
+        raise Problem("Choose the text variables that hold two numbers or two dates in each answer, such as 120/80 or Jan 24 - Feb 24.")
     out, known, made = df.copy(), {}, []
     for n in names:
         label = info[n].get("label") or n
-        halves = amounts.two_readings(df[n].dropna().unique().tolist(), f"{label} {n}")
+        typed = df[n].dropna().unique().tolist()
+        dated = textfiles.two_dates(typed)
+        halves = dated or amounts.two_readings(typed, f"{label} {n}")
         if halves is None:
             raise Problem(f"The answers to {n} are not all two numbers with a stroke or a dash between them, such as 120/80 or 2-1.")
         taken = {c.lower() for c in out.columns}
-        for i, what in enumerate(amounts.two_names(f"{label} {n}", info)):
+        for i, what in enumerate(("from", "to") if dated else amounts.two_names(f"{label} {n}", info)):
             stem = f"{n[:50]}_{what.split()[0]}"
             new = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
-            out.insert(list(out.columns).index(n) + 1 + i, new, df[n].map({a: pair[i] for a, pair in halves.items()}).astype("float64"))
+            out.insert(list(out.columns).index(n) + 1 + i, new, df[n].map({a: pair[i] for a, pair in halves.items()}).astype("datetime64[ns]" if dated else "float64"))
             known[new] = {"label": clean_name(amounts.one_of_the_two(label, what), 400), "measure": "scale"}
             made.append(new)
     lost = sum(int((out[m].isna() & df[n].notna()).sum()) for m, n in zip(made[::2], names))
-    return {"df": out, "known": known, "say": f"{' and '.join(made[:2])}{f' and {len(made) - 2} more' if len(made) > 2 else ''} made." + (f" {_plural(lost, 'answer')} without two numbers {'is' if lost == 1 else 'are'} missing in both." if lost else "")}
+    return {"df": out, "known": known, "say": f"{' and '.join(made[:2])}{f' and {len(made) - 2} more' if len(made) > 2 else ''} made." + (f" {_plural(lost, 'answer')} without both {'is' if lost == 1 else 'are'} missing in both." if lost else "")}
 
 
 def one_date(meta, df, o):

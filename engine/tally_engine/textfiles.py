@@ -282,12 +282,40 @@ def _with_decimal_commas(s: pd.Series) -> tuple[pd.Series, str] | None:
     return (s.map(read).astype("float64"), signs.pop()) if sure and len(signs) == 1 else None
 
 
+def _with_sign(label: str, sign: str) -> str:
+    label = " ".join(label.replace("_", " ").split())
+    return label if sign in label else f"{label} ({sign})"
+
+
+_SIGN_AFTER = re.compile(rf"(?P<sign>[£$€])?\s?(?P<n>{_WHOLE}(?:\.\d+)?)\s?(?P<end>[-\u2212]|cr\.?|dr\.?)?", re.I)
+
+
+def _sign_after(s: pd.Series) -> tuple[pd.Series, str, str] | None:
+    """13.00- as accounts packages write what is below nought, and 1,054.00 CR
+    beside 45.20 DR as banks do: as numbers, with the currency sign and what
+    to say. What is owed is below nought: DR, or where nothing is marked DR
+    and some have no mark, as on a credit card, what is CR."""
+    said = s.dropna()
+    if len(said) < 3 or not isinstance(first := said.iloc[0], str) or not _SIGN_AFTER.fullmatch(first.strip()) or len(kinds := said.unique()) < 3:
+        return None
+    found = {a: m for a in kinds if isinstance(a, str) and (m := _SIGN_AFTER.fullmatch(a.strip()))}
+    ends = {(m["end"] or "").lower().rstrip(".").replace("\u2212", "-") for m in found.values()}
+    signs = {m["sign"] for m in found.values() if m["sign"]}
+    if len(found) < len(kinds) or not ends - {""} or "-" in ends and len(ends - {""}) > 1 or len(signs) > 1:
+        return None
+    below = "-" if "-" in ends else "dr" if "dr" in ends else "cr" if "" in ends else ""
+    whose = lambda m: (m["end"] or "").lower().rstrip(".").replace("\u2212", "-") == below and below
+    read = {a: float(m["n"].replace(",", "")) * (-1 if whose(m) else 1) for a, m in found.items()}
+    such = next((a for a, m in found.items() if whose(m) and read[a]), None)
+    return s.map(read).astype("float64"), signs.pop() if signs else "", f"so {such.strip()} is {read[such]:,.10g}" if such else "with the CR left off"
+
+
 def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> list[str]:
     """Every such column of a file made numbers, its sign kept in its label.
     sep: what parts the columns of a text file. What to tell the person."""
     told: dict[str, list[str]] = {}
     guessed, marked, wrapped = [], [], False
-    noted, gaps, beside, continental = [], collections.Counter(), [], []
+    noted, gaps, beside, continental, after = [], collections.Counter(), [], [], []
     from . import published
 
     years = published.school_years(df, known)
@@ -303,6 +331,13 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> lis
             continental.append((f"“{name}”", next(a.strip() for a in df.iloc[:, i].dropna() if "," in a), next(x for a, x in zip(df.iloc[:, i].dropna(), found[0].dropna()) if "," in a)))
         else:
             found = _figures(df.iloc[:, i], sep == ",")
+        if found is None and (signed := _sign_after(df.iloc[:, i])) is not None:
+            after.append((f"“{name}”", signed[2]))
+            df.isetitem(i, signed[0])
+            if signed[1]:
+                about = known.setdefault(name, {})
+                about["label"] = _with_sign(str(about.get("label") or name), signed[1])
+            continue
         if found is None:
             if (read := published.marked(df.iloc[:, i], str((known.get(name) or {}).get("label") or name))) is not None:
                 df.isetitem(i, read[0])
@@ -316,11 +351,12 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> lis
         df.isetitem(i, numbers)
         if sign:
             about = known.setdefault(name, {})
-            label = " ".join(str(about.get("label") or name).replace("_", " ").split())
-            about["label"] = label if sign in label else f"{label} ({sign})"
+            about["label"] = _with_sign(str(about.get("label") or name), sign)
             told.setdefault(sign, []).append(f"“{name}”")
     some = lambda names: ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
     out = [f"{some(names)} {'was' if len(names) == 1 else 'were'} read as numbers, with the {sign} kept in the label." for sign, names in told.items()]
+    if after:
+        out.append(f"The marks after the figures in {some([name for name, _ in after])} were read as what is owed or taken away, {after[0][1]}.")
     if noted:
         out.append(published.marks_note(noted, gaps, beside))
     if continental:
@@ -1108,6 +1144,51 @@ FIRST_DAY = pd.Timestamp(1899, 12, 30)      # what Excel counts its days from
 _A_MOMENT = re.compile(r"(^|[^a-z])(time ?stamps?|date ?time|dates?|time|epoch|unix|created|updated|modified|submitted|started|ended|recorded|ts)($|[^a-z])", re.I)
 _A_MONTH = re.compile(r"(^|[^a-z])(months?|yyyy ?mm|yr ?mo|year ?month|periods?|time ?period|dates?)($|[^a-z])", re.I)
 _A_DATE = re.compile(r"(^|[^a-z])(dates?|dob)($|[^a-z])", re.I)
+
+
+_FROM_ONE_TO = re.compile(r"^(\S.*?)(?:\s+(?:-|\u2013|\u2014|to|until|till)\s+|(?<=\d)\s?[\u2013-]\s?(?=\d{1,2}\s?(?:st|nd|rd|th)?\s[A-Za-z]|\d{1,2}/\d{1,2}/))(\S.*)$", re.I)
+_MONTH_AND_YEAR = re.compile(r"^([A-Za-z]{3,9})\.?[\s'\u2019-]+(\d{4}|\d{2})$")
+_DAY_AND_REST = re.compile(r"^(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([A-Za-z]{3,9})\.?,?\s+(\d{4}|\d{2})$")
+
+
+def two_dates(answers) -> dict[str, tuple[pd.Timestamp, pd.Timestamp]] | None:
+    """Jan 22 - Feb 22, 01/03/2024 to 31/03/2024 and 3-9 March 2025: when each
+    period began and ended. What the first leaves out is as in the second.
+    None unless all are written so, and none ends before it begins."""
+    answers = [a for a in answers if isinstance(a, str) and a.strip()]
+    if len(answers) < 3 or not _FROM_ONE_TO.match(answers[0].strip()):
+        return None
+    parts = [_FROM_ONE_TO.match(a.strip()) for a in answers]
+    if not all(parts):
+        return None
+
+    def whole(said: str) -> str:
+        m = _MONTH_AND_YEAR.match(said)
+        return f"1 {m[1]} {whole_year(m[2])}" if m else said
+    ends = [whole(m[2]) for m in parts]
+    starts, borrowed = [], []
+    for m, end in zip(parts, ends):
+        start, after = m[1].strip(), _DAY_AND_REST.match(end)
+        lent = bool(after) and not re.search(r"\d{4}|[a-z]\W+\d+$", start, re.I)
+        if lent and (day := re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)?", start, re.I)):
+            start = f"{day[1]} {after[2]} {after[3]}"
+        elif lent and re.fullmatch(r"[A-Za-z]{3,9}\.?", start):
+            start = f"1 {start.rstrip('.')} {after[3]}"
+        elif lent:
+            start = f"{start} {after[3]}"
+        starts.append(whole(start))
+        borrowed.append(lent)
+    read, _, _ = dates(pd.Series([*starts, *ends]))
+    if read is None or read.isna().any():
+        return None
+    out = {}
+    for a, start, end, lent in zip(answers, read.iloc[:len(answers)], read.iloc[len(answers):], borrowed):
+        if start > end and lent:                # 29 Dec - 4 Jan 2026
+            start -= pd.DateOffset(years=1)
+        if start > end:
+            return None
+        out[a] = (start, end)
+    return out
 
 
 def sheet_dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str], bool]:
