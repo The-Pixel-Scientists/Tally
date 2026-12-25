@@ -28,7 +28,8 @@ _CLOCK = re.compile(r"^(\d{1,3}):([0-5]\d):([0-5]\d(?:\.\d+)?)$")
 _MINUTES = re.compile(r"^(\d{1,3}):([0-5]\d(?:\.\d+)?)$")
 _SPAN = re.compile(_N + r"\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|wks?|w|months?|mths?|years?|yrs?|y)(?![a-z])\.?(?:\s*(?:,|and|&)?\s*)", re.I)
 _OUT_OF = re.compile(rf"^{_N}\s*(?:/|out of)\s*{_N}$", re.I)
-_MONEY = re.compile(rf"^(-?)([£$€]?)\s*{_N}\s*(k|m|mn|bn|thousand|million|billion)?$", re.I)
+_EVERY = {"a year": r"p\.?a\.?|per annum|(?:per|a|/) ?(?:year|yr)|annually", "a month": r"pcm|(?:per|a|/) ?(?:calendar )?month", "a week": r"pw|(?:per|a|/) ?(?:week|wk)", "an hour": r"p/?h|(?:per|an|/) ?(?:hour|hr)"}
+_MONEY = re.compile(rf"^(-?)([£$€]?)\s*{_N}\s*(k|m|mn|bn|thousand|million|billion)?(?:\s*({'|'.join(_EVERY.values())}))?$", re.I)
 _FEET = re.compile(r"^(\d+)\s*(?:'|’|′|ft\.?|feet|foot)\s*(?:(\d+(?:\.\d+)?)\s*(?:\"|”|″|''|’’|ins?\.?|inch(?:es)?)?)?$", re.I)
 _STONES = re.compile(r"^(\d+)\s*(?:stones?|st\.?)\s*(?:(\d+(?:\.\d+)?)\s*(?:lbs?\.?|pounds?)?)?$", re.I)
 _UNIT = re.compile(rf"^(-?){_N}\s*([^\W\d_°µ][^\d,;:]{{0,28}}|[°µ][a-z]{{1,2}}|[a-z]{{1,4}}[²³])$", re.I)
@@ -60,10 +61,14 @@ def _best(seconds: dict[str, float]) -> tuple[dict[str, float], str]:
 
 # What stands in place of a time in the results of a race: did not start, did not finish, disqualified, no time, scratched
 NO_TIME = {"dns", "dnf", "dnc", "dq", "dsq", "nt", "ns", "scr", "ret"}
+# And in place of how long somebody has lived or worked somewhere: as long as they are old, which nobody has asked here
+ALL_MY_LIFE = re.compile(r"(all|whole) (of )?my (whole )?life|my (whole|entire) life|always|forever|life|lifetime|life ?long|since (i was )?(birth|born)|born (here|and bred)", re.I)
 
 
 def without_a_time(answers, unit: str) -> set[str]:
     """Those of the answers that say why there is no time, where the rest are times."""
+    if unit in ("months", "years"):
+        return {a for a in answers if ALL_MY_LIFE.fullmatch(str(a).strip(" .!"))}
     return {a for a in answers if str(a).strip().casefold() in NO_TIME} if unit in ("seconds", "minutes", "hours") else set()
 
 
@@ -259,19 +264,23 @@ _PENCE = re.compile(rf"^(-?){_N}\s?(?:p|pence)$", re.I)
 def _pence(answers: list[str]):
     """22p, in pence; and in pounds where others are, as £1.20 is."""
     small = {a: (-1 if m[1] else 1) * _number(m[2]) for a in answers if (m := _PENCE.match(a))}
-    pounds = {a: (-1 if m[1] else 1) * _number(m[3]) for a in answers if (m := _MONEY.match(a)) and m[2] == "£" and not m[4]}
+    pounds = {a: (-1 if m[1] else 1) * _number(m[3]) for a in answers if (m := _MONEY.match(a)) and m[2] == "£" and not m[4] and not m[5]}
     if not small:
         return None
     return ({a: n / 100 for a, n in small.items()} | pounds, "£") if pounds else (small, "pence")
 
 
 def _money(answers: list[str]):
-    """£1.2k and £2.5m, beside £900. Without a currency sign, m is as likely metres."""
+    """£1.2k and £2.5m, beside £900. Without a currency sign, m is as likely
+    metres. £32,000 pa is told by the year, unless others are by the month."""
     found = {a: m for a in answers if (m := _MONEY.match(a))}
     ends = {(m[4] or "").lower() for m in found.values()} - {""}
-    if not ends or not any(m[2] for m in found.values()) and ends & {"m"}:
+    every = {next(each for each, said in _EVERY.items() if re.fullmatch(said, m[5], re.I)) for m in found.values() if m[5]}
+    if len(every) > 1 or not ends and not every:
         return None
-    return {a: (-1 if m[1] else 1) * _number(m[3]) * _TIMES.get((m[4] or "").lower(), 1) for a, m in found.items()}, ""
+    if not any(m[2] for m in found.values()) and (ends & {"m"} or every and max(_number(m[3]) for m in found.values()) < 1000):          # 3 a week is how often
+        return None
+    return {a: (-1 if m[1] else 1) * _number(m[3]) * _TIMES.get((m[4] or "").lower(), 1) for a, m in found.items()}, every.pop() if every else ""
 
 
 _FAR = re.compile(r"\b(distance|dist|how far|race|run|ran|walked|cycled|ride|swum)\b", re.I)
@@ -294,6 +303,15 @@ def _pace(answers: list[str]):
     if len(each) > 1:                        # some to the mile and some to the kilometre
         return None
     return {a: int(m[1]) + int(m[2]) / 60 for a, m in found.items()}, f"minutes per {each.pop()}" if each else "minutes"
+
+
+_SCHOOL_AGE = re.compile(r"\b(reading|spelling|maths|comprehension|chronological|actual|real) age\b", re.I)
+
+
+def _years_months(answers: list[str]):
+    """10:11 as schools write a reading age: ten years and eleven months."""
+    found = {a: (int(m[1]), int(m[2])) for a in answers if (m := re.match(r"^(\d{1,2}):(\d{1,2})$", a))}
+    return ({a: 12.0 * y + m for a, (y, m) in found.items()}, "months") if found and all(m < 12 and 4 <= y <= 19 for y, m in found.values()) else None
 
 
 def _two_units(answers: list[str]):
@@ -418,6 +436,8 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (_kilometres, *(w for w in ways if w is not _money))
     if any("£" in a for a in plain) or FOR_MONEY.search(label) or re.search(r"\b(charges?|tariffs?|bills?)\b", label, re.I):         # 120p may be a book's pages
         ways = (_pence, *ways)
+    if _SCHOOL_AGE.search(label):
+        ways = (_years_months, *(w for w in ways if w is not _clock))
     if _PACED.search(label) or any(re.search(r":\d\d\s*(min\w*)?\s*(/|per)", a) for a in plain[:20]):
         ways = (_pace, *(w for w in ways if w is not _clock))
     if len(plain) > 2 * LOOK:               # a long column is known by a few of its answers
@@ -431,8 +451,56 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     return {a: table[t] for a, t in held.items() if t in table}, unit
 
 
-def named(label: str, unit: str) -> str:
-    """The label with the unit it is in now, where it does not say so already."""
+_WORDS = {w: float(i) for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)} | {"a couple": 2.0, "couple": 2.0, "a dozen": 12.0, "a few": 3.0}
+_ABOUT = re.compile(r"^(?:about|abt\.?|approx(?:imately|\.)?|around|roughly|circa|ca\.|c(?:\.| )\s?(?=\d)|~|almost|nearly|just (?:over|under)|maybe|probably|perhaps|at least|up to|say)\s*(?=\S)", re.I)
+_OR_SO = re.compile(r"\s*-?(?:ish|or so|approx(?:imately|\.)?|roughly|ca\.?|max|\?)$", re.I)
+_BETWEEN = re.compile(rf"^(?:between )?{_N}\s?(?:-|\u2013|\u2014|to|or|and)\s?{_N}$", re.I)
+_OR_MORE = re.compile(rf"^(?:over|more than|>=?|≥)\s?{_N}$|^{_N}\s?(?:\+|(?:or|and) (?:more|over|above|older))$", re.I)
+_DECADE = re.compile(r"^(?:(early|mid|late)[- ]?)?([1-9]0)'?s$", re.I)
+
+
+def roughly(answers, label: str) -> dict[str, float]:
+    """What people typed in a box that asks for a number: "about 6", "10-15"
+    (the middle), "2 or 3", "ten", "45 years", and "mid 30s" of an age, beside plain
+    numbers. {} unless most are plain, as 10-15 beside 16-20 is a set of
+    bands. 20+ among them is 20. A plain number is not in what is returned."""
+    label = " ".join(label.replace("_", " ").lower().split())
+    if re.search(r"\b(issues?|volumes?|vol|pages?|chapters?)$|^(weeks?|room|route|bus)( no| number)?$", label):          # issue 3-4 of a journal is one issue
+        return {}
+    plain, out, ranges, over = set(), {}, set(), {}
+    for a in answers:
+        said = " ".join(str(a).lower().replace("\u2212", "-").split()).rstrip(".!")
+        if _BARE.match(said):
+            plain.add(_number(said))
+            continue
+        if m := _OR_MORE.match(said):
+            over[a] = _number(m[1] or m[2])
+            continue
+        said = _OR_SO.sub("", _ABOUT.sub("", said))
+        if m := re.match(r"^(.*?\S)\s?([a-z]{3,})(?: old)?$", said):                    # units under How many units?
+            if re.search(rf"\b{re.escape(m[2].rstrip('s'))}", label) or re.match(r"(years?|yrs?)$", m[2]) and _SAID["years"].search(label):
+                said = m[1]
+        if _BARE.match(said):
+            out[a] = _number(said)
+        elif said in _WORDS:
+            out[a] = _WORDS[said]
+        elif m := _BETWEEN.match(said):
+            low, high = _number(m[1]), _number(m[2])
+            if low < high:
+                out[a] = (low + high) / 2
+                ranges.add(said)
+        elif (m := _DECADE.match(said)) and re.search(r"\b(age[ds]?|old)\b", label):
+            out[a] = float(m[2]) + {"early": 2, "late": 8}.get(m[1], 5)
+    return out | over if out and len(plain) >= 5 and len(ranges) <= len(plain) / 2 else {}
+
+
+def named(label: str, unit: str, answers=()) -> str:
+    """The label with the unit it is in now, where it does not say so already.
+    answers: as they were typed, for the £ that all of them that have a sign have."""
+    signs = {m[1] for a in answers if isinstance(a, str) and (m := _SIGN.match(a))}
+    if len(signs) == 1 and unit in ("", "£", *_EVERY) and not re.search(r"[£$€]", label):
+        sign = signs.pop()
+        return f"{label} ({sign}{f' {unit}' if unit in _EVERY else ''})"
     if unit.startswith("out of") and re.search(rf"(/|out of)\s*{unit.split()[-1]}\b", label, re.I):
         return label
     stem = re.sub(r"s$", "", unit.lower())

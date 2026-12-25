@@ -91,6 +91,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
 # What runs in an order that says nothing of when, and that nobody would average.
 RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] for rank in (
     "red;amber|yellow|orange;green",
+    "r;a;g",
     "n;nne;ne;ene;e;ese;se;sse;s;ssw;sw;wsw;w;wnw;nw;nnw",
     "bronze;silver;gold;platinum;diamond",
     "free;basic|starter;standard|plus;premium|pro|professional;enterprise",

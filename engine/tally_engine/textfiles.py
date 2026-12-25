@@ -173,7 +173,7 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
 _WHOLE = r"(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)"
 _MONEY = re.compile(rf"(?P<out>\()?\s*(?P<less>[-+\u2212])?\s*(?P<sign>[£$€])\s*(?P<also>[-+\u2212])?\s*(?P<n>{_WHOLE}(?:\.\d+)?)\s*(?(out)\))")
 _NOUGHT = re.compile(r"([£$€])\s*[-\u2013]")                  # how Excel's accounting format shows 0
-_SHARE = re.compile(r"(?P<less>[-+\u2212])?(?P<n>(?:0|[1-9]\d*)(?:\.\d+)?)\s*(?P<sign>%)")
+_SHARE = re.compile(r"(?P<out>\()?(?P<less>[-+\u2212])?(?P<n>(?:0|[1-9]\d*)(?:\.\d+)?)\s*(?P<sign>%)(?(out)\))")
 _THOUSANDS = re.compile(rf"(?P<out>\()?(?P<less>[-+\u2212])?(?P<n>{_WHOLE}(?:\.\d+)?)(?(out)\))")
 # A comma that can only stand between thousands: two of them, or one beside a decimal point.
 _SURE = re.compile(r",\d{3},\d{3}|,\d{3}\.\d")

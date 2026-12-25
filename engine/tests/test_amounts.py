@@ -313,3 +313,47 @@ def test_a_laboratorys_words_for_past_the_limit():
     assert past_limits([*figures, "Not detected"], "Lead") == {"Not detected": (1.5, True)}, "half the lowest reading, where no limit is given"
     assert past_limits([*figures, "ND"], "Lead") == {}, "it may be short for no data"
     assert past_limits(["1", "2", "3", "trace"], "Protein") == {}
+
+
+def test_numbers_typed_as_people_say_them():
+    drinks = ["1", "2", "3", "4", "8", "about 6", "10-15", "2 or 3", "ten", "20ish", "c. 50", "~7", "4 units", "a couple", "20+", "approx. 12", "it varies"]
+    assert amounts.roughly(drinks, "How many units of alcohol do you drink a week?") == {
+        "about 6": 6, "10-15": 12.5, "2 or 3": 2.5, "ten": 10, "20ish": 20, "c. 50": 50, "~7": 7, "4 units": 4, "a couple": 2, "20+": 20, "approx. 12": 12}
+    ages = ["18", "24", "33", "41", "56", "45 years", "mid 30s", "late 20's", "60s", "52 years old", "over 65"]
+    assert amounts.roughly(ages, "How_old_are_you") == {"45 years": 45, "mid 30s": 35, "late 20's": 28, "60s": 65, "52 years old": 52, "over 65": 65}
+
+
+@pytest.mark.parametrize("typed, heading", [
+    (["1", "2", "3", "4", "5", "1-2", "2-3", "3-4", "4-5"], "Hours"),                       # bands
+    (["1", "2", "3", "4", "5", "6+"], "Children"),                                           # an open end, and nothing about it
+    (["117", "118", "119", "120", "121", "c168"], "station"),                                # a name for a place
+    (["1", "2", "3", "4", "5", "6", "3-4"], "issue"),                                        # one number of a journal
+    (["10", "20", "about 6"], "Units")])
+def test_what_is_not_a_number_said_roughly(typed, heading):
+    assert amounts.roughly(typed, heading) == {}
+
+
+def test_the_data_check_offers_numbers_typed_by_hand(study):
+    typed = [str(n % 24) for n in range(60)] + ["none", "about 6", "10-15", "2 or 3", "20+", "it varies"]
+    s = study(pd.DataFrame({"How many units of alcohol do you drink a week?": typed}))
+    found = next(f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"] if f["id"] == "typed_by_hand")
+    assert "“about 6” read as 6" in found["vars"][0]["note"] and "with “it varies” missing" in found["vars"][0]["note"]
+    done = transforms.apply(s.files, s.meta["id"], found["fix"]["op"], found["fix"]["args"])
+    assert "3 answers typed as people say them" in done["say"]
+    assert s.files.read_frame(done["meta"]).iloc[60:, 0].fillna(-1).tolist() == [0, 6, 12.5, 2.5, 20, -1]
+
+
+def test_pay_by_the_year_or_the_hour():
+    assert amounts.read(["£30k", "32,000", "40000 pa", "25000"], "Household income") == ({"£30k": 30000, "32,000": 32000, "40000 pa": 40000, "25000": 25000}, "a year")
+    assert amounts.read(["£12.50 per hour", "£13 ph", "£9.20/hr"], "Pay") == ({"£12.50 per hour": 12.5, "£13 ph": 13, "£9.20/hr": 9.2}, "an hour")
+    assert amounts.read(["£12.50 per hour", "£13 per hour", "£14 per hour", "£24,000 pa"], "Pay") is None               # neither can be told in the other
+    assert amounts.read(["3 a week", "4 a week", "5 a week"], "Visits") is None
+
+
+def test_a_reading_age_is_years_and_months():
+    assert amounts.read(["10:11", "9:03", "12:4"], "Reading age") == ({"10:11": 131, "9:03": 111, "12:4": 148}, "months")
+
+
+def test_an_overspend_in_brackets_is_below_nought():
+    numbers, sign = textfiles._figures(pd.Series(["14%", "(4%)", "(12.5%)", "0%"], dtype="str"))
+    assert numbers.tolist() == [14, -4, -12.5, 0] and sign == "%"

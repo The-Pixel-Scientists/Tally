@@ -219,6 +219,8 @@ def none_is_nought(answers, label: str) -> bool:
     3 or more, or under How many children?, where nobody has 0."""
     plain = {text_key(a) for a in answers} - NO_ANSWER_TEXT
     numbers = [_as_number(a) for a in plain]
+    if HOW_MANY.search(label) and amounts.roughly(answers, label):
+        return True                         # typed by hand, beside "about 6" and maybe 0
     if "0" in plain or not (whole := [x for x in numbers if x is not None]) or min(whole) < 0 or any(x % 1 for x in whole):
         return False
     rest = [a for a, x in zip(plain, numbers) if x is None]
@@ -624,7 +626,7 @@ def beside_words(name: str, s: pd.Series):
 
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
-    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, paired, clocks, ticked_or_blank = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, by_hand, paired, clocks, ticked_or_blank = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     part_dates: list[dict] = []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
@@ -734,6 +736,10 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about)[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
                 like = next(iter(halves))
                 paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g} {what}' for x, what in zip(halves[like], amounts.two_names(about)))}"})
+            elif real and not coded and AMOUNTS * real / 2 <= ok < real and (near := amounts.roughly([spell[i] for i in real_at], about)) and ok + (guessed := sum(cases[i] for i in real_at if nums[i] is None and spell[i] in near)) >= AMOUNTS * real:
+                most = sorted((i for i in real_at if nums[i] is None and spell[i] in near), key=lambda i: -cases[i])
+                left = [spell[i] for i in real_at if nums[i] is None and spell[i] not in near]
+                by_hand.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(near[spell[i]])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(guessed, 'case')}, {100 * guessed / real:.0f}%)" + (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")})
             elif real and not coded and real / 4 <= ok < real and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * real:
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
                 limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)"})
@@ -839,6 +845,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             f"{_n(len(limited), 'variable')} {'holds' if one else 'hold'} numbers beside answers such as “<0.5” or “>200”, which say only that the true value is lower or higher. Text cannot be averaged or used as a measure, and leaving those answers out would lose the lowest or the highest cases. "
             "Read as numbers, one below a limit is half of it, as laboratories do, and one above a limit is the limit. The median and tests by rank hold up well to that. An average is a little off, and more so the more of them there are.",
             limited, fix={"label": "Read them as numbers, limits too", "op": "as_numbers", "args": {"vars": [i["name"] for i in limited]}}))
+    if by_hand:
+        one = len(by_hand) == 1
+        out.append(_finding(
+            "typed_by_hand", "fix", "Numbers typed the way people say them",
+            f"{_n(len(by_hand), 'variable')} {'holds' if one else 'hold'} numbers beside answers such as “about 6”, “10-15” or “mid 30s”. Text cannot be averaged or used as a measure. "
+            "Read as numbers, “about 6” is 6, a range is its middle, and “20+” is 20.",
+            by_hand, fix={"label": "Read them all as numbers", "op": "as_numbers", "args": {"vars": [i["name"] for i in by_hand]}}))
     if untidy:
         out.append(_finding(
             "untidy_text", "fix", "The same answer spelt more than one way",

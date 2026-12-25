@@ -1742,7 +1742,7 @@ def as_numbers(meta, df, o):
     names = [n for n in asked if _vars(meta)[n]["type"] == "text"]
     if not names and not (asked and all(_vars(meta)[n]["type"] == "number" for n in asked)):          # numbers already, as the file opens now, are left so
         raise Problem("Choose the text variables to read as numbers.")
-    out, known, lost, past, abroad = df.copy(), {}, 0, collections.Counter(), ""
+    out, known, lost, past, abroad, by_hand = df.copy(), {}, 0, collections.Counter(), "", collections.Counter()
     for n in names:
         nums = to_numbers(df[n])
         var = dict(_vars(meta)[n])
@@ -1752,9 +1752,11 @@ def as_numbers(meta, df, o):
             known[beside] = {"label": clean_name(f"Currency of {var.get('label') or n}", 400), "measure": "nominal"}
             abroad += f" {var.get('label') or n} is in {' and '.join(sorted(set(signs.values())))}, and {beside} says which each one is. Nothing was exchanged, so add up or average one currency at a time."
         units = as_amounts(df[n], f"{var.get('label') or ''} {n}") if nums.notna().sum() < df[n].notna().sum() else None
-        if units is not None and units[0].notna().sum() > nums.notna().sum():
+        better = units is not None and units[0].notna().sum() > nums.notna().sum()
+        if better:
             nums = units[0]
-            var["label"] = amounts.named(var.get("label") or n, units[1])
+        if (label := amounts.named(var.get("label") or n, units[1] if better else "", df[n].dropna().unique())) != (var.get("label") or n):
+            var["label"] = label
         said = f"{var.get('label') or ''} {n}".replace("_", " ")
         answers = [a for a in df[n].dropna().unique() if isinstance(a, str)]
         if (limit := past_limits(answers, said)) and nums.isna().sum() > df[n].isna().sum():
@@ -1762,6 +1764,9 @@ def as_numbers(meta, df, o):
             for low, what in ((True, "below a limit now half of it" if not OF_AGE.search(said) else "below a limit now the limit"), (False, "above a limit now the limit")):
                 if count := int(df[n].isin([a for a, (_, below) in limit.items() if below is low]).sum()):
                     past[what] += count
+        if nums.isna().sum() > df[n].isna().sum() and (near := amounts.roughly(answers, said)):
+            by_hand.update(df[n][nums.isna() & df[n].isin(list(near))].tolist())
+            nums = nums.where(nums.notna(), df[n].map(near))
         if none_is_nought(answers, said):
             nums = nums.where(nums.notna(), df[n].map(lambda a: 0.0 if isinstance(a, str) and text_key(a) == "none" else np.nan))
         marked = {text_key(str(m)) for m in missing_codes_of(var)}
@@ -1778,7 +1783,7 @@ def as_numbers(meta, df, o):
         var.pop("measure", None)
         var.pop("decimals", None)
         known[n] = var
-    return {"df": out, "known": known, "say": f"{len(names):,} variable{'s' if len(names) != 1 else ''} now read as numbers.{abroad}" + (f" Of the readings past a limit, {' and '.join(f'{count:,} {what}' for what, count in past.items())}." if past else "") + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
+    return {"df": out, "known": known, "say": f"{len(names):,} variable{'s' if len(names) != 1 else ''} now read as numbers.{abroad}" + (f" {sum(by_hand.values()):,} answer{'s' if sum(by_hand.values()) != 1 else ''} typed as people say them, such as “{by_hand.most_common(1)[0][0]}”, {'are' if sum(by_hand.values()) != 1 else 'is'} read as near as can be." if by_hand else "") + (f" Of the readings past a limit, {' and '.join(f'{count:,} {what}' for what, count in past.items())}." if past else "") + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
 
 
 def as_dates(meta, df, o):
