@@ -40,10 +40,6 @@ stands. [The guide to the analyses](docs/guide/README.md) covers each of the
 - **Run it.** 77 analyses in 12 families, from frequencies and crosstabs to
   regression, mixed models, survival and factor analysis. Survey weights,
   strata and clusters are followed throughout.
-- **Trust it.** The analyses are checked against R before each release. A few
-  are not, such as decision trees and exponential smoothing: their tests check
-  that they behave as they should. [The guide](docs/guide/README.md) says how
-  each family is checked.
 - **Repeat it.** Every result comes with a Python script that produces the
   same figures again.
 - **Draw it.** Every analysis has a chart made for it, with a description

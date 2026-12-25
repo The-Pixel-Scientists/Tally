@@ -66,8 +66,6 @@ This list was built early, in December 2026, and is in the test versions:
 
 ## Rules that carry over
 
-- An analysis is checked against R before release. Where it is not, its tests
-  check that it behaves as it should, and the guide says so.
 - The engine uses only permissively licensed libraries.
 - No value from a data file, no variable name and no file name goes into a
   log.
