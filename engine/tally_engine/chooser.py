@@ -1275,8 +1275,15 @@ def one_a_time(meta: dict, slots: dict) -> bool:
     vs, by = ([variables[n] for n in as_list(slots.get(r)) if n in variables] for r in ("vars", "by"))
     if len(vs) != 1 or len(by) != 1 or vs[0]["type"] != "number":
         return False
-    count = (by[0].get("stats") or {}).get("distinct", 0)
-    return count > FEW_PERIODS and count == int(meta.get("rows") or 0) and (by[0]["type"] == "date" or years_of(by))
+    from .quality import ID_NAME
+
+    rows, count = int(meta.get("rows") or 0), lambda v: (v.get("stats") or {}).get("distinct", 0)
+    if not FEW_PERIODS < count(by[0]) == rows or not (by[0]["type"] == "date" or years_of(by)):
+        return False
+    # A list of people with the day each started has a figure for each date too, and is no series.
+    # Rows counted from 1, as many programs write beside whatever they export, say nothing of that.
+    known_by = lambda v: v["type"] == "text" or (v.get("stats") or {}).get("min") not in (0, 1) and (ID_NAME.search(v["name"]) or _KNOWN_BY.search(v["name"].replace("_", " ").rstrip("?:. ")))
+    return not any(count(v) == rows and known_by(v) for v in variables.values() if v not in (*vs, *by))
 
 
 def along_the_years(found: list[dict], files, meta: dict, slots: dict) -> None:
