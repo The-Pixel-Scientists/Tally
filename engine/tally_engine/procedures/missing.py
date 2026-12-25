@@ -133,11 +133,13 @@ def missing_analysis(ctx, slots, o):
             text += f" Little's test {'rejected' if significant(lt['p']) else 'did not reject'} missing completely at random, χ²({lt['df']}) = {fmt_num(lt['chi'])}, {fmt_p(lt['p'])}."
     elif not miss.any().any():
         text = f"Nothing is missing in these {len(names)} variables."
-    if miss.any().any():
+    if not miss.any().any():
+        res.plain(f"Nothing is missing: all {fmt_n(n)} cases have an answer to {'both' if len(names) == 2 else 'each'} of these.")
+    else:
         gappy = max(rows, key=lambda r: r["pct"])
         tested = next((b["rows"][0]["p"] for b in res.blocks if b.get("title") == "Little's MCAR test"), None)
         res.plain(f"{fmt_n(n - complete)} of the {fmt_n(n)} cases ({100 * (1 - complete / n):.0f}%) lack at least one of these. {gappy['variable']} has the most gaps, {fmt_n(gappy['missing'])}."
-                  + ("" if tested is None else " The gaps are not scattered by chance: the cases with gaps differ from the rest, so leaving them out may tilt your results." if significant(tested) else " The gaps look scattered by chance, so leaving those cases out should not tilt your results much."))
+                  + ("" if tested is None else " The gaps are not scattered by chance: the cases with gaps differ from the rest, so leaving them out may tilt your results." if significant(tested) else f" Among the {len(numeric)} that are numbers, nothing shows that the cases with gaps differ from the rest."))
     res.sentence(text)
     if o["chart"] and miss.any().any():
         top = sorted(rows, key=lambda r: -r["pct"])[:30]

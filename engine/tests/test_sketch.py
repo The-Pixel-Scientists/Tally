@@ -137,7 +137,7 @@ def test_the_lines_run_and_leave_nothing_out_in_silence(files, frame, proc):
     out = Study(files, frame).run(proc, options, **slots)
     said, _ = shown(out, frame)
     assert said.strip()
-    assert ("Not in these lines" in out.result["code"]) == (proc == "propensity")
+    assert ("Not in these lines" in out.result["code"]) == (proc in ("propensity", "kmeans"))
 
 
 def same_model(rows, model, close: float):

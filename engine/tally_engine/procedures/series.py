@@ -114,9 +114,11 @@ def in_season(labels: list[str], at: int, period: int) -> str:
         except (ValueError, TypeError):
             continue
         same = {d.strftime(word) for d in dates[at::period]}
-        if len(same) == 1:
+        if len(same) == 1 and len({d.strftime(word) for d in dates[:period]}) == period:         # not where every one is a January
             return f"{'on a' if period == 7 else 'in'} {same.pop()}"
-    if period == 4 and (q := QUARTER.match(labels[at])):
+    quarters = [QUARTER.match(x) for x in labels[:4]] if period == 4 else []
+    if quarters and all(quarters) and len({q["q"] or q["r"] for q in quarters}) == 4:
+        q = quarters[at]
         return f"in quarter {q['q'] or q['r']}"
     nth = f"{at + 1}{'th' if at + 1 in (11, 12, 13) else {1: 'st', 2: 'nd', 3: 'rd'}.get((at + 1) % 10, 'th')}"
     return f"at the {nth} of every {period} periods"

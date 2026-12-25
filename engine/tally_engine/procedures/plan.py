@@ -163,7 +163,7 @@ def power(ctx, slots, o):
         res.plain(f"If what you are looking for is there and as large as you said, a study with {n:,.0f} cases {where}".rstrip() + f" would show it {shows}" + (". Most people aim for at least 80, so this one could easily miss it." if achieved < 0.8 else "."))
         res.sentence(f"With {n:,.0f} cases {where}{allowing}, a study has {achieved * 100:.1f}% power to detect an effect of {es_name} = {es:.3g} at the {alpha:g} level" + (", short of the usual 80%." if achieved < 0.8 else "."))
     else:
-        res.plain(f"With {n:,.0f} cases {where}".rstrip() + f", the study is likely to show an effect that is {size_word(es, cuts)} or larger, and could easily miss a smaller one.")
+        res.plain(f"With {n:,.0f} cases {where}".rstrip() + f", the smallest effect the study would show {shows} is {es_name} = {es:.3g}. A smaller one would show less often.")
         res.sentence(f"With {n:,.0f} cases {where}{allowing} and {pw * 100:.0f}% power at the {alpha:g} level, the smallest effect the study could detect is {es_name} = {es:.3g} (a {size_word(es, cuts)} effect).")
     top = max(n * 2.5, 20)
     start = {"correlation": 5, "chisquare": 2}.get(test, 3) * deff
@@ -424,7 +424,7 @@ def propensity(ctx, slots, o):
     if worst > first and worst >= 0.1:
         res.notice("Matching left the two groups less alike than they were, so do not go by the matched figures. " + (f"There are more treated cases ({n1:,}) than untreated ones ({n0:,}) to match them to: ask for a closer match, or swap which group counts as treated." if n1 > n0 else "Ask for a closer match, or balance on other things."), "warn")
     text = f"{len(pairs):,} of {n1:,} treated cases were matched to an untreated case. The largest standardised difference {'fell' if worst < first else 'went'} from {first:.2f} to {worst:.2f}" + (", so the matched groups are well balanced." if worst < 0.1 else ", so some imbalance remains.")
-    beside = f"{fmt_n(len(pairs))} of the {fmt_n(n1)} cases of “{yes}” were each set beside a case of “{no}” that is like it on the rest."
+    beside = f"{fmt_n(len(pairs))} of the {fmt_n(n1)} cases of “{yes}” were each set beside a case of “{no}” " + ("that is like it on the rest." if worst < 0.1 else "chosen to be like it on the rest, but the two sets still differ, so what is found between them may come from that.")
     if out_name:
         yv = df[out_name].to_numpy(dtype="float64")
         diff = yv[mt] - yv[mc]

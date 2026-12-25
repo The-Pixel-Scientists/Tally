@@ -147,7 +147,8 @@ def kaplan_meier_proc(ctx, slots, o):
                     + (f". Fewer than half of {in_a_line(f'“{x}”' for x in never)} had it" if never else "") + ".")
         else:
             most, least = max(range(len(kms)), key=lambda i: kms[i]["events"] / kms[i]["n"]), min(range(len(kms)), key=lambda i: kms[i]["events"] / kms[i]["n"])
-            said = f"{fmt_n(kms[most]['events'])} of the {fmt_n(kms[most]['n'])} cases of “{labels[most]}” had the event, and {fmt_n(kms[least]['events'])} of the {fmt_n(kms[least]['n'])} of “{labels[least]}”."
+            share = lambda km: km["events"] / km["n"]
+            said = f"In every group {100 * share(kms[most]):.0f}% had the event." if share(kms[most]) == share(kms[least]) else f"{fmt_n(kms[most]['events'])} of the {fmt_n(kms[most]['n'])} cases of “{labels[most]}” had the event, and {fmt_n(kms[least]['events'])} of the {fmt_n(kms[least]['n'])} of “{labels[least]}”."
         res.plain(f"{said} {chance(lr['p'])}")
         res.sentence(f"Survival {'differed' if significant(lr['p']) else 'did not differ significantly'} between the groups of {ctx.short(by, 40)}, log-rank χ²({lr['df']}) = {fmt_num(lr['chi'])}, {fmt_p(lr['p'])}. Median survival times: {meds}.")
     else:

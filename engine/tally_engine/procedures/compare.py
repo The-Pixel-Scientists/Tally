@@ -612,8 +612,8 @@ def anova_factorial(ctx, slots, o):
         ends = sorted(emm(d, f, df, [t.vars[0]], w), key=lambda x: x["mean"])
         said = [(d.labels[t.vars[0]][x["levels"][t.vars[0]]], fmt_num(x["mean"])) for x in (ends[-1], ends[0])]
         words.append(f"by {t.label} (highest for “{said[0][0]}”, {said[0][1]}, and lowest for “{said[1][0]}”, {said[1][1]})")
-    res.plain((f"On average, {ctx.short(y_name)} differs {in_a_line(words)}. {chance(max(p for _, p in alone)).replace('This difference is', 'These differences are' if len(words) > 1 else 'This difference is')}" if words else f"On average, {ctx.short(y_name)} differs no more between these groups than chance could give.")
-              + (f" {joint[0].label.replace(' × ', ' and ')} also work together: the gap between the groups of one depends on the other, so read the chart before either alone." if joint else ""))
+    res.plain((f"On average, {ctx.short(y_name)} differs {in_a_line(words)}. {chance(max(p for _, p in alone)).replace('This difference is', 'These differences are' if len(words) > 1 else 'This difference is')}" if words else f"Taken one at a time, none of these makes a clear difference to {ctx.short(y_name)}." if joint else f"On average, {ctx.short(y_name)} differs no more between these groups than chance could give.")
+              + (f" {joint[0].label.replace(' × ', ' and ')} {'also ' if words else ''}work together: the gap between the groups of one depends on the other, so read the chart before either alone." if joint else ""))
     res.sentence(f"For {ctx.short(y_name)}, there was " + "; ".join(parts) + ".")
     if o["emm"]:
         for fn in factors:

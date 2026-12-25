@@ -111,7 +111,7 @@ def kmeans(ctx, slots, o):
     if len(X) < k * 2:
         raise Problem("There are too few complete cases for that many clusters.")
     Z = standardise(X) if o["standardise"] else X
-    if len(X) < 5000 and (kinds := len(np.unique(X, axis=0))) < k:
+    if (kinds := len(np.unique(X, axis=0))) < k:
         raise Problem(f"These cases have only {kinds} different sets of values, so they cannot be sorted into {k} clusters.")
     found, rounds = best_of_ten(Z, k, int(o["seed"]))
     labels = by_size(found)
@@ -137,6 +137,7 @@ def kmeans(ctx, slots, o):
     if o["save"]:
         res.save = [{"name": "Cluster", "label": f"K-means cluster ({k})", "measure": "nominal", "values": pd.Series(labels + 1.0, index=df.index), "value_labels": {str(c + 1): f"Cluster {c + 1}" for c in range(k)}}]
     res.code = ctx.code_intro(names) + f"from sklearn.cluster import KMeans\nd = df[{names!r}].dropna()\nz = {'(d - d.mean()) / d.std()' if o['standardise'] else 'd'}\nkm = KMeans(n_clusters={k}, n_init=10, random_state={int(o['seed'])}).fit(z)\nprint(d.groupby(km.labels_).mean())\n"
+    res.unsaid.append("which way of sorting is taken when two are exactly as good")
     return res
 
 

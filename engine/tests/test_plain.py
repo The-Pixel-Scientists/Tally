@@ -168,6 +168,7 @@ def test_matching_that_makes_things_worse_says_so(study):
     text = out.sentences()[0]
     first, last = map(float, re.search(r"difference (?:fell|went) from ([\d.]+) to ([\d.]+)", text).groups())
     assert ("fell" in text) == (last < first) and ("less alike" in " ".join(out.notices())) == (last > first)
+    assert ("the two sets still differ" in out.plain()[0]) == (last >= 0.1)
 
 
 def test_each_group_of_a_split_file_keeps_its_own_answer(study):
@@ -305,7 +306,7 @@ def test_clusters_that_could_as_well_be_others_come_out_the_same_every_time(stud
     labels = classify.by_size(np.array([4, 4, 0, 0, 2, 2, 2]))
     assert labels.tolist() == [1, 1, 2, 2, 0, 0, 0], "the biggest first, and of two as big the one the file comes to first"
     with pytest.raises(Problem, match="only 2 different sets of values"):
-        study(pd.DataFrame({"a": [1, 2] * 10})).run("kmeans", vars=["a"])
+        study(pd.DataFrame({"a": [1, 2] * 3000})).run("kmeans", vars=["a"])
 
 
 def test_a_model_with_no_answer_says_so_and_never_that_nothing_matters(study):
@@ -326,3 +327,36 @@ def test_two_questions_with_no_link_at_all_have_no_map(study):
 @pytest.mark.parametrize("said, better", [("Of 1 cases, 1 had it", "Of 1 case, 1 had it"), ("holding 60, 1, 1 cases", None), ("21 cases", None), ("1,001 cases", None), ("0.1 cases", None)])
 def test_one_case_is_a_case(said, better):
     assert just_one(said) == (better or said)
+
+
+def test_two_factors_that_only_matter_together_are_not_said_to_make_no_difference(study):
+    r = np.random.default_rng(7)
+    a, b = r.integers(0, 2, 200), r.integers(0, 2, 200)
+    s = study(pd.DataFrame({"y": np.where(a == b, 1.0, -1.0) + r.normal(size=200), "a": np.where(a, "x", "z"), "b": np.where(b, "p", "q")}))
+    said = s.run("anova_factorial", dependent=["y"], factors=["a", "b"]).plain()[0]
+    assert said.startswith("Taken one at a time, none of these makes a clear difference to y. a and b work together: ")
+
+
+def test_the_smallest_effect_is_a_figure_and_not_rounded_down_to_a_word(study):
+    from tally_engine.procedures import run
+
+    said = run("power", {"slots": {}, "options": {"solve": "effect", "n": 26, "power": 0.8}})["blocks"][0]["text"]
+    assert said == "With 26 cases in each group, the smallest effect the study would show 80 times in 100 is Cohen's d = 0.792. A smaller one would show less often."
+
+
+def test_yearly_figures_have_no_months_to_be_highest_in(study):
+    s = study(pd.DataFrame({"when": pd.date_range("1980-01-01", periods=40, freq="YS"), "y": 5 + np.sin(np.arange(40) * np.pi / 6) + np.random.default_rng(1).normal(size=40) / 9}))
+    said = s.run("decomposition", {"period": 12}, series=["y"], time=["when"]).plain()[0]
+    assert "January" not in said and "of every 12 periods" in said
+
+
+def test_groups_with_the_same_share_are_said_once(study):
+    s = study(pd.DataFrame({"arm": ["Drug"] * 20 + ["Placebo"] * 20, "t": [*range(1, 21), *range(1, 21)], "died": ([1] * 8 + [0] * 12) * 2}))
+    assert s.run("kaplan_meier", time=["t"], event=["died"], by=["arm"]).plain()[0].startswith("In every group 40% had the event.")
+
+
+def test_gaps_that_are_not_there_and_gaps_that_look_like_chance(study, survey):
+    s = study(survey)
+    assert s.run("missing_analysis", vars=["y", "age"]).plain() == ["Nothing is missing: all 400 cases have an answer to both of these."]
+    said = s.run("missing_analysis", vars=["y", "gaps", "area"]).plain()[0]
+    assert "tilt" not in said and "Among the 2 that are numbers, nothing shows that the cases with gaps differ from the rest." in said
