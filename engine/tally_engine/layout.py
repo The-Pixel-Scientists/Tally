@@ -181,7 +181,8 @@ def _other_headings(heads: list, rows: list[list], first: int) -> tuple[set[int]
 
     names = [None if blank(h) else str(h).strip() for h in heads]
     if sum(n is not None for n in names) >= 2:
-        again = [i for i, r in enumerate(rows) if r[0] is not None and [None if blank(c) else str(c).strip() for c in r] == names]
+        at = next(j for j, n in enumerate(names) if n is not None)
+        again = [i for i, r in enumerate(rows) if isinstance(r[at], (str, int, float)) and str(r[at]).strip() == names[at] and [None if blank(c) else str(c).strip() for c in r] == names]
         if again:
             for i in again:                                     # and the gap between the pages
                 gone.add(i)
