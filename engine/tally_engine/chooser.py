@@ -25,6 +25,7 @@ import copy
 import datetime as dt
 import itertools
 import json
+import numbers
 import re
 import threading
 from collections import OrderedDict
@@ -341,6 +342,9 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         if goal == "repeated":
             if not as_list(slots.get("groups")) and not answers_in_columns(found, files, meta, list(dict.fromkeys(as_list(slots.get("measures"))))):
                 each_added_up(found, meta, slots)
+            who_stayed(found, files, meta)
+        if goal == "describe":
+            what_is_ticked(found, files, meta)
         if goal == "relate":
             share_of_yes(found, files, meta, slots)
         if goal in ("relate", "groups", "describe"):
@@ -978,6 +982,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("outcome", "vars") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables and _numbers_with_ends(files, meta, variables[n])], False)
     if goal in ("groups", "relate", "predict") and not numbered and not (design_of_file(meta)["weight"] and design_of_file(meta)["kind"] == "survey"):
         numbered += order_unused(files, meta, goal, variables, slots)
+    if goal == "repeated" and len(dict.fromkeys(as_list(slots.get("measures")))) == 2 and (since := next((c for c in numbered if c["kind"] == "clock_hours" and c["fix"]["op"] == "time_between"), None)):
+        return [{**since, "goal": "describe", "fills": {"vars": [since["becomes"]]}}]          # how late each was, and not two times of day
     if goal == "repeated" and not numbered:
         numbered += unlike([variables[n] for n in dict.fromkeys(as_list(slots.get("measures"))) if n in variables])
         if one := taken_again(variables, list(dict.fromkeys(as_list(slots.get("measures"))))):
@@ -1069,7 +1075,7 @@ def _since(files, meta: dict, v: dict) -> dict | None:
     from .transforms import time_between
 
     said = {x["name"]: f"{x.get('label') or ''} {x['name']}" for x in meta["variables"] if x["type"] == "text"}
-    said = {n: s for n, s in said.items() if n == v["name"] or amounts.STARTS.search(s.replace("_", " ")) or amounts.SETS_OFF.search(s.replace("_", " "))}
+    said = {n: s for n, s in said.items() if n == v["name"] or any(one.search(s.replace("_", " ")) for one in (amounts.STARTS, amounts.SETS_OFF, amounts.DUE))}
     frame = files.read_frame(meta, list(said))
     shift = amounts.start_and_finish({n: s for n, s in said.items() if n == v["name"] or amounts.hours_on(frame[n].dropna().unique().tolist())})
     if not shift or shift[1] != v["name"]:
@@ -1343,19 +1349,23 @@ def ungrouped(variables: dict[str, dict], name: str, few: bool = False) -> dict 
         days = (dt.date.fromisoformat(stats["max"][:10]) - dt.date.fromisoformat(stats["min"][:10])).days
     except (KeyError, TypeError, ValueError):
         return None
-    if not days:
+    distinct = stats.get("distinct", 0)
+    timed = distinct > days + 1                     # more different ones than days: there is a time of day with them
+    if not days and not (timed and stats["min"][11:13] != stats["max"][11:13]):
         return None
-    by = "weekday" if days < 14 else "week" if days < 60 else "month" if days < (366 if few else 3 * 366) else "quarter" if few and days < 2 * 366 else "year"
-    word = {"weekday": "day of the week"}.get(by, by)
+    by = "hour" if not days else "weekday" if days < 14 else "week" if days < 60 else "month" if days < (366 if few else 3 * 366) else "quarter" if few and days < 2 * 366 else "year"
+    word = {"weekday": "day of the week", "hour": "hour of the day"}.get(by, by)
     if ages := born(variables, v):
         return ages
     taken = {n.lower() for n in variables}
     if ago := long_since(variables, v):
         return ago
-    into = next(x for x in (f"{name[:50]}_{by}", *(f"{name[:50]}_{by}{i}" for i in range(2, 10_000))) if x.lower() not in taken)
-    label, distinct = v.get("label") or name, stats.get("distinct", 0)
-    return {"kind": "dates_apart", "variable": name, "becomes": into,
-            "text": f"{label} is a date, with {distinct:,} different {'day' if distinct == 1 else 'days'} in it. Group them first, and each group can be counted and compared.",
+    free = lambda by: next(x for x in (f"{name[:50]}_{by}", *(f"{name[:50]}_{by}{i}" for i in range(2, 10_000))) if x.lower() not in taken)
+    into, label = free(by), v.get("label") or name
+    hours = {"or": {"fix": {"op": "date_groups", "var": name, "into": free("hour"), "by": "hour"}, "fix_label": f"Group {label} by hour of the day", "becomes": free("hour")}} if timed and days and not few else {}
+    holds = f"a date and a time, over {days + 1:,} {'day' if not days else 'days'}" if timed else f"a date, with {distinct:,} different {'day' if distinct == 1 else 'days'} in it"
+    return {"kind": "dates_apart", "variable": name, "becomes": into, **hours,
+            "text": f"{label} is {holds}. Group them first, and each group can be counted and compared.",
             "fix": {"op": "date_groups", "var": name, "into": into, "by": by}, "fix_label": f"Group {label} by {word}"}
 
 
@@ -1677,6 +1687,47 @@ def number_as_groups(variables: dict[str, dict], name: str, goal: str, slots: di
         out["text"] += f" Or leave it as it is, and see whether {'the two' if len(others) == 1 else 'they'} rise and fall together."
         out["or"] = {"goal": "relate", "fills": {"vars": [name, *others]}, "fix_label": "See whether they go together"}
     return out
+
+
+def what_is_ticked(found: list[dict], files, meta: dict) -> None:
+    """Several questions of groups may be the boxes of one "tick all that
+    apply", or a first, second and third choice. What is in them says which,
+    and what a tick looks like. Sex and region are neither."""
+    from . import ratings, ticks
+
+    variables = {v["name"]: v for v in meta.get("variables", [])}
+    for s in [s for s in found if s["procedure"] == "multiple_response" and not s["options"].get("kind")]:
+        names = s["slots"]["vars"]
+        frame = files.read_frame(meta, names)
+        held = {n: {x: str((variables[n].get("values") or {}).get(_code(x), x)).strip() for x in frame[n].dropna().unique()[:FEW_GROUPS * 4]} for n in names}
+        said = [{w.casefold() for w in x.values()} for x in held.values()]
+        every = set().union(*said)
+        yes = ticks.says_yes(said)
+        typed = {_code(x) for one in held.values() for x, w in one.items() if w.casefold() == yes}
+        if yes and len(typed) == 1:
+            if (counted := typed.pop()) != "1":
+                s["options"] = {**s["options"], "kind": "dichotomy", "counted": counted}
+        elif all(len(x) == 1 for x in said) and len(every) == 1 and len(held) > 1:
+            s["options"] = {**s["options"], "kind": "dichotomy", "counted": _code(next(iter(held[names[0]])))}
+        elif len(every) >= 3 and all(3 * len(x & every) >= 2 * len(every) for x in said) and ratings.in_order(tuple(sorted(every))) is None and not any(re.search(r"\d", w) for w in every):
+            s["options"] = {**s["options"], "kind": "category"}
+            s["why"] = "If these are the first, second and third choices of one question, this counts how many people chose each at all."
+        else:
+            found.remove(s)
+
+
+def _code(x) -> str:
+    return str(int(x)) if isinstance(x, numbers.Real) and float(x).is_integer() else str(x)
+
+
+def who_stayed(found: list[dict], files, meta: dict) -> None:
+    """The same answers to choose from both times: how many gave the same one
+    twice is what is asked, and then where those that moved went."""
+    for s in found:
+        if s["procedure"] == "crosstabs" and len(s["slots"].get("rows") or []) == len(s["slots"].get("cols") or []) == 1:
+            frame = files.read_frame(meta, [first := s["slots"]["rows"][0], second := s["slots"]["cols"][0]]).dropna()
+            if first != second and set(frame[first]) == set(frame[second]) and not design_of_file(meta)["weight"]:
+                s["options"] = {"percentages": ["row"], "measures": ["nominal", "kappa"], **s["options"]}
 
 
 def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:

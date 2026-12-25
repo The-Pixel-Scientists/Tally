@@ -219,7 +219,7 @@ def choices(ctx, names: list[str], by: str | None, o) -> Result:
     common = [max(range(len(labels)), key=lambda j: r[f"a{j}"]) for r in rows]
     if len(rows) > 1:
         res.sentence((f"“{labels[common[0]]}” was the most common answer to every question." if len(set(common)) == 1 else
-                      "The most common answer was " + "; ".join(f"“{labels[j]}” for {_named([ctx.short(r['_name'], 40) for r, c in zip(rows, common) if c == j])}" for j in sorted(set(common), key=lambda j: -common.count(j))[:4])
+                      "The most common answer was " + "; ".join(f"“{labels[j]}” for {_named([ctx.short(r['_name'], 40) for r, c in zip(rows, common) if c == j])}" for j in sorted(set(common), key=lambda j: (-common.count(j), common.index(j)))[:4])
                       + (", and others for the rest" if len(set(common)) > 4 else "") + "."))
         gap, l, top, low, j = max(ends, key=lambda e: e[0])
         if gap >= 0.05:

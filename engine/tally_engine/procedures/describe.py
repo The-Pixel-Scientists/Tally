@@ -1016,6 +1016,8 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             warnings.simplefilter("ignore", RuntimeWarning)
             gaps = np.nanmax(seen, axis=1) - np.nanmin(seen, axis=1) if np.isfinite(seen).any() else np.array([np.nan])
         example = np.isfinite(gaps).any() and ok.sum() >= 2
+        if "kappa" in o["measures"] and rlev == clev and not ctx.weighted and counts.sum():
+            res.plain(f"{ctx.short(rname)} and {ctx.short(cname)} were the same for {fmt_n(np.trace(counts))} of the {fmt_n(counts.sum())} cases{f' ({layer_note})' if layer_note else ''}, or {fmt_num(100 * np.trace(counts) / counts.sum(), 0)}%.")
         if example:
             i = answer_told(gaps, al)
             hi, lo = int(np.nanargmax(seen[i])), int(np.nanargmin(seen[i]))

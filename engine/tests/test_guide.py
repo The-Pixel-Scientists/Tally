@@ -1068,3 +1068,38 @@ def test_three_readings_each_of_two_things_are_not_six_occasions(files):
 def test_readings_taken_again(words, sets):
     from tally_engine import ratings
     assert ratings.taken_again(words) == sets
+
+
+def test_a_date_with_a_time_can_go_by_the_hour(files):
+    s = Study(files, pd.DataFrame({"Onset": pd.date_range("2025-06-03 01:00", periods=60, freq="3h"), "One day": pd.date_range("2025-06-03 08:00", periods=60, freq="7min")}))
+    (one,) = chooser.cautions(s.files, s.meta, "describe", {"vars": ["Onset"]})
+    assert "a date and a time, over 8 days" in one["text"] and one["fix"]["by"] == "weekday" and one["or"]["fix"]["by"] == "hour"
+    (one,) = chooser.cautions(s.files, s.meta, "describe", {"vars": ["One_day"]})
+    assert "over 1 day." in one["text"] and one["fix"]["by"] == "hour"
+
+
+def test_how_late_a_bus_was(files):
+    s = Study(files, pd.DataFrame({"Scheduled": [f"{6 + i % 16:02}:{i % 60:02}" for i in range(80)], "Actual": [f"{6 + i % 16:02}:{min(59, i % 60 + i % 7):02}" for i in range(80)]}))
+    (one,) = chooser.cautions(s.files, s.meta, "repeated", {"measures": ["Scheduled", "Actual"]})
+    assert one["goal"] == "describe" and one["fix"]["op"] == "time_between" and one["fix"]["start"] == "Scheduled" and one["fills"] == {"vars": [one["becomes"]]}
+
+
+def test_first_second_and_third_choices_and_who_got_their_first(files):
+    rng = np.random.default_rng(8)
+    picks = [list(rng.permutation(["Art", "Drama", "French", "Music"])[:3]) for _ in range(80)]
+    s = Study(files, pd.DataFrame(picks, columns=["Choice A", "Choice B", "Choice C"]).assign(Got=[p[i % 3 and i % 2] for i, p in enumerate(picks)], Sex=["F", "M"] * 40))
+    a, b, c = (v["name"] for v in s.meta["variables"][:3])
+    found = {x["procedure"]: x for x in chooser.suggest_tried(s.files, s.meta, "describe", {"vars": [a, b, c]})}
+    assert found["multiple_response"]["options"]["kind"] == "category"
+    assert "multiple_response" not in {x["procedure"] for x in chooser.suggest_tried(s.files, s.meta, "describe", {"vars": [a, "Sex"]})}
+    first = chooser.suggest_tried(s.files, s.meta, "repeated", {"measures": [a, "Got"]})[0]
+    assert first["procedure"] == "crosstabs"
+    same = sum(p[0] == p[i % 3 and i % 2] for i, p in enumerate(picks))
+    assert f"were the same for {same} of the 80 cases" in s.run("crosstabs", first["options"], **first["slots"]).plain()[0]
+
+
+def test_boxes_ticked_with_y(files):
+    s = Study(files, pd.DataFrame({"Vomiting": ["Y", "N", "N", "Y"] * 10, "Fever": ["N", "N", "Y", "Y"] * 10}))
+    found = {x["procedure"]: x for x in chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["Vomiting", "Fever"]})}
+    assert found["multiple_response"]["options"] == {"kind": "dichotomy", "counted": "Y"}
+    s.run("multiple_response", found["multiple_response"]["options"], vars=["Vomiting", "Fever"])

@@ -371,10 +371,18 @@ SETS_OFF = re.compile(r"(?<![a-z])(?:depart(?:s|ed|ure|ing)?|left|leaves?|set of
 _GETS_THERE = re.compile(r"(?<![a-z])(?:arriv(?:es?|ed|al|ing)|land(?:s|ed|ing)|got (?:there|in|home))(?![a-z])", re.I)
 
 
+DUE = re.compile(r"(?<![a-z])(?:scheduled|due|timetabled?|planned|expected|target|booked|appointment|appt)(?![a-z])", re.I)
+_IN_FACT = re.compile(r"(?<![a-z])(?:actual(?:ly)?|real|observed|recorded)(?![a-z])", re.I)
+
+
 def start_and_finish(labels: dict[str, str]) -> tuple[str, str] | None:
     """Of the variables that hold times of day, in the order of the file, the
     one that says when something began and the next that says when it ended:
     Arrived and then Left is a stay, and Depart and then Arrive a journey."""
+    said = {n: x.replace("_", " ") for n, x in labels.items()}
+    due, real = ([n for n, x in said.items() if one.search(x) and not other.search(x)] for one, other in ((DUE, _IN_FACT), (_IN_FACT, DUE)))
+    if len(due) == len(real) == 1:                      # the timetable, and when the bus came
+        return due[0], real[0]
     began = off = None
     for name, label in labels.items():
         if off and _GETS_THERE.search(label.replace("_", " ")):
