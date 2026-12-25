@@ -18,6 +18,8 @@ import statistics
 
 import numpy as np
 
+from . import published
+
 MOST, CELLS = 20_000, 1_000_000                         # rows and cells past which a file was not laid out by hand
 TOTAL = re.compile(r"((grand|overall)\s|sub-?\s?)?totals?:?|.{1,60}\s(sub-?\s?)?totals?:?|(grand\s|sub-?\s?)?totals?\s(?P<of>.{1,60})", re.I)
 MIDDLE = re.compile(r"((overall|column|class|group)\s)?(averages?|mean|median)(\s(scores?|marks?))?:?|overall", re.I)       # and only at the foot: "Average" is also an answer
@@ -167,11 +169,17 @@ def left_out(heads: list, rows: list[list], first: int) -> tuple[set[int], list[
 
 
 # What a row of units holds. "absent" in the row of somebody with no name is none of them.
-_A_UNIT = re.compile(r"\(.{1,14}\)|\[.{1,14}\]|.*[%£$€°²³/].*|[kmcµu]?g|[kmcµn]?m|m?l|[mk]?wh|tonnes?|lbs?|st|stones?|oz|ft|feet|in|inch(es)?|mi|miles?|yards?|lit(re|er)s?|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|days?|weeks?|months?|years?|yrs?|c|f|bpm|mmhg|[kmg]?w|v|a|hz|db|ppm|ppb|no\.?|n|number|count|score|points?", re.I)
+_A_UNIT = re.compile(r"\(.{1,14}\)|\[.{1,14}\]|.*[%£$€°²³/].*|[kmcµu]?g|[kmcµn]?m|m?l|[mk]?wh|tonnes?|lbs?|st|stones?|oz|ft|feet|in|inch(es)?|mi|miles?|yards?|lit(re|er)s?|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|days?|weeks?|months?|years?|yrs?|(deg ?)?[cf]|bpm|mmhg|[kmg]?w|v|a|hz|db|ppm|ppb|no\.?|n|number|count|score|points?", re.I)
 
 
 def _word(c) -> bool:
     return isinstance(c, str) and not blank(c) and number(c) is None
+
+
+def _measured(cells: list) -> bool:
+    """Figures, some of them with a mark beside them or in their place: 110.3* and ---."""
+    plain = sum(number(c) is not None for c in cells)
+    return plain == len(cells) or plain >= 2 and 2 * plain >= len(cells) and all(number(c) is not None or isinstance(c, str) and published.A_MARK.fullmatch(c.strip()) for c in cells)
 
 
 def _other_headings(heads: list, rows: list[list], first: int) -> tuple[set[int], list[str], dict[int, str]]:
@@ -187,7 +195,7 @@ def _other_headings(heads: list, rows: list[list], first: int) -> tuple[set[int]
     given = {j: rows[0][j].strip() for j in range(1, width) if _word(rows[0][j])}
     if given and not blank(rows[1][0]) and (blank(rows[0][0]) or str(rows[0][0]).strip().casefold() in ("unit", "units")) and sum(not blank(c) for c in rows[0][1:]) == len(given):
         under = {j: [r[j] for r in rows[1:200] if not blank(r[j])] for j in given}
-        if all(_A_UNIT.fullmatch(u) and len(under[j]) >= 2 and not blank(heads[j]) and all(number(c) is not None for c in under[j]) for j, u in given.items()):
+        if all(_A_UNIT.fullmatch(u) and len(under[j]) >= 2 and not blank(heads[j]) and _measured(under[j]) for j, u in given.items()):
             gone.add(0)
             units = {j: u.strip("()[] ") for j, u in given.items()}
             notes.append(f"Row {first:,} gives the units, so it is not counted as a case. They are in the labels.")

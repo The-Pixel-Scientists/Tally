@@ -1586,12 +1586,18 @@ def restructure(meta, df, o):
         value_name = _name(o.get("value_name") or "value", set(ids) | {index_name})
         labels, marks, said = _stacked(df, info, names)
         long = df[ids].join(df[names] if marks is not None else apply_missing(df[names], meta)).melt(id_vars=ids, value_vars=names, var_name="__which", value_name=value_name)
-        long[index_name] = long["__which"].map({n: float(i + 1) for i, n in enumerate(names)})
+        years = {n: str(info[n].get("label") or n).strip() for n in names} if o.get("periods") else {}
+        in_years = bool(years) and all(re.fullmatch(r"(19|20)\d\d", y) for y in years.values())
+        if years:                                   # a year still to come has a column and no figures
+            long = long[~long["__which"].isin([n for n in names if long.loc[long["__which"] == n, value_name].isna().all()])]
+        long[index_name] = long["__which"].map({n: float(years[n]) if in_years else float(i + 1) for i, n in enumerate(names)})
         long = long[ids + [index_name, value_name]]
         if ids:
             long = long.sort_values(ids + [index_name], kind="mergesort").reset_index(drop=True)
         known = {i: info[i] for i in ids}
         known[index_name] = {"label": "Which measurement", "values": {str(i + 1): (info[n].get("label") or n) for i, n in enumerate(names)}, "measure": "nominal"}
+        if years:
+            known[index_name] = {"label": index_name, "measure": "scale"} if in_years else {**known[index_name], "label": index_name, "measure": "ordinal"}
         known[value_name] = {"label": clean_name(o.get("value_label") or "Value", 200), "measure": info[names[0]]["measure"], "values": labels, **(marks or {})}
         return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known}, "say": made_with(len(long), 0, []) + said}
     ids = _need(meta, o.get("id"))

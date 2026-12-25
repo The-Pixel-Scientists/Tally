@@ -241,6 +241,7 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         if goal == "describe":
             parts_of_a_whole(found, files, meta, slots)
             same_choices(found, files, meta, slots)
+            along_the_years(found, files, meta, slots)
         if goal in ("describe", "repeated"):
             put_in_order(found, files, meta, slots, "vars" if goal == "describe" else "measures")
         if goal == "relate":
@@ -786,6 +787,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append(words)
             elif said:
                 numbered.append({"kind": "case_number", "variable": n, "text": said})
+    if goal in ("series", "groups", "relate", "predict", "describe") and (one := over_time(files, meta, goal, names)):
+        return [one]
     if names and goal not in ("missing", "population", "plan") and (one := counted_up(files, meta)):
         return [one]                    # what is said of a handful of rows would be wrong of the many they stand for
     if goal not in ("missing", "population", "series", "survival") and (one := several_in_a_cell(files, meta, roles, variables, slots)):
@@ -876,6 +879,21 @@ def counted_up(files, meta: dict) -> dict | None:
     if found["fix"]:
         out |= {"fix": {"op": found["fix"]["op"], **found["fix"]["args"]}, "fix_label": found["fix"]["label"]}
     return out
+
+
+def over_time(files, meta: dict, goal: str, names: list[str]) -> dict | None:
+    """A column for each year, where a trend was asked for or several of them
+    were chosen as if each were a measure of its own."""
+    from . import published, quality
+
+    try:
+        found = published.periods(meta["variables"])
+        if not found or len(set(names) & set(found[1])) < (1 if goal == "series" else 3):
+            return None
+        found = published.finding(quality.Columns.of(files.read_frame(meta)), meta["variables"])
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    return found and {"kind": "over_time", "text": found["detail"], "fix": {"op": found["fix"]["op"], **found["fix"]["args"]}, "fix_label": found["fix"]["label"]}
 
 
 def row_for_each_time(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
@@ -1241,6 +1259,37 @@ def to_average(v: dict) -> bool:
     return not adds_up(v) and not a_count(said) and bool(v.get("measure") == "ordinal" or _TO_AVERAGE.search(said) or _NO_PARTS.search(said))
 
 
+def along_the_years(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """A measure for each year is a line before it is anything else, with one
+    for each place where the file holds a series of each."""
+    from .procedures import of_years
+
+    variables = {v["name"]: v for v in meta["variables"]}
+    vs, by = as_list(slots.get("vars")), as_list(slots.get("by"))
+    if len(vs) != 1 or len(by) != 1 or not {*vs, *by} <= variables.keys() or not of_years(meta, by):
+        return
+    v, when = variables[vs[0]], variables[by[0]]
+    rows, count = int(meta.get("rows") or 0), lambda x: (x.get("stats") or {}).get("distinct", 0)
+    if v["type"] != "number" or v.get("measure") != "scale" or when.get("measure") != "scale" or count(when) <= FEW_PERIODS or adds_up(v) and count(when) < rows:
+        return
+    try:
+        each = next((x for x in variables.values() if x["type"] == "text" and 2 <= count(x) <= 10 and count(when) < rows and _one_each(files, meta, x["name"], v["name"], when["name"])), None)
+    except Exception:       # noqa: BLE001 — looking must never stop the guide
+        each = None
+    what, year = (x.get("label") or x["name"] for x in (v, when))
+    said = f"A line for each {each.get('label') or each['name']}" if each else "A line" if count(when) == rows else "A line of the average"
+    found.insert(0, {"procedure": "chart", "title": load_all()["chart"].title, "why": f"{said} shows how {what} went from one {year} to the next.", "best": False, "_unweighted": False,
+                     "slots": {"show": vs, "along": by, "colour": [each["name"]] if each else []}, "options": {"kind": "line"}})
+
+
+def _one_each(files, meta: dict, of: str, name: str, time: str) -> bool:
+    """Whether the file holds a series for each place, or the like: no more than one row for each of them in a period."""
+    from . import repeats
+
+    d = repeats.in_use(files, meta, [of, name, time]).dropna(subset=[of, name, time])
+    return len(d) > 0 and not d.duplicated([of, time]).any()
+
+
 def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
     """A series with more than one row for a period, such as a line for each
     branch each month: one press adds them up, or averages them."""
@@ -1270,10 +1319,12 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
     rows = f"There are {len(d):,} rows on {periods:,} different days, and a series has one figure for each {every}" if every else f"There are {len(d):,} rows for {periods:,} different values of {when}, and a series has one figure for each"
     of = f" for each {every}" if every else ""
     ways = [{**one("sum"), "fix_label": f"Add up {what}{of}"}, {**one("mean"), "fix_label": f"Average {what}{of}"}]
-    if to_average(variables[name]):
+    each = None if every else next((v for v in variables.values() if v["type"] == "text" and 2 <= (v.get("stats") or {}).get("distinct", 0) <= len(d) / FEW_PERIODS and _one_each(files, meta, v["name"], name, time)), None)
+    if to_average(variables[name]) or each and not adds_up(variables[name]):
         ways.reverse()
     return {"kind": "several_a_period", "variable": time, "text": f"{rows}. Add them up where they are parts of a whole, such as sales in each shop. "
                                                                   "Average them where they are not, such as a score or a price. Either makes a new file, and leaves this one as it is."
+                                                                  + (f" Or look at one {each.get('label') or each['name']} at a time, as each has a series of its own: keep only its rows with Select cases." if each else "")
                                                                   + (f" The first {every} and the last may be cut short by where the dates begin and end." if every else ""),
             **ways[0], "or": ways[1]}
 

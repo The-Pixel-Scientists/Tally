@@ -25,7 +25,7 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
-from . import layout
+from . import layout, published
 
 # A column that was numbers in one piece of a long file and words in another is dealt with by settle(); the
 # warning would only write the column's heading to a log.
@@ -256,6 +256,7 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = F
     What to tell the person."""
     told: dict[str, list[str]] = {}
     guessed, marked = [], []
+    noted, gaps, beside = [], collections.Counter(), []
     for i, name in enumerate(df.columns):
         if not (pd.api.types.is_object_dtype(df.dtypes.iloc[i]) or pd.api.types.is_string_dtype(df.dtypes.iloc[i])):
             continue
@@ -264,6 +265,11 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = F
             marked.append(f"“{name}”")
         found = _figures(df.iloc[:, i], commas_part)
         if found is None:
+            if (read := published.marked(df.iloc[:, i], str((known.get(name) or {}).get("label") or name))) is not None:
+                df.isetitem(i, read[0])
+                noted.append(f"{name}")
+                gaps.update(read[1])
+                beside += read[2]
             continue
         numbers, sign = found
         if not sign and not any(_SURE.search(a) for a in df.iloc[:, i].dropna().unique()):
@@ -276,6 +282,8 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = F
             told.setdefault(sign, []).append(f"“{name}”")
     some = lambda names: ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
     out = [f"{some(names)} {'was' if len(names) == 1 else 'were'} read as numbers, with the {sign} kept in the label." for sign, names in told.items()]
+    if noted:
+        out.append(published.marks_note(noted, gaps, beside))
     if marked:
         out.append(f"The apostrophe in front of every value of {some(marked)}, which Excel uses to say that a cell holds text, was taken off.")
     if guessed:
@@ -332,6 +340,13 @@ def _is_word(cell) -> bool:
 TITLE_ROWS = 20                         # how far down the headings can be
 
 
+def _years_running(row: list) -> list:
+    """The headings that are years one after another, in a row with a word or more too."""
+    said = [c for c in row if isinstance(c, str) and published.A_YEAR.fullmatch(c.strip())]
+    first = [int(c.strip()[:4]) for c in said]
+    return said if len(said) > 1 and any(_is_word(c) for c in row) and len({b - a for a, b in zip(first, first[1:])}) == 1 and first[0] != first[1] else []
+
+
 def headings_at(rows: list[list]) -> int:
     """Which row holds the headings: the first, unless it is a title. A
     table made to be read has its name, its source or a note above it, in a
@@ -347,11 +362,12 @@ def headings_at(rows: list[list]) -> int:
         if width >= 2 and below and width >= below[len(below) // 2]:
             if full[0] > width / 2:
                 return 0
-            heads = [c for c in r if _is_word(c)]
+            years = _years_running(r)                       # a column for each year has a figure for its heading
+            heads = [c for c in r if _is_word(c) or c in years]
             at = i + 1 + (_said(rows[i + 1][0] if rows[i + 1] else None).casefold() in ("", "unit", "units"))         # past (kg) and (cm), if they are given
-            under = [[(row[j] if j < len(row) else None) for row in rows[at:at + 3]] for j in range(len(r)) if _is_word(r[j])]
+            under = [[(row[j] if j < len(row) else None) for row in rows[at:at + 3]] for j in range(len(r)) if _is_word(r[j]) or r[j] in years]
             apart = any(have and not any(_is_word(c) for c in have) for col in under for have in [[c for c in col if not (c is None or c != c or str(c).strip() == "")]])
-            alike = len({h.strip().casefold() for h in heads}) < width
+            alike = 2 * len({h.strip().casefold() for h in heads}) <= width          # conf beside each of several measures is only repeated
             return i if len(heads) == width and apart and (not alike or i > 1 and two_rows(rows[i - 1:])) else 0
     return 0
 
@@ -720,6 +736,11 @@ def look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
         rows = _rows(f, sep, skip)
     if not rows:
         raise ReadError("That file is empty.")
+    apart = published.lined_up(open_) if sep in (ONE_COLUMN, " ") else published.several_in_first(open_, rows[0][0]) if sep == "\t" and not skip else None
+    if apart:
+        open_, sep = (lambda: io.StringIO(apart, newline="")), "\t"
+        with open_() as f:
+            rows = _rows(f, sep, skip)
     # Many answers under few questions leave a row of questions with little in it, like a title.
     above = 0 if two_rows(rows) else headings_at(rows)
     if above > 1 and two_rows(rows[above - 1:]):
