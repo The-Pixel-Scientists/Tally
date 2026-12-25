@@ -650,6 +650,27 @@ def _read_by(ways, plain: list[str], label: str):
     return max(found, key=lambda f: len(f[1])) if found else None
 
 
+_ON_EARTH = re.compile(r"^(\d{1,3}(?:\.\d+)?)\s*(°|deg(?:rees)?)?\s*([NSEW])$")
+_IN_PARTS = re.compile(r"^(\d{1,3})\s*°\s*(\d{1,2}(?:\.\d+)?)\s*['\u2019\u2032]\s*(?:(\d{1,2}(?:\.\d+)?)\s*(?:[\"\u201d\u2033]|''|\u2032\u2032)\s*)?([NSEW])$")
+
+
+def _on_earth(answers: list[str]):
+    """53.5299° N and 1.1437° W, or 51°30'26"N: degrees, below nought to the south and the west."""
+    out, ways = {}, set()
+    for a in answers:
+        if m := _IN_PARTS.match(a):
+            n, way = int(m[1]) + _number(m[2]) / 60 + (_number(m[3]) / 3600 if m[3] else 0), m[4]
+        elif (m := _ON_EARTH.match(a)) and (m[2] or "." in m[1]):
+            n, way = _number(m[1]), m[3]
+        else:
+            continue
+        if n > (90 if way in "NS" else 180):
+            return None
+        ways.add(way)
+        out[a] = round(-n if way in "SW" else n, 6)
+    return (out, "degrees") if out and (ways <= {"N", "S"} or ways <= {"E", "W"}) else None
+
+
 def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out. label:
@@ -659,7 +680,7 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() or c in "★⭐🌟✓✔" for a in plain[:50] for c in a):
         return None
-    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike)
+    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike)
     # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
     if _FAR.search(label) and not FOR_MONEY.search(label) and not any(c in a for a in plain for c in "£$€"):
         ways = (_kilometres, *(w for w in ways if w is not _money))
@@ -727,7 +748,8 @@ def roughly(answers, label: str) -> dict[str, float]:
                 ranges.add(said)
         elif (m := _DECADE.match(said)) and re.search(r"\b(age[ds]?|old)\b", label):
             out[a] = float(m[2]) + {"early": 2, "late": 8}.get(m[1], 5)
-    return out | over if out and len(plain) >= 5 and len(ranges) <= len(plain) / 2 else {}
+    enough = 3 if re.search(r"\bhow (many|much|long|often|far|old)\b|\bnumber of\b", label) else 5
+    return out | over if out and len(plain) >= enough and len(ranges) <= len(plain) / 2 else {}
 
 
 def named(label: str, unit: str, answers=()) -> str:

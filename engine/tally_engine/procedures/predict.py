@@ -14,7 +14,7 @@ from scipy.special import expit
 
 from .. import survey
 from ..datasets import Problem
-from ..happened import control_of, yes_of
+from ..happened import control_of, told_of
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, left_by, must_leave_some, must_vary, roc_points, vif
 from ..results import Result, a_step, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, in_a_line, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
@@ -191,7 +191,7 @@ def without_flat_groups(y: str, fixed: list[str], fam: str) -> str:
             "    if len(d) == before:\n        break\n")
 
 
-def binary_outcome(ctx, df, name, event, usual=yes_of):
+def binary_outcome(ctx, df, name, event, usual=told_of):
     """The 0/1 outcome and the labels of its two categories. usual: which of
     the two it is about when nobody has said; the higher where the words do
     not tell."""

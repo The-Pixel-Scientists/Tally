@@ -320,24 +320,25 @@ def _with_sign(label: str, sign: str) -> str:
     return label if sign in label else f"{label} ({sign})"
 
 
-_SIGN_AFTER = re.compile(rf"(?P<sign>[£$€])?\s?(?P<n>{_WHOLE}(?:\.\d+)?)\s?(?P<end>[-\u2212]|cr\.?|dr\.?)?", re.I)
+_SIGN_AFTER = re.compile(rf"(?P<sign>[£$€])?\s?(?P<n>{_WHOLE}(?:\.\d+)?)\s?(?P<end>[-\u2212]|cr\.?|dr\.?|o/?d\.?|overdrawn)?", re.I)
 
 
 def _sign_after(s: pd.Series) -> tuple[pd.Series, str, str] | None:
     """13.00- as accounts packages write what is below nought, and 1,054.00 CR
     beside 45.20 DR as banks do: as numbers, with the currency sign and what
     to say. What is owed is below nought: DR, or where nothing is marked DR
-    and some have no mark, as on a credit card, what is CR."""
+    and some have no mark, as on a credit card, what is CR. OD is overdrawn."""
     said = s.dropna()
     if len(said) < 3 or not isinstance(first := said.iloc[0], str) or not _SIGN_AFTER.fullmatch(first.strip()) or len(kinds := said.unique()) < 3:
         return None
     found = {a: m for a in kinds if isinstance(a, str) and (m := _SIGN_AFTER.fullmatch(a.strip()))}
-    ends = {(m["end"] or "").lower().rstrip(".").replace("\u2212", "-") for m in found.values()}
+    end = lambda m: {"o/d": "dr", "od": "dr", "overdrawn": "dr"}.get(e := (m["end"] or "").lower().rstrip(".").replace("\u2212", "-"), e)
+    ends = {end(m) for m in found.values()}
     signs = {m["sign"] for m in found.values() if m["sign"]}
     if len(found) < len(kinds) or not ends - {""} or "-" in ends and len(ends - {""}) > 1 or len(signs) > 1:
         return None
     below = "-" if "-" in ends else "dr" if "dr" in ends else "cr" if "" in ends else ""
-    whose = lambda m: (m["end"] or "").lower().rstrip(".").replace("\u2212", "-") == below and below
+    whose = lambda m: end(m) == below and below
     read = {a: float(m["n"].replace(",", "")) * (-1 if whose(m) else 1) for a, m in found.items()}
     such = next((a for a, m in found.items() if whose(m) and read[a]), None)
     return s.map(read).astype("float64"), signs.pop() if signs else "", f"so {such.strip()} is {read[such]:,.10g}" if such else "with the CR left off"

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-_NOT = re.compile(r"(no|not|non|never|none|without|negative|absent|false|normal|healthy|well|controls?)\b", re.I)
+_NOT = re.compile(r"(no|not|non|never|none|without|negative|absent|false|normal|healthy|well|controls?|still|awaiting|pending)\b", re.I)
 _UN = re.compile(r"(un|non|not|no|in)\W?", re.I)
 _NONE = re.compile(r"(no|never|none|without|negative|normal|healthy)\b", re.I)
 _NO_ANSWER = re.compile(r"no (answer|reply|response|opinion|idea|data|comment|information|one)\b|non(e of|e given| binary)", re.I)
@@ -17,6 +17,7 @@ _NOT_YET = re.compile(r"\b(no|not|non|never|none|false|alive|surviv\w*|censor\w*
 _IT_HAS = re.compile(r"\b(event|happened|died|dead|death|deceased|left|leavers?|churn\w*|cancel\w*|closed|resolved|relaps\w*|recur\w*|fail\w*|resign\w*|quit|lost|convert\w*|complet\w*|finish\w*|return\w*|"
                      r"default\w*|broken|broke|expired|dropped|progress(ed|ion)|readmi\w*|sold|withdr\w*|lapsed|exited|gone|ended|terminated|dismissed|former|past)\b", re.I)
 _THE_OTHER_WAY = re.compile(r"(^|[^a-z])(censored|survived|surviving|alive|active|retained|still .*|in (post|work|remission|use))\W*$", re.I)
+_WENT_WELL = re.compile(r"\b(pass\w*|succe\w*|won|win|correct|met|achieved|qualified)\b", re.I)
 _YES, _NO = ("1", "1.0", "yes", "y", "true", "t"), ("0", "0.0", "no", "n", "false", "f")
 
 
@@ -61,6 +62,14 @@ def answered_of(answers: list) -> int | None:
     """The answer that says they did, beside one such as Refused."""
     by_words = yes_of(answers)
     return by_words if by_words is not None else _the_other([bool(_UNANSWERED.search(a)) for a in _said(answers)])
+
+
+def told_of(answers: list) -> int | None:
+    """The answer a table or a model of two is about: Cancer and not No
+    cancer, Died and not Survived. Passed and Failed are left as they come,
+    as either may be asked about."""
+    by_words = yes_of(answers)
+    return by_words if by_words is not None or any(_WENT_WELL.search(a) for a in _said(answers)) else happened_of("", answers)
 
 
 def happened_of(name: str, answers: list) -> int | None:

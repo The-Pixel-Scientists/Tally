@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from tally_engine import chooser
-from tally_engine.happened import answered_of, control_of, happened_of, treated_of, yes_of
+from tally_engine.happened import answered_of, control_of, happened_of, told_of, treated_of, yes_of
 
 
 @pytest.mark.parametrize("name,answers,what", [
@@ -23,7 +23,8 @@ def test_which_answer_says_that_it_happened(name, answers, what):
 
 @pytest.mark.parametrize("which,answers,what", [
     (yes_of, ["Cancer", "No cancer"], "Cancer"), (yes_of, ["Case", "Control"], "Case"), (yes_of, ["Abnormal", "Normal"], "Abnormal"), (yes_of, ["Employed", "Unemployed"], "Employed"), (yes_of, ["Active", "Inactive"], "Active"),
-    (yes_of, ["Depressed", "Not depressed"], "Depressed"), (yes_of, ["Man", "Woman"], None), (yes_of, ["Fail", "Pass"], None), (yes_of, ["Income", "Outcome"], None),
+    (yes_of, ["Depressed", "Not depressed"], "Depressed"), (yes_of, ["Man", "Woman"], None),
+    (told_of, ["Died", "Survived"], "Died"), (told_of, ["Adopted", "Still waiting"], "Adopted"), (told_of, ["Failed", "Passed"], None), (told_of, ["No", "Yes"], "Yes"), (yes_of, ["Fail", "Pass"], None), (yes_of, ["Income", "Outcome"], None),
     (treated_of, ["Drug", "Placebo"], "Drug"), (treated_of, ["Treated", "Untreated"], "Treated"), (treated_of, ["Course", "Usual care"], "Course"), (treated_of, ["A", "B"], None),
     (answered_of, ["Completed", "Refused"], "Completed"), (answered_of, ["Answered", "Non-response"], "Answered"), (answered_of, ["0", "1"], None)])
 def test_which_answer_the_question_is_about(which, answers, what):
@@ -77,3 +78,12 @@ def test_a_risk_is_of_dying_in_the_drugs_group_against_the_placebo(study):
                                                                          ("Relative risk of Outcome = Survived (Drug / Placebo)", 1.3333)]
     for picked in (["Arm", "Outcome"], ["Outcome", "Arm"]):
         assert chooser.suggest_tried(s.files, s.meta, "relate", {"vars": picked})[0]["slots"] == {"rows": ["Outcome"], "cols": ["Arm"]}
+
+
+def test_what_became_of_them_is_told_for_each_group(study):
+    s = study(pd.DataFrame({"Department": ["HR", "IT", "Ops"] * 20, "Left?": ["Y", "N", "N", "N"] * 15, "Fixed": ["Yes", "No", "Unknown"] * 20, "Home": ["Adopted", "Still waiting"] * 30}))
+    first = lambda *vs: chooser.suggest_tried(s.files, s.meta, "relate", {"vars": list(vs)})[0]["slots"]
+    left = next(v["name"] for v in s.meta["variables"] if v["name"].startswith("Left"))
+    assert first("Department", left) == first(left, "Department") == {"rows": [left], "cols": ["Department"]}
+    assert first("Fixed", "Home") == {"rows": ["Home"], "cols": ["Fixed"]}
+    assert first("Department", "Fixed") == {"rows": ["Department"], "cols": ["Fixed"]}, "in the order they were picked"

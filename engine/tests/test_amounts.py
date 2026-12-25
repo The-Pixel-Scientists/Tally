@@ -500,3 +500,17 @@ def test_how_long_the_way_people_say_it():
 
 def test_ticks_that_are_counted():
     assert amounts.read(["✓", "✓✓", "✓✓✓"], "Homework") == ({"✓": 1, "✓✓": 2, "✓✓✓": 3}, "ticks") and amounts.read(["✓", "✗"], "Done") is None
+
+
+def test_a_place_on_the_earth_is_in_degrees():
+    assert amounts.read(["53.5299° N", "53.1° N", "2.5° S"], "Lat") == ({"53.5299° N": 53.5299, "53.1° N": 53.1, "2.5° S": -2.5}, "degrees")
+    assert amounts.read(["51°30'26\"N", "51° 30' N", "52°10'N", "53° 1.5' S"], "Lat")[0]["51°30'26\"N"] == 51.507222
+    assert amounts.read(["0.1437 W", "1.5 E", "2.2W"], "Long")[0]["2.2W"] == -2.2
+    assert amounts.read(["5E", "6N", "7W", "5N"], "Class") is None, "classes, and no places"
+    assert amounts.read(["91.5° N", "53.1° N", "52.5° N"], "Lat") is None
+
+
+def test_hours_of_sleep_by_hand_with_few_different_numbers():
+    near = amounts.roughly(["6-7", "6 or 7", "5", "9ish", "seven", "8", "7", "7.5", "8 hours"], "How many hours do you sleep on a typical night?")
+    assert near == {"6-7": 6.5, "6 or 7": 6.5, "9ish": 9, "seven": 7, "8 hours": 8}
+    assert not amounts.roughly(["1-2", "3-4", "5", "6-7", "8"], "Hours"), "bands"

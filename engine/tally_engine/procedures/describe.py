@@ -11,7 +11,7 @@ import pandas as pd
 from scipy import stats
 
 from .. import survey
-from ..happened import control_of, happened_of, yes_of
+from ..happened import control_of, happened_of, told_of
 from ..datasets import Problem, code_key, missing_mask
 from ..ratings import ends_in_words
 from ..results import (Result, in_step, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, histogram, listed, rain_chart, scatter_chart, significant, size_word, told)
@@ -1070,8 +1070,8 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             by_rows = within_rows or "col" not in o["percentages"]
             of, (gname, gl), (aname, al) = (table, (rname, rl), (cname, cl)) if by_rows else (table.T, (cname, cl), (rname, rl))
             g, h = (1, 0) if control_of(gl) == 0 else (0, 1)
-            told_of = happened_of(ctx.label(aname), al)
-            asked = [told_of, 1 - told_of] if told_of is not None else [0, 1]
+            what = happened_of(ctx.label(aname), al)
+            asked = [what, 1 - what] if what is not None else [0, 1]
             a, b, c, d = of[g, asked[0]], of[g, asked[1]], of[h, asked[0]], of[h, asked[1]]
             scale = len(df) / table.sum() if ctx.weighted else 1.0   # weighted: spread as if n cases (approximate)
             def ci(est, se):
@@ -1179,7 +1179,7 @@ def answer_told(gaps, answers: list[str]) -> int:
         for i in (0, 1):
             if said[i] in YES or said[1 - i] in NO:
                 return i
-        if (i := yes_of(answers)) is not None:
+        if (i := told_of(answers)) is not None:
             return i
     return int(np.nanargmax(gaps))
 

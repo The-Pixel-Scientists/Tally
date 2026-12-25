@@ -1388,8 +1388,7 @@ def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:
     each group of the other: 72% of High priority met the target, and not
     21% of those that met it were High. Whichever was picked first. And what
     became of people is told for each sex or treatment, not the other way."""
-    from .happened import GIVEN, control_of
-    from .ticks import YES_NO
+    from .happened import GIVEN, control_of, happened_of
 
     pair = list(dict.fromkeys(as_list(slots.get("vars"))))
     if len(pair) != 2 or not found:
@@ -1402,7 +1401,7 @@ def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:
             return False
         said = v.get("values") or {}
         words = said.values() if said else files.read_frame(meta, [n])[n].dropna().unique() if v["type"] == "text" else ()
-        return {str(w).strip().casefold() for w in words} in [{y, no} for y, no in YES_NO.items() if len(y) > 1]
+        return happened_of(v.get("label") or n, list(words)) is not None            # yes and no, or Adopted and Still waiting
     def says_who(n: str) -> bool:
         v = variables.get(n) or {}
         if any(_WHO_THEY_ARE.search(str(s).replace("_", " ").strip()) for s in (n, v.get("label") or "")):
