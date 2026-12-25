@@ -442,6 +442,9 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             add("careless", "Before you rely on the answers: did anyone give the same one all the way down, or leave most of them blank?", {"vars": rated, "time": []})
         if by and waves(variables[by[0]]):
             add("wave_change", f"{label(by[0])} looks like the waves of a survey, so this sets them side by side and tests what changed since the one before.", {"vars": vs, "by": by})
+        alone = bool(by and num) and not weighted and 3 <= levels(by[0]) <= 60 and all(levels(by[0]) == (variables[n].get("stats") or {}).get("valid") for n in num)
+        if alone:                               # a row for each: a budget, a league table
+            add("means", f"Each {label(by[0])} is one case, so this sets them side by side, from the most to the least.", {"vars": num, "by": by}, {"order": "mean"})
         if len(vs) > 1 and (by or cat and num) and not one:
             add("summary_table", ("Everything you picked in one table, with a column for each group of " + label(by[0]) + " and a test of whether they differ." if by else
                                   "You picked both groups and numbers, so one table holds them all: percentages for the groups, averages for the numbers."), {"vars": vs, "by": by})
@@ -449,13 +452,16 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             if cat:
                 add("crosstabs", f"A table of each answer by {label(by[0])}, with percentages and a chi-square test.", {"rows": cat, "cols": by})
             sums = [] if weighted else [n for n in num if adds_up(variables[n])]
-            if sums:
+            if sums and alone:
+                out[0]["options"].update(total=True, order="total")
+                out[0]["title"] = "Totals and means"
+            elif sums:
                 when = _TURNS.search(f"{by[0]} {variables[by[0]].get('label') or ''}".replace("_", " ")) or variables[by[0]]["type"] != "text"
                 add("means", f"What {label(sums[0])} adds up to for each group of {label(by[0])}, with each group's share of the whole and its average.", {"vars": sums, "by": by}, {"total": True, "order": "coded" if when else "total"})
                 out[-1]["title"] = "Totals and means"
-            if num:
+            if num and not alone:
                 add("explore", f"Averages, spread, box plots and histograms for each group of {label(by[0])}.", {"vars": num, "by": by})
-                if not sums:
+                if not sums and not alone:
                     add("means", "A compact table of means and standard deviations by group.", {"vars": num, "by": by})
         else:
             if cat:

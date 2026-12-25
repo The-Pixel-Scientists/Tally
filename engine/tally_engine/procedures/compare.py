@@ -92,7 +92,8 @@ def means(ctx, slots, o):
         if o.get("order") in ("mean", "total") and len(by) == 1:
             first = "mean" if o["order"] == "mean" else "sum"
             rows.sort(key=lambda r: -r[first] if r.get(first) == r.get(first) and r.get(first) is not None else math.inf)
-        if not o["total"]:                      # a total is of the cases there are, and as good for three as for three hundred
+        single = len(rows) > 1 and all(r["n"] == 1 for r in rows)                # a budget with a row for each thing: nothing is averaged, so no average is uncertain
+        if not o["total"] and not single:       # a total is of the cases there are, and as good for three as for three hundred
             small_base_notice(res, ctx, by[-1], [" / ".join(str(r[f"g{i}"]) for i in range(len(by))) for r in rows], [r["n"] for r in rows], [r["eff"] for r in rows] if ctx.weighted else None)
         tot = describe_numbers(df[name].to_numpy(dtype="float64"), ctx.w(df) if ctx.weighted else None)
         whole = tot.get("sum") or 0.0
@@ -158,7 +159,8 @@ def means(ctx, slots, o):
         elif o["chart"] and not o["total"] and len(by) == 1 and len(rows) <= 31:
             res.chart(told(bar_chart(f"Mean of {ctx.short(name)} by {ctx.short(by[0])}", [r["g0"] for r in rows[:-1]], [{"name": "Mean", "values": [r["mean"] for r in rows[:-1]]}],
                                      y_label=f"Mean of {ctx.short(name, 40)}", decimals=2, errors=[[[r.get("ci_lo"), r.get("ci_hi")] for r in rows[:-1]]]),
-                           headline=(f"{ctx.short(name)} was highest on average for “{top['g0']}”" if len(shown) > 1 and significant(p)
+                           headline=(f"{ctx.short(name)} ran from {fig(low['mean'])} for “{low['g0']}” to {fig(top['mean'])} for “{top['g0']}”" if single and top and fig(top["mean"]) != fig(low["mean"])
+                                     else f"{ctx.short(name)} was highest on average for “{top['g0']}”" if len(shown) > 1 and significant(p)
                                      else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by[0])}" if len(shown) > 1 and p == p
                                      else f"The mean of {ctx.short(name)} was {fig(top['mean'])} in every group" if len(shown) > 1 and fig(top["mean"]) == fig(low["mean"])
                                      else f"The mean of {ctx.short(name)} ran from {fig(low['mean'])} for “{low['g0']}” to {fig(top['mean'])} for “{top['g0']}”" if len(shown) > 1

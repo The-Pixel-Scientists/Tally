@@ -634,3 +634,16 @@ def test_ref_among_parties_is_a_party_and_no_reference(files):
     s = Study(files, pd.DataFrame({"Con": votes(), "Lab": votes(), "Ref": votes()}))
     assert "case_number" not in kinds(s, "describe", {"vars": ["Con", "Lab", "Ref"]})
     assert "case_number" in kinds(s, "describe", {"vars": ["Ref"]})
+
+
+def test_a_list_with_a_row_for_each_thing_is_set_side_by_side(files):
+    """A box plot of one case, and a histogram of it, for every line of a budget."""
+    s = Study(files, pd.DataFrame({"Item": ["Rent", "Food", "Travel", "Phone"], "Level": [6937.5, 6195, 7278, 634]}))
+    first = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["Level"], "by": ["Item"]})[0]
+    assert first["procedure"] == "means" and first["options"]["order"] == "mean"
+    out = s.run("means", first["options"], **first["slots"])
+    said = str(out.result["blocks"])
+    assert "fewer than" not in said and "Each group is a single case" in said and "The mean of" not in str([c["headline"] for c in out.charts()])
+    cost = Study(files, pd.DataFrame({"Item": ["Rent", "Food", "Travel", "Phone"], "Cost": [6937.5, 6195, 7278, 634]}))
+    assert [x["procedure"] for x in chooser.fitting(cost.meta, "describe", {"vars": ["Cost"], "by": ["Item"]})].count("means") == 1
+    assert chooser.fitting(cost.meta, "describe", {"vars": ["Cost"], "by": ["Item"]})[0]["options"]["total"]

@@ -247,6 +247,7 @@ ONE = re.compile(r"(?<!, )(?<![\d,.\u2013-])\b1 (case|period)s\b")
 
 def just_one(text: str) -> str:
     """"1 cases" and "0 went up" as anyone would say them. A list of counts ("60, 1, 1 cases") stands as it is."""
+    text = re.sub(r"(?<!\.)\.\.(?!\.)", ".", text)                       # a name that ends in a full stop, at the end of a sentence
     return re.sub(r"(?<![\d,.])0 (went|stayed)\b", r"none \1", ONE.sub(r"1 \1", text))
 
 
