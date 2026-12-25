@@ -108,7 +108,7 @@ choose the date itself, and Tally offers to group it.
 ### How long something took
 
 Two dates, such as when a case was opened and when it was closed, hold a length of
-time. Choose **Change**, **Variables**, **Time between two dates** to count it in
+time. Choose **Change**, **Variables**, **Time between two dates or times** to count it in
 hours, days, weeks, months or years. A case with no second date yet is counted as
 far as the last date in the file, and a second variable says that it is not over.
 In Basic, choose the dates themselves under **Time until something happens**, and

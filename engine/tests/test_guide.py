@@ -450,3 +450,21 @@ def test_a_number_chosen_as_the_groups_is_cut_into_bands(files):
         if "or" in c:
             assert chooser.suggest_tried(files, s.meta, c["or"]["goal"], c["or"]["fills"])[0]["procedure"] == "correlations"
     assert "ten years" in chooser.cautions(files, s.meta, "groups", {"outcome": ["Score"], "groups": ["Age"]})[0]["text"]
+
+
+def test_a_series_is_offered_the_one_variable_that_says_when(files):
+    """The guide said to go back a page and add the time order, with a column called Month in the file."""
+    months = [f"{m} {y}" for y in (2023, 2024) for m in ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")]
+    df = pd.DataFrame({"when": months, "sales": np.arange(24.0) * 3 % 17 + 100, "notes": ["Good"] * 23 + ["Christmas 2024"], "town": ["Hull", "Leeds", "York", "Bath"] * 6})
+    s = Study(files, df)
+    (c,) = chooser.cautions(files, s.meta, "series", {"series": ["sales"]})
+    assert c["kind"] == "time_order" and c["fills"] == {"time": "when"} and c["fix_label"] == "Use when for the time order"
+    assert "time_order" not in kinds(s, "series", {"series": ["sales"], "time": ["when"]}) and "time_order" not in kinds(s, "series", {}) and "time_order" not in kinds(s, "relate", {"vars": ["sales"]})
+    for time, offered in ((pd.date_range("2024-01-01", periods=24), True), ([f"2024 Q{i % 4 + 1}" for i in range(24)], True), (np.arange(2001.0, 2025), "year"), (np.arange(24.0), False),
+                          ([m[:3] for m in months], False), ([f"{m[:3]}-{m[-2:]}" for m in months], True),
+                          ([f"Shop {i}" for i in range(24)], False), ([None, *months[1:]], False)):
+        name = "year" if offered == "year" else "x"
+        said = kinds(Study(files, pd.DataFrame({name: time, "sales": df["sales"]})), "series", {"series": ["sales"]})
+        assert ("time_order" in said) is bool(offered), (name, offered)
+    # Two that could say it, and it is for the person to choose.
+    assert "time_order" not in kinds(Study(files, df.assign(day=pd.date_range("2024-01-01", periods=24))), "series", {"series": ["sales"]})

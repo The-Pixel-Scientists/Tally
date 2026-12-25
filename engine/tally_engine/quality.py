@@ -30,7 +30,7 @@ import numpy as np
 import pandas as pd
 
 from . import amounts, counted
-from .datasets import apply_missing, clean_name, code_key, json_value, text_key
+from .datasets import apply_missing, clean_name, code_key, json_value, one_answer, text_key
 from .expressions import FormulaError, names_used
 from .opentext import made_from
 from .ratings import in_order
@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, parts_of, separator_
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 11
+RULES = 12
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -65,11 +65,12 @@ CLUSTER_NAME = re.compile(r"(^|_)(v?psu|sdmvpsu|secu|clusters?)($|_|\d)", re.I)
 CLUSTER_LABEL = re.compile(r"\bprimary sampling units?\b|\b(sampling|sample|variance|design)\s+(unit|cluster|point)s?\b", re.I)
 NOT_THE_SAMPLES = re.compile(r"k-means|hierarchical|cluster analysis|latent class", re.I)      # groups somebody made from the answers, Tally's own included
 FEWEST_CLUSTERS = 5  # clusters beyond the first in each stratum: on fewer than this no margin of error could be worked out worth having
+ALL_NUMBERS = "every value is a number"
 RATED = 40           # different spellings of answers that may be a rating in words
 FEW_ANSWERS = 12     # a variable with no more answers than this, each with a label, is a question and not a measurement
 # Short codes that are answers in their own right: Namibia's country code is NA.
 _SHORT_CODE = re.compile(r"^[A-Z]{2,3}$")
-ID_NAME = re.compile(r"(^|_)(id|uuid|guid|key|serial|respondent|record|case)(_?(id|no|num|number|key))?($|_)", re.I)
+ID_NAME = re.compile(r"(^|_)((id|uuid|guid|key|serial|respondent|record|case|upn|uprn)(_?(id|no|num|number|key))?|(nhs|patient|participant|pupil|student|customer|account|phone|mobile|telephone)_?(no|num|number|ref))($|_)", re.I)
 
 
 def signature(meta: dict) -> str:
@@ -91,6 +92,7 @@ _IN_BRACKETS = re.compile(r"^\((\d[\d.,]*)\)$")
 _ONLY_COMMA = re.compile(r"^-?(\d+,(\d{1,2}|\d{4,})|0,\d+|\d{4,},\d+|\d{1,3}(\.\d{3})+,\d+)$")
 _ONLY_POINT = re.compile(r"^-?(\d{1,3}(,\d{3})*\.(\d{1,2}|\d{4,})|\d{4,}\.\d+|0?\.\d+|\d{1,3}(,\d{3}){2,}|\d{1,3}(,\d{3})+\.\d+)$")
 _EITHER = re.compile(r"^-?[1-9]\d{0,2},\d{3}$")
+_EURO_THOUSANDS = re.compile(r"^\s*[-\u2212(]?\s*€\s*[-\u2212]?\s*[1-9]\d{0,2}(\.\d{3})+\)?\s*$")          # no price has three figures after its point
 
 
 _MAY_BE = re.compile(r"\s*[-+\u2212(£$€.,\d]")          # most words are told from a number by their first letter
@@ -99,7 +101,10 @@ _MAY_BE = re.compile(r"\s*[-+\u2212(£$€.,\d]")          # most words are told
 def _bare(text) -> str:
     """A number as typed, less its currency sign, percent sign and spaces,
     with brackets or a typeset minus made an ordinary minus."""
-    s = "".join(str(text).split()).replace("\u2212", "-").lstrip("£$€").rstrip("%")
+    parts = str(text).split()
+    if len(parts) > 1 and all(p.isdigit() for p in parts) and (len(parts[0]) > 3 or parts[0][0] == "0" or any(len(p) != 3 for p in parts[1:])):          # 943 476 5919 is a number to be known by, and 07700 900123 one to ring
+        return str(text)
+    s = "".join(parts).replace("\u2212", "-").lstrip("£$€").rstrip("%")
     return _IN_BRACKETS.sub(r"-\1", s)
 
 
@@ -109,7 +114,9 @@ def comma_is_decimal(answers) -> bool:
     two, and beside "12,500" it is two thousand."""
     seen = [_bare(a) for a in map(str, answers) if "," in a or "." in a]
     sure = sum(1 for s in seen if _ONLY_COMMA.match(s))
-    return sure > 0 and not any(_ONLY_POINT.match(s) for s in seen) and sure >= sum(1 for s in seen if _EITHER.match(s))
+    if any(_ONLY_POINT.match(s) for s in seen):
+        return False
+    return sure > 0 and sure >= sum(1 for s in seen if _EITHER.match(s)) or any(_EURO_THOUSANDS.match(a) for a in map(str, answers))
 
 
 def _as_number(text, decimal_comma: bool = False):
@@ -522,7 +529,7 @@ def numbers_as_text(meta: dict, var: dict, series: pd.Series) -> dict | None:
 
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
-    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, paired, clocks = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
@@ -603,6 +610,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             blank = sorted(spell[i] for i in blank_at)
             real = sum(cases[i] for i in real_at)
             comma = comma_is_decimal([spell[i] for i in real_at])
+            if real >= 3 and all(amounts.time_of_day(spell[i]) is not None for i in real_at):
+                clocks.append(name)
             nums = {i: 0.0 if keys[i] == "none" else _as_number(spell[i], comma) for i in real_at}
             ok = sum(cases[i] for i in real_at if nums[i] is not None)
             # "007" and "01234 567890" are codes that happen to be digits: read as numbers they would lose their zeros
@@ -612,6 +621,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 if clean_name(v.get("label") or name, 200) not in ticked:
                     most = max((x for x in spell), key=lambda x: (len(parts_of(x, between)) in (2, 3), counts[x]))
                     together.append({"name": name, "note": f"such as {_show(' '.join(most.split())[:80])}"})
+            elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about)[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
+                like = next(iter(halves))
+                paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g} {what}' for x, what in zip(halves[like], amounts.two_names(about)))}"})
             elif real and not coded and real / 4 <= ok < real and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * real:
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
                 limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)"})
@@ -621,7 +633,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None})):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
-                as_text.append({"name": name, "note": "every value is a number" if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
+                as_text.append({"name": name, "note": ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
             else:
                 if own_words([spell[i] for i in real_at], [cases[i] for i in real_at]) and not _is_id(v) and not made_from(meta, name):
                     written.append({"name": name, "note": f"{_n(real, 'answer')}, {len(real_at):,} of them different" if len(real_at) < real else f"{_n(real, 'answer')}, all different"})
@@ -635,8 +647,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     rated.append({"name": name, "note": f"{' '.join(ends[0].split())} to {' '.join(ends[1].split())}"})
                 if real and distinct <= 500:
                     groups: dict[str, list[str]] = {}
+                    one = one_answer([spell[i] for i in real_at])
                     for i in real_at:
-                        groups.setdefault(keys[i], []).append(spell[i])
+                        groups.setdefault(one[spell[i]], []).append(spell[i])
                     twice = [sorted(g) for g in groups.values() if len(g) > 1]
                     if twice:
                         untidy.append({"name": name, "note": f"{_n(len(twice), 'answer')} spelt more than one way, such as {_list([_show(x) for x in twice[0][:3]])}"})
@@ -694,13 +707,19 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         out.append(_finding(
             "numbers_as_text", "fix", "Numbers stored as text",
             f"{_n(len(as_text), 'variable')} {'is' if len(as_text) == 1 else 'are'} stored as text though {'its' if len(as_text) == 1 else 'their'} values are numbers, usually because a few cells hold a word or a stray character. Text cannot be averaged or used as a measure.",
-            as_text, fix={"label": "Read them as numbers (anything that is not a number becomes missing)", "op": "as_numbers", "args": {"vars": [i["name"] for i in as_text]}}))
+            as_text, fix={"label": "Read them as numbers" + ("" if all(i["note"] == ALL_NUMBERS for i in as_text) else " (anything that is not a number becomes missing)"), "op": "as_numbers", "args": {"vars": [i["name"] for i in as_text]}}))
     if measured_in:
         one = len(measured_in) == 1
         out.append(_finding(
             "amounts_as_text", "fix", "Amounts typed with their units",
             f"{_n(len(measured_in), 'variable')} {'holds amounts' if one else 'hold amounts'} written the way a person says them, with the unit beside each. Text cannot be averaged or used as a measure. Read as numbers, {'its' if one else 'their'} values are all in one unit, and the label says which.",
             measured_in, fix={"label": "Read them as numbers, all in one unit", "op": "as_numbers", "args": {"vars": [i["name"] for i in measured_in]}}))
+    if paired:
+        one = len(paired) == 1
+        out.append(_finding(
+            "two_readings", "fix", "Two readings in one answer",
+            f"{_n(len(paired), 'variable')} {'holds' if one else 'hold'} two numbers in each answer, one each side of a stroke. Neither can be averaged until each has a variable of its own. The answers as typed are kept too.",
+            paired, fix={"label": "Give each reading its own variable", "op": "split_pair", "args": {"vars": [i["name"] for i in paired]}}))
     if limited:
         one = len(limited) == 1
         out.append(_finding(
@@ -711,8 +730,14 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     if untidy:
         out.append(_finding(
             "untidy_text", "fix", "The same answer spelt more than one way",
-            f"{_n(len(untidy), 'variable')} {'has' if len(untidy) == 1 else 'have'} answers that differ only in capitals or spaces. Each spelling is counted as a separate group.",
+            f"{_n(len(untidy), 'variable')} {'has' if len(untidy) == 1 else 'have'} answers that differ only in how they were typed: capitals, spaces, a full stop or a hyphen, or M for Male. Each spelling is counted as a separate group.",
             untidy, fix={"label": "Use one spelling for each answer", "op": "tidy_text", "args": {"vars": [i["name"] for i in untidy]}}))
+    if (shift := amounts.start_and_finish({n: f"{by_name[n].get('label') or ''} {n}" for n in clocks})) and f"hours_to_{shift[1]}"[:60] not in by_name:
+        start, end = shift
+        out.append(_finding(
+            "start_and_finish", "look", "A start and a finish time",
+            f"{start} and {end} are times of day. The time from one to the other can be a variable of its own, in hours, and a finish earlier on the clock than the start is taken to be the next day.",
+            [{"name": n, "note": "a time of day"} for n in shift], fix={"label": f"Work out the hours from {start} to {end}", "op": "time_between", "args": {"start": start, "end": end}}))
     if rated:
         one = len(rated) == 1
         out.append(_finding(

@@ -776,3 +776,13 @@ def test_a_forecast_is_the_same_on_every_computer(study):
         assert np.allclose(said[1:], said[0], rtol=5e-8, atol=0), kind
         # statsmodels' own search stops a little short of the top, and how short differs by computer (1.3e-5 on Windows).
         assert np.allclose(said[0], ExponentialSmoothing(y, initialization_method="estimated", **spec).fit().forecast(12), rtol=1e-4, atol=0), f"{kind}: still the model statsmodels finds"
+
+
+def test_a_tree_of_clusters_says_when_the_order_of_the_file_made_it(study):
+    rng = np.random.default_rng(2)
+    names = [f"q{i}" for i in range(4)]
+    said = lambda X, **o: " ".join(b["text"] for b in study(pd.DataFrame(X, columns=names), known={q: {"measure": "scale"} for q in names}).run("hierarchical", {"k": 3, **o}, vars=names).result["blocks"] if b["type"] == "notice")
+    assert "With the file the other way up, " in said(rng.integers(1, 6, (200, 4)).astype(float), method="complete")
+    assert "other way up" not in said(rng.normal(size=(200, 4)), method="complete")
+    apart = np.repeat([[1, 1, 1, 1], [5, 5, 5, 5], [1, 1, 5, 5]], 40, axis=0) + rng.integers(0, 2, (120, 4))
+    assert "other way up" not in said(apart.astype(float), method="average")

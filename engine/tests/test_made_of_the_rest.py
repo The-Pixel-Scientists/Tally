@@ -146,3 +146,11 @@ def test_a_long_count_model_is_settled_without_a_square_of_its_cases():
     most = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
     assert most < 200_000_000
+
+
+def test_a_mixed_model_of_what_never_changes_in_a_cluster_says_so(df, study):
+    steady = df.assign(gone=df["clinic"] % 2, size=np.repeat(np.random.default_rng(1).normal(size=40), 5))
+    known = {v: {"measure": "scale"} for v in ("size", "q1")}
+    for y, family in (("gone", "logit"), ("size", "gaussian")):
+        with pytest.raises(Problem, match=f"^{y} is the same for every case of each clinic, .*Aggregate, under Data"):
+            study(steady, known=known).run("mixed", {"family": family}, dependent=[y], covariates=["q1"], cluster=["clinic"])

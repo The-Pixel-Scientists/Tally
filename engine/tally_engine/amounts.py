@@ -68,6 +68,110 @@ def _clock(answers: list[str]):
     return _best(two) if two and max(two.values()) >= 24 * 60 else None
 
 
+_OF_DAY = re.compile(r"^(\d{1,2})(?:[:.]([0-5]\d)(?::([0-5]\d))?)?\s*(?:([ap])\.?\s?m\.?)?$", re.I)
+
+
+def time_of_day(answer) -> float | None:
+    """09:05, 17:45:00, 5.30 pm and noon, in hours after midnight. None for
+    anything else: 9 and 9.30 by themselves are as likely amounts."""
+    said = " ".join(str(answer).split()).casefold()
+    if said.removeprefix("12 ") in ("noon", "midday", "midnight"):
+        return 0.0 if said.endswith("midnight") else 12.0
+    m = _OF_DAY.match(said)
+    if not m or not (m[4] or ":" in said):
+        return None
+    hour, rest = int(m[1]), int(m[2] or 0) / 60 + int(m[3] or 0) / 3600
+    if m[4]:
+        return hour % 12 + rest + 12 * (m[4] == "p") if 1 <= hour <= 12 else None
+    return hour % 24 + rest if hour < 24 or hour == 24 and not rest else None
+
+
+_SAYS_HALF = re.compile(r"[ap]\.?\s?m\.?$|noon$|midday$|midnight$", re.I)
+
+
+def hours_between(pairs) -> dict[tuple[str, str], tuple[float, str]]:
+    """The hours from the first time of each pair to the second, and why one
+    that ends earlier on the clock than it began does: "night" for 22:00 to
+    06:00, "half" for 9:00 to 5:30 where nothing says which half of the day
+    either is in. A pair with an end that is no time of day is left out."""
+    pairs = [(a, b) for a, b in pairs if time_of_day(a) is not None and time_of_day(b) is not None]
+    says = {t: bool(_SAYS_HALF.search(str(t).strip())) for pair in pairs for t in pair}
+    by_24 = {t: not says[t] and (str(t).strip().startswith("0") or not 1 <= time_of_day(t) < 13) for t in says}
+    whole = any(by_24.values())                                 # one 17:30 or 09:00 in the column, and all are on the 24-hour clock
+    out = {}
+    for a, b in pairs:
+        gap = (time_of_day(b) - time_of_day(a)) % 24
+        turned = time_of_day(b) < time_of_day(a)
+        if says[a] and says[b] or whole and not says[a] and not says[b] or by_24[a] or by_24[b]:
+            out[a, b] = gap, "night" if turned else ""
+        elif says[a] or says[b] or turned:                      # 1:00-5:00pm, 9am-5:30 and 9:00-5:30: the shorter way round the clock
+            out[a, b] = gap - 12 if gap > 12 else gap, "half" if turned and not says[a] and not says[b] else ""
+        else:
+            out[a, b] = gap, ""
+    return out
+
+
+_PAIR = re.compile(r"^(\d{2,3}(?:\.\d)?)\s*/\s*(\d{2,3}(?:\.\d)?)(?:\s*mm\s?hg)?$", re.I)
+_PRESSURE = re.compile(r"(?<![a-z])(bp|blood pressures?)(?![a-z])", re.I)
+
+
+def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | None:
+    """120/80, a blood pressure: two numbers in one answer, the higher first.
+    None for anything that may be a date (25/12), a fraction (30/50) or a mark
+    (45/60, where the second is the same or no less every time)."""
+    if 2 * sum(1 for a in answers[:LOOK] if _PAIR.match(str(a).strip())) < len(answers[:LOOK]):
+        return None
+    found = {a: (float(m[1]), float(m[2])) for a in answers if (m := _PAIR.match(str(a).strip()))}
+    if len(found) < FEWEST or len(found) < 0.9 * len(answers) or not all(high > low for high, low in found.values()):
+        return None
+    if not _PRESSURE.search(label.replace("_", " ")) and not all(high >= 60 and low >= 30 for high, low in found.values()):
+        return None
+    return found if len({low for _, low in found.values()}) > 1 else None
+
+
+def two_names(label: str) -> tuple[str, str]:
+    """What the two halves are."""
+    return ("systolic", "diastolic") if _PRESSURE.search(label.replace("_", " ")) else ("first number", "second number")
+
+
+_IN_HOURS = re.compile(r"(?<![a-z])(hours?|hrs?|overtime|worked)(?![a-z])", re.I)
+_A_MOMENT = re.compile(r"(?<![a-z])(start|started|starts|begin|began|finish|finished|end|ended|open|opens|opened|opening|close|closes|closed|closing|from|until|till|arrived|left|in|out|at)(?![a-z])", re.I)
+
+
+def _worked(answers: list[str]):
+    """1:30 under Overtime or Hours worked, which is an hour and a half and no
+    time of day. Under Duration it may be a minute and a half, and is left."""
+    found = {a: int(m[1]) + float(m[2]) / 60 + (float(m[3]) / 3600 if m.re is _CLOCK else 0) for a in answers if (m := _CLOCK.match(a) or _MINUTES.match(a))}
+    return (found, "hours") if found else None
+
+
+_STARTS, _FINISHES = (re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for words in ("start(?:s|ed|ing)?|beg[ai]n|from|arriv(?:ed|al)|in|on|opens?|opening", "finish(?:es|ed|ing)?|end(?:s|ed|ing)?|until|till?|to|left|depart(?:ed|ure)|out|off|close[sd]?|closing"))
+
+
+def start_and_finish(labels: dict[str, str]) -> tuple[str, str] | None:
+    """Of the variables that hold times of day, in the order of the file, the
+    one that says when something began and the next that says when it ended."""
+    began = None
+    for name, label in labels.items():
+        starts, ends = (bool(p.search(label.replace("_", " "))) for p in (_STARTS, _FINISHES))
+        if starts and not ends:
+            began = name
+        elif ends and not starts and began:
+            return began, name
+    return None
+
+
+_FROM_TO = re.compile(r"^(.*\S)\s*(?:-|–|—|\bto\b|\buntil\b|\btill?\b)\s*(\S.*)$", re.I)
+
+
+def _from_to(answers: list[str]):
+    """09:00-17:00 and 10pm to 6am, as the hours between the two."""
+    ends = {a: (m[1], m[2]) for a in answers if (m := _FROM_TO.match(a)) and time_of_day(m[1]) != time_of_day(m[2])}
+    long = hours_between(ends.values())
+    found = {a: long[pair][0] for a, pair in ends.items() if pair in long}
+    return (found, "hours") if found else None
+
+
 def _spans(answers: list[str]):
     """1h 20m, 27 mins, 2 years 3 months."""
     read: dict[str, list[tuple[float, str]]] = {}
@@ -194,7 +298,7 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() for a in plain[:50] for c in a):
         return None
-    ways = (_clock, _spans, _out_of, _money, _two_units, _one_unit)
+    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _from_to, _spans, _out_of, _money, _two_units, _one_unit)
     if len(plain) > 2 * LOOK:               # a long column is known by a few of its answers
         some = plain[:: len(plain) // LOOK]
         if (first := _read_by(ways, some, label)) is None or len(first[1]) < len(some) / 2:

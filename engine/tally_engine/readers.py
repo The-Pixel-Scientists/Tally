@@ -492,5 +492,6 @@ def read_pasted(text: str) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
     df = table.read()
     if df.shape[1] == 1 and df.shape[0] == 0:
         raise ReadError("That text has only one line: copy the column names and at least one row.")
-    return df, table.known, table.notes
+    known, notes = table.known, table.notes
+    return df, known, [*notes, *textfiles.read_figures(df, known)]
 

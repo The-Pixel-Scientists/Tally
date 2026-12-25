@@ -128,13 +128,13 @@ export const CHANGES: Change[] = [
   },
   {
     op: 'time_between',
-    title: msg('Time between two dates'),
+    title: msg('Time between two dates or times'),
     group: 'Variables',
-    about: msg('Works out how long it was from one date to another, such as from when a case was opened to when it was closed, and which cases are not there yet.'),
+    about: msg('Works out how long it was from one date to another, such as from when a case was opened to when it was closed, and which cases are not there yet. Two times of day, such as 09:05 and 5:30 pm, give the hours between them.'),
     start: { unit: 'days', open: 'so_far' },
     fields: [
-      { kind: 'vars', id: 'start', label: msg('From'), min: 1, max: 1, types: ['date'] },
-      { kind: 'vars', id: 'end', label: msg('To'), min: 1, max: 1, types: ['date'] },
+      { kind: 'vars', id: 'start', label: msg('From'), min: 1, max: 1, types: ['date', 'text'] },
+      { kind: 'vars', id: 'end', label: msg('To'), min: 1, max: 1, types: ['date', 'text'] },
       {
         kind: 'choice',
         id: 'unit',
@@ -598,7 +598,7 @@ export const CHANGES: Change[] = [
     op: 'tidy_text',
     title: msg('Tidy spellings'),
     group: 'Values',
-    about: msg('Gives each answer one spelling, where answers differ only in capitals and spaces, such as “london” and “London ”.'),
+    about: msg('Gives each answer one spelling, where answers differ only in how they were typed, such as “london” and “London ”, “part-time” and “Part time”, or “M” and “Male”.'),
     fields: [{ kind: 'vars', id: 'vars', label: msg('Text variables'), min: 1, max: null, types: ['text'] }],
     body: (v) => ({ vars: many(v, 'vars') }),
     verb: msg('Tidy'),
@@ -611,6 +611,15 @@ export const CHANGES: Change[] = [
     fields: [{ kind: 'vars', id: 'vars', label: msg('Dates'), min: 1, max: null, types: ['date'] }],
     body: (v) => ({ vars: many(v, 'vars') }),
     verb: msg('Swap'),
+  },
+  {
+    op: 'split_pair',
+    title: msg('Two readings in one answer'),
+    group: 'Values',
+    about: msg('Gives each number a variable of its own, where an answer holds two with a stroke between them, such as a blood pressure of 120/80.'),
+    fields: [{ kind: 'vars', id: 'vars', label: msg('Text variables'), min: 1, max: null, types: ['text'] }],
+    body: (v) => ({ vars: many(v, 'vars') }),
+    verb: msg('Split'),
   },
   {
     op: 'delete_variables',

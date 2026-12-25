@@ -699,6 +699,14 @@ VERY_FEW = 10
 
 
 def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
+    """What a person should know of these variables, and for a series the
+    variable that would put it in time order."""
+    found = judged(files, meta, goal, slots)
+    when = time_order(files, meta, slots) if goal == "series" and meta else None
+    return [when, *found] if when else found
+
+
+def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     """What a person should know before testing these variables together,
     in plain words. Tally never refuses: each caution says why a test may
     not be able to answer, and the person can carry on (Aaron, 22 Dec 2026).
@@ -751,6 +759,43 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if refused:
         out.append({"kind": "refused", "text": f"{first['title']} is the usual choice for these, but it will not run on them as they are. {refused}"})
     return out
+
+
+_PERIOD = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\b|\bq[1-4]\b|\b(week|wk|month|day|year|quarter|period)\s*\d+\b|\b(19|20)\d\d\b", re.I)
+_WHICH_YEAR = re.compile(r"\b(19|20)\d\d\b|\D['’ /-]\d\d\b")
+_COUNTED = re.compile(r"^(year|month|week|day|quarter|period|time)s?([_ ]?(no|num|number))?$", re.I)
+
+
+def time_order(files, meta: dict, slots: dict) -> dict | None:
+    """The one variable that says when each case was, where a series has been
+    chosen and nothing gives its order: a date, months in words, or a
+    numbered period. None where there is no such variable, or more than one."""
+    if not as_list(slots.get("series")) or as_list(slots.get("time")):
+        return None
+    from .ratings import MOST_IN_TURN, in_order
+
+    rows, found = int(meta.get("rows") or 0), []
+    for v in meta["variables"]:
+        held = v.get("stats") or {}
+        if v["name"] in as_list(slots["series"]) or (held.get("valid") or 0) < rows or (held.get("distinct") or 0) < FEW_PERIODS:
+            continue
+        if v["type"] == "date":
+            found.append(v)
+        elif v["type"] == "text" and held["distinct"] <= MOST_IN_TURN:
+            try:
+                said = files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique().tolist()
+            except Exception:       # noqa: BLE001 — a caution must never stop the guide
+                continue
+            # January to December of several years, with the year in a column of its own, is no order by itself
+            if all(isinstance(w, str) and _PERIOD.search(w) for w in said) and (held["distinct"] == rows or all(_WHICH_YEAR.search(w) for w in said)) and in_order(tuple(said)) is not None:
+                found.append(v)
+        elif v["type"] == "number" and held["distinct"] == rows and _COUNTED.match(v["name"]):
+            found.append(v)
+    if len(found) != 1:
+        return None
+    name, label = found[0]["name"], found[0].get("label") or found[0]["name"]
+    return {"kind": "time_order", "variable": name, "fills": {"time": name}, "fix_label": f"Use {label} for the time order",
+            "text": f"Nothing gives the time order yet, so the cases are read as periods in the order they are in the file. {label} looks as if it says when each one was, and it would date the forecasts too."}
 
 
 def counted_up(files, meta: dict) -> dict | None:

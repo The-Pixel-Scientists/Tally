@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from . import amounts, cells, counted, duck, later, opentext, survey, syntax, textfiles, ticks, waves
-from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
+from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import OF_AGE, as_amounts, empty_cases, none_is_nought, past_limits, text_key, to_numbers
@@ -1635,8 +1635,9 @@ def as_numbers(meta, df, o):
     """Read text variables as numbers. "1,250", "12,5", "£40" and "35%" read
     as a person would read them, and so do "1h 20m" and "7/10", in the one
     unit the label then gives; anything else becomes missing."""
-    names = [n for n in _need(meta, o.get("vars")) if _vars(meta)[n]["type"] == "text"]
-    if not names:
+    asked = _need(meta, o.get("vars"))
+    names = [n for n in asked if _vars(meta)[n]["type"] == "text"]
+    if not names and not (asked and all(_vars(meta)[n]["type"] == "number" for n in asked)):          # numbers already, as the file opens now, are left so
         raise Problem("Choose the text variables to read as numbers.")
     out, known, lost, past = df.copy(), {}, 0, []
     for n in names:
@@ -1667,6 +1668,29 @@ def as_numbers(meta, df, o):
         var.pop("decimals", None)
         known[n] = var
     return {"df": out, "known": known, "say": f"{len(names):,} variable{'s' if len(names) != 1 else ''} now read as numbers." + (f" Of the readings past a limit, {' and '.join(past)}." if past else "") + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
+
+
+def split_pair(meta, df, o):
+    """120/80 as two numbers, each in a variable of its own beside the one
+    they came from."""
+    names, info = _need(meta, o.get("vars")), _vars(meta)
+    if not names or any(info[n]["type"] != "text" for n in names):
+        raise Problem("Choose the text variables that hold two numbers in each answer, such as 120/80.")
+    out, known, made = df.copy(), {}, []
+    for n in names:
+        label = info[n].get("label") or n
+        halves = amounts.two_readings(df[n].dropna().unique().tolist(), f"{label} {n}")
+        if halves is None:
+            raise Problem(f"The answers to {n} are not all two numbers with a stroke between them, such as 120/80.")
+        taken = {c.lower() for c in out.columns}
+        for i, what in enumerate(amounts.two_names(f"{label} {n}")):
+            stem = f"{n[:50]}_{what.split()[0]}"
+            new = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
+            out.insert(list(out.columns).index(n) + 1 + i, new, df[n].map({a: pair[i] for a, pair in halves.items()}).astype("float64"))
+            known[new] = {"label": clean_name(f"{label} ({what})", 400), "measure": "scale"}
+            made.append(new)
+    lost = sum(int((out[m].isna() & df[n].notna()).sum()) for m, n in zip(made[::2], names))
+    return {"df": out, "known": known, "say": f"{' and '.join(made[:2])}{f' and {len(made) - 2} more' if len(made) > 2 else ''} made." + (f" {_plural(lost, 'answer')} without two numbers {'is' if lost == 1 else 'are'} missing in both." if lost else "")}
 
 
 def swap_dates(meta, df, o):
@@ -1763,6 +1787,8 @@ def time_between(meta, df, o):
     it is not over yet, so that an analysis of times can allow for it."""
     info = _vars(meta)
     start, end = _one(meta, o.get("start")), _one(meta, o.get("end"))
+    if start != end and all(info[n]["type"] == "text" for n in (start, end)):
+        return _between_times(meta, df, o, start, end)
     if any(info[n]["type"] != "date" for n in (start, end)):
         raise Problem("Choose two dates, such as the day a case was opened and the day it was closed.")
     if start == end:
@@ -1824,13 +1850,47 @@ def time_between(meta, df, o):
     return {"df": out, "known": known, "say": " ".join(say)}
 
 
+def _between_times(meta, df, o, start: str, end: str):
+    """From one time of day to another, in hours: 09:05 to 5.30 pm is a
+    shift, and 22:30 to 07:15 a night. One that ends earlier on the clock
+    than it began ends the next day."""
+    info = _vars(meta)
+    read = {}
+    for n in (start, end):
+        hours = {a: amounts.time_of_day(a) for a in df[n].dropna().unique()}
+        read[n] = df[n].map(hours).astype("float64")
+        if read[n].notna().sum() < 0.8 * df[n].notna().sum() or not read[n].notna().any():
+            other = next((a for a, at in hours.items() if at is None), "")
+            raise Problem(f"Choose two dates, or two times of day such as 09:05 and 5:30 pm. {n} holds answers such as “{str(other)[:40]}”.")
+    pairs = [(a, b) if isinstance(a, str) and isinstance(b, str) else None for a, b in zip(df[start], df[end])]
+    long_ = amounts.hours_between({p for p in pairs if p})
+    spent = pd.Series([long_[p][0] if p in long_ else np.nan for p in pairs], index=df.index, dtype="float64").round(2)
+    if not spent.notna().any():
+        raise Problem(f"No case has both {start} and {end}.")
+    turned = [long_[p][1] for p in pairs if p in long_]
+    out = df.copy()
+    taken = {t.lower() for t in [*df.columns, *info]}
+    stem = f"hours_to_{end}"[:60]
+    long = _name(o["into"], set(df.columns) | set(info)) if o.get("into") else next(x for x in (stem, *(f"{stem}{i}" for i in range(2, 10_000))) if x.lower() not in taken)
+    out[long] = spent
+    label = lambda n: info[n].get("label") or n
+    say = [f"{long} made: the hours from {start} to {end}, {_figure(spent.min())} to {_figure(spent.max())}."]
+    if halves := turned.count("half"):
+        say.append(f"{_cases(halves)} {'has' if halves == 1 else 'have'} no am or pm and {'ends' if halves == 1 else 'end'} earlier on the clock than {'it starts' if halves == 1 else 'they start'}, as 9:00 to 5:30 does, so the shorter time between the two was taken.")
+    if nights := turned.count("night"):
+        say.append(f"{_cases(nights)} {'ends' if nights == 1 else 'end'} earlier on the clock than {'it starts' if nights == 1 else 'they start'}, so {'it is' if nights == 1 else 'they are'} taken to end the next day.")
+    if lost := sum(int((read[n].isna() & df[n].notna()).sum()) for n in (start, end)):
+        say.append(f"{_plural(lost, 'answer')} could not be read as a time of day.")
+    return {"df": out, "known": {long: {"label": clean_name(f"Hours from {label(start)} to {label(end)}", 400), "measure": "scale", "decimals": 2}}, "say": " ".join(say)}
+
+
 def _figure(x: float) -> str:
     return f"{x:,.2f}".rstrip("0").rstrip(".")
 
 
 def tidy_text(meta, df, o):
     """Give each answer of a text variable one spelling: the commonest of
-    those that differ only in capitals and spaces."""
+    those that differ only in how they are typed (datasets.one_answer)."""
     names = [n for n in _need(meta, o.get("vars")) if _vars(meta)[n]["type"] == "text"]
     if not names:
         raise Problem("Choose the text variables to tidy.")
@@ -1839,13 +1899,8 @@ def tidy_text(meta, df, o):
         col = df[n]
         # a value marked as missing is a code, and keeps its spelling
         have = col[~missing_mask(col, _vars(meta)[n])].dropna()
-        neat = have.map(lambda v: " ".join(str(v).split()))
-        keys = neat.map(text_key)
-        # the commonest spelling of each answer; of two as common, the first in the alphabet
-        times = pd.DataFrame({"key": keys, "neat": neat}).value_counts(sort=False).rename("n").reset_index()
-        best = times.sort_values(["n", "neat"], ascending=[False, True]).drop_duplicates("key").set_index("key")["neat"]
         new = col.copy()
-        new.loc[have.index] = keys.map(best)
+        new.loc[have.index] = have.map(best_spelling(have.value_counts(sort=False).to_dict()))
         changed += int((new.loc[have.index] != have).sum())
         out[n] = new
     if not changed:
@@ -1874,7 +1929,7 @@ OPS = {
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "fill_down": fill_down, "swap_dates": swap_dates, "date_groups": date_groups, "time_between": time_between,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "fill_down": fill_down, "swap_dates": swap_dates, "split_pair": split_pair, "date_groups": date_groups, "time_between": time_between,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,

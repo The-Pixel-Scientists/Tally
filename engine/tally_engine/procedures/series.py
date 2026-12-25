@@ -29,6 +29,7 @@ from . import Opt, Slot, procedure
 
 SERIES = Slot("series", "The series (one value for each period)", measures=("scale", "ordinal"))
 TIME = Slot("time", "Time order (a date or a period number)", measures=("scale", "ordinal", "nominal"), types=("number", "date", "text"), min=0, hint="Left empty, the file's current order is used")
+LONGEST_SEASONS = 350         # periods a seasonal ARIMA may look back over. Every state of the model is one of them, and the time goes up with their cube
 PERIOD = Opt("period", "Periods in a season (12 for months, 4 for quarters, 7 for days; 0 or 1 for none)", "number", 12, min=0, max=366)
 
 
@@ -357,7 +358,12 @@ def settled(y: np.ndarray, spec: dict, fit) -> np.ndarray:
     A weight at the end of its range is held there. The trend's weight is a
     share of the level's, and the season's of what the level's leaves, which
     is how statsmodels bounds them. A season and the level it starts from can
-    trade any amount without a change to what is said, so that level is kept."""
+    trade any amount without a change to what is said, so that level is kept.
+
+    Its search starts from one place, and on one real series in twenty there was
+    a better model elsewhere. So the best few of many weights are tried too."""
+    from itertools import product
+
     from scipy.optimize import least_squares
 
     p = fit.params
@@ -371,14 +377,6 @@ def settled(y: np.ndarray, spec: dict, fit) -> np.ndarray:
     held = np.zeros(len(x), dtype=bool)
     for n, i in at.items():
         low[i], high[i] = (0.8, 0.995) if n == "phi" else (0.0, 1.0)
-        end = low[i] if x[i] - low[i] < 1e-6 else high[i] if high[i] - x[i] < 1e-6 else None
-        if end is not None:
-            x[i], held[i] = end, True
-    if "gamma" in at:
-        held[len(names)] = True
-    for n, end in (("beta", 0.0), ("gamma", 1.0)):          # a share of nothing
-        if n in at and x[0] == end:
-            x[at[n]], held[at[n]] = 0.0, True
 
     def plain(x):
         x = x.copy()
@@ -388,14 +386,41 @@ def settled(y: np.ndarray, spec: dict, fit) -> np.ndarray:
             x[at["gamma"]] *= 1 - x[0]
         return x
 
+    if enough:
+        return plain(x)
+
+    def off(full):
+        gone = smoothed(y, spec, plain(full), 0) - y
+        return gone if np.isfinite(gone).all() else np.full(len(y), 1e6 * np.ptp(y) + 1.0)
+
+    def total(full):
+        return float(np.sum(off(full) ** 2))
+
+    tried = []
+    for some in product(*({"alpha": (0.05, 0.2, 0.5, 0.9), "beta": (0.02, 0.2, 0.6), "gamma": (0.05, 0.3, 0.8), "phi": (0.85, 0.95)}[n] for n in names)):
+        tried.append(np.r_[some, x[len(names):]])
+    tried = sorted(tried, key=total)[:3]
+    ends = [np.clip(least_squares(off, one, bounds=(low, high), x_scale="jac", max_nfev=30).x, low, high) for one in tried]
+    best = min(ends, key=total)
+    if total(best) < total(np.clip(x, low, high)) * (1 - 1e-6):
+        x = best
+        weights = dict(zip(names, x))
+    for n, i in at.items():
+        end = low[i] if x[i] - low[i] < 1e-6 else high[i] if high[i] - x[i] < 1e-6 else None
+        if end is not None:
+            x[i], held[i] = end, True
+    if "gamma" in at:
+        held[len(names)] = True
+    for n, end in (("beta", 0.0), ("gamma", 1.0)):          # a share of nothing
+        if n in at and x[0] == end:
+            x[at[n]], held[at[n]] = 0.0, True
+
     def errors(some):
         full = x.copy()
         full[~held] = some
-        return smoothed(y, spec, plain(full), 0) - y
+        return off(full)
 
-    if enough:
-        return plain(x)
-    before = float(np.sum((y - fit.fittedvalues) ** 2))
+    before = min(float(np.sum((y - fit.fittedvalues) ** 2)), total(x))
     end = least_squares(errors, x[~held], bounds=(low[~held], high[~held]), jac="3-point", x_scale="jac", ftol=1e-15, xtol=1e-15, gtol=1e-15, max_nfev=60)
     if not np.isfinite(end.x).all() or 2 * end.cost > before * (1 + 1e-9):
         x[at["alpha"]:len(names)] = [weights[n] for n in names]
@@ -434,12 +459,16 @@ def smoothing(ctx, slots, o):
             continue
     if not fits:
         raise Problem("No smoothing model could be fitted to this series.")
-    best = min(fits, key=lambda k: fits[k].aic)
     ends = {k: settled(y, specs[k], f) for k, f in fits.items()}
+    # statsmodels' own figure, moved by as much as the last of the way took off the errors.
+    least = 1e-30 * max(float(np.sum(y ** 2)), 1e-300)
+    left = lambda said: max(float(np.sum((y - said) ** 2)), least)
+    aic = {k: float(f.aic + len(y) * math.log(left(smoothed(y, specs[k], ends[k], 0)) / left(f.fittedvalues))) for k, f in fits.items()}
+    best = min(fits, key=lambda k: aic[k])
     res = Result("Exponential smoothing")
     file_order(res, ctx, slots)
     if len(fits) > 1:
-        res.table("Models compared", [col("model", "", "text"), col("aic", "AIC"), col("rmse", "RMSE"), col("chosen", "", "text")], [{"model": titles[k], "aic": float(f.aic), "rmse": accuracy(y, smoothed(y, specs[k], ends[k], 0))["rmse"], "chosen": "Chosen" if k == best else ""} for k, f in fits.items()], ["The lowest AIC is chosen."])
+        res.table("Models compared", [col("model", "", "text"), col("aic", "AIC"), col("rmse", "RMSE"), col("chosen", "", "text")], [{"model": titles[k], "aic": aic[k], "rmse": accuracy(y, smoothed(y, specs[k], ends[k], 0))["rmse"], "chosen": "Chosen" if k == best else ""} for k, f in fits.items()], ["The lowest AIC is chosen."])
     x = ends[best]
     said = smoothed(y, specs[best], x, h)
     fitted, mean = said[:len(y)], said[len(y):]
@@ -447,12 +476,17 @@ def smoothing(ctx, slots, o):
     prow = [{"what": what, "value": float(v)} for what, v in zip(have, x)]
     acc = accuracy(y, fitted)
     res.table(f"Model: {titles[best]}", [col("what", "Smoothing weight", "text"), col("value", "Value", "num4")], prow, ["A weight near 1 follows the latest values closely; near 0, it changes slowly.", f"RMSE = {acc['rmse']:.4g}; mean absolute error = {acc['mae']:.4g}" + (f"; mean absolute percentage error = {acc['mape']:.1f}%." if "mape" in acc else ".")])
-    sigma = float(np.std(y - fitted, ddof=len(prow)))
-    grow = np.sqrt(1 + np.arange(h) * float(x[0]) ** 2)
+    # The spread of the errors, allowing for the weights and for where the level, trend and season start (R's ets).
+    given = len(x) - bool(specs[best].get("seasonal"))
+    sigma = math.sqrt(float(np.sum((y - fitted) ** 2)) / max(len(y) - given, 1))
+    # What one more in the last value adds to each forecast is what every error on the way adds to those after it.
+    nudge = 1e-3 * (float(np.std(y)) or 1.0)
+    later = (smoothed(np.r_[y[:-1], y[-1] + nudge], specs[best], x, h)[len(y):] - mean) / nudge
+    grow = np.sqrt(1 + np.r_[0.0, np.cumsum(later[:-1] ** 2)])
     lo, hi = mean - 1.959964 * sigma * grow, mean + 1.959964 * sigma * grow
     fl = future_labels(labels, h)
     res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)],
-              ["The intervals are approximate: they widen with the level's weight and take no account of uncertainty in the trend or season."])
+              ["The intervals allow for how the level, trend and season may move from here on, but take the weights above as if they were known. After a short series the truth can fall outside them more often than one time in 20."])
     res.plain(next_plain(ctx, slots, fl, mean, lo, hi))
     res.sentence(f"Exponential smoothing ({titles[best]}) fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}" + (f" ({acc['mape']:.1f}%)" if "mape" in acc else "") + f". The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(lo[-1]))} to {fmt_num(float(hi[-1]))}).")
     res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, lo, hi, ctx.short(name, 40),
@@ -460,6 +494,22 @@ def smoothing(ctx, slots, o):
     args = ", ".join(f"{k}={v!r}" for k, v in specs[best].items() if v is not None)
     res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.holtwinters import ExponentialSmoothing\ny = {in_order(slots)}.to_numpy()\nfit = ExponentialSmoothing(y, initialization_method='estimated'{', ' + args if args else ''}).fit()\nprint(fit.params)\nprint(fit.forecast({h}))\n"
     return res
+
+
+def differences(res, name: str, r, order, seas) -> None:
+    """Say so when the model itself asks for one difference more, or shows
+    one was too many, with a button that does it."""
+    if order[1] == 0 and r.n * (1 - r.near_one("ar")) < 3:
+        res.notice(f"{name} wanders, with no average it clearly comes back to{', so the constant above says little and the forecasts lean on it' if not seas[1] else ''}. A model of the change from each period to the next (one difference) suits it better.", "warn")
+        res.then("Take one difference", options={"d": 1})
+    elif seas[1] == 0 and r.near_one("ar.S") > 0.99:
+        res.notice(f"The season in {name} repeats almost exactly, so a model of the change from the same period a season before (one seasonal difference) suits it better.", "warn")
+        res.then("Take one seasonal difference", options={"sd": 1})
+    elif order[1] and r.near_one("ma") > 1 - 1e-4:
+        res.notice(f"The moving-average part undoes a difference, which says that {name} was differenced once too often. One difference fewer suits it better.", "warn")
+        res.then("Take one difference fewer", options={"d": order[1] - 1})
+    elif seas[1] and r.near_one("ma.S") > 1 - 1e-4:
+        res.notice(f"The seasonal moving-average part undoes a seasonal difference: the season in {name} is the same every time, and one seasonal difference fewer may do.")
 
 
 @procedure(
@@ -472,7 +522,7 @@ def smoothing(ctx, slots, o):
     about="An ARIMA(p, d, q) model, with a seasonal part if you ask, fitted by maximum likelihood, with forecasts and their intervals.",
 )
 def arima(ctx, slots, o):
-    from statsmodels.tsa.arima.model import ARIMA
+    from .. import autoregress
 
     name, y, labels = ordered(ctx, slots)
     order = (int(o["p"]), int(o["d"]), int(o["q"]))
@@ -486,39 +536,42 @@ def arima(ctx, slots, o):
     need = order[0] + order[1] + order[2] + (sum(seas) * period if seasonal else 0) + 8
     if len(y) < need:
         raise Problem(f"The series has {len(y)} periods, too few for this model (it needs about {need}).")
+    if seasonal and seas[1] * period + max(seas[0], seas[2]) * period > LONGEST_SEASONS:
+        raise Problem(f"A season of {period} periods is too long for a seasonal ARIMA model, which would take many minutes and most of the computer's memory. Add the series up to weeks or months first (Data, Change, Summarise by group into a new file), or use Exponential smoothing.")
     res = Result("ARIMA")
     file_order(res, ctx, slots)
+    flat = order[1] + seas[1] == 0
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            r = ARIMA(y, order=order, seasonal_order=seas + (period,) if seasonal else (0, 0, 0, 0), trend="c" if order[1] + seas[1] == 0 else "n").fit(cov_type="approx")
-    except Exception:
+        r = autoregress.fit(y, order, seas, period if seasonal else 0)
+    except autoregress.Settled:
+        raise Problem(f"{ctx.short(name)} is the same in every period, so there is nothing to forecast." if flat else
+                      f"Once the difference is taken, {ctx.short(name)} is the same in every period: it goes up or down by a fixed amount, and there is nothing left for a model to explain.")
+    except (ArithmeticError, ValueError, np.linalg.LinAlgError):
         raise Problem("This model could not be fitted to the series. Try fewer terms, or one more difference.")
-    names = list(r.param_names)
+    names = r.names
     nice = {"const": "Constant (mean)", "sigma2": "Error variance"}
     rows = []
     for j, nm in enumerate(names):
         label = nice.get(nm) or nm.replace("ar.S.L", "Seasonal AR, lag ").replace("ma.S.L", "Seasonal MA, lag ").replace("ar.L", "AR, lag ").replace("ma.L", "MA, lag ")
-        est, se = float(r.params[j]), float(r.bse[j])
+        est, se = float(r.params[j]), float(r.se[j])
         z = est / se if se > 0 else float("nan")
-        rows.append({"term": label, "b": est, "se": se, "stat": z if nm != "sigma2" else None, "p": float(2 * stats.norm.sf(abs(z))) if nm != "sigma2" and z == z else None})
+        rows.append({"term": label, "b": est, "se": se if se == se else None, "stat": z if nm != "sigma2" and z == z else None, "p": float(2 * stats.norm.sf(abs(z))) if nm != "sigma2" and z == z else None})
     title = f"ARIMA({order[0]}, {order[1]}, {order[2]})" + (f"({seas[0]}, {seas[1]}, {seas[2]})[{period}]" if seasonal else "")
-    resid = np.asarray(r.resid)[order[1] + seas[1] * period:]
+    resid = (y - r.fitted)[order[1] + seas[1] * period:]
     lags = int(min(max(10, 2 * period if seasonal else 10), len(resid) // 2 - 1))
     q, dfree, pq = ljung_box(resid, lags, order[0] + order[2] + seas[0] + seas[2])
-    fitted = np.array(r.fittedvalues, dtype="float64")
+    fitted = r.fitted
     fitted[: order[1] + seas[1] * period] = np.nan
     acc = accuracy(y, fitted)
     res.table(title, [col("term", "", "text"), col("b", "Estimate", "num4"), col("se", "Std. error", "num4"), col("stat", "z"), col("p", "p", "p")], rows, [f"{len(y):,} periods. Log likelihood = {float(r.llf):.3f}; AIC = {float(r.aic):.3f}; BIC = {float(r.bic):.3f}.", f"RMSE = {acc['rmse']:.4g}" + (f"; mean absolute percentage error = {acc['mape']:.1f}%." if "mape" in acc else ".")])
     res.table("Are the errors random?", [col("q", "Ljung-Box Q"), col("df", "df", "int"), col("p", "p", "p")], [{"q": q, "df": dfree, "p": pq}], [f"Over {lags} lags. " + ("The errors still show a pattern (p < .05): the model is missing something." if pq < 0.05 else "No pattern is left in the errors, as a good model should leave.")])
-    fc = r.get_forecast(h)
-    mean = np.asarray(fc.predicted_mean)
-    ci = np.asarray(fc.conf_int(alpha=0.05))
+    mean, off = r.ahead(h)
+    lo, hi = mean - 1.959964 * off, mean + 1.959964 * off
     fl = future_labels(labels, h)
-    res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(ci[i, 0]), "hi": float(ci[i, 1])} for i in range(h)])
-    res.plain(next_plain(ctx, slots, fl, mean, ci[:, 0], ci[:, 1]))
-    res.sentence(f"{title} fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}; its errors {'still show a pattern' if pq < 0.05 else 'look random'} (Ljung-Box {fmt_p(pq)}). The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(ci[-1, 0]))} to {fmt_num(float(ci[-1, 1]))}).")
-    ci80 = np.asarray(fc.conf_int(alpha=0.2))
-    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, ci[:, 0], ci[:, 1], ctx.short(name, 40), ci80[:, 0], ci80[:, 1]))
+    res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)])
+    res.plain(next_plain(ctx, slots, fl, mean, lo, hi))
+    res.sentence(f"{title} fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}; its errors {'still show a pattern' if pq < 0.05 else 'look random'} (Ljung-Box {fmt_p(pq)}). The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(lo[-1]))} to {fmt_num(float(hi[-1]))}).")
+    differences(res, ctx.short(name, 40), r, order, seas)
+    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, lo, hi, ctx.short(name, 40), mean - 1.281552 * off, mean + 1.281552 * off))
     res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.arima.model import ARIMA\ny = {in_order(slots)}.to_numpy()\nfit = ARIMA(y, order={order!r}{', seasonal_order=' + repr(seas + (period,)) if seasonal else ''}).fit()\nprint(fit.summary())\nprint(fit.forecast({h}))\n"
     return res

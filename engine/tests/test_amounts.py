@@ -183,3 +183,79 @@ def test_readings_past_a_limit_are_numbers_and_not_left_out(files):
 def test_a_heading_that_asks_for_a_unit_of_time_gets_all_in_it(heading, typed, numbers, unit):
     table, said = amounts.read(typed, heading)
     assert said == unit and [table[t] for t in typed] == pytest.approx(numbers)
+
+
+@pytest.mark.parametrize("said, hours", [("09:05", 9 + 5 / 60), ("17:45:00", 17.75), ("5:30 pm", 17.5), ("5.30pm", 17.5), ("12:15 a.m.", 0.25), ("12 pm", 12), ("9am", 9), ("noon", 12), ("Midnight", 0), ("24:00", 0),
+                                         ("9", None), ("9.30", None), ("25:00", None), ("13 pm", None), ("late", None), ("9:75", None)])
+def test_a_time_of_day_is_hours_after_midnight(said, hours):
+    assert amounts.time_of_day(said) == (hours if hours is None else pytest.approx(hours))
+
+
+def test_the_hours_between_two_times_of_day(study):
+    """A timesheet's Start and Finish, and a sleep diary's nights, had no way to a length of time."""
+    s = study(pd.DataFrame({"Start": ["9:05", "8:30 am", "22:15", None, "7:00", "10 pm"], "Finish": ["5:30 pm", "12 noon", "07:00", "17:00", "7:00", "6am"], "Day": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]}))
+    df = s.files.read_frame(s.meta)
+    df["Finish"] = df["Finish"].replace({"12 noon": "noon"})
+    made = transforms.time_between(s.meta, df, {"start": "Start", "end": "Finish", "unit": "days", "open": "so_far"})
+    assert made["df"]["hours_to_Finish"].fillna(-1).tolist() == [8.42, 3.5, 8.75, -1, 0, 8] and made["known"]["hours_to_Finish"]["label"] == "Hours from Start to Finish"
+    assert "2 cases end earlier on the clock than they start, so they are taken to end the next day." in made["say"]
+    with pytest.raises(datasets.Problem, match="two times of day such as 09:05 and 5:30 pm. Day holds answers such as “Mon”"):
+        transforms.time_between(s.meta, df, {"start": "Start", "end": "Day"})
+
+
+def test_a_blood_pressure_is_two_readings(study):
+    typed = ["120/80", "135/85", "118 / 76", "142/91 mmHg", None, "refused", "150/95", "128/79", "131/84", "125/70", "122/81", "119/77"]
+    s = study(pd.DataFrame({"BP": typed, "due": ["25/12", "14/11", "30/10"] * 4, "mark": ["55/60", "42/60", "58/60"] * 4, "NHS_no": [f"943 476 {5900 + i}" for i in range(12)], "ring": [f"07700 9001{i}" for i in range(10, 22)], "far": ["1 200", "13 450", "2 000 000"] * 4}))
+    df = s.files.read_frame(s.meta)
+    found = {f["id"]: f for f in quality.check(s.meta, df)["findings"]}
+    assert [v["name"] for v in found["two_readings"]["vars"]] == ["BP"] and "120 systolic and 80 diastolic" in found["two_readings"]["vars"][0]["note"]
+    # Three, three and four figures are a number somebody is known by, and "1 200" is how some write 1,200.
+    assert [v["name"] for v in found["numbers_as_text"]["vars"]] == ["far"]
+    fix = found["two_readings"]["fix"]
+    meta = transforms.apply(s.files, s.meta["id"], fix["op"], fix["args"])["meta"]
+    after = s.files.read_frame(meta)
+    assert [v["name"] for v in meta["variables"]][:3] == ["BP", "BP_systolic", "BP_diastolic"] and next(v["label"] for v in meta["variables"] if v["name"] == "BP_diastolic") == "BP (diastolic)"
+    assert after["BP_systolic"].fillna(0).tolist() == [120, 135, 118, 142, 0, 0, 150, 128, 131, 125, 122, 119] and after["BP_diastolic"].iloc[3] == 91
+    assert "two_readings" not in {f["id"] for f in quality.check(meta, after)["findings"]}
+    with pytest.raises(datasets.Problem, match="not all two numbers"):
+        transforms.split_pair(s.meta, df, {"vars": ["due"]})
+
+
+def test_hours_worked_and_shifts_are_lengths_of_time():
+    read = amounts.read(["1:30", "0:45", "2:06", "10:00"], "Overtime")
+    assert read[1] == "hours" and read[0] == pytest.approx({"1:30": 1.5, "0:45": 0.75, "2:06": 2.1, "10:00": 10})
+    assert amounts.read(["01:30:00", "00:45:00", "02:06:00"], "Hours_worked")[0]["01:30:00"] == 1.5
+    # A call of 3:45 is as likely to be minutes, and 8:30 under Start or Opening hours is a time of day.
+    for label in ("Duration", "Start", "Opening hours", "Hours from", "Appointment"):
+        assert amounts.read(["1:30", "0:45", "2:06", "10:00"], label) is None
+    shifts, unit = amounts.read(["09:00-17:00", "22:00 – 06:00", "9am to 12.30pm", "7:15 - noon", "off"], "Shift")
+    assert unit == "hours" and shifts == {"09:00-17:00": 8, "22:00 – 06:00": 8, "9am to 12.30pm": 3.5, "7:15 - noon": 4.75}
+    assert amounts.read(["9-5", "8-4", "10-3", "9-12"], "Shift") is None
+
+
+def test_a_start_and_a_finish_are_offered_as_hours(study):
+    s = study(pd.DataFrame({"Start time": ["09:05", "8:30 am", "22:00", "07:15"] * 3, "Finish time": ["17:35", "1.30pm", "06:00", "noon"] * 3, "Lunch": ["12:00", "13:00", "02:00", "11:00"] * 3}))
+    found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
+    assert [v["name"] for v in found["start_and_finish"]["vars"]] == ["Start_time", "Finish_time"]
+    fix = found["start_and_finish"]["fix"]
+    meta = transforms.apply(s.files, s.meta["id"], fix["op"], fix["args"])["meta"]
+    after = s.files.read_frame(meta)
+    assert after["hours_to_Finish_time"].tolist()[:4] == [8.5, 5, 8, 4.75]
+    assert "start_and_finish" not in {f["id"] for f in quality.check(meta, after)["findings"]}
+    assert amounts.start_and_finish({"a": "Lunch", "b": "Finish"}) is None and amounts.start_and_finish({"a": "Finish", "b": "Start"}) is None
+
+
+def test_a_shift_with_no_am_or_pm_is_the_shorter_way_round():
+    """9:00-5:30 is a day's work and not twenty and a half hours."""
+    read = lambda *shifts: amounts.read(list(shifts), "Shift")[0]
+    assert read("9:00-5:30", "10:00-2:00", "11:00-1:00") == {"9:00-5:30": 8.5, "10:00-2:00": 4, "11:00-1:00": 2}
+    assert read("1:00-5:00pm", "9:00-5:30pm", "11:00-2:00 pm", "9am-4:30") == {"1:00-5:00pm": 4, "9:00-5:30pm": 8.5, "11:00-2:00 pm": 3, "9am-4:30": 7.5}
+    # One time past twelve, or a leading nought, and the column is on the 24-hour clock.
+    assert read("9:00-17:30", "21:00-5:00", "10:00-6:00") == {"9:00-17:30": 8.5, "21:00-5:00": 8, "10:00-6:00": 20}
+    assert read("10pm-6am", "9am-4pm", "8pm-9am") == {"10pm-6am": 8, "9am-4pm": 7, "8pm-9am": 13}
+
+
+def test_a_start_and_finish_with_no_am_or_pm(study):
+    s = study(pd.DataFrame({"start": ["9:00", "8:30", "10:00"], "finish": ["5:30", "12:30", "2:00"]}))
+    said = transforms.time_between(s.meta, s.files.read_frame(s.meta), {"start": "start", "end": "finish"})
+    assert said["df"]["hours_to_finish"].tolist() == [8.5, 4, 4] and "2 cases have no am or pm" in said["say"]
