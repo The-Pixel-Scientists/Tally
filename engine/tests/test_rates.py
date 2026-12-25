@@ -127,5 +127,7 @@ def test_two_versions_of_a_page_as_they_are_exported(files, tmp_path):
     df, known, _ = datasets.read_upload(str(path), "ab.csv")
     meta = files.create("ab.csv", df, known)
     assert [(v["type"], v["measure"]) for v in meta["variables"]] == [("text", "nominal")] + [("number", "scale")] * 3
+    path.write_text('Step,Users\nVisited,"12,400"\nSigned up,"3,100"\nAdded card,"1,240"\nPaid,868\n', encoding="utf-8")
+    assert datasets.read_upload(str(path), "ab.csv")[0]["Users"].tolist() == [12400, 3100, 1240, 868]
     top = chooser.suggest_tried(files, meta, "groups", {"outcome": ["conversions"], "groups": ["variant"]})[0]
     assert top["procedure"] == "rates" and top["slots"]["base"] == ["visitors"]
