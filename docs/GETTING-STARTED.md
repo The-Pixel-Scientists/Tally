@@ -29,7 +29,9 @@ OpenDocument, SPSS, jamovi, Stata, SAS, R, Parquet, JSON and SQLite, and Fairfol
 across from SPSS, jamovi and Stata files, and missing-value codes from SPSS and
 jamovi.
 
-A workbook with several sheets of data asks which to open. Each sheet opens as a
+A workbook with several sheets of data asks which to open. Where sheets have the
+same headings, such as one for each month, the first choice is to open them
+together, with a variable that says which sheet each case is from. Each sheet opens as a
 file of its own, so open the workbook again for another.
 
 An R file (.rds, or .RData with several data frames to choose from) brings its

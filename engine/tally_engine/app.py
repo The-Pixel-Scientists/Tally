@@ -92,6 +92,7 @@ from .preview import Previews
 from .procedures import FAMILIES, load_all, run as run_procedure
 from . import __version__
 from .storage import create_store
+from .sheets import TOGETHER
 from .theme import kept_theme, read_theme
 
 UPLOAD_RE = re.compile(r"^[0-9a-f]{24}$")
@@ -513,7 +514,9 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         df, known, details = read_upload(path, name, data.get("sheet"), *table_asked(data))
         if not len(df):
             raise Problem("That file has column names but no rows of data.")
-        if details.get("table") and not data.get("name") and not details.get("table_label"):       # one sheet of many: Survey 2026 (Leeds)
+        if details.get("table") == TOGETHER:                                   # every month of a workbook is the workbook
+            pass
+        elif details.get("table") and not data.get("name") and not details.get("table_label"):       # one sheet of many: Survey 2026 (Leeds)
             title = clean_name(f"{title} ({details['table']})")
         elif details.get("table") and not data.get("name"):    # one table of many: Awards (northfield)
             funder = re.sub(r"[-_ ]*warehouse[-_ ]*snapshot", "", title) or title
