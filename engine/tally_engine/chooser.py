@@ -709,7 +709,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         # Never dropped without a word: a test takes numbers, or groups, and the person picked both.
         unused = [n for n in chosen if not any(n in names for names in s["slots"].values())]
         if unused:
-            s["why"] += f" It does not use {in_a_line([label(n) for n in unused])}."
+            s["why"] += f" It does not use {in_a_line([label(n) for n in unused]).rstrip('.')}."
     return out
 
 
@@ -1010,7 +1010,9 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
         return
     for s in found:
         if unit and any(o.id == "period" for o in procs[s["procedure"]].options):
-            s["options"]["period"] = series.season(unit, col)
+            s["options"]["period"] = round_the_day = series.season(unit, col)
+            if unit in series.THROUGH_THE_DAY and 12 < round_the_day <= 60 and periods >= 3 * round_the_day and any(o.id == "horizon" for o in procs[s["procedure"]].options):
+                s["options"]["horizon"] = round_the_day            # tomorrow, and not only its morning
 
 
 def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
