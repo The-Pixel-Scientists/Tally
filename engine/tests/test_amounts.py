@@ -191,13 +191,52 @@ def test_a_time_of_day_is_hours_after_midnight(said, hours):
     assert amounts.time_of_day(said) == (hours if hours is None else pytest.approx(hours))
 
 
+def test_a_wait_is_in_minutes_and_may_be_below_nothing(study):
+    """In a clinic most are seen within the hour, and one seen a little early did not wait 23 hours."""
+    from tally_engine import chooser
+
+    s = study(pd.DataFrame({"Due": ["10:00", "10:15", "10:30", "23:50"] * 5, "Arrived": ["09:55", "10:15", "10:33", "00:05"] * 5, "Seen": ["10:20", "10:25", "11:10", "00:30"] * 5, "GP": ["Shah", "Jones"] * 10}))
+    df = s.files.read_frame(s.meta)
+    late = transforms.time_between(s.meta, df, {"start": "Due", "end": "Arrived", "unit": "days"})
+    assert late["df"]["minutes_to_Arrived"].tolist()[:4] == [-5, 0, 3, 15] and "5 cases have Arrived a little before Due, so those are below 0. 5 cases end earlier" in late["say"]
+    assert transforms.time_between(s.meta, df, {"start": "Arrived", "end": "Seen", "unit": "hours"})["df"]["hours_to_Seen"].tolist()[:2] == [0.42, 0.17]
+    (said,) = [c for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Seen"], "groups": ["GP"]}) if c["kind"] == "clock_hours"]
+    assert said["fix"] == {"op": "time_between", "start": "Arrived", "end": "Seen", "unit": "minutes", "into": "minutes_to_Seen"} and said["becomes"] == "minutes_to_Seen"
+    found = {f["id"]: f for f in quality.check(s.meta, df)["findings"]}["start_and_finish"]
+    assert [v["name"] for v in found["vars"]] == ["Arrived", "Seen"]
+
+
+def test_a_journey_starts_when_it_departs_and_a_stay_when_they_arrive():
+    said = lambda *names: amounts.start_and_finish({n: n for n in names})
+    assert said("Depart", "Arrive") == ("Depart", "Arrive") and said("Arrived", "Left") == ("Arrived", "Left") and said("Left_home", "Got there") == ("Left_home", "Got there")
+    assert said("Arrival time", "Seen", "Departure time") == ("Arrival time", "Seen") and said("Arrive") is None
+
+
+def test_dates_that_hold_a_time_can_be_counted_in_minutes(study):
+    at = pd.Timestamp("2026-01-05 10:00")
+    s = study(pd.DataFrame({"Logged": [at, at, at], "Answered": [at + pd.Timedelta(minutes=m) for m in (3, 40, 95)]}))
+    made = transforms.time_between(s.meta, s.files.read_frame(s.meta), {"start": "Logged", "end": "Answered", "unit": "minutes", "open": "leave"})
+    assert made["df"]["minutes_to_Answered"].tolist() == [3, 40, 95]
+
+
+def test_birds_that_were_there_and_not_counted(study):
+    """c.20, 10+ and X among the counts of a survey, and a studio among flats."""
+    counts = ["1", "2", "3", "4", "7", "12", "15", "c20", "10+", "present", "X"] * 4
+    s = study(pd.DataFrame({"Count": counts, "Beds": ["1", "2", "3", "Studio"] * 11}))
+    df = s.files.read_frame(s.meta)
+    found = {v["name"]: f for f in quality.check(s.meta, df)["findings"] for v in f["vars"]}
+    assert found["Count"]["id"] == "typed_by_hand" and found["Beds"]["id"] == "numbers_as_text"
+    made = transforms.as_numbers(s.meta, df, {"vars": ["Count", "Beds"]})["df"]
+    assert made["Count"].fillna(-1).tolist()[:11] == [1, 2, 3, 4, 7, 12, 15, 20, 10, -1, -1] and made["Beds"].tolist()[:4] == [1, 2, 3, 0]
+
+
 def test_the_hours_between_two_times_of_day(study):
     """A timesheet's Start and Finish, and a sleep diary's nights, had no way to a length of time."""
     s = study(pd.DataFrame({"Start": ["9:05", "8:30 am", "22:15", None, "7:00", "10 pm"], "Finish": ["5:30 pm", "12 noon", "07:00", "17:00", "7:00", "6am"], "Day": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]}))
     df = s.files.read_frame(s.meta)
     df["Finish"] = df["Finish"].replace({"12 noon": "noon"})
     made = transforms.time_between(s.meta, df, {"start": "Start", "end": "Finish", "unit": "days", "open": "so_far"})
-    assert made["df"]["hours_to_Finish"].fillna(-1).tolist() == [8.42, 3.5, 8.75, -1, 0, 8] and made["known"]["hours_to_Finish"]["label"] == "Hours from Start to Finish"
+    assert made["df"]["hours_to_Finish"].fillna(-1).tolist() == [8.42, 3.5, 8.75, -1, 0, 8] and made["known"]["hours_to_Finish"]["label"] == "Time from Start to Finish (hours)"
     assert "2 cases end earlier on the clock than they start, so they are taken to end the next day." in made["say"]
     with pytest.raises(datasets.Problem, match="two times of day such as 09:05 and 5:30 pm. Day holds answers such as “Mon”"):
         transforms.time_between(s.meta, df, {"start": "Start", "end": "Day"})
@@ -453,6 +492,63 @@ def test_an_amount_with_the_code_of_its_currency():
     assert amounts.currencies(["GBP 5", "6.00 EUR"]) == {"GBP 5": "£", "6.00 EUR": "€"}
 
 
+@pytest.mark.parametrize("label, said, found, names", [
+    ("Set 1", ["60kg x 5", "62.5 kg x 8", "80kg × 3"], [(60, 5), (62.5, 8), (80, 3)], ("load in kg", "times")),
+    ("Weight x reps", ["60kg x 5", "62.5kg x 8", "80kg x 3"], [(60, 5), (62.5, 8), (80, 3)], ("weight in kg", "reps")),
+    ("Plan", ["3 x 10 @ 60kg", "5x5x80kg", "4 x 8 @ 70kg"], [(3, 10, 60), (5, 5, 80), (4, 8, 70)], ("sets", "reps", "load in kg")),
+    ("Dimensions (L x W x H)", ["30 x 40 x 15cm", "20 x 25 x 9cm", "31 x 12 x 7cm"], [(30, 40, 15), (20, 25, 9), (31, 12, 7)], ("length in cm", "width in cm", "height in cm")),
+    ("Size (cm)", ["30cm x 40cm", "20cm by 25cm", "31cm x 12cm"], [(30, 40), (20, 25), (31, 12)], ("first number", "second number")),
+    ("Set 1", ["60kg x 5", "130lb x 8", "80kg x 3"], None, None),                 # not one measure
+    ("Dose", ["2 x 500mg", "1 x 250mg", "2 x 250mg"], [(2, 500), (1, 250), (2, 250)], ("first number", "second number in mg")),
+])
+def test_numbers_with_a_times_sign_between_them(label, said, found, names):
+    assert amounts.two_readings(said, label) == (found and dict(zip(said, found)))
+    assert names is None or amounts.two_names(label, (), said) == names
+    if names and "Dim" in label:
+        from tally_engine import ticks
+        assert amounts.one_of_the_two(label, names[0]) == "Dimensions (length in cm)" and ticks.so_many(said) is None
+
+
+def test_a_reading_age_of_eight_years_and_ten_months(tmp_path):
+    """8.10 in a school's file was read as 8.1, the same as eight years and one month."""
+    (tmp_path / "ages.csv").write_text("Child,Reading age,Score\n" + "".join(f"{i},{a},{a}\n" for i, a in enumerate(["8.10", "8.1", "7.11", "9", "10.4", "6.2"])))
+    df, known, details = datasets.read_upload(str(tmp_path / "ages.csv"), "ages.csv")
+    assert df.iloc[:, 1].tolist() == ["8.10", "8.1", "7.11", "9", "10.4", "6.2"] and df.iloc[0, 2] == 8.1
+    assert amounts.read(df.iloc[:, 1].tolist(), "Reading age") == ({"8.10": 106, "8.1": 97, "7.11": 95, "9": 108, "10.4": 124, "6.2": 74}, "months")
+    assert amounts.read(["8.1", "7.4", "9.9"], "Reading age") is None
+
+
+def test_what_a_computer_writes_and_two_scales_of_heat():
+    assert amounts.read(["PT34M56S", "PT1H2M", "PT45S", "PT12M"], "Took") == (pytest.approx({"PT34M56S": 34 + 56 / 60, "PT1H2M": 62, "PT45S": 0.75, "PT12M": 12}), "minutes")
+    assert amounts.read(["18C", "21C", "65F", "19C"], "Temp max") == ({"18C": 18, "21C": 21, "65F": 18.33, "19C": 19}, "°C")
+    assert amounts.read(["98.6°F", "39°C", "99.1°F"], "Reading") == ({"98.6°F": 98.6, "39°C": 102.2, "99.1°F": 99.1}, "°F")
+    assert amounts.read(["18C", "21C", "65F", "19C"], "Seat") is None
+
+
+@pytest.mark.parametrize("label, said, found, unit", [
+    ("Views", ["3.3K", "163", "1.2M"], [3300, 163, 1.2e6], ""),
+    ("Population (2021)", ["1.2M", "60M", "4.5 million"], [1.2e6, 60e6, 4.5e6], ""),
+    ("Jump", ["1.2m", "4m", "6m"], [1.2, 4, 6], "m"),
+    ("WBC", ["14.5 x10^9/L", "4.1 x10⁹/L", "9 ×10*9/L"], [14.5, 4.1, 9], "×10⁹/L"),
+    ("RBC", ["4.5 10^12/L", "5.1 10^12/L", "4.9 10^12/L"], [4.5, 5.1, 4.9], "×10¹²/L"),
+    ("Mileage", ["55k", "12,300 miles", "43210"], [55e3, 12300, 43210], "miles"),
+    ("Engine", ["1.3L", "2L", "1.6L"], [1.3, 2, 1.6], "L"),
+    ("Size", ["330ml", "440ml", "1 pint", "75cl"], [330, 440, 568.26, 750], "ml"),
+    ("O2 sats", ["99% RA", "97% RA", "90% RA"], [99, 97, 90], "% RA"),
+])
+def test_views_in_thousands_and_blood_counts(label, said, found, unit):
+    table, now = amounts.read(said, label)
+    assert [table[a] for a in said] == pytest.approx(found) and now == unit
+
+
+def test_a_match_report_a_pressure_typed_backwards_and_out_of_stock():
+    assert amounts.read(["1,522'", "900'", "88'"], "Mins")[0] == {"1,522'": 1522, "900'": 900, "88'": 88}
+    typed = [f"{120 + i}/{70 + i % 9}" for i in range(30)]
+    assert amounts.two_readings([*typed, "80/120"], "BP")["80/120"] == (80, 120) and amounts.two_readings([*typed, "80/120"], "Ref") is None
+    assert not quality.words_for_nought(["12", "4", "SOLD OUT", "9"], "Tickets sold")
+    assert quality.words_for_nought(["12", "4", "OOS", "9"], "Qty") == {"OOS"} and not quality.words_for_nought(["12", "4", "OOS", "9"], "Shelf")
+
+
 def test_results_that_a_laboratory_marked():
     said = ["4.1", "4.4", "5.0", "4.8", "5.2 H", "5.9 (H)", "3.1 L"]
     assert amounts.read(said, "Potassium") == ({"4.1": 4.1, "4.4": 4.4, "5.0": 5, "4.8": 4.8, "5.2 H": 5.2, "5.9 (H)": 5.9, "3.1 L": 3.1}, "")
@@ -535,3 +631,43 @@ def test_the_two_halves_of_n_and_percent_are_named_by_their_heading():
     assert [one_of_the_two("Drug n (%)", w) for w in ("number", "percent")] == ["Drug n", "Drug (%)"]
     assert [one_of_the_two("Age mean (SD)", w) for w in ("figure", "bracketed")] == ["Age mean", "Age SD"]
     assert one_of_the_two("Rating", "reviews") == "Rating (reviews)"
+
+
+@pytest.mark.parametrize("label,said,want,unit", [
+    ("Rate", ["£95 pn", "£110/night", "£140 per night"], [95, 110, 140], "a night"),
+    ("Cost", ["£20 pp", "£25 pp", "£30 per person"], [20, 25, 30], "a person"),
+    ("Rent", ["£1,550 a month", "£610/mo", "£700 pcm"], [1550, 610, 700], "a month"),
+    ("Energy", ["1155kJ / 276kcal", "653kJ / 156kcal", "1540kJ / 368kcal"], [276, 156, 368], "kcal"),
+    ("Route", ["5 miles (8 km)", "10 miles (16.1 km)", "3 miles (4.8 km)"], [8, 16.1, 4.8], "km"),
+    ("Temp", ["98.6F / 37C", "100.4F / 38C", "102.2F / 39C"], [37, 38, 39], "°C"),
+    ("VA before", ["6/6", "6/12", "6/9+2", "6/60", "CF"], [0, 0.3, 0.14, 1, 1.9], "logMAR"),
+    ("Vision", ["20/20", "20/40", "20/200"], [0, 0.3, 1], "logMAR"),
+    ("Science", ["7-6", "5-5", "4-4", "6-5", "9-8", "U"], [6.5, 5, 4, 5.5, 8.5, 0], ""),
+])
+def test_said_in_two_units_or_for_each(label, said, want, unit):
+    table, found = amounts.read(said, label)
+    assert [table[a] for a in said] == want and found == unit
+
+
+@pytest.mark.parametrize("label,said", [("Dose", ["5g / 100ml", "7g / 100ml", "9g / 100ml", "5g / 50ml"]), ("Score", ["2-1", "1-1", "1-0", "3-2", "2-2", "3-1"]), ("Seen", ["6/6", "7/9", "8/12", "9/6"]), ("Length", ["6/6", "6/9"])])
+def test_what_is_not_one_amount(label, said):
+    assert amounts.read(said, label) is None
+
+
+def test_a_gcse_with_a_u_is_nought(files):
+    s = Study(files, pd.DataFrame({"Maths": ["9", "8", "7", "5", "4", "3", "U", "X"] * 5, "Rating": ["1", "2", "3", "4", "5", "4", "3", "U"] * 5}))
+    found = {v["name"]: v["note"] for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if f["id"] == "numbers_as_text" for v in f["vars"]}
+    assert "“U” read as 0" in found["Maths"] and "read as 0" not in found.get("Rating", "")
+
+
+def test_two_readings_made_already_are_used_again(files):
+    s = Study(files, pd.DataFrame({"BP": [f"{120 + i % 30}/{70 + i % 20}" for i in range(40)]}))
+    told = lambda meta: next(c for c in chooser.cautions(files, meta, "describe", {"vars": ["BP"]}) if c["kind"] == "two_readings")
+    first = told(s.meta)
+    meta = transforms.apply(files, s.meta["id"], first["fix"]["op"], first["fix"])["meta"]
+    again = told(meta)
+    assert "fix" not in again and again["becomes"] == first["becomes"] == "BP_systolic"
+
+
+def test_out_of_stock_is_none_in_stock():
+    assert quality.words_for_nought(["12", "40", "OOS"], "In stock In_stock") == {"OOS"} and textfiles.a_count("Stock level") and not textfiles.a_count("Out of stock")

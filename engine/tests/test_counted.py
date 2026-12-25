@@ -113,3 +113,10 @@ def test_a_rare_answer_many_times_as_common_is_said_so(study):
     chart = next(b["chart"] for b in out.result["blocks"] if b["type"] == "chart")
     assert chart["series"][0]["name"] == "Infected" and len(chart["series"]) == 1 and chart["categories"] == ["Placebo", "Vaccine"] and chart["decimals"] == 2
     assert s.run("regression_logistic", dependent=["Ill"], factors=["Arm"]).plain()[0].startswith("“Infected” was rare, given by 0.39% of cases. The odds of “Infected” were 95% lower for “Vaccine”")
+
+
+def test_steps_are_not_the_stages_of_an_illness():
+    from tally_engine.counted import got_through
+
+    assert got_through("Step", ["Visited", "Signed up", "Paid"], [900, 300, 40]) and got_through("Sales stage", ["Lead", "Proposal", "Won"], [90, 30, 4])
+    assert not got_through("Stage", ["I", "II", "III", "IV"], [40, 30, 20, 5]) and not got_through("Step", ["A", "B", "C"], [40, 60, 5]) and not got_through("Town", ["A", "B", "C"], [40, 30, 5])

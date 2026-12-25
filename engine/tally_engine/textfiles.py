@@ -62,6 +62,7 @@ def short_codes(name: str, answers) -> bool:
     return bool(answers) and fit >= 0.9 * len(answers) and (len(answers) >= 5 or bool(_COUNTRY.search(str(name))))
 
 
+SCHOOL_AGE = re.compile(r"(?<![a-z])(reading|spelling|maths|comprehension|chronological|actual|real)[ _]age(?![a-z])", re.I)
 _A_CODE = re.compile(r"(^|[^a-z])(codes?|fips|zip|postcodes?|ident(ifier)?)($|[^a-z])", re.I)
 
 
@@ -101,7 +102,10 @@ HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(
 _ADDS_UP = re.compile(r"\b(amounts?|budget(ed)?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|votes|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours|(days|hours|shifts|fte) (lost|absent|off)|kwh|units used)\b|^\W*total\b.*[£$€]", re.I)
 _NOT_ADDED = re.compile(r"%|/|\b(rates?|price|unit (cost|value)|cost (each|price)|per|average|mean|median|each|hourly|scores?|balance|share|percent\w*|salary|pay|wages?|income|age|index|ratio)\b", re.I)
 # Counts of things, by a heading that is no more than their name: Nights, Guests, Visits
-_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|beds|baths|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity|stock|days|hours)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|lost|absent|off|in total|(on|in) (hand|stock|order)|left|ordered|delivered|returned|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$", re.I | re.M)
+_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|beds|baths|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity|stock|days|hours)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|lost|absent|off|in total|(on|in) (hand|stock|order)|left|ordered|delivered|returned|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$"
+                      r"|^\W*(?:(?:total|raw|bird|animal|plant|egg|cell|colony|head|max|maximum|peak)[ -]?)?(?:counts?|abundance|individuals)\W*$|^\W*(?:number|no|count)\.? (?:seen|counted|observed|caught|found|spotted|trapped|ringed)\W*$"
+                      r"|^\W*(?:(?:total|no|num|number|count)\.?(?: of)? )?(?:falls|incidents|accidents|errors|mistakes|complaints|(?:re)?admissions|deaths|births|injuries|crashes|collisions|defects|faults|breaches|episodes|seizures|relapses|attacks|fatalities|arrests|offences|siblings|offspring|"
+                      r"leaves|flowers|fruits|seeds|pods|eggs|wins|losses|draws|(?:qty |quantity |units |number )?(?:in stock|on hand)|stock (?:level|count|on hand|held)|staff (?:planned|actual|present|on duty|on shift|rostered|needed))\W*$", re.I | re.M)
 
 
 def a_count(said: str) -> bool:
@@ -228,15 +232,18 @@ def _in_codes(have: pd.Series) -> dict | None:
     return {a: float(n.replace(",", "")) for a, (_, n) in read.items()} | {"": signs.pop()}
 
 
+A_SHORT_TABLE = 12          # rows: the visitors and sales of two versions of a page
+
+
 def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] | None:
     """A column of words that are all figures typed one way (£1,341.03, +24%
     or 12,500, and (300) for 300 below nought), as numbers, with the sign they had. None for any other, and
     where a comma could be a decimal one, which the data check asks about.
     In a file whose own columns are parted by commas (commas_part), eight
-    figures that all have three after the comma will do: decimals would have
-    some with fewer. That is a guess, and read_figures says so."""
+    figures that all have three after the comma will do, or two in a short
+    table: decimals would have some with fewer. That is a guess, and read_figures says so."""
     have = s.dropna()
-    if len(have) < 3 or not isinstance(have.iloc[0], str):
+    if len(have) < 2 or not isinstance(have.iloc[0], str):
         return None
     first = have.iloc[0].strip()
     if _NOUGHT.fullmatch(first):
@@ -261,7 +268,9 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
         signs.add(got.get("sign") or "")
         sure = sure or bool(_SURE.search(a))
         read[a] = float(got["n"].replace(",", "")) * (-1 if got.get("out") or (got["less"] or got.get("also") or "+") != "+" else 1)
-    sure = sure or sum("," in a for a in read) >= 8 and commas_part
+    parted = [a for a in read if "," in a]
+    # 12,400 beside 3,100 and 868 in a short table; 1,234 may be one and a bit, which the data check asks about where there are three or more
+    sure = sure or commas_part and (len(parted) >= 8 or len(parted) >= 2 and len(have) <= A_SHORT_TABLE and (len(have) == 2 or any(re.search(r"\d\d,", a) for a in parted)))
     if len(signs) > 1 or way is _THOUSANDS and not sure and not any("," not in a and v >= 1000 for a, v in read.items()):
         return None
     if "," not in "".join(read) and way is _THOUSANDS:
@@ -337,6 +346,8 @@ def _sign_after(s: pd.Series) -> tuple[pd.Series, str, str] | None:
     signs = {m["sign"] for m in found.values() if m["sign"]}
     if len(found) < len(kinds) or not ends - {""} or "-" in ends and len(ends - {""}) > 1 or len(signs) > 1:
         return None
+    if "dr" in ends and not signs and "cr" not in ends and not any("." in m["n"] or "," in m["n"] for m in found.values()):
+        return None                             # 3dr and 5dr are cars, by their doors
     below = "-" if "-" in ends else "dr" if "dr" in ends else "cr" if "" in ends else ""
     whose = lambda m: end(m) == below and below
     read = {a: float(m["n"].replace(",", "")) * (-1 if whose(m) else 1) for a, m in found.items()}
@@ -828,8 +839,12 @@ class Table:
                     s = s.str.strip()
                 df[col] = s
         coded = self._padded(df[[c for c in names if c not in again + long and pd.api.types.is_numeric_dtype(df[c].dtype) and not pd.api.types.is_bool_dtype(df[c].dtype)]])
-        if again or long or coded:
-            text = self._pass(again + long + coded, dtype=str)
+        aged = [c for c in names if c not in again + long + coded and SCHOOL_AGE.search(str(c)) and pd.api.types.is_float_dtype(df[c].dtype)]
+        if again or long or coded or aged:
+            text = self._pass(again + long + coded + aged, dtype=str)
+            for col in aged:                    # 8.10 of a reading age is eight years and ten months, and as a number it would be 8.1
+                if (said := text[col].dropna().str.strip()).str.fullmatch(r"\d{1,2}\.10").any() and said.str.fullmatch(r"\d{1,2}(\.(\d|10|11))?").all():
+                    df[col] = text[col].str.strip()
             for col in coded:
                 said = text[col].mask(text[col].isin(BLANKS + NONE) | text[col].str.strip().eq(""))
                 if padded(said.dropna(), col):

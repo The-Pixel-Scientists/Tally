@@ -320,7 +320,7 @@ class Ctx:
         label reads the same as far as the cut, it keeps the part that tells
         them apart (issue #320)."""
         said = cut_apart(self.label(name), [self.label(n) for n in self.beside if n != name], limit)
-        if "?" in said:
+        if a_question(said):
             self.shared.setdefault("questions", set()).add(said)
         return said
 
@@ -970,11 +970,21 @@ def save_variables(files, meta: dict, items: list[dict]) -> dict:
     return done
 
 
+# "How stressed are you (1 to 10)", "On a scale of 1 to 10, how likely are you to ...": asked, though its mark has gone. "Is in work" and "What if score" are names.
+_ASKED = re.compile(r"(?:.*[,:.]\s+)?(?:(?:how|what|which|who|where|when|why)\b(?:\s+\S+){0,6}?\s+(?:is|are|was|were|do|does|did|have|has|would|will|can|could|should)\s+(?:you|your|the|this|there|they|it|we)\b"
+                    r"|(?:is|are|was|were|do|does|did|have|has|would|will|can|could|should)\s+(?:you|your|there|they|we)\b)", re.I | re.S)
+
+
+def a_question(said: str) -> bool:
+    """Whether a label is a question somebody was asked, which needs quotation marks in a sentence."""
+    return "?" in said or bool(_ASKED.match(said))
+
+
 def quoted(text: str, questions) -> str:
     """A question named in the middle of a sentence goes in quotation marks:
     "match on “How old are you?”." and not "match on How old are you?.".
     What a form exports has a question for every variable's label."""
-    if not questions or "?" not in text:
+    if not questions:
         return text
     named = "|".join(re.escape(q) for q in sorted(questions, key=lambda q: (-len(q), q)))
     return re.sub(rf"(?<![“\w])(?:{named})(?![”\w])", lambda m: f"“{m.group()}”", text)

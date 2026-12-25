@@ -164,7 +164,7 @@ export const CHANGES: Change[] = [
     op: 'time_between',
     title: msg('Time between two dates or times'),
     group: 'Variables',
-    about: msg('Works out how long it was from one date to another, such as from when a case was opened to when it was closed, and which cases are not there yet. Two times of day, such as 09:05 and 5:30 pm, give the hours between them.'),
+    about: msg('Works out how long it was from one date to another, such as from when a case was opened to when it was closed, and which cases are not there yet. Two times of day, such as 09:05 and 5:30 pm, give the hours between them, or the minutes where most are under an hour.'),
     start: { unit: 'days', open: 'so_far' },
     fields: [
       { kind: 'vars', id: 'start', label: msg('From'), min: 1, max: 1, types: ['date', 'text'] },
@@ -179,6 +179,7 @@ export const CHANGES: Change[] = [
           { value: 'months', label: msg('Months') },
           { value: 'years', label: msg('Years') },
           { value: 'hours', label: msg('Hours'), hint: msg('For dates that hold a time.') },
+          { value: 'minutes', label: msg('Minutes'), hint: msg('For dates that hold a time.') },
         ],
       },
       {
@@ -785,6 +786,15 @@ export const CHANGES: Change[] = [
     fields: [{ kind: 'vars', id: 'vars', label: msg('Times of day'), hint: msg('Such as 09:30 or 5.30 pm.'), min: 1, max: null, types: ['text'] }],
     body: (v) => ({ vars: many(v, 'vars') }),
     verb: msg('Make numbers'),
+  },
+  {
+    op: 'first_part',
+    title: msg('Groups from how a code begins'),
+    group: 'Variables',
+    about: msg('Makes groups from the start of each code: the area of a postcode, the provider of an email address, or the letters HR in HR0123.'),
+    fields: [{ kind: 'vars', id: 'vars', label: msg('Text variables'), min: 1, max: null, types: ['text'] }],
+    body: (v) => ({ vars: many(v, 'vars') }),
+    verb: msg('Make groups'),
   },
   {
     op: 'split_pair',

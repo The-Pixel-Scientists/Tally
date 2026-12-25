@@ -141,7 +141,9 @@ choose the date itself, and Tally offers to group it.
 
 Two dates, such as when a case was opened and when it was closed, hold a length of
 time. Choose **Change**, **Variables**, **Time between two dates or times** to count it in
-hours, days, weeks, months or years. A case with no second date yet is counted as
+minutes, hours, days, weeks, months or years. Two times of day, such as Arrived
+and Seen, give minutes where most are under an hour, and hours otherwise; someone
+seen a little early is below 0. A case with no second date yet is counted as
 far as the last date in the file, and a second variable says that it is not over.
 In Basic, choose the dates themselves under **Time until something happens**, and
 Tally offers to work it out.
@@ -152,6 +154,26 @@ Choose **Change**, **Variables**, **Age from a date of birth**. Ages are in whol
 years, on the day in another date, such as the day of the visit, or on one day for
 everybody. In Basic, choose the date of birth itself, and Tally offers to work the
 ages out, then to cut them into bands where groups are wanted.
+
+### Meters, postcodes and other codes
+
+A meter reading only ever goes up. Choose it to describe or as a series, and Tally
+offers how far it went from each reading to the next, which is what was used.
+
+Nobody shares a postcode, an email address or a reference such as HR0123. Choose one
+as what to compare by, and Tally offers its beginning: the postcode area (or the
+district, where nearly all are in one area), the email provider, or the letters HR.
+**Change**, **Variables**, **Groups from how a code begins** does the same.
+
+Some amounts are written in codes of their own, and the data check offers to read them:
+
+| Typed | Read as |
+| --- | --- |
+| £95 pn, £20 pp, £550 pcm | the amount, with "a night" or whatever it is in the label |
+| 1155kJ / 276kcal, 5 miles (8 km) | one of the two, as both say the same amount |
+| 6/12, 20/40 or CF, for how well an eye sees | logMAR, which can be averaged: 0 is 6/6, and more is worse |
+| 9 to 1 and U at GCSE | the grade, with U as 0. X, for somebody who was not there, is missing |
+| 7-6 in combined science | 6.5, halfway between the two grades |
 
 ### Before and after, with a row for each time
 

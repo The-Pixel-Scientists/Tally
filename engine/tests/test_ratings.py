@@ -13,7 +13,7 @@ from test_sketch import RUNS, frame, same_model, shown  # noqa: F401  (frame is 
 from tally_engine import chooser, quality, ratings, transforms
 from tally_engine.datasets import Problem
 from tally_engine.procedures import run
-from tally_engine.ratings import in_order
+from tally_engine.ratings import in_letters, in_order
 
 AGREE = ["Strongly disagree", "Disagree", "Neither", "Agree", "Strongly agree"]
 
@@ -359,3 +359,29 @@ def test_a_score_out_of_ten_keeps_its_own_numbers(files):
     # and one that starts at nought and has words all the way keeps them too
     s = Study(files, pd.DataFrame({"pain": ["0 = none", "1 = mild", "3 = severe"] * 6}))
     assert s.files.read_frame(transforms.apply(s.files, s.meta["id"], "autorecode", {"vars": ["pain"], "replace": True})["meta"])["pain"].tolist()[:3] == [0, 1, 3]
+
+
+def test_a_dipstick_is_graded_by_its_pluses():
+    from tally_engine.ratings import in_order
+
+    assert in_order(("+", "+++", "Neg", "++", "Trace")).steps == ("Neg", "Trace", "+", "++", "+++") and in_order(("2+", "-", "1+", "+/-", "3+")).steps == ("-", "+/-", "1+", "2+", "3+")
+    assert in_order(("+", "-")) is None
+
+
+@pytest.mark.parametrize("typed,steps", [
+    (["SA", "A", "N", "D", "SD"], ["SD", "D", "N", "A", "SA"]), (["S.A.", "A", "D"], ["D", "A", "S.A."]), (["VS", "S", "D", "VD"], ["VD", "D", "S", "VS"]), (["E", "G", "F", "P"], ["P", "F", "G", "E"]),
+    (["N", "R", "S", "O", "A"], ["N", "R", "S", "O", "A"]), (["H", "M", "L"], ["L", "M", "H"]), (["SA", "A", "N", "D", "DK"], ["D", "N", "A", "SA"])])
+def test_answers_cut_to_their_first_letters(typed, steps):
+    found = in_order(typed)
+    assert list(found.steps) == steps and found.rating and found.beside == (("DK",) if "DK" in typed else ())
+
+
+@pytest.mark.parametrize("typed", [["A", "B", "C", "D"], ["A", "N", "D"], ["S", "A"], ["F", "M"], ["N", "S", "A"]])
+def test_other_letters_are_not_a_rating(typed):
+    assert not in_letters(typed)
+
+
+def test_a_question_nobody_felt_strongly_about_goes_with_the_rest(files):
+    s = Study(files, pd.DataFrame({"Q1": ["SA", "A", "N", "D", "SD"] * 6, "Q2": ["A", "N", "D", "A", "N"] * 6, "Arm": ["A", "B", "C"] * 10}))
+    (found,) = [f for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if f["id"] == "ratings_as_words"]
+    assert [v["name"] for v in found["vars"]] == ["Q1", "Q2"]

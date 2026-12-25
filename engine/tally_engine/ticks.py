@@ -24,7 +24,7 @@ import re
 
 import pandas as pd
 
-from .amounts import a_unit
+from .amounts import a_unit, multiplied
 from .datasets import Problem, clean_name, code_key, missing_mask, safe_var_name, text_key
 
 SEPARATORS = {";": "semicolons", "|": "bars", "\n": "new lines", ",": "commas"}
@@ -298,7 +298,7 @@ def so_many(cells: list[str]) -> tuple[dict[str, dict[str, int]], dict[str, str]
     several things: "2 adults, 1 child", "Adult x2, Child x1" or "1x Tea +
     2x Cake". By cell, then by thing; and what each thing is called. None
     where they do not, or where nothing is ever there in two amounts."""
-    if not any(c.isdigit() for cell in cells[:50] for c in cell):
+    if not any(c.isdigit() for cell in cells[:50] for c in cell) or multiplied(cells):          # 30 x 40 x 15cm is one parcel
         return None
     held: dict[str, dict[str, int]] = {}
     called: dict[str, collections.Counter] = {}
@@ -316,9 +316,11 @@ def so_many(cells: list[str]) -> tuple[dict[str, dict[str, int]], dict[str, str]
             called.setdefault(k, collections.Counter())[" ".join(thing.split())] += 1 + (n > 1) * len(cells)        # as it is written of more than one
         held[cell] = here
         several += len(here) > 1
+    if not 2 <= len(called) <= _MOST_THINGS or several < (1 if times >= counted else 2) or counted < 2 * bare:
+        return None
     amounts = {k: {h[k] for h in held.values() if k in h} for k in called}
     uses = [sum(k in h for h in held.values()) for k in called]
-    if (not 2 <= len(called) <= _MOST_THINGS or several < (1 if times >= counted else 2) or counted < 2 * bare or all(len(a) == 1 for a in amounts.values())
+    if (all(len(a) == 1 for a in amounts.values())
             or times < counted and sum(n for n in uses if n > 1) < 0.7 * sum(uses)):
         return None
     return held, {k: c.most_common(1)[0][0] for k, c in called.items()}
@@ -338,7 +340,7 @@ def _count_each(name: str, v: dict, text: pd.Series, found, taken: set[str], out
     out[new] = text.map({c: float(sum(h.values())) for c, h in held.items()}).astype("float64").where(given)
     known[new] = {"label": clean_name(f"{asked}: in all", 400), "measure": "scale"}
     blank = int((~given).sum())
-    return (f"“{clean_name(asked, 80)}” now has a number for each of {len(most):,}, {', '.join(called[k] for k in most[:6])}{' and more' if len(most) > 6 else ''}, and one for all of them together."
+    return (f"“{clean_name(asked, 80)}” now has {len(most):,} numbers, for {' and '.join([', '.join(called[k] for k in most[:-1]), called[most[-1]]]) if len(most) <= 6 else ', '.join(called[k] for k in most[:6]) + ' and more'}, and one for all of them together."
             + (f" {blank:,} {'case' if blank == 1 else 'cases'} with no answer {'is' if blank == 1 else 'are'} missing in all of them." if blank else ""))
 
 

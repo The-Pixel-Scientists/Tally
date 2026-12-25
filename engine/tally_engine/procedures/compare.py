@@ -11,10 +11,11 @@ import pandas as pd
 from scipy import stats
 
 from .. import survey
+from ..counted import got_through
 from ..datasets import Problem
 from ..ratings import calendar, in_order
 from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
-from ..results import Result, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, in_a_line, in_step, line_chart, listed, significant, size_word, slope_chart, told
+from ..results import Result, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
 from .describe import describe_numbers, scale_words, small_base_notice, weights_note
 
@@ -80,6 +81,13 @@ def shared_out(d: pd.DataFrame, names: list[str]) -> bool:
     return len(names) > 1 and len(x) > 0 and bool(np.isfinite(x).all() and (x >= 0).all()) and any(np.abs(x.sum(axis=1) - whole).max() <= 0.01 * whole * max(1.0, len(names) / 3) for whole in (100, 1))
 
 
+def _as_filed(ctx, by: str, values: pd.Series) -> list:
+    """The names down the side of a table with a row for each, in the order
+    somebody put them in, unless they have one of their own, as months do."""
+    kinds = list(values.dropna().unique())
+    return kinds if ctx.var(by)["type"] == "text" and len(kinds) > 2 and in_order([str(k) for k in kinds]) is None else ctx.levels(by, values)
+
+
 def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
     """Several figures for each of a few cases, such as the sales of three
     years for each branch: one table and one chart, where a chart for each
@@ -109,7 +117,7 @@ def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
     if o["order"] == "mean":            # by the first of them, or by all the answers above the middle
         df = df.loc[(df[steps[upper]].sum(axis=1) if rated else df[names[0]]).sort_values(ascending=False, kind="stable", na_position="last").index]
     else:
-        df = df.set_index(by).loc[[v for v in ctx.levels(by, df[by])]].reset_index()
+        df = df.set_index(by).loc[_as_filed(ctx, by, df[by])].reset_index()
     rows = [{"g0": ctx.vlabel(by, r[by]), **{f"v{i}": None if pd.isna(r[n]) else float(r[n]) for i, n in enumerate(names)}} for r in df.to_dict("records")]
     res.table(f"{in_a_line(series) if len(series) < 4 else f'{len(series)} figures'} by {ctx.short(by)}", [col("g0", ctx.short(by), "text")] + [col(f"v{i}", s, "auto") for i, s in enumerate(short)], rows, [])
     gaps = [float(df[n].max() - df[n].min()) for n in names]
@@ -164,6 +172,15 @@ def means(ctx, slots, o):
             first = "mean" if o["order"] == "mean" else "sum"
             rows.sort(key=lambda r: -r[first] if r.get(first) == r.get(first) and r.get(first) is not None else math.inf)
         single = len(rows) > 1 and all(r["n"] == 1 for r in rows)                # a budget with a row for each thing: nothing is averaged, so no average is uncertain
+        steps = False
+        if single and len(by) == 1 and not o["total"]:
+            place = {ctx.vlabel(by[0], k): i for i, k in enumerate(_as_filed(ctx, by[0], df[by[0]]))}
+            filed = sorted(rows, key=lambda r: place[r["g0"]])
+            steps = got_through(ctx.label(by[0]), [r["g0"] for r in filed], [r["mean"] for r in filed])
+            rows = filed if steps or o.get("order") == "coded" else rows
+        if steps:
+            for before, r in zip([None, *rows], rows):
+                r["kept"], r["of_first"] = 100 * r["mean"] / before["mean"] if before and before["mean"] else None, 100 * r["mean"] / rows[0]["mean"]
         if not o["total"] and not single:       # a total is of the cases there are, and as good for three as for three hundred
             small_base_notice(res, ctx, by[-1], [" / ".join(str(r[f"g{i}"]) for i in range(len(by))) for r in rows], [r["n"] for r in rows], [r["eff"] for r in rows] if ctx.weighted else None)
         tot = describe_numbers(df[name].to_numpy(dtype="float64"), ctx.w(df) if ctx.weighted else None)
@@ -184,7 +201,11 @@ def means(ctx, slots, o):
                 + ([col("sum", "Adds up to", "auto")] if o["total"] else []) + ([col("share", "Share of the whole", "pct")] if shares else []) + [col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error"), col("median", "Median"), col("min", "Minimum", "auto"), col("max", "Maximum", "auto")])
         if single and not o["total"]:           # one figure each, and their average at the foot
             cols, rows[-1]["g0"] = [c for c in cols if c["key"].startswith("g")] + [col("mean", "Value", "auto")], "Their average"
+        if steps:                               # an average of the steps would mean nothing
+            cols, rows = [*cols, col("kept", "Of the step before", "pct"), col("of_first", "Of the first", "pct")], rows[:-1]
         res.table(f"{ctx.label(name)} by {' and '.join(ctx.short(b) for b in by)}", cols, rows, [weights_note(ctx, len(df), ctx.w(df) if ctx.weighted else None)])
+        if steps:
+            rows.append({"g0": "Total", **tot, "_total": True})
         # Whether the groups differ at all: for the table when it is asked for, and for what the chart may claim.
         levels = ctx.levels(by[0], df[by[0]])
         enough = len(levels) > 1 and (survey.design_df(ctx.w(df)) if ctx.weighted else len(df) - 1) >= len(levels)
@@ -220,7 +241,12 @@ def means(ctx, slots, o):
             places = 0 if all(float(r["sum"]).is_integer() for r in shown) else 2
             of = lambda r: f"{fmt_num(r['sum'], places)}{', ' + fmt_num(r['share'], 0) + '%' if shares else ''}"
             res.plain(f"Added together, {ctx.short(name)} comes to {fmt_num(whole, places)} over {fmt_n(tot['n'])} cases." + (f" The most is from {whose(most)} ({of(most)}) and the least from {whose(least)} ({of(least)})." if most["sum"] > least["sum"] else ""))
-        if len(shown) > 1 and not (o["total"] and all(r["n"] == 1 for r in shown)):            # the average of one is itself
+        if steps:
+            worst = min(range(1, len(shown)), key=lambda i: shown[i]["kept"] if shown[i]["kept"] is not None else 101)
+            through = f"{fmt_num(shown[-1]['of_first'], 1 if shown[-1]['of_first'] < 10 else 0)}%"
+            res.plain(f"Of the {fig(shown[0]['mean'])} at {whose(shown[0])}, {fig(shown[-1]['mean'])} ({through}) got as far as {whose(shown[-1])}. "
+                      f"The most were lost between {whose(shown[worst - 1])} and {whose(shown[worst])}, where {fmt_num(100 - shown[worst]['kept'], 0)}% went no further.")
+        elif len(shown) > 1 and not (o["total"] and all(r["n"] == 1 for r in shown)):            # the average of one is itself
             res.plain(f"Each group is a single case, so there is nothing to average or test. {ctx.short(name)} runs from {fig(low['mean'])} for {whose(low)} to {fig(top['mean'])} for {whose(top)}." if all(r["n"] == 1 for r in shown) else
                       f"On average, {ctx.short(name)} was {fig(top['mean'])} in every group." if fig(top["mean"]) == fig(low["mean"]) else
                       f"On average, {ctx.short(name)} was highest for {whose(top)} ({fig(top['mean'])}) and lowest for {whose(low)} ({fig(low['mean'])}).{(' ' + chance(p, slight=bool(varies and a['eta2'] < ETA_CUTS[0]))).rstrip() if len(by) == 1 else ''}")
@@ -235,7 +261,8 @@ def means(ctx, slots, o):
             mean_of = "" if single else "Mean of "
             res.chart(told(bar_chart(f"{mean_of}{ctx.short(name)} by {ctx.short(by[0])}", [r["g0"] for r in rows[:-1]], [{"name": "Value" if single else "Mean", "values": [r["mean"] for r in rows[:-1]]}],
                                      y_label=f"{mean_of}{ctx.short(name, 40)}", decimals=0 if single and all(float(r["mean"]).is_integer() for r in shown) else 2, errors=None if single else [[[r.get("ci_lo"), r.get("ci_hi")] for r in rows[:-1]]]),
-                           headline=(f"{ctx.short(name)} ran from {fig(low['mean'])} for “{low['g0']}” to {fig(top['mean'])} for “{top['g0']}”" if single and top and fig(top["mean"]) != fig(low["mean"])
+                           headline=(f"{through} of those at {whose(shown[0])} got as far as {whose(shown[-1])}" if steps
+                                     else f"{ctx.short(name)} ran from {fig(low['mean'])} for “{low['g0']}” to {fig(top['mean'])} for “{top['g0']}”" if single and top and fig(top["mean"]) != fig(low["mean"])
                                      else f"{ctx.short(name)} was highest on average for “{top['g0']}”" if len(shown) > 1 and significant(p)
                                      else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by[0])}" if len(shown) > 1 and p == p
                                      else f"The mean of {ctx.short(name)} was {fig(top['mean'])} in every group" if len(shown) > 1 and fig(top["mean"]) == fig(low["mean"])
@@ -299,6 +326,19 @@ def ttest_one(ctx, slots, o):
     return res
 
 
+_MONEY = re.compile(r"[£$€¥]|(?<![a-z])(pay|salar(y|ies)|incomes?|wages?|earnings?|prices?|costs?|spend(ing)?|spent|revenue|sales|donations?|gifts?|fees?|rents?|bills?|bonus)(?![a-z])", re.I)
+
+
+def less_by(label: str, least: float, one: tuple[float, str], other: tuple[float, str]) -> str:
+    """How much less one average is than the other as a percentage, which is
+    how a gap in pay or prices is talked about. Only of money that never
+    falls below nothing, as 13% less of a loss, or of a rating, means nothing."""
+    (low, who), (high, _) = sorted((one, other))
+    if not _MONEY.search(label.replace("_", " ")) or least < 0 or low <= 0 or (gap := round(100 * (1 - low / high))) < 1:
+        return ""
+    return f", which is {gap}% less for “{who}”"
+
+
 @procedure(
     "ttest_independent", "compare", "Independent-samples t-test", "Do two groups differ on a measure?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", measures=CAT, types=("number", "text"))],
@@ -357,7 +397,7 @@ def ttest_independent(ctx, slots, o):
         res.table("Effect size", [col("measure", "", "text"), col("value", "Value", "num3")], [{"measure": "Cohen's d", "value": d}, {"measure": "Hedges' g", "value": g}], ["About 0.2 is small, 0.5 medium, 0.8 large." + (" Unweighted group sizes are used." if ctx.weighted else "")])
         size = size_word(d, D_CUTS)
         fig = in_step([s1, s2], [m1, m2])
-        res.plain(f"On average, {ctx.short(name)} was {fig(m1)} for “{la}” and {fig(m2)} for “{lb}”. {chance(main_p, slight=abs(d) < D_CUTS[0])}")
+        res.plain(f"On average, {ctx.short(name)} was {fig(m1)} for “{la}” and {fig(m2)} for “{lb}”{less_by(f'{ctx.label(name)} {name}', min(x1.min(), x2.min()), (m1, la), (m2, lb)) if significant(main_p) else ''}. {chance(main_p, slight=abs(d) < D_CUTS[0])}")
         if significant(main_p):
             res.sentence(f"{ctx.short(name)} was significantly {direction(m1, m2).replace(' than', '')} for “{la}” (M = {fig(m1)}, SD = {fig(s1)}) than for “{lb}” (M = {fig(m2)}, SD = {fig(s2)}), "
                          f"{kind}({fmt_num(dfree, 1) if dfree % 1 else int(dfree)}) = {fmt_num(main_t)}, {fmt_p(main_p)}, d = {fmt_num(d)} (a {size} difference).")
@@ -420,7 +460,7 @@ def ttest_paired(ctx, slots, o):
     up, down = int((diff < 0).sum()), int((diff > 0).sum())
     first, second = ctx.short_pair(a, b)
     fig = in_step([da["sd"], db["sd"]], [da["mean"], db["mean"]])
-    res.plain(f"For the same {fmt_n(len(diff))} cases, the average went from {fig(da['mean'])} ({first}) to {fig(db['mean'])} ({second}): "
+    res.plain(f"For the same {fmt_n(len(diff))} cases, the average went from {of_which(fig(da['mean']), first)} to {of_which(fig(db['mean']), second)}: "
               f"{fmt_n(up)} went up, {fmt_n(down)} went down and {fmt_n(len(diff) - up - down)} stayed the same. {chance(p, slight=abs(dz) < D_CUTS[0])}")
     if significant(p):
         res.sentence(f"{ctx.short(a)} (M = {fig(da['mean'])}, SD = {fig(da['sd'])}) was significantly {direction(da['mean'], db['mean'])} {ctx.short(b)} (M = {fig(db['mean'])}, SD = {fig(db['sd'])}), "
@@ -926,7 +966,7 @@ def anova_repeated(ctx, slots, o):
     fig = in_step(Y.std(axis=0, ddof=1), means)
     low, high = int(means.argmin()), int(means.argmax())
     steady = {low, high} == {0, k - 1} or low == high       # otherwise it rose and fell, and the two ends say nothing of that
-    plain = (f"For the same {fmt_n(n)} cases, the average went from {fig(means[0])} ({labels[0]}) to {fig(means[-1])} ({labels[-1]})" + (f" across {k} occasions" if k > 2 else "") if steady else
+    plain = (f"For the same {fmt_n(n)} cases, the average went from {of_which(fig(means[0]), labels[0])} to {of_which(fig(means[-1]), labels[-1])}" + (f" across {k} occasions" if k > 2 else "") if steady else
              f"For the same {fmt_n(n)} cases over {k} occasions, the average was lowest at {fig(means[low])} ({labels[low]}) and highest at {fig(means[high])} ({labels[high]})")
     plain += f". {chance(p_time, 'change' if steady else 'difference')}"
     if bname:

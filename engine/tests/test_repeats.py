@@ -169,3 +169,12 @@ def test_a_model_of_many_goes_by_a_few_people_allows_for_who(study):
     assert not said(s, "predict", **filled) and chooser.suggest(s.meta, "predict", filled)[0]["procedure"] == "mixed"
     assert not said(s, "predict", outcome=["Age"], predictors=["Sex"]), "every row of a person says the same, which is for another caution to judge"
     assert not said(study(marks().drop_duplicates("Pupil ID")), "predict", outcome=["Mark"], predictors=["Sex"])
+
+
+def test_a_taster_of_every_wine_is_one_person(study):
+    r = np.random.default_rng(6)
+    d = pd.DataFrame([(f"T{i}", w, float(r.integers(1, 11))) for i in range(20) for w in ("Rioja", "Merlot", "Malbec")], columns=["Taster", "Wine", "Mark"])
+    for who, says in (("Taster", "the same people"), ("Sample", "the same ones")):
+        s = study(d.rename(columns={"Taster": who}))
+        (told,) = [c for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Mark"], "groups": ["Wine"]}) if c["kind"] == "same_people"]
+        assert says in told["text"]

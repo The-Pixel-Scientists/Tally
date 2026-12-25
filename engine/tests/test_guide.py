@@ -445,14 +445,14 @@ def test_the_season_comes_from_the_dates(files):
         s = Study(files, pd.DataFrame({"when": pd.date_range("1960-01-01", periods=n, freq=freq), "y": y}))
         found = {x["procedure"]: x for x in chooser.suggest_tried(files, s.meta, "series", {"series": ["y"], "time": ["when"]})}
         assert found["smoothing"]["options"]["period"] == season and "refused" not in found["smoothing"], freq
-        assert not [b for b in s.run("smoothing", {"period": season}, series=["y"], time=["when"]).result["blocks"] if "no row in the file" in b.get("text", "")], freq
+        assert not [b for b in s.run("smoothing", {"period": season}, series=["y"], time=["when"]).result["blocks"] if "no figure in the file" in b.get("text", "")], freq
     s = Study(files, pd.DataFrame({"when": [f"{2010 + i // 4} Q{i % 4 + 1}" for i in range(n)], "y": y}))
     assert chooser.suggest_tried(files, s.meta, "series", {"series": ["y"], "time": ["when"]})[0]["options"]["period"] == 4
     short = Study(files, pd.DataFrame({"when": pd.date_range("2024-01-01", periods=11, freq="MS"), "y": y[:11]}))
     assert chooser.suggest_tried(files, short.meta, "series", {"series": ["y"], "time": ["when"]})[0]["options"]["horizon"] == 3, "eleven months say little of the next twelve"
     left = pd.DataFrame({"when": pd.date_range("2020-01-01", periods=n, freq="MS"), "y": y}).drop([7, 8]).reset_index(drop=True)
-    said = [b["text"] for b in Study(files, left).run("smoothing", series=["y"], time=["when"]).result["blocks"] if "no row in the file" in b.get("text", "")]
-    assert len(said) == 1 and said[0].startswith("2 months between the first and the last have no row")
+    said = [b["text"] for b in Study(files, left).run("smoothing", series=["y"], time=["when"]).result["blocks"] if "no figure in the file" in b.get("text", "")]
+    assert len(said) == 1 and said[0].startswith("2 months between the first and the last have no figure")
 
 
 def test_a_number_chosen_as_the_groups_is_cut_into_bands(files):
@@ -680,8 +680,11 @@ def test_a_date_as_the_outcome_becomes_how_long_it_took(files, hours, unit):
 
 
 def test_a_date_as_the_outcome_with_no_other_date(files):
-    s = Study(files, pd.DataFrame({"born": pd.date_range("1980-01-01", periods=40, freq="90D"), "sex": ["F", "M"] * 20}))
+    s = Study(files, pd.DataFrame({"visited": pd.date_range("1980-01-01", periods=40, freq="90D"), "born": pd.date_range("1980-01-01", periods=40, freq="90D"), "sex": ["F", "M"] * 20}))
     (c,) = chooser.cautions(files, s.meta, "predict", {"outcome": ["born"], "predictors": ["sex"]})
+    assert c["kind"] == "date_of_birth" and c["fix"]["op"] == "age"
+    s = Study(files, s.files.read_frame(s.meta)[["visited", "sex"]])
+    (c,) = chooser.cautions(files, s.meta, "predict", {"outcome": ["visited"], "predictors": ["sex"]})
     assert c["kind"] == "dates_to_time" and "fix" not in c and "an average of dates says little" in c["text"]
 
 
@@ -903,3 +906,43 @@ def test_a_rank_test_of_a_few_named_answers_draws_the_share_giving_each(files):
     assert "medians “Good” and “Fair”" in out.plain()[0]
     assert s.run("mann_whitney", vars=["Rating"], by=["Half"]).charts()[0]["kind"] == "diverging"
     assert s.run("mann_whitney", vars=["Wait"], by=["Half"]).charts()[0]["kind"] == "box"
+
+
+def test_a_meter_only_goes_up(files):
+    """What was used is from one reading to the next, whichever way up the list is."""
+    rng = np.random.default_rng(3)
+    used = rng.integers(60, 120, 24)
+    f = pd.DataFrame({"Reading date": pd.date_range("2024-01-01", periods=24, freq="MS"), "Gas (m3)": 10_000 + used.cumsum(), "Temp": rng.normal(10, 4, 24).round(1)})
+    for rows, back in ((f, ""), (f[::-1].reset_index(drop=True), ", -1")):
+        s = Study(files, rows)
+        gas, when = s.meta["variables"][1]["name"], s.meta["variables"][0]["name"]
+        (said,) = chooser.cautions(s.files, s.meta, "series", {"series": [gas], "time": [when]})
+        assert said["kind"] == "only_climbs" and "fills" not in said and said["fix"]["expr"] == f"{gas} - lag({gas}{back})"
+        assert not [c for c in chooser.cautions(s.files, s.meta, "series", {"series": ["Temp"], "time": [when]}) if c["kind"] == "only_climbs"]
+        s.meta = transforms.apply(s.files, s.meta["id"], "compute", said["fix"])["meta"]
+        assert sorted(s.files.read_frame(s.meta)[said["becomes"]].dropna()) == sorted(used[1:])
+        assert "refused" not in chooser.suggest_tried(s.files, s.meta, "series", {"series": [said["becomes"]], "time": [when]})[0]
+    assert chooser.cautions(s.files, s.meta, "series", {"series": [gas]})[-1]["fills"] == {"time": [when]}
+    s = Study(files, pd.DataFrame({"mileage": np.arange(20) * 900 + 5000, "price": rng.normal(9, 1, 20)}))              # a list of cars, put in order
+    assert not [c for c in chooser.cautions(s.files, s.meta, "describe", {"vars": ["mileage"]}) if c["kind"] == "only_climbs"]
+
+
+def test_a_postcode_is_grouped_by_its_area(files):
+    """Nobody shares a postcode, an email address or a reference, and how each begins or ends is a group."""
+    from tally_engine import beginnings
+
+    n = 60
+    s = Study(files, pd.DataFrame({"Postcode": [f"{['LS', 'M', 'SW'][i % 3]}{i % 9 + 1} {i % 7 + 1}A{'BDEFGH'[i % 6]}" for i in range(n)], "Email": [f"p{i}@{['nhs.net', 'gmail.com'][i % 2]}" for i in range(n)],
+                                   "Ref": [f"{['HR', 'IT'][i % 2]}{i:04d}" for i in range(n)], "Name": [f"Person {i}" for i in range(n)], "Score": np.random.default_rng(1).normal(50, 9, n).round(1)}))
+    told = lambda by: chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Score"], "groups": [by]})[0]
+    assert [told(x)["kind"] for x in ("Postcode", "Email", "Ref", "Name")] == ["first_part"] * 3 + ["case_number"]
+    assert told("Postcode")["fix_label"] == "Use the postcode area" and "By postcode area there are 3 groups, such as “LS” (20)" in told("Postcode")["text"]
+    for x in ("Postcode", "Email", "Ref"):
+        s.meta = transforms.apply(s.files, s.meta["id"], "first_part", told(x)["fix"])["meta"]
+    after = s.files.read_frame(s.meta)
+    assert after[["Postcode_area", "Email_domain", "Ref_letters"]].iloc[1].tolist() == ["M", "gmail.com", "IT"]
+    with pytest.raises(Problem, match="do not begin in a way"):
+        transforms.apply(s.files, s.meta["id"], "first_part", {"vars": ["Name"]})
+    leeds = [f"LS{i % 9 + 1} {i % 7 + 1}A{'BDEFGH'[i % 6]}" for i in range(n)] + ["M1 1AA"]
+    assert beginnings.of(leeds)[0] == "postcode district" and beginnings.of(leeds)[1]["M1 1AA"] == "M1"
+    assert beginnings.of(["Q1", "Q2", "Q3", "Q4", "Q5"]) is None is beginnings.of(["A1", "B2", "C3", "D4", "E5", "F6"])

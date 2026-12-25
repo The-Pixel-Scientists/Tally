@@ -420,3 +420,10 @@ def test_the_guide_goes_by_how_many_there_are_in_all(files):
     (said,) = [c for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["home"], "groups": ["own"]}) if c["kind"] == "counted_in_words"]
     assert said["fix"] == {"op": "split_answers", "vars": ["home"]}
     assert not any(c["kind"] == "counted_in_words" for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["own"], "groups": ["home"]}))
+
+
+def test_numbers_made_already_are_used_again(files):
+    s = Study(files, pd.DataFrame({"home": ["2 adults, 1 child", "1 adult", "2 adults, 2 children", "3 adults"] * 6, "own": ["yes", "no", "no"] * 8}))
+    meta, _, said = fixed(files, s, "counted_in_words")[:3]
+    (told,) = [c for c in chooser.cautions(files, meta, "describe", {"vars": ["home"]}) if c["kind"] == "counted_in_words"]
+    assert "fix" not in told and told["fills"] == {"vars": ["home_adults", "home_children", "home_in_all"]}

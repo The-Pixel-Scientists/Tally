@@ -441,6 +441,7 @@ const CAUTION_TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
   no_overlap: msg('No case answers all of these'),
   constant: msg('One of these does not vary here'),
+  row_for_each: msg('A row for each thing'),
   few_cases: msg('Not many cases answer all of these'),
   case_number: msg('Nearly every case has its own value'),
   unlike: msg('Two different things'),
@@ -461,6 +462,8 @@ const CAUTION_TITLES: Record<string, string> = {
   studies: msg('Studies that can be put together'),
   two_readings: msg('Two numbers in one answer'),
   clock_hours: msg('A time of day'),
+  first_part: msg('A code that is different for everybody'),
+  only_climbs: msg('A reading that only goes up'),
   period_dates: msg('Two dates in one answer'),
   years_typed: msg('Dates typed in different ways'),
   several_in_a_cell: msg('Several answers in one cell'),
@@ -506,10 +509,10 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
       {cautions.map((c) => (
         <Notice
           key={`${c.kind}:${c.variable ?? ''}`}
-          tone={['time_order', 'studies'].includes(c.kind) ? 'info' : 'warning'}
+          tone={['time_order', 'studies', 'row_for_each'].includes(c.kind) ? 'info' : 'warning'}
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
           action={
-            (c.fix || c.goal || c.change || c.fills) && c.fix_label ? (
+            (c.fix || c.goal || c.change || c.fills || c.becomes) && c.fix_label ? (
               <div className="flex flex-wrap gap-2">
                 {[c, ...(c.or ? [{ ...c, fix: undefined, ...c.or }] : [])].map((x) => (
                   <Button key={x.fix_label} onClick={() => mend(x)}><span {...fromEngine(x.fix_label!)} /></Button>
@@ -518,7 +521,7 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
             ) : undefined
           }
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'time_order', 'studies'].includes(c.kind) && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'time_order', 'studies', 'row_for_each'].includes(c.kind) && t('You can still go on.')}
         </Notice>
       ))}
       {change && file && (

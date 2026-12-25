@@ -83,7 +83,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "none|nil|no harm;negligible|insignificant|trivial;minor|slight;moderate|medium|significant;major|serious;severe|critical;catastrophic|extreme|fatal",
     "rare|remote|very unlikely|highly unlikely;unlikely;possible|occasional;likely|probable;almost certain|very likely|highly likely|certain|frequent",
     "fail|failed|ungraded|unclassified|refer;pass|passed;merit|credit;distinction;distinction*|starred distinction|high distinction",
-    "inadequate|special measures;requires improvement|satisfactory;good;outstanding",
+    "inadequate|special measures;requires improvement|satisfactory|ri;good;outstanding",
     "well below|well below expected|pre-key stage;below|below expected|working below|working towards|working towards expected|towards|emerging|developing;expected|at expected|as expected|at|met|meeting|secure|working at;"
     "above|above expected|working above|exceeding|exceeded|greater depth|mastered;well above|well above expected",
     "unskilled;semi-skilled|semi skilled|partly skilled;skilled;highly skilled",
@@ -564,6 +564,48 @@ def steps_say_little(steps: list[str], bands) -> bool:
     return bands is None and {text_key(s) for s in steps} in ({"yes", "no"}, {"pass", "fail"}, {"passed", "failed"})
 
 
+_PLUSES = re.compile(r"(\+{1,5})|([1-5])\s?\+|(\+\s?/\s?[-\u2212\u2013]|±|trace|tr|weak(?: positive)?|scanty)|([-\u2212\u2013]|neg(?:ative)?|nil|none|absent|0|no growth)", re.I)
+
+
+# Answers cut to their first letters, lowest first; how many of them there have to be; and those of which one must be there.
+_LETTERS = (
+    (("SD", "D", ("N", "U", "NAND", "NN", "NAD"), "A", "SA"), 3, {"SA", "SD"}),                   # Strongly disagree to Strongly agree
+    (("VD", "D", ("N", "NSND", "NN"), "S", "VS"), 3, {"VS", "VD"}),                            # Very dissatisfied to Very satisfied
+    (("VU", "U", ("N", "NN"), "L", "VL"), 3, {"VL", "VU"}),                                    # Very unlikely to Very likely
+    (("VP", "P", "F", "G", "VG", ("E", "EX")), 4, {"P", "VP"}),                                 # Very poor to Excellent
+    (("N", "R", "S", "O", "A"), 4, {"R"}),                                                     # Never, Rarely, Sometimes, Often, Always
+    (("VL", "L", ("M", "MED"), "H", "VH"), 3, {"H"}),                                          # Low, Medium, High
+)
+
+
+def _by_letters(words) -> Order | None:
+    """SA, A, N, D and SD, as people type the answers of a paper form."""
+    said = {re.sub(r"[\s./]", "", w).upper(): w for w in words}
+    beside = tuple(said.pop(k) for k in ("DK", "NA", "PNTS", "REF") if k in said)
+    words = [w for w in words if w not in beside]
+    if len(said) != len(words) or not all(len(k) <= 4 for k in said):
+        return None
+    for steps, least, one_of in _LETTERS:
+        place = {s: i for i, step in enumerate(steps) for s in ((step,) if isinstance(step, str) else step)}
+        if len(said) >= least and set(said) <= set(place) and one_of & set(said) and len({place[k] for k in said}) == len(said):
+            return Order(tuple(said[k] for k in sorted(said, key=place.get)), beside)
+    return None
+
+
+def in_letters(words) -> bool:
+    """Whether these are the answers to a rating cut to their first letters: SA, A, N, D and SD."""
+    return _by_letters(tuple(words)) is not None
+
+
+def _by_pluses(words: tuple[str, ...]) -> tuple[str, ...] | None:
+    """Neg, Trace, +, ++ and +++, as a dipstick or a culture is graded."""
+    found = {w: m for w in words if (m := _PLUSES.fullmatch(w.strip()))}
+    at = {w: len(m[1]) if m[1] else float(m[2]) if m[2] else 0.5 if m[3] else 0.0 for w, m in found.items()}
+    if len(found) < len(words) or len({x for x in at.values() if x >= 1}) < 2 or len(set(at.values())) < len(words) or not any(m[1] for m in found.values()) and "0" in words:
+        return None                     # 0, 1+ and 2+ may be how many
+    return tuple(sorted(words, key=at.get))
+
+
 def in_order(words) -> Order | None:
     """The answers in the order their own words give, or None where the
     words do not say. Spellings that differ in capitals or spaces are one
@@ -575,7 +617,7 @@ def in_order(words) -> Order | None:
         if w.strip():
             groups.setdefault(text_key(w), []).append(w)
     firsts = tuple(sorted(g[0] for g in groups.values()))
-    found = _order(firsts)
+    found = Order(graded, ()) if (graded := _by_pluses(firsts)) else _by_letters(firsts) or _order(firsts)
     if found is None and any(w.rstrip().endswith(")") for w in firsts):             # Low (0-3) and High (7-10): by what stands before the brackets
         bare = {re.sub(r"\s*\([^()]*\)\s*$", "", w).strip(): w for w in firsts}
         if len(bare) == len(firsts) and "" not in bare and (found := _order(tuple(sorted(bare)))):

@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from conftest import data, ref, run_shown
+from tally_engine import chooser
 
 KNOWN = {"region": {"values": {"1": "North", "2": "South", "3": "East", "4": "West"}, "measure": "nominal", "label": "Region"},
          "gender": {"values": {"1": "Women", "2": "Men"}, "measure": "nominal", "label": "Gender"}}
@@ -351,3 +352,29 @@ def test_a_row_for_each_round_is_not_the_waves_of_a_survey(study):
     given = {"vars": ["Team_A", "Team_B"], "by": ["Round"]}
     first = suggest_tried(s.files, s.meta, "describe", given)[0]
     assert (first["procedure"], first["options"]["order"]) == ("means", "coded") and not cautions(s.files, s.meta, "describe", given)
+
+
+FUNNEL = pd.DataFrame({"Step": ["Visited", "Signed up", "Added card", "Paid"], "Users": [12400.0, 3100, 1240, 868]})
+
+
+def test_how_many_got_through_each_step(study):
+    for order in ("coded", "mean"):
+        out = study(FUNNEL).run("means", {"order": order}, vars=["Users"], by=["Step"])
+        assert out.plain() == ["Of the 12,400 at “Visited”, 868 (7.0%) got as far as “Paid”. The most were lost between “Visited” and “Signed up”, where 75% went no further."]
+        rows = out.table("Users by Step")["rows"]
+        assert [r["g0"] for r in rows] == FUNNEL["Step"].tolist() and [r["kept"] for r in rows] == [None, 25, 40, 70] and rows[-1]["of_first"] == 7
+
+
+def test_a_row_for_each_thing_is_in_the_order_of_the_file(study):
+    out = study(FUNNEL.assign(Users=[5.0, 9, 2, 7])).run("means", vars=["Users"], by=["Step"])
+    assert out.plain()[0].startswith("Each group is a single case") and [r["g0"] for r in out.table("Users by Step")["rows"]][:4] == FUNNEL["Step"].tolist()
+    assert "kept" not in str(study(FUNNEL.rename(columns={"Step": "Town"})).run("means", vars=["Users"], by=["Town"]).result)
+
+
+def test_an_average_of_unlike_things_is_said_to_be(study):
+    s = study(FUNNEL)
+    (told,) = chooser.cautions(s.files, s.meta, "describe", {"vars": ["Users"]})
+    assert told["kind"] == "row_for_each" and told["fills"] == {"by": ["Step"]}
+    assert chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Users"], "groups": ["Step"]}) == []
+    s = study(FUNNEL.rename(columns={"Step": "Name"}))
+    assert not any(c["kind"] == "row_for_each" for c in chooser.cautions(s.files, s.meta, "describe", {"vars": ["Users"]}))

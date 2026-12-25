@@ -11,6 +11,7 @@ import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
+from ..happened import told_of
 from ..results import Result, bar_chart, chance, box_chart, col, diverging_chart, dot_chart, fmt_n, fmt_num, in_a_line, in_step, fmt_p, histogram, line_chart, listed, significant, size_word, slope_chart, told
 from . import Opt, Slot, plain_code, procedure
 from .compare import two_groups
@@ -629,7 +630,7 @@ def friedman(ctx, slots, o):
 
 def binary_matrix(ctx, names):
     """Complete cases of several two-category variables as 0 and 1 (1 = the
-    higher category), with the label of the category counted."""
+    one that says yes, and the higher where neither does), with the label of the category counted."""
     df = ctx.frame(names)
     if not len(df):
         raise Problem("No case has a value for all of these.")
@@ -638,7 +639,8 @@ def binary_matrix(ctx, names):
         levels = ctx.levels(n, df[n])
         if len(levels) > 2:
             raise Problem(f"{ctx.short(n)} has {len(levels)} categories, and this test needs two (such as no and yes).")
-        top = levels[-1]
+        told = told_of([ctx.vlabel(n, v) for v in levels]) if len(levels) == 2 else None
+        top = levels[-1 if told is None else told]
         cols.append((df[n] == top).to_numpy(dtype="float64"))
         said.append(ctx.vlabel(n, top))
     return np.column_stack(cols), said
