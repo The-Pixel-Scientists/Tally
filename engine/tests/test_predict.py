@@ -7,6 +7,7 @@ import pytest
 from conftest import Study, data, ref, run_shown
 from test_compare import KNOWN, close
 
+from tally_engine import models
 from tally_engine.datasets import Problem
 
 
@@ -322,14 +323,36 @@ def test_a_small_unit_is_not_a_separated_outcome(study):
         with pytest.raises(Problem, match="tiny: a change of one whole unit"):
             s.run(model, options, covariates=["tiny"], **slots)
         if model != "cox":
-            with pytest.raises(Problem, match="separate the outcome"):
+            with pytest.raises(Problem, match="with “1” for club have “1” for the outcome, so the model has no finite answer"):
                 s.run(model, options, factors=["club"], **slots)
     # the intercept is where the predictors are nought, which for a year is 2,000 years off
     assert s.run("regression_logistic", dependent=["later"], covariates=["year"]).row("Coefficients", term="year")["b"] == pytest.approx(0.2, abs=0.05)
     df["none"] = df["visits"].where(df["region"] != 1, 0)
     for options in ({"family": "poisson"}, {"family": "negbin"}):
-        with pytest.raises(Problem, match="all have a count of nought"):
+        with pytest.raises(Problem, match="cases with “North” for Region have “0” for the outcome"):
             study(df, known=KNOWN).run("glm", options, dependent=["none"], factors=["region"])
+
+
+@pytest.mark.parametrize("family", ["logit", "poisson"])
+def test_only_a_model_with_no_finite_answer_is_refused(family):
+    """Two predictors that nearly repeat one another have large coefficients with large errors, and an answer all the same.
+    Whether there is one is known: that of a crossed table with an empty cell runs off, and with one case in it does not."""
+    rng = np.random.default_rng(4)
+    x = rng.normal(size=100)
+    near = x + rng.normal(size=100) * 0.001
+    odds = 1 / (1 + np.exp(-3 * x))
+    y = (rng.random(100) < odds).astype(float) if family == "logit" else rng.poisson(np.exp(x)).astype(float)
+    X = np.column_stack([np.ones(100), x, near])
+    f = models.fit_glm(y, X, family)
+    assert np.max(np.sqrt(np.diag(f.cov)) * models.reach(X)) > 100, "as uncertain as one that runs off"
+    assert np.allclose(X.T @ (y - f.mu), 0, atol=1e-5), "and settled: the score is nought"
+    group = np.repeat([0.0, 1.0], 50)
+    y = np.where(group == 1, 0.0, np.tile([1.0, 0.0], 50))
+    X = np.column_stack([np.ones(100), group, x])
+    with pytest.raises(Problem, match="no finite answer"):
+        models.fit_glm(y, X, family)
+    y[99] = 1
+    assert models.fit_glm(y, X, family).beta[1] < -2
 
 
 def test_the_code_shown_for_count_models_gives_the_same_figures(study):

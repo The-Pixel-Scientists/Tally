@@ -256,3 +256,22 @@ def test_a_long_sheet_is_the_same_by_the_quick_reader(tmp_path, monkeypatch):
     quick = read_upload(str(tmp_path / "long.xlsx"), "long.xlsx")
     assert quick[2]["notes"] == ["calamine"]
     pd.testing.assert_frame_equal(quick[0], slow[0])
+
+
+@pytest.mark.parametrize("kind", ["xlsx", "ods", "long"])
+def test_codes_typed_as_text_in_a_sheet_keep_their_noughts(tmp_path, monkeypatch, kind):
+    """A phone number typed as text lost its first figure: pandas makes a number of any cell of text it can."""
+    df = pd.DataFrame({"phone": ["07700900123", "0208555123", None, "NA", "447700900456"], "id": ["000123", "000124", "014555", "200001", "200002"], "age": ["34", "41", "09", "57", "62"], "score": [1.5, 2, 3, 4, 5], "case": ["0001", "0002", "0003", "0004", "0060"], "place": ["1001", "1002", "1003", "1004", "1005"]})
+    path = tmp_path / f"f.{'ods' if kind == 'ods' else 'xlsx'}"
+    if kind == "ods":
+        from test_readers import cell, ods, row
+        ods(path, {"S": [row(*(cell(c) for c in df)), *(row(*(cell("" if v is None else v, "float" if isinstance(v, (int, float)) else "string") for v in r)) for r in df.itertuples(index=False))]})
+    else:
+        df.to_excel(path, index=False)
+    if kind == "long":
+        monkeypatch.setattr("tally_engine.datasets.LONG_BOOK", 1)
+        monkeypatch.setattr(layout, "MOST", 2)
+    out, _, details = read_upload(str(path), path.name)
+    assert out["phone"].dropna().tolist() == ["07700900123", "0208555123", "447700900456"] and out["id"].tolist() == df["id"].tolist() and out["case"].tolist() == df["case"].tolist()
+    assert out["age"].tolist() == [34, 41, 9, 57, 62] and out["place"].tolist() == [1001, 1002, 1003, 1004, 1005]
+    assert details["notes"] == ["“phone”, “id” and “case” hold codes that start with 0, such as 07700900123, so they were kept as text and no 0 was lost."]

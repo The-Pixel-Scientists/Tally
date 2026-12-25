@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 import warnings
+from contextlib import contextmanager
 
 import numpy as np
 import pandas as pd
@@ -13,7 +14,7 @@ from scipy.special import expit
 
 from .. import survey
 from ..datasets import Problem
-from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, must_vary, roc_points, vif
+from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, left_by, must_leave_some, must_vary, roc_points, vif
 from ..results import Result, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, in_a_line, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
 from .sketch import clustered, clustered_sketch, literal, target, terms
@@ -24,6 +25,35 @@ NUM = ("scale", "ordinal")
 PREDICTORS = [Slot("covariates", "Predictors that are measures", measures=NUM, min=0, max=None, hint="Numbers, such as age or a score"),
               Slot("factors", "Predictors that are groups", measures=CAT, types=("number", "text"), min=0, max=None, most=50, hint="Categories, such as region; each is compared with its first group")]
 R2_CUTS = (0.02, 0.13, 0.26)
+
+
+@contextmanager
+def naming_groups(ctx, df, y: np.ndarray, groups: list[str], covariates: list[str], said: tuple[str, str] | None = None):
+    """Where a model has no finite answer, the group that is why, if there
+    is one: with every case of a group on one side, or with a count of
+    nought, there is nothing to say how far off the others it is. said: the
+    names of a 0 and a 1 of the outcome; without them it is a count."""
+    try:
+        yield
+    except Problem as e:
+        if "no finite answer" not in str(e):
+            raise
+        found = []
+        for name in groups + covariates:
+            if df[name].nunique() > (50 if name in groups else 2):
+                continue
+            levels, before = ctx.levels(name, df[name]), len(found)
+            for level in levels:
+                of = y[(df[name] == level).to_numpy()]
+                if np.ptp(of) == 0 and (said or of[0] == 0):
+                    found.append((name, ctx.vlabel(name, level), len(of), said[int(of[0])] if said else "0"))
+            if len(found) - before == len(levels):
+                raise Problem(f"Which group of {ctx.short(name)} a case is in settles the outcome: within each, every case has the same answer. That leaves nothing to model, so take {ctx.short(name)} out.", spare=[name]) from None
+        if not found:
+            raise
+        name, level, n, answer = min(found, key=lambda x: x[2])
+        more = f" The same is true of {in_a_line([f'“{l}” of {ctx.short(m, 40)}' for m, l, *_ in found if (m, l) != (name, level)], 3)}." if len(found) > 1 else ""
+        raise Problem(f"{'All ' + fmt_n(n) + ' cases' if n > 1 else 'The one case'} with “{level}” for {ctx.short(name)} {'have' if n > 1 else 'has'} “{answer}” for the outcome, so the model has no finite answer for that group.{more} Combine it with another group, or leave those cases out.") from None
 
 
 def need_predictors(slots):
@@ -207,7 +237,9 @@ def fmt_ratio(r) -> str:
 
 
 def changed(ratio: float) -> str:
-    """A ratio as a change: "12% higher"."""
+    """A ratio as a change: "12% higher", or "12 times as high" where a percentage would be in the thousands."""
+    if ratio >= 10:
+        return f"{fmt_effect(ratio, 0)} times as high"
     return f"{fmt_effect(abs(ratio - 1) * 100, 0, small=1.0)}% {'higher' if ratio >= 1 else 'lower'}"
 
 
@@ -258,12 +290,12 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bo
         said = f"“{group}” {leans[int(r['b'] < 0)]} than {against}" if group else f"cases higher on it {leans[int(r['b'] < 0)]}"
     elif times:
         change = changed(r["exp"])
-        said = f"{outcome} was {change} for “{group}” than for {against}" if group else f"each one more of it goes with {outcome} {change}"
+        said = f"{outcome} was {change} for “{group}” {'as' if r['exp'] >= 10 else 'than'} for {against}" if group else f"each one more of it goes with {outcome} {change}"
     elif odds_of is not None:
         ratio = r["exp"]
         change = changed(ratio)
-        said = (f"the odds of “{odds_of}” were {change} for “{group}” than for {against}" if group
-                else f"each one more of it goes with {change} odds of “{odds_of}”")
+        said = (f"the odds of “{odds_of}” were {change} for “{group}” {'as' if ratio >= 10 else 'than'} for {against}" if group
+                else f"each one more of it goes with {change.removesuffix(' as high') + ' the' if ratio >= 10 else change} odds of “{odds_of}”")
     else:
         b = r["b"]
         said = (f"{outcome} was {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
@@ -326,6 +358,7 @@ def regression_linear(ctx, slots, o):
     else:
         f = fit_linear(y, d.X, w, cluster=codes, robust=robust)
         listed, tested = d.names, list(range(1, d.p))
+    must_leave_some(ctx, y_name, y, f.resid)
     if robust:
         se_note = ("Standard errors are robust to an uneven spread of the errors (HC3; R: sandwich::vcovHC, Stata: vce(hc3)). "
                    "The coefficients are those of the usual model; only their standard errors, tests and intervals differ.")
@@ -542,11 +575,12 @@ def regression_logistic(ctx, slots, o):
     if fixed:
         df, y, left_out = varying_groups(ctx, df, y, fixed, "the same outcome")
     w, codes, se_note = model_weights(ctx, df, cluster)
-    if fixed:
-        d, f, listed, tested = fit_with_fixed(ctx, df, y, "logit", w, codes, factors, covs, fixed)
-    else:
-        d = build_design(ctx, df, factors=factors, covariates=covs)
-        f, listed, tested = fit_glm(y, d.X, "logit", w, cluster=codes), d, list(range(1, d.p))
+    with naming_groups(ctx, df, y, factors, covs, (no, yes)):
+        if fixed:
+            d, f, listed, tested = fit_with_fixed(ctx, df, y, "logit", w, codes, factors, covs, fixed)
+        else:
+            d = build_design(ctx, df, factors=factors, covariates=covs)
+            f, listed, tested = fit_glm(y, d.X, "logit", w, cluster=codes), d, list(range(1, d.p))
     n, p = f.n, len(tested)
     plain = not ctx.weighted and codes is None and not fixed      # the textbook model: likelihood-based fit measures apply
     share = shares(y.astype(int), w if ctx.weighted else None, 2)
@@ -658,14 +692,19 @@ def glm(ctx, slots, o):
         w, codes, se_note = model_weights(ctx, df, cluster)
     weighted = w is not None
     hidden = set()
-    if fixed and fam != "negbin":
-        d, f, listed, tested = fit_with_fixed(ctx, df, y, fam, w, codes, factors, covs, fixed, offset)
-    else:
-        # The negative binomial model fits its spread along with its coefficients, so its fixed effects are dummies.
-        listed = d = build_design(ctx, df, factors=factors + fixed, covariates=covs, many=fixed)
-        hidden = fixed_columns(d, fixed)
-        f = fit_glm(y, d.X, fam, w, offset, cluster=codes, listed=d.p - len(hidden) + (1 if hidden else 0))
-        tested = [j for j in range(1, d.p) if j not in hidden]
+    with naming_groups(ctx, df, y, factors, covs, ("0", "1") if fam in ("logit", "probit") else None):
+        if fixed and fam != "negbin":
+            d, f, listed, tested = fit_with_fixed(ctx, df, y, fam, w, codes, factors, covs, fixed, offset)
+        else:
+            # The negative binomial model fits its spread along with its coefficients, so its fixed effects are dummies.
+            listed = d = build_design(ctx, df, factors=factors + fixed, covariates=covs, many=fixed)
+            hidden = fixed_columns(d, fixed)
+            if fam == "gaussian":
+                must_leave_some(ctx, y_name, y, left_by(d.X, y))
+            f = fit_glm(y, d.X, fam, w, offset, cluster=codes, listed=d.p - len(hidden) + (1 if hidden else 0))
+            tested = [j for j in range(1, d.p) if j not in hidden]
+    if fam == "negbin" and f.alpha == 0:
+        res.notice(f"{ctx.short(y_name)} varies no more than a Poisson model expects, so there is no extra spread for this model to allow for: its figures are the Poisson model's.")
     n, p = f.n, len(tested)
     plain = not weighted and codes is None and not fixed          # the textbook model: likelihood-based fit measures apply
     ratio = fam in ("poisson", "negbin", "gamma", "logit")
@@ -973,6 +1012,7 @@ def mixed(ctx, slots, o):
         res.notice(f"{ctx.short(y_name)} has only two values. If they mean yes and no, choose Yes or no under Kind of outcome.")
     y = df[y_name].to_numpy(dtype="float64")
     d = build_design(ctx, df, factors=factors, covariates=covs)
+    must_leave_some(ctx, y_name, y, left_by(d.X, y))
     f = fit_mixed(y, d.X, pd.factorize(groups)[0], df[slope].to_numpy(dtype="float64") if slope else None, o["reml"])
     if f is None:
         raise Problem("The model did not settle on an answer. Try without the varying effect, or with fewer predictors.")
@@ -1115,6 +1155,8 @@ def gee(ctx, slots, o):
     if n_groups < 10:
         raise Problem(f"{ctx.short(cluster)} has {n_groups} clusters among the cases used; these standard errors need many more (ideally 40 or more).")
     d = build_design(ctx, df, factors=factors, covariates=covs)
+    if fam == "gaussian":
+        must_leave_some(ctx, y_name, y, left_by(d.X, y))
     family = {"gaussian": sm.families.Gaussian(), "logit": sm.families.Binomial(), "poisson": sm.families.Poisson()}[fam]
     struct = {"exchangeable": sm.cov_struct.Exchangeable(), "independence": sm.cov_struct.Independence(), "ar1": sm.cov_struct.Autoregressive(grid=True)}[o["structure"]]
     # How alike a cluster's cases are is worked out from the pairs of cases that share one.
@@ -1132,7 +1174,8 @@ def gee(ctx, slots, o):
     beta, se = np.asarray(r.params), np.asarray(r.bse)
     ratio = fam in ("logit", "poisson")
     if ratio:
-        check_settled(beta, np.asarray(r.cov_naive), d.X, NOUGHT if fam == "poisson" else SEPARATED)
+        with naming_groups(ctx, df, y, factors, covs, ("0", "1") if fam == "logit" else None):
+            check_settled(beta, np.asarray(r.cov_naive), d.X, NOUGHT if fam == "poisson" else SEPARATED)
     alike = getattr(struct, "dep_params", None)
     possible = o["structure"] == "independence" or alike is None or np.all(np.abs(alike) < 1)          # no correlation is past 1
     if not (possible and np.isfinite(beta).all() and np.isfinite(se).all()):
@@ -1193,6 +1236,7 @@ def mediation(ctx, slots, o):
     Xa = np.column_stack([one, xv, C])
     Xb = np.column_stack([one, xv, mv, C])
     fa, fb, fc = fit_ols(mv, Xa), fit_ols(yv, Xb), fit_ols(yv, Xa)
+    must_leave_some(ctx, y, yv, fb.resid)
     a, b, cp, c = fa.beta[1], fb.beta[2], fb.beta[1], fc.beta[1]
     sa, sb = fa.se[1], fb.se[2]
     ind = a * b
@@ -1300,6 +1344,7 @@ def moderation(ctx, slots, o):
     X = np.column_stack([np.ones(n), xc, wc, xc * wc, C])
     names = ["(Intercept)", f"{ctx.short(x, 30)} (centred)", f"{ctx.short(mod, 30)} (centred)", "Interaction"] + [ctx.short(v, 30) for v in covs]
     f = fit_ols(yv, X, w)
+    must_leave_some(ctx, y, yv, f.resid)
     X0 = np.column_stack([np.ones(n), xc, wc, C])
     f0 = fit_ols(yv, X0, w)
     rows = []

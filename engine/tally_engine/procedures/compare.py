@@ -11,7 +11,7 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem
-from ..models import build_design, emm, fit_ols, must_vary, pairwise
+from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
 from ..results import Result, bar_chart, chance, col, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, in_a_line, line_chart, listed, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
 from .describe import describe_numbers, small_base_notice, weights_note
@@ -458,6 +458,20 @@ def letters_for(rows, pairs, test_name) -> dict:
     return {"letters": letters, "letters_note": f"Groups that share a letter did not differ in {test_name}."}
 
 
+def without_ones(ctx, res, df, by: str, levels: list, labels: list[str], groups: list[np.ndarray]):
+    """The groups of more than one case. One case says nothing of how far
+    the answers in its group spread, so the group cannot be compared, and
+    one stray answer should not stop the rest being."""
+    ones = [i for i, g in enumerate(groups) if len(g) < 2]
+    keep = [i for i in range(len(groups)) if i not in ones]
+    if not ones:
+        return df, levels, labels, groups
+    if len(keep) < 2:
+        raise Problem(f"At least two groups of {ctx.short(by)} need two cases or more, and {'none has' if not keep else 'only “' + labels[keep[0]] + '” has'}.")
+    res.notice(f"{in_a_line(['“' + labels[i] + '”' for i in ones])} {'has' if len(ones) == 1 else 'have'} only one case{'' if len(ones) == 1 else ' each'}, too few to compare, and {'is' if len(ones) == 1 else 'are'} left out.", "warn")
+    return df[~df[by].isin([levels[i] for i in ones])], [levels[i] for i in keep], [labels[i] for i in keep], [groups[i] for i in keep]
+
+
 @procedure(
     "anova_oneway", "compare", "One-way ANOVA", "Do three or more groups differ on a measure?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", measures=CAT, types=("number", "text"), most=50)],
@@ -471,6 +485,7 @@ def anova_oneway(ctx, slots, o):
     res = Result("One-way ANOVA")
     by = slots["by"][0]
     compared = ""              # the post hoc test the first measure had
+    left_ones = set()          # the measures that some group had one case of
     for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name, by], numeric=[name])
         levels = ctx.levels(by, df[by])
@@ -480,8 +495,9 @@ def anova_oneway(ctx, slots, o):
             raise Problem(f"{ctx.short(by)} has only one group among the cases used.")
         if len(levels) > 50:
             raise Problem(f"{ctx.short(by)} has {len(levels)} groups; a one-way ANOVA here takes up to 50.")
-        if min(len(g) for g in groups) < 2:
-            raise Problem(f"Every group needs at least two cases; “{labels[int(np.argmin([len(g) for g in groups]))]}” has fewer.")
+        if any(len(g) < 2 for g in groups):
+            left_ones.add(name)
+        df, levels, labels, groups = without_ones(ctx, res, df, by, levels, labels, groups)
         rows = group_table(ctx, df, name, by, ctx.weighted)
         res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error"), col("ci_lo", "95% CI from"), col("ci_hi", "to")], rows, [weights_note(ctx, len(df))])
         if not any(np.ptp(g) > 0 for g in groups):
@@ -547,7 +563,8 @@ def anova_oneway(ctx, slots, o):
     n0 = slots["vars"][0]
     if compared == "bonferroni":
         res.unsaid.append("the Bonferroni comparisons")
-    res.code = ctx.code_intro(slots["vars"] + [by]) + (f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.levene(*groups, center='mean'))\nprint(stats.f_oneway(*groups))\n"
+    ones = "groups = [g for g in groups if len(g) > 1]  # one case says nothing of how far the answers in its group spread\n" if n0 in left_ones else ""
+    res.code = ctx.code_intro(slots["vars"] + [by]) + (f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\n{ones}print(stats.levene(*groups, center='mean'))\nprint(stats.f_oneway(*groups))\n"
                                                        + {"tukey": "print(stats.tukey_hsd(*groups))\n", "games_howell": "print(stats.tukey_hsd(*groups, equal_var=False))  # Games-Howell\n"}.get(compared, ""))
     return res
 
@@ -571,6 +588,7 @@ def anova_factorial(ctx, slots, o):
     w = ctx.w(df) if ctx.weighted else None
     d = build_design(ctx, df, factors=factors, covariates=covs, coding="sum", full_factorial=o["interactions"])
     f = fit_ols(y, d.X, w)
+    must_leave_some(ctx, y_name, y, f.resid)
     cells = ctx.parts(df, factors)
     desc = []
     for key, part in cells:
@@ -729,16 +747,16 @@ def anova_repeated(ctx, slots, o):
     bname = slots["between"][0] if slots["between"] else None
     fac = (o["factor"] or "Time").strip()[:40] or "Time"
     df = ctx.frame(names + ([bname] if bname else []), numeric=names)
+    glev = ctx.levels(bname, df[bname]) if bname else []
+    if len(glev) > 1:
+        df, glev, _, _ = without_ones(ctx, res, df, bname, glev, ctx.level_labels(bname, glev), [df.loc[df[bname] == l, names[0]].to_numpy() for l in glev])
     Y = df[names].to_numpy(dtype="float64")
     n, k = Y.shape
     groups = df[bname].to_numpy() if bname else None
-    glev = ctx.levels(bname, df[bname]) if bname else []
     if n < k + (len(glev) or 1):
         raise Problem("There are too few complete cases for this many repeated measures.")
     if bname and len(glev) < 2:
         raise Problem(f"{ctx.short(bname)} has only one group among the cases used, so there are no groups to compare. Leave it out, or choose another.")
-    if bname and min((groups == l).sum() for l in glev) < 2:
-        raise Problem("Every group needs at least two complete cases.")
     if np.ptp(np.diff(Y, axis=1), axis=0).max() == 0:
         raise Problem("Everyone changed by exactly the same amount, or not at all, so there is no spread to judge the change by and nothing for a test to work with.")
     r = repeated_measures(Y, groups)
@@ -836,6 +854,8 @@ def manova(ctx, slots, o):
     xtx_inv = np.linalg.inv(X.T @ X)
     B = xtx_inv @ X.T @ Y
     resid = Y - X @ B
+    if (same := made_of_the_rest(resid)) is not None:
+        raise Problem(f"{ctx.short(deps[same])} follows exactly from the other measures, as a total does from the answers it adds up, so it cannot be tested beside them. Take it out, or take out what it is made of.", spare=[deps[same]])
     E = resid.T @ resid
     dfe = n - X.shape[1]
     if dfe < pdim:

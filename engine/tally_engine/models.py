@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -111,7 +111,7 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
     for f in factors:
         levels = ctx.levels(f, df[f])
         if len(levels) < 2:
-            raise Problem(f"{ctx.short(f)} has only one group among the cases used, so it cannot be a factor.")
+            raise Problem(f"{ctx.short(f)} has only one group among the cases used, so it cannot be a factor.", spare=[f])
         if len(levels) > 50 and f not in many:
             raise Problem(f"{ctx.short(f)} has {len(levels)} categories. Use it as a covariate if it is a measure, or recode it into fewer groups.")
         d.factors[f] = levels
@@ -142,7 +142,7 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
     for c in covariates:
         x = pd.to_numeric(df[c], errors="coerce").to_numpy(dtype="float64")
         if np.ptp(x) == 0:
-            raise Problem(f"{ctx.short(c)} is the same for every case used, so it cannot explain anything.")
+            raise Problem(f"{ctx.short(c)} is the same for every case used, so it cannot explain anything.", spare=[c])
         d.short[c] = ctx.short(c, 40)
         blocks[c] = (x[:, None], [d.short[c]])
         terms.append(Term(d.short[c], [len(cols)], (c,), "covariate"))
@@ -167,8 +167,15 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
     d.names, d.terms, d._blocks = names, terms, blocks
     if d.X.shape[1] >= n:
         raise Problem("There are more things in the model than cases to estimate them from.")
-    size = np.sqrt((d.X ** 2).sum(axis=0))              # a column in a very small unit is still a column of its own
-    if np.linalg.matrix_rank(d.X / np.where(size > 0, size, 1.0)) < d.X.shape[1]:
+    whole = d.X if intercept else np.column_stack([np.ones(n), d.X])          # a model of categories in order has its thresholds for one
+    size = np.sqrt((whole ** 2).sum(axis=0))              # a column in a very small unit is still a column of its own
+    if np.linalg.matrix_rank(whole / np.where(size > 0, size, 1.0)) < whole.shape[1]:
+        of = {c: t.vars[0] for t in d.terms if len(t.vars) == 1 for c in t.cols}
+        rank = lambda M: np.linalg.matrix_rank(M / np.maximum(np.sqrt((M ** 2).sum(axis=0)), 1e-300))
+        spare = [v for v in dict.fromkeys(of.values()) if rank(np.column_stack([np.ones(n), d.X[:, [c for c in of if of[c] != v]]])) == rank(np.column_stack([np.ones(n), d.X[:, list(of)]]))]        # the continent of a country, not the country
+        if spare:
+            told = made_of_the_rest(d.X[:, list(of)])
+            raise the_repeat(ctx, next((v for v in spare if told is not None and v == of[list(of)[told]]), spare[-1]))
         raise Problem("Some of the variables repeat one another exactly (or a combination of groups has no cases), so their effects cannot be told apart. Take one out.")
     return d
 
@@ -244,6 +251,46 @@ def must_vary(ctx, df: pd.DataFrame, names: list[str]) -> None:
     for n in names:
         if np.ptp(df[n].to_numpy(dtype="float64")) == 0:
             raise Problem(f"{ctx.short(n)} is the same for every case used, so there is nothing to explain or compare.")
+
+
+def must_leave_some(ctx, name: str, y: np.ndarray, resid: np.ndarray) -> None:
+    """Refuse an outcome its predictors give to the last decimal, as the
+    items do a total. What is left over is rounding, and every test would be
+    made of it: F came to 580,014,173,346,331,757,275,045,167,104."""
+    if np.max(np.abs(resid)) <= 1e-9 * np.ptp(y):
+        raise Problem(f"{ctx.short(name)} follows exactly from the variables beside it, as a total does from the answers it adds up, so there is nothing left to test. Take out what it is made of.")
+
+
+def the_repeat(ctx, name: str, others: str = "variables beside it") -> Problem:
+    """What to say of a variable that adds nothing to the others, by name:
+    which one it is can be hard to see in a long list. spare: what the page
+    offers to run the analysis without."""
+    return Problem(f"{ctx.short(name, 40)} follows exactly from the {others}, as a total or a copy does, so its part cannot be told from theirs. Take it out.", spare=[name])
+
+
+def left_by(X: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """What the columns of X leave of y."""
+    return y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
+
+
+def made_of_the_rest(X: np.ndarray) -> int | None:
+    """The column that follows exactly from the others: the total of them,
+    or their average, where one is. None where every column says something
+    of its own."""
+    if X.shape[1] < 2:
+        return None
+    D = X - X.mean(axis=0)
+    D = D / np.maximum(np.abs(D).max(axis=0), 1e-300)
+    if np.linalg.matrix_rank(D) == X.shape[1]:
+        return None
+    follows = []
+    for j in range(X.shape[1]):
+        rest = np.delete(D, j, axis=1)
+        b = np.linalg.lstsq(rest, D[:, j], rcond=None)[0]
+        if np.max(np.abs(D[:, j] - rest @ b)) <= 1e-9:
+            at = b * np.abs(X - X.mean(axis=0)).max(axis=0)[j] / np.delete(np.abs(X - X.mean(axis=0)).max(axis=0), j)
+            follows.append((float(np.ptp(at)) > 1e-6 * float(np.abs(at).max()), -j))
+    return -min(follows)[1] if follows else None
 
 
 def fit_ols(y: np.ndarray, X: np.ndarray, w: np.ndarray | None = None) -> Fit:
@@ -556,17 +603,46 @@ def reach(X: np.ndarray) -> np.ndarray:
     return np.where(two, high - low, 2 * X.std(axis=0))
 
 
-def check_settled(beta: np.ndarray, bread: np.ndarray, X: np.ndarray, words: str = SEPARATED) -> None:
+def runs_off(y: np.ndarray, X: np.ndarray, counts: bool) -> bool:
+    """Whether some combination of the predictors has no finite coefficient,
+    found exactly, by a linear programme (Konis 2007; R: detectseparation).
+    For a yes or no it is one that never points away from the answer and
+    somewhere points to it. For counts it is one that does not change
+    wherever something was counted, and is never above that elsewhere."""
+    from scipy.linalg import null_space
+    from scipy.optimize import linprog
+    E = evened(X)[0]
+    if counts:
+        free = null_space(np.linalg.qr(E[y > 0], mode="r"), rcond=1e-9)          # the same as of E itself, whose own takes a square of all the cases
+        S = -E[y == 0] @ free
+    else:
+        S = np.where(y > 0, 1.0, -1.0)[:, None] * E
+    S = np.unique(S, axis=0)
+    if not S.size:
+        return False
+    found = linprog(-S.mean(axis=0), A_ub=-S, b_ub=np.zeros(len(S)), bounds=[(-1, 1)] * S.shape[1], method="highs")
+    return found.x is None or float(np.max(S @ found.x)) > 1e-5
+
+
+def check_settled(beta: np.ndarray, bread: np.ndarray, X: np.ndarray, words: str = SEPARATED, y: np.ndarray | None = None) -> None:
     """Refuse a fit whose coefficients were still running off when it
     stopped, as they do when the predictors separate the outcome. bread: the
-    model's own covariance, as a robust one can be small there. The bounds
-    are on the log of the odds or of the rate across a predictor's reach:
-    nobody has an odds ratio of e to the 30, or one that could be 100 powers
-    of e either way."""
-    far = reach(X)
+    model's own covariance, as a robust one can be small there. One that runs
+    off is outrun by its standard error, so that is what is looked at, on the
+    log of the odds or of the rate across a predictor's reach. A large
+    coefficient alone is no sign: two predictors that nearly repeat one
+    another can each have one. With the outcome (y), a doubtful fit is
+    settled for certain by runs_off."""
     with np.errstate(invalid="ignore"):
         se = np.sqrt(np.diag(bread))
-    if not (np.all(np.isfinite(beta)) and np.all(np.isfinite(se))) or np.max(np.abs(beta) * far) > 30 or np.max(se * far) > 100:
+        far, sure = np.max(np.abs(beta) * reach(X)), np.max(se * reach(X)) <= 100
+    if not (np.isfinite(far) and np.all(np.isfinite(se))):
+        raise Problem(words)
+    if y is None or X.size > 2_000_000:
+        settled = sure
+    else:
+        settled = sure and far <= 30 or not runs_off(y, X, words == NOUGHT)
+    if not settled:
         raise Problem(words)
 
 
@@ -704,6 +780,12 @@ def fit_glm(y: np.ndarray, X: np.ndarray, family: str, w: np.ndarray | None = No
     if family == "negbin":
         if cluster is not None:
             raise Problem("The negative binomial model here does not take a cluster. Use the Poisson model with the cluster: its clustered standard errors already allow for counts that vary more than Poisson expects.")
+        steady = fit_glm(y, X, "poisson", offset=offset)                 # refuses what has no finite answer
+        even = lambda mu: float(np.sum((y - mu) ** 2 - y)) <= 0         # counts that vary no more than Poisson expects: the likelihood is highest with no spread at all
+        if even(steady.mu):
+            flat = even(np.asarray(sm.GLM(y, np.ones((n, 1)), family=sm.families.Poisson(), offset=offset).fit().fittedvalues))
+            null = steady.llnull if flat else float(sm.NegativeBinomial(y, np.ones((n, 1)), offset=offset).fit(method="bfgs", maxiter=500, disp=False).llf)
+            return replace(steady, family=family, llnull=null, aic=steady.aic + 2, bic=math.log(n) * (p + 1) - 2 * steady.llf, alpha=0.0)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             Z, back = evened(X)
@@ -713,7 +795,7 @@ def fit_glm(y: np.ndarray, X: np.ndarray, family: str, w: np.ndarray | None = No
             r = model.fit(start_params=r.params, method="newton", maxiter=100, disp=False)
         beta = back @ np.asarray(r.params[:p])
         cov = back @ np.asarray(r.cov_params())[:p, :p] @ back.T
-        check_settled(beta, cov, X, NOUGHT)
+        check_settled(beta, cov, X, NOUGHT, y)
         eta = X @ beta + (offset if offset is not None else 0.0)
         null = sm.NegativeBinomial(y, np.ones((n, 1)), offset=offset).fit(method="bfgs", maxiter=500, disp=False)
         return GlmFit(beta, cov, n, n - p, np.exp(eta), family, False, llf=float(r.llf), llnull=float(null.llf), aic=float(r.aic), bic=float(r.bic),
@@ -724,13 +806,13 @@ def fit_glm(y: np.ndarray, X: np.ndarray, family: str, w: np.ndarray | None = No
             warnings.simplefilter("error", PerfectSeparationWarning)
             warnings.simplefilter("ignore", ConvergenceWarning)
             warnings.simplefilter("ignore", RuntimeWarning)
-            r = sm.GLM(y, X, family=fam, freq_weights=None if w is None else np.asarray(w, dtype="float64"), offset=offset).fit(maxiter=100)
+            r = sm.GLM(y, X, family=fam, freq_weights=None if w is None else np.asarray(w, dtype="float64"), offset=offset).fit(maxiter=100, atol=1e-10, rtol=1e-12)            # one step past where the deviance settles, for the standard errors come from the step before
     except (PerfectSeparationError, PerfectSeparationWarning):
         raise Problem("The predictors separate the outcome perfectly: some combination of them picks out one outcome every time, so the model has no finite answer. Take a predictor out, or combine small groups.")
     beta = np.asarray(r.params)
     mu = np.asarray(r.fittedvalues)
     if family in ("logit", "probit", "poisson"):
-        check_settled(beta, np.asarray(r.cov_params()) * (1.0 if w is None else float(np.mean(w))), X, NOUGHT if family == "poisson" else SEPARATED)
+        check_settled(beta, np.asarray(r.cov_params()) * (1.0 if w is None else float(np.mean(w))), X, NOUGHT if family == "poisson" else SEPARATED, y)
     if w is None:
         scale = float(r.scale)
         if family == "gaussian":

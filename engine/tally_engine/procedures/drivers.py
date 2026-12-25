@@ -146,6 +146,8 @@ def key_drivers(ctx, slots, o):
                      "r": float(S[c, -1] / (sds[c] * sds[-1])) if v in covs else None, "_at": j})
     rows.sort(key=lambda r: (-round(r["share"], 9), names.index(names[r["_at"]])))
     outcome = ctx.short(y)
+    if r2 >= 1 - 1e-12:
+        res.notice(f"{outcome} follows exactly from these, as a total does from the answers it adds up. The shares say how much each part moves it, and nothing of why anybody gave the answers they did.", "warn")
     res.table(f"What explains {outcome}", [col("predictor", "Predictor", "text"), col("share", "Share of what they explain", "pct"), col("lo", "95% CI from", "pct"), col("hi", "to", "pct"), col("part", "Part of R squared", "num3"),
                                            col("alone", "R squared on its own", "num3"), col("last", "Added when put in last", "num3"), *([col("r", "Correlation with the outcome", "num3")] if covs else [])],
               [{key: v for key, v in r.items() if key != "_at"} for r in rows] + [{"predictor": "All of them", "share": 100.0, "part": r2, "_total": True}],

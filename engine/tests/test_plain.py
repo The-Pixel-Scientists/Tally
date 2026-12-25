@@ -281,7 +281,7 @@ def test_a_small_effect_is_not_written_as_none():
 
     assert [fmt_effect(x) for x in (12.345, 0.123, -0.0034, 0.0996, 1.94e-5, 1.94e-7, 0, None)] == ["12.35", "0.12", "-0.0034", "0.100", "0.000019", "1.9e-07", "0.00", "not available"]
     assert [fmt_ratio(x) for x in (1.27, 1.04, 1.0041, 0.99966, 0.0123, 1.0)] == ["1.27", "1.04", "1.0041", "0.99966", "0.012", "1.00"]
-    assert [changed(x) for x in (1.27, 1.0041, 0.99966, 0.5, 1)] == ["27% higher", "0.41% higher", "0.034% lower", "50% lower", "0% higher"]
+    assert [changed(x) for x in (1.27, 1.0041, 0.99966, 0.5, 1, 12.4, 12491.67)] == ["27% higher", "0.41% higher", "0.034% lower", "50% lower", "0% higher", "12 times as high", "12,492 times as high"]
 
 
 def test_a_score_that_tells_nobody_apart_has_no_dividing_line(study):

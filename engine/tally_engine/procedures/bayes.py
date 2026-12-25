@@ -17,8 +17,10 @@ from scipy import stats
 
 from .. import bayes
 from ..datasets import Problem
+from ..models import made_of_the_rest, the_repeat
 from ..results import Result, bar_chart, col, dot_chart, fmt_n, fmt_num, line_chart, told
 from . import Opt, Slot, plain_code, procedure
+from .compare import without_ones
 from .describe import small_base_notice
 from .relate import together
 
@@ -337,6 +339,7 @@ def bayes_ttest_paired(ctx, slots, o):
 def bayes_anova(ctx, slots, o):
     res = Result("Bayesian one-way ANOVA")
     by = slots["by"][0]
+    left_ones = set()          # the measures that some group had one case of
     for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name, by], numeric=[name])
         levels = ctx.levels(by, df[by])
@@ -347,8 +350,10 @@ def bayes_anova(ctx, slots, o):
             raise Problem(f"{ctx.short(by)} has only one group among the cases used.")
         if k > 50:
             raise Problem(f"{ctx.short(by)} has {k} groups; a one-way ANOVA here takes up to 50.")
-        if min(len(g) for g in groups) < 2:
-            raise Problem(f"Every group needs at least two cases; “{labels[int(np.argmin([len(g) for g in groups]))]}” has fewer.")
+        if any(len(g) < 2 for g in groups):
+            left_ones.add(name)
+        df, levels, labels, groups = without_ones(ctx, res, df, by, levels, labels, groups)
+        k = len(levels)
         if all(np.ptp(g) == 0 for g in groups):
             raise Problem(f"{label} does not vary within any group, so there is nothing to test it against.")
         width = GROUP_WIDTHS[o["prior"]]
@@ -396,7 +401,8 @@ def bayes_anova(ctx, slots, o):
                                        + ", ".join(f"“{r['group']}” {fmt_num(r['mid'])} ({fmt_num(r['lo'])} to {fmt_num(r['hi'])})" for r in rows[:6]) + (" and more" if k > 6 else "") + ".",
                            n=len(df)))
     n0 = slots["vars"][0]
-    res.code = ctx.code_intro(slots["vars"] + [by]) + f"# The same Bayes factor in R:\n#   library(BayesFactor)\n#   anovaBF({n0} ~ {by}, data = df, rscaleFixed = {GROUP_WIDTHS[o['prior']]:.6g})\nprint(df.groupby({by!r})[{n0!r}].agg(['count', 'mean', 'std']))\n"
+    ones = f"df = df.groupby({by!r}).filter(lambda g: g[{n0!r}].count() > 1)  # one case says nothing of how far the answers in its group spread\n" if n0 in left_ones else ""
+    res.code = ctx.code_intro(slots["vars"] + [by]) + ones + f"# The same Bayes factor in R:\n#   library(BayesFactor)\n#   anovaBF({n0} ~ {by}, data = df, rscaleFixed = {GROUP_WIDTHS[o['prior']]:.6g})\nprint(df.groupby({by!r})[{n0!r}].agg(['count', 'mean', 'std']))\n"
     return res
 
 
@@ -647,7 +653,8 @@ def bayes_regression(ctx, slots, o):
     try:
         models = {w: bayes.Regression(X, Y, width) for w, width in SLOPE_WIDTHS.items()}
     except np.linalg.LinAlgError as e:
-        raise Problem("The predictors fit the outcome exactly, so there is nothing left to weigh the evidence by." if "exactly" in str(e) else "Some predictors repeat one another exactly. Take one of them out.")
+        spare = made_of_the_rest(X)
+        raise the_repeat(ctx, xs[spare], "other predictors") if spare is not None else Problem("The predictors fit the outcome exactly, so there is nothing left to weigh the evidence by." if "exactly" in str(e) else "Some predictors repeat one another exactly. Take one of them out.")
     m = models[o["prior"]]
     without = {w: [models[w].log_bf - (bayes.Regression(np.delete(X, j, axis=1), Y, SLOPE_WIDTHS[w]).log_bf if k > 1 else 0.0) for j in range(k)] for w in (SLOPE_WIDTHS if o["robust"] else [o["prior"]])}
     ly = ctx.short(y)

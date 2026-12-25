@@ -393,3 +393,13 @@ def test_none_is_nobody_under_how_many(tmp_path):
 def test_a_date_kept_as_text_is_given_no_time(tmp_path):
     got, _ = sheet(tmp_path, [dt.datetime(2025, 3, 4), "Hull", dt.datetime(2025, 3, 4, 9, 30), "Leeds"] * 5)
     assert got.astype(str).tolist()[:4] == ["2025-03-04", "Hull", "2025-03-04 09:30:00", "Leeds"]
+
+
+def test_true_and_false_are_the_same_with_na_beside_them_as_with_a_blank(tmp_path):
+    """R writes NA in every gap, and only the columns with a gap came in as words."""
+    path = tmp_path / "r.csv"
+    path.write_text("whole,blank,gap\n" + "\n".join(["TRUE,,NA", "FALSE,TRUE,TRUE", "TRUE,FALSE,FALSE"] * 4) + "\n")
+    df, _, _ = datasets.read_upload(str(path), "r.csv")
+    df = datasets.tidy_frame(df)
+    assert df["whole"].tolist()[:3] == [1, 0, 1]
+    assert df["gap"].equals(df["blank"]) and df["gap"].tolist()[1:3] == [1, 0]
