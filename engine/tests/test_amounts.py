@@ -49,11 +49,32 @@ def test_an_amount_is_read_as_it_is_said(typed, numbers, unit):
     ["Week 1", "Week 2", "Week 3"],
     ["5 stars", "5 star"],                                      # one amount
     ["2 High Street", "7 Station Road", "9 Church Lane"],
+    ["30", "45", "1 hour"],                                     # those are minutes, and nothing says so
+    ["1", "2", "2 weeks", "3 days"],
     ["1 month", "10 days", "2 years"],                          # a month is no fixed number of days
 ])
 def test_what_is_no_amount_is_left_alone(typed):
     found = amounts.read(typed)
     assert found is None or len(found[0]) < 0.9 * len(typed)
+
+
+@pytest.mark.parametrize("heading, typed, unit", [
+    ("weekly_hours", ["37.5", "40", "20", "16 hrs"], "hours"),
+    ("How long have you worked here? (years)", ["2", "7", "12", "3 yrs"], "years"),
+    ("Weight in kilograms", ["61", "74", "82 kg"], "kg"),
+    ("How long is your visit?", ["2 days", "3 days", "5 days", "4", "7"], "days"),
+    ("Years at this address", ["1", "2", "3", "5", "10", "6 months"], None),        # six months is no reason to make months of ten years
+    ("Hours worked each week", ["16", "20", "37.5", "30 mins"], None),
+    ("Age", ["4", "7", "9", "11", "8 months"], None),
+    ("How long have you lived here?", ["1", "2", "3", "5", "10", "6 months"], None),
+    ("How long have you lived here?", ["2", "3", "5", "10", "4 months", "6 months"], None),
+])
+def test_numbers_with_no_unit_take_one_only_where_the_heading_or_most_answers_say(heading, typed, unit):
+    found = amounts.read(typed, heading)
+    if unit is None:
+        assert found is None or len(found[0]) < 0.9 * len(typed)
+    else:
+        assert found[1] == unit and [found[0][t] for t in typed] == pytest.approx([float(t.split()[0]) for t in typed])
 
 
 def test_the_label_says_the_unit_once():
@@ -129,3 +150,21 @@ def test_a_few_amounts_in_thousands_among_plain_ones_are_kept(files):
     s = Study(files, pd.DataFrame({"Paid": paid}))
     made = transforms.as_numbers(s.meta, files.read_frame(s.meta), {"vars": ["Paid"]})
     assert made["df"]["Paid"].notna().all() and made["df"]["Paid"].max() == 2000 and "missing" not in made["say"]
+
+
+def test_readings_past_a_limit_are_numbers_and_not_left_out(files):
+    """The lowest and the highest cases were the ones that became missing."""
+    df = pd.DataFrame({"Lead": ["<0.5"] * 9 + [f"{x / 10:.1f}" for x in range(5, 36)], "CRP": [">200"] * 2 + [str(n) for n in range(38)],
+                       "Age": ["<18", "Under 18", "90+", "90 or over"] + [str(n) for n in range(20, 56)], "Children": ["None", "1", "2", "3 or more"] * 10,
+                       "Rooms": ["1", "2", "3", ">3"] * 10, "How many cats?": ["None", "1", "2", "3"] * 10, "Marks": ["None", "1", "2", "3"] * 10})
+    s = Study(files, df)
+    found = {f["id"]: f for f in quality.check(s.meta, files.read_frame(s.meta))["findings"]}
+    notes = {v["name"]: v["note"] for v in found["past_limits"]["vars"]}
+    assert set(notes) == {"Lead", "CRP", "Age"} and notes["Lead"] == "“<0.5” read as 0.25 (9 cases, 22%)" and "“<18” read as 18" in notes["Age"]
+    assert [v["name"] for v in found["numbers_as_text"]["vars"]] == ["How_many_cats", "Marks"], "none of them is a number, and none of the marks is nobody's guess"
+    assert "no_answer_text" not in found
+    made = transforms.as_numbers(s.meta, files.read_frame(s.meta), {"vars": ["Lead", "CRP", "Age", "How_many_cats"]})
+    got = made["df"]
+    assert got["Lead"].iloc[0] == 0.25 and got["CRP"].iloc[0] == 200 and got["Age"].tolist()[:4] == [18, 18, 90, 90] and got["How_many_cats"].iloc[0] == 0
+    assert got[["Lead", "CRP", "Age", "How_many_cats"]].notna().all().all() and "9 below a limit now half of it" in made["say"] and "missing" not in made["say"]
+    assert transforms.as_numbers(s.meta, files.read_frame(s.meta), {"vars": ["Marks"]})["df"]["Marks"].isna().sum() == 10

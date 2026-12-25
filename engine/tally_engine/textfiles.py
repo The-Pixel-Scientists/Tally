@@ -14,6 +14,7 @@ from __future__ import annotations
 import codecs
 import collections
 import csv
+import datetime as dt
 import io
 import itertools
 import re
@@ -67,13 +68,27 @@ def padded(answers: pd.Series) -> bool:
     return len(said) > 1 and len(said.iloc[0]) >= 4 and bool(said.str.startswith("0").any()) and bool(said.str.fullmatch(r"[0-9]+").all()) and said.str.len().nunique() == 1 and said.nunique() > 1
 
 
-def settle(name, s: pd.Series, typed: bool = False) -> pd.Series | None:
+# A question that None is an answer to, and a number: nobody, and not that nobody said.
+HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(^|[^a-z])(children|kids|dependants|dependents|pets)($|[^a-z])", re.I)
+
+
+def is_nobody(name, numbers: pd.Series) -> bool:
+    """Whether None beside these numbers is 0: under How many children?, where there is a 1 and no 0."""
+    return bool(HOW_MANY.search(str(name).replace("_", " ")) and numbers.min() > 0 and (numbers == 1).any() and (numbers % 1 == 0).all())
+
+
+def none_note(names: list[str]) -> list[str]:
+    return [f"“None” in {', '.join(f'“{n}”' for n in names[:3])}{' and more' if len(names) > 3 else ''} was read as 0, as the question is how many."] if names else []
+
+
+def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None) -> pd.Series | None:
     """A column as pandas read it with only NEVER as empty, its other words
     for "no answer" settled by what the rest of it holds. None when the
     column must be read again as text: pandas reads a long file in pieces,
     and one it took for numbers in one piece and words in another holds both
     "4" and "4.0" for the same answer. typed: a sheet's column, whose cells
-    each have a kind of their own, so none is read again."""
+    each have a kind of their own, so none is read again. noughts: given the
+    name of a column in which None was read as 0, for none_note to say so."""
     if not (pd.api.types.is_object_dtype(s.dtype) or pd.api.types.is_string_dtype(s.dtype)):
         return s
     have = s.dropna()
@@ -92,7 +107,11 @@ def settle(name, s: pd.Series, typed: bool = False) -> pd.Series | None:
     if len(rest):
         numbers = pd.to_numeric(rest, errors="coerce")
         if numbers.notna().all() and not (text and padded(rest)):
-            return numbers.astype("float64").reindex(s.index)
+            out = numbers.astype("float64").reindex(s.index)
+            if noughts is not None and none.any() and is_nobody(name, numbers):
+                out[words.index[none]] = 0.0
+                noughts.append(str(name))
+            return out
     if not text and not typed:
         return None
     gone = empty
@@ -325,9 +344,9 @@ class Table:
         whole = names is None
         names = list(self.columns if whole else names)
         df = self._pass(None if whole else names)[names]
-        again, long, noughts = [], [], []
+        again, long, noughts, nobody = [], [], [], []
         for col in names:
-            s = settle(col, df[col])
+            s = settle(col, df[col], noughts=nobody)
             if s is None:
                 again.append(col)
             elif pd.api.types.is_numeric_dtype(s.dtype) and not pd.api.types.is_bool_dtype(s.dtype) and len(s) and s.abs().max() >= WHOLE:
@@ -346,7 +365,7 @@ class Table:
                     df[col] = said.str.strip()
                     noughts.append(col)
             for col in again:
-                df[col] = settle(col, text[col])
+                df[col] = settle(col, text[col], noughts=nobody)
             for col in long:
                 s = settle(col, text[col].mask(text[col].isin(BLANKS + NONE)))
                 digits = text[col].dropna()
@@ -356,6 +375,7 @@ class Table:
                     self.notes.append(f"The numbers in “{col}” are too long to hold exactly, so it was kept as text and no two of them run together.")
                 else:
                     df[col] = pd.to_numeric(s, errors="coerce")
+        self.notes += none_note(nobody)
         if noughts:
             noughts.sort(key=names.index)
             listed = [f"“{c}”" for c in noughts[:3]] + ([f"{len(noughts) - 3} more"] if len(noughts) > 3 else [])
@@ -610,6 +630,114 @@ def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
     return pd.to_datetime(made), way, lost
 
 
+FIRST_DAY = pd.Timestamp(1899, 12, 30)      # what Excel counts its days from
+_A_DATE = re.compile(r"(^|[^a-z])(dates?|dob)($|[^a-z])", re.I)
+
+
+def sheet_dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str], bool]:
+    """A sheet's column where only some of the cells are dates, as dates():
+    the rest typed as text, left as the day's number, or a word such as TBC.
+    None unless four in five of them are dates.
+
+    The last says whether the cells that are dates had the day and month
+    the wrong way round and were turned. Excel set to American dates takes
+    05/03/2026 for 3 May and leaves 13/03/2026 as text, and so does Excel
+    set to British ones the other way about. What is left behind is a column
+    whose dates all have a day up to the 12th and whose text never does."""
+    have = s.dropna()
+    real = have[have.map(lambda v: isinstance(v, dt.date))]           # a datetime is one too
+    typed = have[have.map(lambda v: isinstance(v, str))]
+    days = have[have.map(lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and 10_000 <= v < 60_000)].astype("float64")
+    if not len(real) or not len(typed) and not len(days):
+        return None, "", [], False
+    out = pd.Series(pd.NaT, index=s.index, dtype="datetime64[ns]")
+    out[real.index] = pd.to_datetime(real, errors="coerce").astype("datetime64[ns]")
+    out[days.index] = (FIRST_DAY + pd.to_timedelta(days, unit="D")).dt.round("s")
+    way, turned = "", False
+    if len(like := typed[typed.str.match(DATE)]):
+        read, way, _ = dates(like)
+        if read is None:
+            return None, way, [], False
+        out[like.index] = read
+        at = out[real.index].dropna()
+        turned = way in ("day", "month") and len(at) >= 6 and bool((at.dt.day <= 12).all()) and at.dt.day.nunique() >= 4 and bool((read.dropna().dt.day > 12).all())
+        if turned:
+            out[at.index] = swap_day_and_month(at)
+        way = "mixed" if way == "either" else way
+    if out.notna().sum() < 0.8 * len(have):
+        return None, "", [], False
+    return out, way, list(dict.fromkeys(str(v) for v in have[out[have.index].isna()])), turned
+
+
+_BAND = re.compile(r"^\s*(\d+\s*(-|–|to)\s*\d+|\d+\s*\+|(under|over|less than|more than|up to|<|>|≤|≥)\s*\d+|\d+ (or|and) (more|over|under|less|above|below))\s*$", re.I)
+_DAY_MONTH = re.compile(rf"^\s*(?:(\d{{1,2}})[- ]{_MONTH}|{_MONTH}[- ](\d{{1,2}}))\s*$", re.I)
+
+
+def _may_be(day: int, month: int, year: int | None) -> list[tuple[int, int]]:
+    """The bands a date may have been. 11-50 has no day 50, so Excel makes it
+    November 1950: the first of a month may be a month and a year."""
+    out = [(min(day, month), max(day, month))] if day <= 31 else []
+    return [*out, (month, year)] if year is not None and year > month and (month, year) not in out else out
+
+
+def _ends(band: str) -> tuple[float, float]:
+    """The lowest and highest a band as written takes in."""
+    at = [int(n) for n in re.findall(r"\d+", band)]
+    if len(at) == 2:
+        return at[0], at[1]
+    return (-np.inf, at[0]) if re.search(r"under|less|up to|below|<|≤", band, re.I) else (at[0], np.inf)
+
+
+def _in_a_row(bands: list[tuple[float, float]]) -> bool:
+    """Whether no two bands take in the same number, unless one ends where the next begins."""
+    bands = sorted(bands)
+    return all(low <= high for low, high in bands) and all(a[1] <= b[0] and a != b for a, b in zip(bands, bands[1:]))
+
+
+def bands_back(s: pd.Series) -> tuple[pd.Series, list[str]] | None:
+    """Bands that Excel took for dates, as they were: 6-10 beside 11-20 and
+    21+ comes as 6 October of this year, or as 06-Oct in a file it saved. A
+    band goes up, so its lower end is the smaller of the two whichever way
+    round Excel read them. Only where all of the rest are bands."""
+    ways, bands, years = {}, [], {}             # what each may have been
+    for v in s.dropna().unique():
+        if isinstance(v, dt.datetime) and v.time() == dt.time() or type(v) is dt.date:
+            ways[v] = _may_be(v.day, v.month, v.year % 100 if v.day == 1 else None)
+            years[v] = v.year
+        elif isinstance(v, str) and (m := _DAY_MONTH.match(v)):
+            ways[v] = _may_be(int(m[1] or m[4]), MONTHS.index((m[2] or m[3]).lower()) + 1, int(m[4]) if m[4] else None)
+        elif isinstance(v, str) and _BAND.match(v):
+            bands.append(_ends(v))
+        else:
+            return None
+    if not ways or not bands or len(ways) > 12 or np.prod([len(w) for w in ways.values()]) > 256:
+        return None
+    # Only the one reading that leaves no two bands over one another will do.
+    fit = []
+    for pairs in itertools.product(*ways.values()):
+        typed = {years[v] for v, pair in zip(ways, pairs) if v in years and pair == ways[v][0]}         # a day and a month get the year they were typed in
+        if len(typed) <= 1 and _in_a_row([*bands, *set(pairs)]):
+            fit.append(pairs)
+    if len(fit) != 1:
+        return None
+    back = {v: f"{low}-{high}" for v, (low, high) in zip(ways, fit[0])}
+    return s.map(lambda v: back.get(v, v), na_action="ignore"), list(dict.fromkeys(back.values()))
+
+
+def numbered_dates(name, s: pd.Series) -> pd.Series | None:
+    """Dates held as numbers: 20260513, and Excel's own 46155 where the
+    heading says that it is a date."""
+    have = s.dropna()
+    if not len(have) or not (have % 1 == 0).all():
+        return None
+    low, high = have.min(), have.max()
+    said = bool(_A_DATE.search(str(name).replace("_", " "))) and "to date" not in str(name).replace("_", " ").lower()
+    if low >= 1900_01_01 and high <= 2099_12_31 and (said or have.nunique() >= 10):
+        got = pd.to_datetime(have.astype("int64").astype("str"), format="%Y%m%d", errors="coerce")
+        return got.reindex(s.index) if got.notna().all() else None
+    return (FIRST_DAY + pd.to_timedelta(have, unit="D")).reindex(s.index) if said and low >= 7_306 and high <= 54_789 else None      # 1920 to 2049
+
+
 def swap_day_and_month(s: pd.Series) -> pd.Series:
     """Every date with its day and month the other way round. Only for a
     column in which every day could be a month."""
@@ -647,7 +775,14 @@ def date_notes(told: dict[str, dict]) -> list[str]:
         out.append(f"Nothing in {names(ways['either'])} says whether the day or the month comes first. The dates were read as day first; Data check can swap them.")
     if ways["mixed"]:
         out.append(f"Some dates in {names(ways['mixed'])} do not say whether the day or the month comes first, and were read as day first. If that is wrong, put them right in the file and open it again.")
+    if some := [f"“{n}”" for n, d in told.items() if d.get("excel")]:
+        out.append(f"{names(some)} mixed dates with dates left as text, all of those with a day past the 12th. That is what Excel leaves when it takes the day for the month: 05/03/2026 becomes 3 May where it can, and 13/03/2026 stays text. The ones it had turned were turned back.")
+    if some := [f"“{n}”" for n, d in told.items() if d.get("numbered")]:
+        out.append(f"{names(some)} held {'its' if len(some) == 1 else 'their'} dates as numbers, such as {next(d['numbered'] for d in told.values() if d.get('numbered'))}, and {'was' if len(some) == 1 else 'were'} read as dates.")
     for n, d in told.items():
+        if d.get("bands"):
+            one = len(d["bands"]) == 1
+            out.append(f"{_some(d['bands'])} in “{n}” had become {'a date' if one else 'dates'}, as Excel makes of a band such as 6-10. {'It was' if one else 'They were'} put back.")
         if d["lost"]:
             one = len(d["lost"]) == 1
             out.append(f"{_some(d['lost'])} in “{n}” {'is not a date' if one else 'are not dates'}, so {'it counts' if one else 'they count'} as missing.")

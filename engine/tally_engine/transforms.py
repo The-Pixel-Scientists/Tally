@@ -21,7 +21,7 @@ from . import amounts, cells, counted, duck, later, opentext, survey, syntax, te
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
-from .quality import as_amounts, empty_cases, text_key, to_numbers
+from .quality import OF_AGE, as_amounts, empty_cases, none_is_nought, past_limits, text_key, to_numbers
 from .ratings import in_order
 
 
@@ -523,9 +523,13 @@ def bins(meta, df, o):
     codes = pd.cut(x, bins=edges, labels=False, right=True, include_lowest=True).astype("float64") + 1
     d = _decimals(edges[1:-1], x, var.get("decimals", 0))
     f = lambda v: f"{v:,.{d}f}"
+    whole = d == 0 and all(float(c).is_integer() for c in edges[1:-1]) and bool((x.dropna() % 1 == 0).all())
     labels = {}
     for i in range(len(edges) - 1):
         lo, hi = edges[i], edges[i + 1]
+        if whole and not np.isinf(lo):              # nobody is 24 and a half here, so more than 24, up to 34 is 25 to 34
+            labels[str(i + 1)] = f"{f(lo + 1)} or more" if np.isinf(hi) else f(hi) if hi == lo + 1 else f"{f(lo + 1)} to {f(hi)}"
+            continue
         labels[str(i + 1)] = f"{f(hi)} or less" if np.isinf(lo) else f"More than {f(lo)}" if np.isinf(hi) else f"More than {f(lo)}, up to {f(hi)}"
     out = df.copy()
     out[name] = codes
@@ -1634,14 +1638,23 @@ def as_numbers(meta, df, o):
     names = [n for n in _need(meta, o.get("vars")) if _vars(meta)[n]["type"] == "text"]
     if not names:
         raise Problem("Choose the text variables to read as numbers.")
-    out, known, lost = df.copy(), {}, 0
+    out, known, lost, past = df.copy(), {}, 0, []
     for n in names:
         nums = to_numbers(df[n])
         var = dict(_vars(meta)[n])
-        units = as_amounts(df[n]) if nums.notna().sum() < df[n].notna().sum() else None
+        units = as_amounts(df[n], f"{var.get('label') or ''} {n}") if nums.notna().sum() < df[n].notna().sum() else None
         if units is not None and units[0].notna().sum() > nums.notna().sum():
             nums = units[0]
             var["label"] = amounts.named(var.get("label") or n, units[1])
+        said = f"{var.get('label') or ''} {n}".replace("_", " ")
+        answers = [a for a in df[n].dropna().unique() if isinstance(a, str)]
+        if (limit := past_limits(answers, said)) and nums.isna().sum() > df[n].isna().sum():
+            nums = nums.where(nums.notna(), df[n].map({a: at for a, (at, _) in limit.items()}))
+            for low, what in ((True, "below a limit now half of it" if not OF_AGE.search(said) else "below a limit now the limit"), (False, "above a limit now the limit")):
+                if count := int(df[n].isin([a for a, (_, below) in limit.items() if below is low]).sum()):
+                    past.append(f"{count:,} {what}")
+        if none_is_nought(answers, said):
+            nums = nums.where(nums.notna(), df[n].map(lambda a: 0.0 if isinstance(a, str) and text_key(a) == "none" else np.nan))
         # its codes and labels, read the way its answers are, so “99” marked as missing is not 99 of something
         codes = {t: v for t, v in zip(df[n], nums) if isinstance(t, str) and v == v}
         read = lambda t: codes.get(t, _value(t))
@@ -1653,7 +1666,7 @@ def as_numbers(meta, df, o):
         var.pop("measure", None)
         var.pop("decimals", None)
         known[n] = var
-    return {"df": out, "known": known, "say": f"{len(names):,} variable{'s' if len(names) != 1 else ''} now read as numbers." + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
+    return {"df": out, "known": known, "say": f"{len(names):,} variable{'s' if len(names) != 1 else ''} now read as numbers." + (f" Of the readings past a limit, {' and '.join(past)}." if past else "") + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
 
 
 def swap_dates(meta, df, o):

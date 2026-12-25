@@ -45,6 +45,7 @@ Under £500;£500-£1k;£1k-£5k;£5k+
 Under 1 hour a day;1 to 2 hours a day;3 or more hours a day
 Less than a year;1 to 2 years;3 or more years
 1 - Strongly disagree;2;3;4;5 - Strongly agree
+1 (Poor);2 (Fair);3 (Good);4 (Very good)
 Decreased a lot;Decreased a little;Stayed the same;Increased a little;Increased a lot
 """.strip().splitlines()])
 def test_the_words_say_their_order(scale):

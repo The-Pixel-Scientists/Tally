@@ -12,6 +12,7 @@ from __future__ import annotations
 import bz2
 import datetime as dt
 import lzma
+import re
 import struct
 import time
 import zlib
@@ -453,6 +454,9 @@ def _column(x, n: int) -> tuple[pd.Series, dict] | None:
     values = _floats(x)
     if "factor" in classes:
         levels = [str(w) for w in x.words("levels")]
+        if levels and all(re.fullmatch(r"-?(0|[1-9]\d*)(\.\d+)?", w) for w in levels):          # groups that are numbers, 4, 6 and 8 cylinders, and not 1, 2 and 3 called that
+            held = dict(enumerate(map(float, levels), 1))
+            return pd.Series([held.get(v, np.nan) for v in values.tolist()], dtype="float64"), {**about, "measure": "ordinal" if "ordered" in classes else "nominal"}
         if len(levels) > MOST_LEVELS and "ordered" not in classes:
             return pd.Series([None if v != v or not 0 < v <= len(levels) else levels[int(v) - 1] for v in values.tolist()], dtype=object), about
         # The answers keep the order R had them in, which a column of words would lose.

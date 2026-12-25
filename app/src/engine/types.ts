@@ -448,7 +448,7 @@ export interface Caution {
   change?: string;
   values?: Record<string, string | string[]>;
   /** A second way to mend it, as a button of its own. */
-  or?: Pick<Caution, 'fix' | 'fix_label' | 'fills'>;
+  or?: Pick<Caution, 'fix' | 'fix_label' | 'fills' | 'goal'>;
 }
 
 /** What Expert's dialog says before an analysis runs (engine check-spec): it warns and never blocks. */

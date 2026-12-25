@@ -48,6 +48,7 @@ def ods(path, sheets: dict, mimetype=b"application/vnd.oasis.opendocument.spread
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("mimetype", mimetype)
         z.writestr("content.xml", content)
+        z.writestr("META-INF/manifest.xml", '<?xml version="1.0"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"/>')
     return str(path)
 
 
@@ -227,7 +228,7 @@ def test_repeated_rows_and_an_empty_row_inside_the_table_are_kept(tmp_path):
     path = ods(tmp_path / "r.ods", {"S": [row(cell("x"), cell("y")), row(cell(1, "float"), cell("a"), repeat=3), row(cell(None, repeat=2)),
                                          row(cell(2, "float"), cell("b")), EDGE]})
     df, _, _ = read_upload(path, "r.ods", None)
-    assert df["x"].tolist() == [1, 1, 1, 2] and df["y"].tolist() == ["a", "a", "a", "b"], "the empty row inside goes, as an empty case would"
+    assert df["x"].fillna(0).tolist() == [1, 1, 1, 0, 2] and df["y"].fillna("").tolist() == ["a", "a", "a", "", "b"], "the empty row inside stays, as it does from Excel, for the data check to speak of"
 
 
 @pytest.mark.parametrize("make, says", [
@@ -251,7 +252,7 @@ def test_json_in_its_usual_shapes(tmp_path):
         (tmp_path / name).write_text(text, encoding="utf-8")
         df, _, details = read_upload(str(tmp_path / name), name, None)
         assert list(df.columns) == ["id", "age", "tags", "where.town", "where.region"], name
-        assert df["where.town"].tolist() == ["Leeds", "Hull"] and df["tags"].tolist() == ['["a", "b"]', "[]"], name
+        assert df["where.town"].tolist() == ["Leeds", "Hull"] and df["tags"].iloc[0] == "a; b" and df["tags"].isna().tolist() == [False, True], name
     (tmp_path / "cols.json").write_text(json.dumps({"a": [1, 2, 3], "b": ["x", "y", "z"]}))
     assert read_upload(str(tmp_path / "cols.json"), "cols.json", None)[0].shape == (3, 2)
     (tmp_path / "rows.json").write_text(json.dumps([["a", "b"], [1, "x"], [2, "y"]]))
@@ -302,6 +303,9 @@ def test_ods_reader_holds_a_large_sheet_to_its_limit(tmp_path, monkeypatch):
     with pytest.raises(Problem) as told:
         read_upload(path, "big.ods", None)
     assert "larger than Tally can open" in str(told.value)
+    path = ods(tmp_path / "few.ods", {"S": [row('<table:table-cell office:value-type="float" office:value="1" table:number-columns-repeated="50"/>', repeat=50)]})
+    with pytest.raises(Problem, match="larger than Tally can open"):
+        read_upload(path, "few.ods", None)
 
 
 def test_a_spreadsheet_libreoffice_saved_reads_as_its_csv_does():
@@ -513,3 +517,72 @@ def test_no_file_is_held_open_once_it_is_read(tmp_path, name, old_workbook):
         still = [f for f in os.listdir("/proc/self/fd") if os.path.exists(f"/proc/self/fd/{f}") and os.readlink(f"/proc/self/fd/{f}") == str(path)]
         gc.enable()
     assert not still and said is not None
+
+
+@pytest.mark.parametrize("held, table", [
+    ({"meta": {"page": 1}, "payload": {"responses": [{"x": 1}, {"x": 2}], "errors": []}}, {"x": [1, 2]}),
+    ({"schema": {"fields": [{"name": "index", "type": "integer"}, {"name": "x", "type": "integer"}, {"name": "y", "type": "string"}]}, "data": [{"x": 1}, {"x": 2}]}, {"x": [1, 2]}),
+    ({"data": [{"x": 1}], "included": [{"z": 1}, {"z": 2}]}, {"x": [1]}),
+    ({"p1": {"a": 1, "seen": [{"on": 1}]}, "p2": {"a": 3, "seen": []}}, {"id": ["p1", "p2"], "a": [1, 3], "seen": ['[{"on": 1}]', None]}),
+    ({"columns": ["a", "b"], "index": [0, 1], "data": [[1, "x"], [2, "y"]]}, {"a": [1, 2], "b": ["x", "y"]}),
+    ({"p1": {"a": 1, "b": 2}, "p2": {"a": 3, "b": 4}}, {"id": ["p1", "p2"], "a": [1, 3], "b": [2, 4]}),
+    ([{"who": {"home": {"city": "Leeds"}}}, {"who": {"home": {"city": "Hull"}}}, {"who": None}], {"who.home.city": ["Leeds", "Hull", None]}),
+])
+def test_json_as_other_programs_wrap_it(tmp_path, held, table):
+    path = tmp_path / "a.json"
+    path.write_text(json.dumps(held), encoding="utf-8")
+    df = read_upload(str(path), "a.json")[0]
+    assert df.astype(object).where(df.notna(), None).to_dict("list") == table
+
+
+def test_json_with_two_lists_of_records_asks_which(tmp_path):
+    path = tmp_path / "a.json"
+    path.write_text(json.dumps({"payload": {"responses": [{"x": 1}, {"x": 2}], "people": [{"who": "a"}, {"who": "b"}, {"who": "c"}]}}), encoding="utf-8")
+    with pytest.raises(Problem) as told:
+        read_upload(str(path), "a.json")
+    assert [(t["name"], t["about"], t["rows"]) for t in told.value.extra["choose_table"]["tables"]] == [("payload.responses", "x", 2), ("payload.people", "who", 3)]
+    df, _, details = read_upload(str(path), "a.json", table="payload.people")
+    assert df["who"].tolist() == ["a", "b", "c"] and details["table"] == "payload.people"
+
+
+def test_json_that_is_no_table_says_so(tmp_path):
+    for held in ({"a": 1, "b": 2}, [1, 2, 3], {"a": {"x": 1}, "b": {"y": 2}}, []):
+        (tmp_path / "a.json").write_text(json.dumps(held), encoding="utf-8")
+        with pytest.raises(Problem, match="JSON"):
+            read_upload(str(tmp_path / "a.json"), "a.json")
+
+
+def spanned(value, down):
+    return cell(value).replace("<table:table-cell ", f'<table:table-cell table:number-rows-spanned="{down}" table:number-columns-spanned="1" ', 1)
+
+
+def timed(length):
+    return f'<table:table-cell office:value-type="time" office:time-value="{length}"><text:p>shown</text:p></table:table-cell>'
+
+
+def wrong(shown):
+    """A formula that came to an error, as LibreOffice saves one."""
+    return f'<table:table-cell table:formula="of:=1/0" office:value-type="string" office:string-value="" xmlns:calcext="urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0" calcext:value-type="error"><text:p>{shown}</text:p></table:table-cell>'
+
+
+def test_an_ods_sheet_gets_what_an_excel_one_does(tmp_path):
+    covered = "<table:covered-table-cell/>"
+    path = ods(tmp_path / "m.ods", {"S": [
+        row(cell("Team"), cell("Score"), cell("Began"), cell("Ran for")),
+        row(spanned("North", 3), cell(4, "float"), timed("PT08H30M00S"), timed("PT01H30M00S")),
+        row(covered, wrong("#DIV/0!"), timed("PT09H00M00S"), timed("PT26H00M00S")),
+        row(covered, cell(6, "float"), timed("PT17H45M30S"), timed("PT00H00M30S")),
+        row(spanned("South", 2), cell(7, "float"), timed("PT07H15M00S"), timed("PT02H00M00S")),
+        row(covered, cell(9, "float"), timed("PT08H00M00S"), cell(None)), EDGE]})
+    df, known, details = read_upload(path, "m.ods")
+    assert df["Team"].tolist() == ["North"] * 3 + ["South"] * 2, "merged cells are filled down"
+    assert df["Score"].fillna(-1).tolist() == [4, -1, 6, 7, 9], "an error is a gap, and the rest are numbers"
+    assert df["Began"].astype(str).tolist() == ["08:30:00", "09:00:00", "17:45:30", "07:15:00", "08:00:00"]
+    assert (df["Ran for"].dropna() / pd.Timedelta(minutes=1)).tolist() == [90, 1560, 0.5, 120], "one of them is over a day, so all are lengths of time"
+    assert any("merged" in n.lower() for n in details["notes"])
+
+
+def test_an_ods_sheet_that_repeats_its_way_past_the_limit_is_refused(tmp_path):
+    path = ods(tmp_path / "wide.ods", {"S": [row(cell("x", repeat=16000), repeat=1000000)]})
+    with pytest.raises(Problem, match="larger than Tally can open"):
+        read_upload(path, "wide.ods")

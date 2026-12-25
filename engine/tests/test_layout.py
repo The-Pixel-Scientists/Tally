@@ -129,6 +129,7 @@ def test_an_opendocument_sheet_is_read_the_same_way(tmp_path):
     with zipfile.ZipFile(tmp_path / "a.ods", "w") as z:
         z.writestr("mimetype", "application/vnd.oasis.opendocument.spreadsheet")
         z.writestr("content.xml", '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:spreadsheet><table:table table:name="S">' + table + "</table:table></office:spreadsheet></office:body></office:document-content>")
+        z.writestr("META-INF/manifest.xml", '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"/>')
     df, _, details = read_upload(str(tmp_path / "a.ods"), "a.ods")
     assert len(df) == 30 and pd.api.types.is_numeric_dtype(df["Score"]) and len(details["notes"]) == 2
 

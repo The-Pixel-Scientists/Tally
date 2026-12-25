@@ -718,7 +718,7 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             if n not in variables or n in names:
                 continue
             names.append(n)
-            said = "" if r["id"] == "time" or goal in ("population", "missing") else case_number(variables[n], r["id"], goal)
+            said = "" if r["id"] == "time" or goal in ("population", "missing") or to_be_cut(variables[n], r["id"], goal) else case_number(variables[n], r["id"], goal)
             words = said_in_words(files, meta, variables[n]) if goal not in ("population", "missing") else None
             if words:
                 numbered.append(words)
@@ -733,6 +733,8 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             bands.append({"kind": "needs_bands", "variable": v["name"], **banded(v, variables),
                           "text": f"{v.get('label') or v['name']} is a number with {(v.get('stats') or {}).get('distinct', 0):,} different values, and a population is matched on categories. "
                                   "Cut it into bands first, the same ones as in the figures you have, such as 18 to 34 and 35 to 54. As it is, it will be left out."})
+    if not numbered:
+        bands += [number_as_groups(variables, n, goal, slots) for r in ("by", "groups") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables and to_be_cut(variables[n], r, goal)]
     if goal in ("repeated", "groups") and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
         return [*dates, one]
     if goal in ("scale", "repeated"):
@@ -877,6 +879,41 @@ def banded(v: dict, variables: dict[str, dict]) -> dict:
     taken = {n.lower() for n in variables}
     into = next(x for x in (f"{v['name'][:50]}_band", *(f"{v['name'][:50]}_band{i}" for i in range(2, 10_000))) if x.lower() not in taken)
     return {"change": "bins", "values": {"var": [v["name"]], "into": into, "method": "cutpoints", **({"cuts": ", ".join(map(str, cuts))} if cuts else {})}, "fix_label": f"Cut {v.get('label') or v['name']} into bands"}
+
+
+def to_be_cut(v: dict, role_id: str, goal: str) -> bool:
+    """Whether a variable chosen as the groups is something measured, such
+    as age or pay: not a few answers, and no number for each case."""
+    if goal not in ("describe", "groups", "repeated") or role_id not in ("by", "groups") or v["type"] != "number" or v.get("measure") != "scale":
+        return False
+    st = v.get("stats") or {}
+    st = st.get("said") or st
+    distinct, low, high = st.get("distinct", 0), st.get("min"), st.get("max")
+    from .quality import ID_NAME
+
+    in_a_row = distinct == st.get("valid") and not v.get("decimals") and isinstance(low, (int, float)) and isinstance(high, (int, float)) and high - low + 1 <= 1.5 * distinct
+    return distinct > FEW_GROUPS and not in_a_row and not ID_NAME.search(v["name"])
+
+
+FEW_GROUPS = 12                 # what a table of averages, a group to a row, is still read as
+
+
+def number_as_groups(variables: dict[str, dict], name: str, goal: str, slots: dict) -> dict:
+    """A number chosen as the groups, such as age: each age would be a group
+    of its own. One press cuts it into bands, and another goes on with the
+    number as it is where the question can be asked of two numbers."""
+    v, label = variables[name], variables[name].get("label") or name
+    asked = banded(v, variables)["values"]
+    how = {"method": "cutpoints", "cuts": [int(c) for c in asked["cuts"].split(", ")]} if asked.get("cuts") else {"method": "quantiles", "n": 4}
+    out = {"kind": "needs_bands", "variable": name, "becomes": asked["into"], "fix": {"op": "bins", "var": name, "into": asked["into"], **how}, "fix_label": f"Cut {label} into bands",
+           "text": f"{label} is a number with {(v.get('stats') or {}).get('distinct', 0):,} different values, and each would be a group of its own. "
+                   + ("Bands of ten years make groups that can be compared." if "cuts" in how else "Four bands with about as many cases in each make groups that can be compared.")
+                   + " For bands of your own, use Cut into bands under Data, Change."}
+    others = [n for r in ("outcome", "vars") for n in as_list(slots.get(r)) if n in variables and n != name]
+    if goal != "repeated" and others and all(variables[n]["type"] == "number" and variables[n].get("measure") == "scale" for n in others):
+        out["text"] += f" Or leave it as it is, and see whether {'the two' if len(others) == 1 else 'they'} rise and fall together."
+        out["or"] = {"goal": "relate", "fills": {"vars": [name, *others]}, "fix_label": "See whether they go together"}
+    return out
 
 
 def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:

@@ -46,7 +46,7 @@ def test_a_case_number_chosen_as_groups_is_cautioned_and_not_recommended_a_test(
     # a measure with its own value for every case is only wrong where groups are wanted
     assert kinds(forms, "groups", {"outcome": ["income"], "groups": ["site"]}) == []
     (bands,) = chooser.cautions(forms.files, forms.meta, "groups", {"outcome": ["rating"], "groups": ["income"]})
-    assert "Cut it into bands" in bands["text"] and "case number" not in bands["text"]
+    assert bands["kind"] == "needs_bands" and "case number" not in bands["text"]
     assert kinds(forms, "relate", {"vars": ["year", "income"]}) == [], "years are not a case number"
     assert kinds(forms, "series", {"series": ["income"], "time": ["ID"]}) == [], "a time order is meant to count up"
 
@@ -432,3 +432,21 @@ def test_the_season_comes_from_the_dates(files):
     left = pd.DataFrame({"when": pd.date_range("2020-01-01", periods=n, freq="MS"), "y": y}).drop([7, 8]).reset_index(drop=True)
     said = [b["text"] for b in Study(files, left).run("smoothing", series=["y"], time=["when"]).result["blocks"] if "no row in the file" in b.get("text", "")]
     assert len(said) == 1 and said[0].startswith("2 months between the first and the last have no row")
+
+
+def test_a_number_chosen_as_the_groups_is_cut_into_bands(files):
+    """Score by Age was a test that would not run and a table with 60 rows, with where to go in words."""
+    rng = np.random.default_rng(19)
+    df = pd.DataFrame({"Age": rng.integers(18, 80, 240).astype(float), "Pay": rng.gamma(3, 9000, 240).round(), "Score": rng.normal(50, 9, 240).round(1),
+                                   "After": rng.normal(52, 9, 240).round(1), "Team": rng.choice(list("abc"), 240)})
+    for goal, slots, role in (("groups", {"outcome": ["Score"], "groups": ["Age"]}, "groups"), ("groups", {"outcome": ["Team"], "groups": ["Pay"]}, "groups"),
+                              ("describe", {"vars": ["Score"], "by": ["Pay"]}, "by"), ("repeated", {"measures": ["Score", "After"], "groups": ["Age"]}, "groups")):
+        s = Study(files, df)
+        (c,) = chooser.cautions(files, s.meta, goal, slots)
+        assert c["kind"] == "needs_bands" and ("or" in c) is (slots.get("outcome", slots.get("vars")) == ["Score"])
+        made = after(files, s.meta, c)
+        now = {**slots, role: [c["becomes"]]}
+        assert kinds(Study(files, files.read_frame(made)), goal, now) == [] and "refused" not in chooser.suggest_tried(files, made, goal, now)[0], goal
+        if "or" in c:
+            assert chooser.suggest_tried(files, s.meta, c["or"]["goal"], c["or"]["fills"])[0]["procedure"] == "correlations"
+    assert "ten years" in chooser.cautions(files, s.meta, "groups", {"outcome": ["Score"], "groups": ["Age"]})[0]["text"]

@@ -32,6 +32,8 @@ src-tauri/pyembed/
 *.tally
 # ...except the sample survey the app offers: made-up cases, written by app/scripts/make-sample.py
 !app/src/samples/sample-survey.sav
+# ...and a project of the made-up study.csv, saved with the first Tally for the tests
+!engine/tests/data/saved-by-0.1.0.tally
 
 # Test artefacts
 playwright-report/

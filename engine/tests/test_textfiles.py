@@ -302,3 +302,94 @@ def test_a_portable_spss_file_opens_and_says_what_it_lost(opened):
     got, meta = opened(portable, "t.por")
     assert got == {"VOTE": [1, 2, 1, None], "NAME": ["a", "b", "c", "d"]}
     assert meta["variables"][0]["label"] == "How they voted" and "missing codes as blanks" in notes(meta)
+
+
+def sheet(tmp_path, cells, heading="Date seen", name="s.xlsx"):
+    from openpyxl import Workbook
+
+    book = Workbook()
+    book.active.append(["Name", heading])
+    for i, v in enumerate(cells):
+        book.active.append([f"p{i}", v])
+    book.save(tmp_path / name)
+    df = datasets.read_upload(str(tmp_path / name), name)[0]
+    told: dict = {}
+    return datasets.maybe_dates(df, told).iloc[:, 1], textfiles.date_notes(told)
+
+
+DAYS = [dt.datetime(2025, 1, 1) + dt.timedelta(days=(i * 47) % 360) for i in range(40)]
+
+
+def test_a_sheet_that_mixes_dates_with_dates_typed_as_text_keeps_both(tmp_path):
+    """The cells that were real dates came in as missing, and nothing said so."""
+    got, notes = sheet(tmp_path, [d if i % 2 else f"{d.day}/{d.month}/{d.year}" for i, d in enumerate(DAYS)])
+    assert got.tolist() == DAYS and notes == []
+    got, notes = sheet(tmp_path, [(d - dt.datetime(1899, 12, 30)).days if i % 3 else d for i, d in enumerate(DAYS)])
+    assert got.tolist() == DAYS, "Excel's own number for a day"
+    got, notes = sheet(tmp_path, [d if i % 10 else "TBC" for i, d in enumerate(DAYS)])
+    assert got.isna().sum() == 4 and notes == ["“TBC” in “Date seen” is not a date, so it counts as missing."]
+    got, _ = sheet(tmp_path, [d if i % 2 else "not yet" for i, d in enumerate(DAYS)])
+    assert not pd.api.types.is_datetime64_any_dtype(got), "half words is no column of dates"
+
+
+def test_dates_excel_took_the_wrong_way_round_are_turned_back(tmp_path):
+    british = [dt.datetime(d.year, d.day, d.month) if d.day <= 12 else d.strftime("%d/%m/%Y") for d in DAYS]
+    got, (note,) = sheet(tmp_path, british)
+    assert got.tolist() == DAYS and "turned back" in note
+    american = [dt.datetime(d.year, d.day, d.month) if d.day <= 12 else d.strftime("%m/%d/%Y") for d in DAYS]
+    assert sheet(tmp_path, american)[0].tolist() == DAYS
+    firsts = [dt.datetime(2025, m, 1) for m in range(1, 13)] + ["31/12/2025", "28/02/2025"]
+    assert sheet(tmp_path, firsts)[0].tolist()[:12] == firsts[:12], "the first of each month is no sign of it"
+
+
+@pytest.mark.parametrize("heading, values, first", [
+    ("Date", [45800, 45803, 45900], "2025-05-23"), ("Interview_date", [20250523, 20250601, 20250602], "2025-05-23"),
+    ("When", [20250500 + i for i in range(1, 25)], "2025-05-01"), ("DOB", [18000, 25000, 31000], "1949-04-12"),
+    ("Raised to date", [45800, 45803, 45900], None), ("Income", [45800, 45803, 45900], None), ("ID", [20250523 + i for i in range(30)], None), ("Dates", [3, 4, 5], None),
+])
+def test_dates_held_as_numbers(heading, values, first):
+    got = textfiles.numbered_dates(heading, pd.Series(values))
+    assert (got is None) if first is None else got.iloc[0] == pd.Timestamp(first)
+
+
+def test_bands_excel_took_for_dates_are_put_back(tmp_path):
+    bands = ["1-5", "6-10", "11-20", "21+"]
+    british = {"1-5": dt.datetime(2025, 5, 1), "6-10": dt.datetime(2025, 10, 6)}
+    american = {"1-5": dt.datetime(2025, 1, 5), "6-10": dt.datetime(2025, 6, 10), "11-20": dt.datetime(2025, 11, 20)}
+    for took in (british, american):
+        got, (note,) = sheet(tmp_path, [took.get(b, b) for b in bands * 6], "Staff")
+        assert got.tolist() == bands * 6 and "“1-5”, “6-10”" in note and "put back" in note
+    saved = pd.DataFrame({"Staff": ["01-May", "Oct-06", "11-20", "21+"] * 3, "Born": ["01-May", "06-Oct", "3-Jun", "unknown"] * 3})
+    got = datasets.maybe_dates(saved)
+    assert got["Staff"].tolist() == bands * 3 and got["Born"].tolist() == saved["Born"].tolist(), "birthdays are days"
+
+
+@pytest.mark.parametrize("bands, took", [
+    (["1-5", "6-10", "11-50", "51-200", "201+"], {"1-5": dt.datetime(2025, 5, 1), "6-10": dt.datetime(2025, 10, 6), "11-50": dt.datetime(1950, 11, 1)}),
+    (["1-5", "6-10", "11-20", "21+"], {"1-5": dt.datetime(2025, 5, 1), "6-10": dt.datetime(2025, 10, 6), "11-20": dt.datetime(2020, 11, 1)}),
+    (["1-5", "6-10", "11-50", "51-200", "201+"], {"1-5": "01-May", "6-10": "06-Oct", "11-50": "Nov-50"}),
+    (["0-9", "10-49", "50-249", "250+"], {"10-49": dt.datetime(1949, 10, 1)}),
+])
+def test_a_band_that_became_a_month_and_year_is_put_back(tmp_path, bands, took):
+    got, (note,) = sheet(tmp_path, [took.get(b, b) for b in bands * 6], "Staff")
+    assert got.tolist() == bands * 6 and "put back" in note
+
+
+def test_dates_that_fit_no_set_of_bands_are_left(tmp_path):
+    got, _ = sheet(tmp_path, [dt.datetime(2025, 5, 1), dt.datetime(2019, 10, 6), "11-20", "21+"] * 6, "Staff")
+    assert "6-10" not in got.tolist()
+
+
+def test_none_is_nobody_under_how_many(tmp_path):
+    text = "How many children do you have?,Score\nNone,None\n1,1\n2,2\n3,3\nNA,4\n"
+    (tmp_path / "c.csv").write_text(text, encoding="utf-8")
+    df = datasets.read_upload(str(tmp_path / "c.csv"), "c.csv")
+    assert df[0].iloc[:, 0].fillna(-1).tolist() == [0, 1, 2, 3, -1] and df[0]["Score"].fillna(-1).tolist() == [-1, 1, 2, 3, 4]
+    assert any("read as 0" in n for n in df[2]["notes"])
+    assert sheet(tmp_path, ["None", 1, 2, 3] * 5, "Number of pets")[0].tolist() == [0, 1, 2, 3] * 5
+    assert any("read as 0" in n for n in datasets.read_upload(str(tmp_path / "s.xlsx"), "s.xlsx")[2]["notes"])
+
+
+def test_a_date_kept_as_text_is_given_no_time(tmp_path):
+    got, _ = sheet(tmp_path, [dt.datetime(2025, 3, 4), "Hull", dt.datetime(2025, 3, 4, 9, 30), "Leeds"] * 5)
+    assert got.astype(str).tolist()[:4] == ["2025-03-04", "Hull", "2025-03-04 09:30:00", "Leeds"]
