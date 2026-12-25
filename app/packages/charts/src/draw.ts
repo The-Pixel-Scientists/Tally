@@ -870,13 +870,14 @@ function rain(c: RainChart, p: ChartTheme, width: number): Built {
 
 function dots(c: DotChart, p: ChartTheme, width: number): Built {
   const rows = c.rows.map((r, i) => ({ ...r, key: String(i) }));
+  const held = rows.filter((r): r is (typeof rows)[number] & { lo: number; hi: number } => typeof r.lo === 'number' && typeof r.hi === 'number');
   const names = new Map(rows.map((r) => [r.key, r.label]));
   const left = beside(rows.map((r) => r.label));
   const fmt = (v: number) => figure(v, c.decimals);
   // A band with an open end runs to the edge of the chart, so the chart's own ends are settled first.
-  const far = reachOf([...rows.map((r) => r.est), ...(c.ref ? [c.ref.value] : [])], rows.map((r) => [r.lo, r.hi] as const));
-  const drawn = drawnTo(rows, far, fmt);
-  const reach = c.band ? [...drawn.shown.flatMap((r) => [r.from, r.to]), ...[c.band.lo, c.band.hi, c.ref?.value].filter((v) => v != null)] : [];
+  const far = reachOf([...rows.map((r) => r.est), ...(c.ref ? [c.ref.value] : [])], held.map((r) => [r.lo, r.hi] as const));
+  const drawn = drawnTo(held, far, fmt);
+  const reach = c.band ? [...rows.map((r) => r.est), ...drawn.shown.flatMap((r) => [r.from, r.to]), ...[c.band.lo, c.band.hi, c.ref?.value].filter((v) => v != null)] : [];
   const room = (Math.max(...reach) - Math.min(...reach)) * 0.08 || 1;
   const ends: [number, number] | undefined = c.band && [Math.min(...reach) - room, Math.max(...reach) + room];
   const plot = render({
@@ -905,12 +906,13 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
         fill: p.mark,
         stroke: p.surface,
         strokeWidth: 2,
-        channels: { Variable: 'label', Estimate: 'est', From: 'lo', To: 'hi', N: 'n' },
+        channels: { Variable: 'label', Estimate: 'est', ...(held.length ? { From: 'lo', To: 'hi' } : {}), N: 'n' },
         tip: { format: { y: false, x: false, Estimate: fmt, From: fmt, To: fmt } },
       }),
+      rows.some((r) => r.letters) ? Plot.text(rows, { y: 'key', x: 'est', text: (r) => r.letters ?? '', dy: -11, fill: p.muted, fontSize: 11, fontWeight: 600 }) : null,
     ],
   });
-  const legend: LegendEntry[] = [{ name: `${c.level ?? 95}% ${c.credible ? 'credible' : 'confidence'} interval${far ? `, ${CUT_SHORT}` : ''}`, colour: p.ink, line: 'solid' }];
+  const legend: LegendEntry[] = held.length ? [{ name: `${c.level ?? 95}% ${c.credible ? 'credible' : 'confidence'} interval${far ? `, ${CUT_SHORT}` : ''}`, colour: p.ink, line: 'solid' }] : [];
   if (c.band) legend.push({ name: c.band.label, colour: p.series[0]!, opacity: BAND_OPACITY });
   if (c.ref) legend.push({ name: c.ref.label, colour: p.muted, line: 'dashed' });
   return { plot, legend };

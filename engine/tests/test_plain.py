@@ -628,3 +628,18 @@ def test_a_mean_year_is_drawn_as_a_dot_and_not_as_a_bar_from_nought(files):
     assert chart["kind"] == "dots" and 1950 <= chart["years"][0] < chart["years"][1] <= 2019 and chart["description"].startswith("A chart of dots of") and [r["label"] for r in chart["rows"]] == ["East", "North", "South"]
     (chart,) = s.run("anova_oneway", vars=["visits"], by=["region"]).charts()
     assert chart["kind"] == "bar" and "years" not in chart
+
+
+def test_a_chart_of_mean_years_claims_no_interval_nobody_worked_out(files):
+    rng = np.random.default_rng(3)
+    d = pd.DataFrame({"opened": rng.integers(1950, 1990, 91).astype(float), "region": ["Alone", *np.resize(["North", "South", "East"], 90)]})
+    d.loc[d["region"] == "North", "opened"] += 30
+    d.loc[[5, 9], "opened"] = 9999                                          # no answer, and no year either
+    s = Study(files, d, known={"opened": {"missing": [9999]}})
+    chosen = {"show": ["opened"], "along": ["region"]}
+    (plain,) = s.run("chart", {"figure": "mean"}, **chosen).charts()
+    assert plain["kind"] == "dots" and plain["years"][1] < 2020 and {r["lo"] for r in plain["rows"]} == {None}
+    (held,) = s.run("chart", {"figure": "mean", "ci": True}, **chosen).charts()
+    assert {r["label"]: r["lo"] is None for r in held["rows"]} == {"Alone": True, "North": False, "South": False, "East": False}
+    (anova,) = s.run("anova_oneway", vars=["opened"], by=["region"]).charts()
+    assert {r["label"]: r.get("letters") for r in anova["rows"] if r["label"] != "Alone"} == {"North": "a", "South": "b", "East": "b"} and "share a letter" in anova["letters_note"]

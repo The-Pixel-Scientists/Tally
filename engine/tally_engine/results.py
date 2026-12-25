@@ -457,12 +457,15 @@ def of_years(chart: dict) -> dict:
     if years.get() is None:
         return chart
     if chart.get("kind") == "bar" and len(chart["series"]) == 1 and not chart.get("suffix") and all(v is None or like_a_year(v) for v in chart["series"][0]["values"]):
-        ends = (chart.get("errors") or [[]])[0]
-        rows = [{"label": c, "est": v, "lo": lo, "hi": hi} for c, v, (lo, hi) in zip(chart["categories"], chart["series"][0]["values"], ends or [(None, None)] * len(chart["categories"])) if v is not None]
-        words = {k: chart[k] for k in ("headline", "footer", "credible") if k in chart}
+        cats, means = chart["categories"], chart["series"][0]["values"]
+        ends = (chart.get("errors") or [[None] * len(cats)])[0]             # none for a group of one, or where none were asked for
+        letters = chart.get("letters") or [None] * len(cats)
+        rows = [{"label": c, "est": v, "lo": e[0] if e else None, "hi": e[1] if e else None, **({"letters": x} if x else {})}
+                for c, v, e, x in zip(cats, means, ends, letters) if v is not None]
+        words = {k: chart[k] for k in ("headline", "footer", "credible", "letters_note") if k in chart}
         if chart.get("description"):
-            words["description"] = re.sub(r"^A bar chart", "A chart of dots", chart["description"])
-        chart = dot_chart(chart["title"], [{**r, "lo": r["est"] if r["lo"] is None else r["lo"], "hi": r["est"] if r["hi"] is None else r["hi"]} for r in rows], x_label=chart["y_label"], decimals=chart["decimals"]) | words
+            words["description"] = re.sub(r"^(A bar chart|Bars\b)", lambda m: "Dots" if m[0] == "Bars" else "A chart of dots", chart["description"])
+        chart = dot_chart(chart["title"], rows, x_label=chart["y_label"], decimals=chart["decimals"]) | words
     return chart | {"years": list(years.get())}
 
 

@@ -553,3 +553,17 @@ it('writes years with no comma, and the count of cases with its own', () => {
   const ticks = [...drawChart(points, { theme: palette, width: 640, document }).svg!.querySelectorAll('text')].map((e) => e.textContent!);
   expect(ticks).toEqual(expect.arrayContaining(['2000', '2,000', '4,000']));
 });
+
+it('draws dots with no interval where none was worked out, and their letters', () => {
+  const rows = [{ label: 'East', est: 1965, lo: null, hi: null, letters: 'b' }, { label: 'North', est: 1984, lo: null, hi: null, letters: 'a' }];
+  const chart: Chart = { kind: 'dots', title: 'Mean year opened', x_label: 'Mean', decimals: 0, years: [1950, 2019], rows, letters_note: 'Groups that share a letter did not differ.' };
+  const { svg, legend } = drawChart(chart, { theme: palette, width: 640, document });
+  expect([...svg!.querySelectorAll('text')].map((e) => e.textContent)).toEqual(expect.arrayContaining(['a', 'b']));
+  expect(legend).toEqual([]);
+  expect(chartTable(chart)).toMatchObject({ columns: ['', 'Mean', 'Letters'], rows: [['East', '1965', 'b'], ['North', '1984', 'a']], note: 'Groups that share a letter did not differ.' });
+  expect(describeChart(chart)).not.toContain('interval');
+  // One group of a single case among others: its own line only is left out.
+  const some: Chart = { ...chart, rows: [rows[0]!, { label: 'North', est: 1984, lo: 1980, hi: 1988 }] };
+  expect(drawChart(some, { theme: palette, width: 640, document }).legend).toHaveLength(1);
+  expect(chartTable(some)!.rows[0]!.slice(2, 4)).toEqual(['', '']);
+});

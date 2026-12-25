@@ -1016,7 +1016,8 @@ def of_years(meta: dict, names: list[str]) -> tuple[float, float] | None:
     where any of them holds years: whole numbers, every one from 1600 to 2199."""
     ends = []
     for v in meta["variables"]:
-        low, high = ((v.get("stats") or {}).get(k) for k in ("min", "max"))
+        st = v.get("stats") or {}
+        low, high = ((st.get("said") or st).get(k) for k in ("min", "max"))        # said: without the codes for no answer, such as 9999
         if v["name"] in names and v["type"] == "number" and not v.get("decimals") and low is not None and high is not None and 1600 <= low <= high < 2200:
             ends.append((low, high))
     return (min(low for low, _ in ends), max(high for _, high in ends)) if ends else None

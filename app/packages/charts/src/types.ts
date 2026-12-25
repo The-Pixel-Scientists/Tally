@@ -356,7 +356,10 @@ export interface DotChart {
   /** The intervals are credible ones, from a Bayesian test, not confidence intervals. */
   credible?: boolean;
   x_label: string;
-  rows: { label: string; est: number; lo: number; hi: number; n?: number }[];
+  /** lo and hi are null where no interval was worked out. letters: as on a bar chart, one row's own. */
+  rows: { label: string; est: number; lo: number | null; hi: number | null; n?: number; letters?: string }[];
+  /** Which comparisons the letters come from. */
+  letters_note?: string;
   decimals: number;
   /** The figure the estimates are read against, such as the value a mean is tested against: a dashed line. */
   ref?: { value: number; label: string };
