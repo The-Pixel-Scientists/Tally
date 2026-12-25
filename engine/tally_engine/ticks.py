@@ -36,6 +36,8 @@ YES_NO = {"yes": "no", "checked": "unchecked", "selected": "not selected", "true
 # How a heading holds a question and one of its answers: LimeSurvey's "Question [answer]", REDCap's "Question (choice=answer)"
 # and question___1, and KoboToolbox's question/answer.
 _ASKED = tuple(re.compile(p) for p in (r"^(.+?)\s*\[([^\[\]]+)\]$", r"^(.+?)\s*\(choice=(.+)\)$", r"^(.+\?)\s*/\s*(.+)$", r"^(\S+)/([^\s/]+)$", r"^(\S+?)___(\w+)$"))
+_GROUPED = re.compile(r"^[^\s?]+/[^\s/]+$")      # KoboToolbox also puts a group's name before each of its questions so
+_KOBO = ({"1", "0"}, {"true", "false"})         # and writes a tick this way, but a question's answer in words
 
 
 def heading_of(v: dict) -> str:
@@ -75,6 +77,8 @@ def columns_of_yes_and_no(variables: list[dict], held: dict[str, set[str]]) -> l
             if (asked := asked_in(v)) is None or asked[0] != first[0]:
                 break
             run.append(v)
+        if run and all(_GROUPED.match(heading_of(v)) for v in run) and not any(set().union(*(held.get(v["name"]) or {"?"} for v in run[:-1] or run)) <= k for k in _KOBO):
+            run = []
         names: list[str] = []
         for v in run:
             if not any(held.get(v["name"]) and set().union(*(held[n] for n in [*names, v["name"]])) <= {yes, no} for yes, no in YES_NO.items()):
@@ -325,13 +329,6 @@ def split_answers(meta: dict, df: pd.DataFrame, o: dict) -> dict:
             columns = {n: s.notna() & (s.map(lambda x: str(x).strip(), na_action="ignore") != "") for n, s in clean.items()}
             answered = pd.concat(columns, axis=1).any(axis=1)
             keyed = {n: s.map(lambda x: text_key(code_key(x) if info[n]["type"] == "number" else str(x)), na_action="ignore") for n, s in clean.items()}
-            yes = says_yes([set(k.dropna().unique()) - {""} for n, k in keyed.items() if n != names[-1] or len(names) == 2]) if len(names) > 1 else None
-            if yes:                         # each says yes or no; the last may hold words typed for Other
-                for n, k in keyed.items():
-                    if n != names[-1] or set(k.dropna().unique()) <= {yes, YES_NO[yes], ""}:
-                        columns[n] = k.eq(yes).fillna(False)
-                    else:
-                        columns[n] = columns[n] & ~k.eq(YES_NO[yes]).fillna(False)
             asked = [asked_in(info[n]) for n in names]
             labels = [heading_of(info[n]) for n in names]
             if all(asked) and len({a[0] for a in asked}) == 1:
@@ -341,6 +338,17 @@ def split_answers(meta: dict, df: pd.DataFrame, o: dict) -> dict:
                 mark = max(BETWEEN, key=start.rfind)
                 question = start[: start.rfind(mark)] if mark in start else ""
                 answers = [label[len(question) + len(mark):] if question else label for label in labels]
+            held = [set(k.dropna().unique()) - {""} for k in keyed.values()]
+            own = all(h <= {text_key(a)} for h, a in zip(held[:-1], answers))       # "Yes", "No" and "Not sure" can be the answers themselves
+            yes = None if own or len(names) < 2 else says_yes(held) or (says_yes(held[:-1]) if len(names) > 2 else None)
+            said_so = {n: answered for n in names}
+            if yes:                         # each says yes or no; the last may hold words typed for Other
+                for h, (n, k) in zip(held, keyed.items()):
+                    if h <= {yes, YES_NO[yes]}:
+                        said_so[n] = columns[n]                 # left empty is no answer to this one
+                        columns[n] = k.eq(yes).fillna(False)
+                    else:
+                        columns[n] = columns[n] & ~k.eq(YES_NO[yes]).fillna(False)
             question = plain_question(question) or _named_by(answers)
             ticks = [(label, columns[n]) for n, label in zip(names, answers)]
             base, put_together = names[0], set()
@@ -355,7 +363,7 @@ def split_answers(meta: dict, df: pd.DataFrame, o: dict) -> dict:
         made = []
         for at, (label, ticked) in enumerate(ticks):
             name = safe_var_name(f"{short}_{_short(label, 26)}" if cell else f"{names[at][:52]}_tick", taken)
-            out[name] = ticked.astype("float64").where(answered)
+            out[name] = ticked.astype("float64").where(answered if cell else said_so[names[at]])
             known[name] = {"label": clean_name(label, 400), "values": {"0": "Not chosen", "1": "Chosen"}, "measure": "nominal"}
             made.append(name)
         if len(made) > 1:

@@ -16,7 +16,7 @@ import pytest
 from conftest import Study, run_shown
 
 from tally_engine import chooser, textfiles, ticks
-from tally_engine.datasets import Problem, read_in_pieces, read_upload
+from tally_engine.datasets import Problem, build_variables, read_in_pieces, read_upload
 from tally_engine.quality import check
 from tally_engine.transforms import apply
 
@@ -353,3 +353,31 @@ def test_other_yes_and_no_questions_are_left_alone(files, columns, labels):
 def test_the_times_other_tools_write_are_dates(said, meant):
     got, _, _ = textfiles.dates(pd.Series([said] * 3))
     assert [str(x) for x in got] == [meant] * 3
+
+
+def test_yes_and_no_can_be_the_answers_themselves():
+    """A box each for "Yes", "No" and "Not sure", blank where not chosen, is not a yes or a no to each."""
+    words = ["Yes", "No", "Not sure"]
+    d = pd.DataFrame({f"q{i}": [w if (at + i) % 3 != 0 else None for at in range(30)] for i, w in enumerate(words)})
+    df = ticks.split_answers({"variables": build_variables(d, {f"q{i}": {"label": f"Would you go again? - {w}"} for i, w in enumerate(words)})}, d, {"groups": [["q0", "q1", "q2"]]})["df"]
+    assert [int(df[f"q{i}_tick"].sum()) for i in range(3)] == [int(d[f"q{i}"].notna().sum()) for i in range(3)]
+
+
+def test_one_no_among_the_answers_is_enough_wherever_it_is():
+    d = pd.DataFrame({"a": ["Yes"] * 10, "b": ["Yes"] * 10, "c": ["Yes", "No"] * 5})
+    df = ticks.split_answers({"variables": build_variables(d, {n: {"label": f"Which do you use? [{w}]"} for n, w in zip("abc", ["Bus", "Train", "Walking"])})}, d, {"groups": [["a", "b", "c"]]})["df"]
+    assert [df[f"{n}_tick"].mean() for n in "abc"] == [1, 1, 0.5]
+
+
+def test_a_yes_or_no_left_empty_is_missing_and_not_a_no():
+    d = pd.DataFrame({"a": ["Yes", "No", "Yes", None] * 5, "b": ["No", None, "Yes", None] * 5})
+    df = ticks.split_answers({"variables": build_variables(d, {n: {"label": f"Do you have these? [{w}]"} for n, w in zip("ab", ["Car", "Bike"])})}, d, {"groups": [["a", "b"]]})["df"]
+    assert df["b_tick"].iloc[:4].tolist()[0] == 0 and df["b_tick"].iloc[:4].isna().tolist() == [False, True, False, True]
+    assert df["a_tick"].iloc[:4].isna().tolist() == [False, False, False, True]
+
+
+def test_questions_in_a_kobotoolbox_group_are_not_one_question():
+    def found(a, b):
+        return ticks.columns_of_yes_and_no([{"name": n, "label": f"household/{w}", "type": "text"} for n, w in (("a", "electricity"), ("b", "water"))], {"a": a, "b": b})
+    assert found({"yes", "no"}, {"yes", "no"}) == []
+    assert found({"1", "0"}, {"1", "0"}) == [("household", ["a", "b"])] == found({"true", "false"}, {"true"})
