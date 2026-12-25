@@ -31,14 +31,15 @@ import pandas as pd
 
 from .datasets import apply_missing, clean_name, code_key, json_value, text_key
 from .expressions import FormulaError, names_used
+from .opentext import made_from
 from .ratings import in_order
 from .survey import kish_n
 from .textfiles import could_be_swapped, short_codes
-from .ticks import columns_of_ticks, parts_of, separator_in
+from .ticks import columns_of_ticks, columns_of_yes_and_no, parts_of, separator_in
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 6
+RULES = 8
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -169,6 +170,17 @@ def _finding(kind: str, level: str, title: str, detail: str, items: list[dict] |
     if fix:
         out["fix"] = fix
     return out
+
+
+def own_words(answers: list[str], cases: list[int]) -> bool:
+    """Whether a question was answered in writing: sentences more often than
+    single words, and most of them given by one person alone. Addresses,
+    references and the like are mostly figures and are not."""
+    alone = [a for a, n in zip(answers, cases) if n == 1]
+    if len(alone) < 8 or len(alone) < len(answers) / 2:
+        return False
+    length = sorted(len(a.split()) for a in alone)
+    return length[len(length) // 2] >= 3 and sum(any(c.isdigit() for c in a) for a in alone) < len(alone) / 2
 
 
 def _is_id(var: dict) -> bool:
@@ -452,9 +464,10 @@ def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
 
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
-    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together = [], [], [], [], [], [], [], [], [], [], [], [], [], []
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written = [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
+    held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
     ticked = {s.get("label") for s in meta.get("sets") or []}                 # the questions already made into ticks
     # words that the filter or a set of tick boxes goes by cannot be numbered in place
     going_by = (meta.get("filter") or {}).get("expr")
@@ -478,6 +491,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         distinct = _distinct(v, s) if kind == "number" else int(s.nunique())
         if have == n:
             full.add(name)
+        if distinct <= 2 and kind != "date":
+            held[name] = {text_key(str(code_key(x) if kind == "number" else x)) for x in s.unique()}
         if distinct == 1:
             only[name] = json_value(s.iloc[0])
         if distinct == 1 and n > 1:
@@ -541,6 +556,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
                 as_text.append({"name": name, "note": "every value is a number" if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
             else:
+                if own_words([spell[i] for i in real_at], [cases[i] for i in real_at]) and not _is_id(v) and not made_from(meta, name):
+                    written.append({"name": name, "note": f"{_n(real, 'answer')}, {len(real_at):,} of them different" if len(real_at) < real else f"{_n(real, 'answer')}, all different"})
                 if blank:
                     hit = sum(cases[i] for i in blank_at)
                     blanks.append({"name": name, "note": f"{', '.join(_show(x) for x in blank[:4])} ({_n(hit, 'case')})", "_cases": hit})
@@ -589,9 +606,16 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         if named:
             one = len(named) == 1
             out.append(_finding(
-                "ticks_as_words", "fix", "Tick boxes held as words",
-                f"{_n(len(named), 'question')} let people choose more than one answer, and {'has' if one else 'have'} a column for each answer that holds its words, or nothing, as SurveyMonkey writes it. Nothing in it says who was asked and did not choose an answer, so its percentages would be out of the wrong number of people.",
-                [{"name": g[0], "note": f"{q}: {_n(len(g), 'answer')}"} for q, g in named], fix={"label": "Make a tick for each answer", "op": "split_answers", "args": {"groups": [g for _, g in named]}}))
+                "ticks_as_words", "fix", "Tick boxes that are blank when not chosen",
+                f"{_n(len(named), 'question')} let people choose more than one answer, and {'has' if one else 'have'} a column for each answer that is blank where it was not chosen, as SurveyMonkey and Typeform write it. Nothing in it says who was asked and did not choose an answer, so its percentages would be out of the wrong number of people.",
+                [{"name": g[0], "note": f"{q.rstrip(' .:')}: {_n(len(g), 'answer')}"} for q, g in named], fix={"label": "Make a tick for each answer", "op": "split_answers", "args": {"groups": [g for _, g in named]}}))
+    apart = [(q, g) for q, g in columns_of_yes_and_no(variables, held) if g[0] not in spoken_for and clean_name(q, 200) not in ticked]
+    if apart:
+        one = len(apart) == 1
+        out.append(_finding(
+            "ticks_apart", "look", "One question spread over several variables",
+            f"{_n(len(apart), 'question')} let people choose more than one answer, and {'has' if one else 'have'} a variable for each answer that says whether it was chosen. Kept together, {'it is' if one else 'they are'} offered as one question and counted in one table.",
+            [{"name": g[0], "note": f"{q.rstrip(' .:')}: {_n(len(g), 'answer')}"} for q, g in apart], fix={"label": "Keep them together" if not one else "Keep it together", "op": "split_answers", "args": {"groups": [g for _, g in apart]}}))
     if blanks:
         blanks.sort(key=lambda i: -i["_cases"])
         out.append(_finding(
@@ -650,6 +674,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             either, fix={"label": "Swap day and month", "op": "swap_dates", "args": {"vars": [i["name"] for i in either]}}))
     if dates:
         out.append(_finding("odd_dates", "look", "Dates that look wrong", f"{_n(len(dates), 'date variable')} {'holds' if len(dates) == 1 else 'hold'} dates before 1900 or more than a year from now.", dates))
+    if written:
+        one = len(written) == 1
+        out.append(_finding(
+            "own_words", "note", "Answers in people’s own words",
+            f"{_n(len(written), 'variable')} {'holds' if one else 'hold'} what people wrote, and almost every answer is different, so counting {'it' if one else 'them'} says little. Sort the answers into categories, and the categories can be counted, charted and compared.",
+            written, fix={"label": "Sort the answers", "op": "sort_answers", "args": {"var": written[0]["name"]}}))
     if constant:
         out.append(_finding(
             "constant", "note", "Variables that never vary",

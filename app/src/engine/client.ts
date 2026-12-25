@@ -203,7 +203,7 @@ export interface Engine {
   restoreResult(id: string, resultId: string): Promise<OutputItem[]>;
   /** The kept results as a file: Word, Excel, a web page, a Python script, or the script zipped with the engine. Charts go as PNG pictures keyed "<result id>/<block number>". */
   /** With a path (the desktop app's save dialog), the engine writes the file there and answers with the path it saved to. */
-  exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; pictures?: Record<string, { light: string; dark: string }>; drawings?: ChartDrawings['drawings']; charts?: Record<string, { description: string; table: ChartTable | null }>; theme?: EngineTheme | null; path?: string; made?: string }): Promise<Blob | string>;
+  exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; pictures?: Record<string, { light: string; dark: string }>; drawings?: ChartDrawings['drawings']; charts?: Record<string, { description: string; table: ChartTable | null }>; theme?: EngineTheme | null; /** In the words and order of Basic's page. */ basic?: boolean; path?: string; made?: string }): Promise<Blob | string>;
   /** The groups of a variable among the cases selected, to make a report for each. */
   groups(id: string, variable: string): Promise<{ title: string; groups: Group[] }>;
   /** Runs the Report again on one group's cases. `made` names it for exportOutput and reportBlocks, null when nothing ran; the file's own Report stays as it is. */
@@ -211,7 +211,7 @@ export interface Engine {
   /** Keeps a theme as this file's report's own, saved in its project (#98); null is Fairfold. */
   setReportTheme(id: string, theme: EngineTheme | null): Promise<DataFile>;
   /** The kept results as a report's blocks, in the words the Word export uses, for the page to lay out as a PDF. */
-  reportBlocks(id: string, request: { only?: string; made?: string; charts: Record<string, { description: string; table: ChartTable | null }> }): Promise<ReportBlocks>;
+  reportBlocks(id: string, request: { only?: string; made?: string; basic?: boolean; charts: Record<string, { description: string; table: ChartTable | null }> }): Promise<ReportBlocks>;
   /** The data itself, every case of it. notes: what the format could not hold as it is, in words. With a path, the engine writes it there and file says where. */
   downloadData(id: string, request: { format: 'sav' | 'xlsx' | 'csv' | 'parquet'; labels: boolean; path?: string }): Promise<{ file: Blob | string; notes: string[] }>;
   /** The codebook: every variable with its labels, missing codes and counts. With a path, the engine writes it there and answers with where. */

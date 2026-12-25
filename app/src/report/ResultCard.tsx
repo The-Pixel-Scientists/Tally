@@ -43,7 +43,7 @@ export function contextWords(c: ResultContext | undefined): string[] {
 export const BlockView = memo(function BlockView({ block, lead, id, editing }: { block: Block; lead: boolean; /** For the sentence a result is described by. */ id?: string; editing?: ChartEditing }) {
   switch (block.type) {
     case 'sentence':
-      return <p id={id} lang={ENGINE_LANGUAGE} className={cx('max-w-3xl text-pretty', lead ? 'text-lg leading-7' : 'text-body')}>{block.text}</p>;
+      return <p id={id} lang={ENGINE_LANGUAGE} className={cx('max-w-3xl text-pretty', lead ? 'text-lg leading-7' : 'text-body')}>{unbroken(block.text)}</p>;
     case 'heading':
       return <h3 lang={ENGINE_LANGUAGE} className="text-lg font-semibold tracking-tight">{block.text}</h3>;
     case 'text':
@@ -68,6 +68,9 @@ const EditableChart = memo(function EditableChart({ block, at, edits, onEdit }: 
   const editing = useMemo(() => ({ edits, save: (next: ChartEdits | null) => onEdit(at, next) }), [edits, at, onEdit]);
   return <BlockView block={block} lead={false} editing={editing} />;
 });
+
+/** A figure and what it is of kept on one line: "p = .312" never parts at its "=". */
+const unbroken = (text: string) => text.replace(/ ([=<>≤≥]) (?=[-+−.\d])/g, '\u00a0$1\u00a0');
 
 /**
  * Basic reads a result answer first (#275): the sentence that answers the
@@ -127,7 +130,7 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
             {result.title}
           </h2>
           <p className="text-sm text-muted">
-            {vars.length > 0 && <>{usedIn(vars, file?.sets)} · </>}
+            {vars.length > 0 && <>{mode === 'basic' ? usedIn(vars, file?.sets, (name) => file?.variables.find((v) => v.name === name)?.label || name, 3) : usedIn(vars, file?.sets)} · </>}
             {when(result.at)}
             {result.seconds > 0 && <> · {result.seconds < 1 ? t('under a second') : t('{n} s', { n: result.seconds.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}</>}
           </p>

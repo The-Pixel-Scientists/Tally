@@ -90,6 +90,9 @@ charts apart, in light and dark.
 
 **Download** makes a file of everything in the Report that is not left out.
 In the desktop app you choose where it is saved; in a browser it downloads.
+It reads as your page does: made in Basic, each result opens with the answer in
+everyday words, then the chart, then the figures. Made in Expert, it has the
+finding as you would write it up, then the tables and charts.
 
 | Download | What you get |
 | --- | --- |

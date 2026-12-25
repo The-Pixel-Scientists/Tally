@@ -45,6 +45,7 @@ function OpenFile({ file }: { file: DataFile }) {
   if (justStarted === file.id && tab !== 'cases') setTab('cases');
   const waiting = useUnsavedSortings();
   const [sorting, setSorting] = useState(() => waiting.some((s) => s.file === file.id));
+  const [asked, setAsked] = useState(0); // drawn afresh each time it is asked for, at the question asked about
   const sorter = useRef<HTMLDivElement>(null);
   const views = useRef<HTMLDivElement>(null);
   const { check, error } = useCheck(file);
@@ -109,6 +110,7 @@ function OpenFile({ file }: { file: DataFile }) {
             <ChangeMenu
               file={file}
               onSort={() => {
+                setAsked((n) => n + 1);
                 setSorting(true);
                 setTab('sort');
               }}
@@ -148,7 +150,7 @@ function OpenFile({ file }: { file: DataFile }) {
       {sorting && (
         <Primitive.Content ref={sorter} value="sort" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
           <SortAnswers
-            key={file.id}
+            key={`${file.id} ${asked}`}
             file={file}
             onClose={() => {
               views.current?.querySelector<HTMLElement>('[role=tab]')?.focus(); // the Close button goes with the view

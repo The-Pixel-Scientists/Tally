@@ -427,13 +427,14 @@ def look_at_text(text: str) -> Table:
 
 # ---------------------------------------------------------------- dates
 
-_TIME = r"(?:(?:\s+|T)(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?)?)?"
+_TIME = r"(?:(?:\s+|T)(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}:?\d{2})?)?"
 _YEAR_FIRST = rf"^\s*(\d{{4}})([-/])(\d{{1,2}})\2(\d{{1,2}}){_TIME}\s*$"
 _YEAR_LAST = rf"^\s*(\d{{1,2}})([/.-])(\d{{1,2}})\2(\d{{4}}),?{_TIME}\s*$"
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
 _IN_WORDS = rf"^\s*(\d{{1,2}})(?:st|nd|rd|th)?[- ]{_MONTH}[-, ]+(\d{{4}}){_TIME}\s*$"
-DATE = re.compile(f"{_YEAR_FIRST.replace(chr(92) + '2', '[-/]')}|{_YEAR_LAST.replace(chr(92) + '2', '[/.-]')}|{_IN_WORDS}", re.I)
+_MONTH_FIRST = rf"^\s*{_MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}}),?{_TIME}\s*$"
+DATE = re.compile(f"{_YEAR_FIRST.replace(chr(92) + '2', '[-/]')}|{_YEAR_LAST.replace(chr(92) + '2', '[/.-]')}|{_IN_WORDS}|{_MONTH_FIRST}", re.I)
 
 
 def _made(y, m, d, clock: pd.DataFrame) -> pd.Series:
@@ -492,6 +493,9 @@ def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
     if left.any() and (got := parts(_IN_WORDS)) is not None:
         month = got[1].str.lower().map({m: str(i + 1) for i, m in enumerate(MONTHS)})
         out[got.index] = _made(got[2], month, got[0], clock(got, 3))
+    if left.any() and (got := parts(_MONTH_FIRST)) is not None:
+        month = got[0].str.lower().map({m: str(i + 1) for i, m in enumerate(MONTHS)})
+        out[got.index] = _made(got[2], month, got[1], clock(got, 3))
     if way == "either" and out[got_last].notna().sum() < out.notna().sum():
         way = "mixed"
     lost = seen[out.isna()].tolist()

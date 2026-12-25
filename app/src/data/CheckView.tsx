@@ -10,7 +10,9 @@ import { Notice } from '../fairfold/layout/Notice.tsx';
 import { Tag } from '../fairfold/layout/Tag.tsx';
 import { fileVersion } from '../app/fileVersion.ts';
 import { useStore } from '../app/store.tsx';
-import type { Check, DataFile } from '../engine/types.ts';
+import type { Check, DataFile, Finding } from '../engine/types.ts';
+import { OWN } from './changes.ts';
+import { lastQuestion } from './sortDrafts.ts';
 import { ENGINE_LANGUAGE, msg, plural, t, tr } from '../i18n/index.ts';
 
 const levels = {
@@ -46,11 +48,22 @@ export function useCheck(file: DataFile): { check: Check | null; error: string |
   return { check, error };
 }
 
+/** Does what a finding's button says. Sorting answers is work for the person, so that opens its view, at the question named. */
+export function useRemedy(): (fix: NonNullable<Finding['fix']>, variable?: string) => void {
+  const { file, transform, setWorkspace, setWantedChange } = useStore();
+  return ({ op, args }, variable) => {
+    if (op !== 'sort_answers' || !file) return void transform({ op, ...args });
+    lastQuestion.set(file.id, variable ?? String(args['var']));
+    setWorkspace('data');
+    setWantedChange(OWN.sort);
+  };
+}
+
 /** What the file's bar counts: the findings to fix or look at, not the notes. */
 export const checkCount = (check: Check | null) => (check ? check.counts.fix + check.counts.look : 0);
 
 export function CheckView({ check, error }: { check: Check | null; error: string | null }) {
-  const { transform } = useStore();
+  const remedy = useRemedy();
 
   if (error) return <div className="px-7 py-6"><Notice tone="warning" title={t('The data check is not available')}>{error}</Notice></div>;
   if (!check) return <p className="px-7 py-6 text-muted">{t('Checking the file…')}</p>;
@@ -83,7 +96,7 @@ export function CheckView({ check, error }: { check: Check | null; error: string
               )}
               {f.fix && (
                 <div>
-                  <Button variant="secondary" onClick={() => void transform({ op: f.fix!.op, ...f.fix!.args })}>
+                  <Button variant="secondary" onClick={() => remedy(f.fix!)}>
                     <span lang={ENGINE_LANGUAGE}>{f.fix.label}</span>
                   </Button>
                 </div>

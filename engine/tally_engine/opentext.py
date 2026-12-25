@@ -19,8 +19,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from .datasets import NAME_RE, Problem, clean_name, code_key
-from .quality import text_key
+from .datasets import NAME_RE, Problem, clean_name, code_key, text_key
 
 MOST_ANSWERS = 20_000           # different answers sent to be sorted
 MOST_CATEGORIES = 90

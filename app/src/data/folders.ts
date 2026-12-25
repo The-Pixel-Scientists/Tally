@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { ResponseSet, Variable } from '../engine/types.ts';
+import { t } from '../i18n/index.ts';
 
 /** The variables of one folder, or with a null name those in none. */
 export interface Folder {
@@ -25,8 +26,11 @@ export function inFolders(variables: Variable[], sets: ResponseSet[] = []): Fold
 
 export const folderNames = (variables: Variable[]): string[] => inFolders(variables).flatMap((f) => (f.name === null ? [] : [f.name]));
 
-/** What an analysis was run on, in words. The answers to one question, all chosen together, are named by it once; any other variable is itself, as `say` puts it. */
-export function usedIn(names: string[], sets: ResponseSet[] = [], say: (name: string) => string = (name) => name): string {
+/** What an analysis was run on, in words. The answers to one question, all chosen together, are named by it once; any other variable is itself, as `say` puts it. Past `most`, the rest are counted. */
+export function usedIn(names: string[], sets: ResponseSet[] = [], say: (name: string) => string = (name) => name, most = Infinity): string {
   const whole = sets.filter((s) => s.vars.length > 1 && s.vars.every((v) => names.includes(v)));
-  return [...new Set(names.map((n) => whole.find((s) => s.vars.includes(n))).map((s, i) => (s ? s.label || s.name : say(names[i]!))))].join(', ');
+  const said = [...new Set(names.map((n) => whole.find((s) => s.vars.includes(n))).map((s, i) => (s ? s.label || s.name : say(names[i]!))))]
+    // Side by side, a name with its own punctuation needs quotation marks to show where it ends.
+    .map((name, _, all) => (all.length > 1 && /[?,;]/.test(name) ? `“${name}”` : name));
+  return said.length > most ? `${said.slice(0, most).join(', ')} ${t('and {n} more', { n: said.length - most })}` : said.join(', ');
 }

@@ -1411,7 +1411,8 @@ def test_the_output_as_latex_source_compiles_with_any_engine_and_keeps_its_figur
     assert r"37\% \& rising" in body, "the description is printed under the picture, escaped"
     assert body.count(r"\TallyPicture") == 1, "a chart with no picture keeps its caption and words, with no figure"
     assert "χ" not in body and r"\ensuremath{\chi}" in body, "χ² is written so pdflatex has it"
-    unescaped = re.sub(r"\\[A-Za-z]+|\\[{}$&#%_^~ ,;!]|\\\\", "", body)
+    assert "~=~" in body, "a figure is tied to what it is of"
+    unescaped = re.sub(r"\\[A-Za-z]+|\\[{}$&#%_^~ ,;!]|\\\\", "", re.sub(r"~(=|\\textless\{\}|\\textgreater\{\})~", " ", body))
     for ch in "$&#%_^~":
         assert ch not in unescaped.replace("@{}", "").replace(" & ", " "), ch       # a table's own column breaks aside
     depth = 0

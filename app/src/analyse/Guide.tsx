@@ -20,6 +20,7 @@ import type { Guide as GuideState } from '../app/store.tsx';
 import type { Caution, Check, Goal, Measure, OptionValue, Slot, Suggestion, Variable } from '../engine/types.ts';
 import { Icon, MeasureIcon, useMeasureWords, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
+import { useRemedy } from '../data/CheckView.tsx';
 import { counted } from '../data/missing.ts';
 import { OptionField } from './OptionField.tsx';
 import { defaults, missing, RECORDED, undecided } from './spec.ts';
@@ -203,7 +204,8 @@ function chosenNames(goal: Goal, slots: Record<string, string[]>): string[] {
 
 function Look({ goal }: { goal: Goal }) {
   const measureWords = useMeasureWords();
-  const { engine, file, guide, transform } = useStore();
+  const { engine, file, guide, setGuide, transform } = useStore();
+  const remedy = useRemedy();
   const [check, setCheck] = useState<Check | null>(null);
   const names = chosenNames(goal, guide.slots);
 
@@ -238,6 +240,11 @@ function Look({ goal }: { goal: Goal }) {
           const valid = said?.valid ?? file.rows;
           const gone = file.rows - valid;
           const labels = Object.keys(v.values ?? {}).length;
+          const into = file.variables.findLast((x) => x.sorted_from?.var === v.name)?.sorted_from?.into;
+          const sorted = into === undefined ? [] : file.variables.filter((x) => x.sorted_from?.var === v.name && x.sorted_from.into === into).map((x) => x.name);
+          // The categories go in every box the answers are in, where there is room for them.
+          const instead = Object.fromEntries(Object.entries(guide.slots).map(([id, held]) => [id, [...new Set(held.flatMap((n) => (n === v.name ? sorted : [n])))]]));
+          const room = goal.roles.every((r) => r.max === null || (instead[r.id] ?? []).length <= r.max);
           return (
             <li key={v.name} className="flex flex-col gap-3 rounded-lg border border-divider bg-surface p-4 shadow-(--shadow-raised)">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -289,11 +296,16 @@ function Look({ goal }: { goal: Goal }) {
                   </div>
                 )}
               </dl>
+              {sorted.length > 0 && room && (
+                <Notice tone="info" title={t('These answers are sorted into categories')}>
+                  <Button onClick={() => setGuide({ ...guide, slots: instead })}>{t('Use the categories instead')}</Button>
+                </Notice>
+              )}
               {findings.map((f) => (
-                <Notice key={f.id} tone={f.level === 'fix' ? 'danger' : 'warning'} title={f.title}>
-                  <p lang={ENGINE_LANGUAGE}>{f.vars.find((x) => x.name === v.name)?.note || f.detail}</p>
+                <Notice key={f.id} tone={f.level === 'fix' ? 'danger' : f.level === 'look' ? 'warning' : 'info'} title={f.title}>
+                  <p lang={ENGINE_LANGUAGE}>{(f.id !== 'own_words' && f.vars.find((x) => x.name === v.name)?.note) || f.detail}</p>
                   {f.fix && (
-                    <Button className="mt-2" onClick={() => void transform({ op: f.fix!.op, ...f.fix!.args })}>
+                    <Button className="mt-2" onClick={() => remedy(f.fix!, v.name)}>
                       <span lang={ENGINE_LANGUAGE}>{f.fix.label}</span>
                     </Button>
                   )}

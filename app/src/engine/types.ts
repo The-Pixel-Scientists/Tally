@@ -158,6 +158,8 @@ export interface Variable {
   decimals: number;
   /** The folder it is listed in, when it is in one. */
   folder?: string;
+  /** For categories that open-text answers were sorted into: the answers' variable, and the name of the sorting. */
+  sorted_from?: { var: string; into: string; many: boolean };
   stats: { valid: number; distinct: number; /** The different values less those that stand for no answer; only where there are few. */ answers?: number; /** The different values themselves, in order: a number's, only where there are few. */ few?: number[]; min?: number; max?: number; /** The same less every case whose value is set as missing; only for a variable that has such codes. */ said?: { valid: number; distinct: number; min?: number; max?: number } };
 }
 

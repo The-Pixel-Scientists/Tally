@@ -34,6 +34,6 @@ export async function makeReport(engine: Engine, fileId: string, results: Result
   const theme = format === 'html' || format === 'docx' || format === 'pptx' ? (look.theme ? await engineTheme(look.theme) : null) : undefined;
   // Every document export carries each chart's description and data, picture or not.
   const charts = format === 'py' || format === 'pyzip' ? undefined : chartTexts(results);
-  const file = await engine.exportOutput(fileId, { format, ...(images ? { images } : {}), ...(pictures ? { pictures } : {}), ...(charts ? { charts } : {}), ...(theme === undefined ? {} : { theme }), ...(path ? { path } : {}), ...(made ? { made } : {}) });
+  const file = await engine.exportOutput(fileId, { format, ...(images ? { images } : {}), ...(pictures ? { pictures } : {}), ...(charts ? { charts } : {}), ...(theme === undefined ? {} : { theme }), ...(look.basic ? { basic: true } : {}), ...(path ? { path } : {}), ...(made ? { made } : {}) });
   return { file, notes: [] };
 }

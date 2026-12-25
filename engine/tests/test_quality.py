@@ -395,3 +395,27 @@ def test_a_measure_with_many_values_takes_its_count_from_the_file_when_it_still_
     assert q._distinct(var, s.iloc[:4000]) == int(s.iloc[:4000].nunique()), "the count was made from more values than there are now"
     assert q._distinct({**var, "stats": {}}, s) == int(s.nunique())
     assert list(q._among(s, [99, 1e9])) == list(s.isin([99, 1e9]))
+
+
+SAID = ["The trains are never on time", "More parking near the station", "Fares are far too high now", "A bus after ten at night", "Safer places to lock a bike", "Staff who know what is going on",
+        "Boards that tell the truth", "Somewhere dry to wait", "Fewer changes on the way", "Nothing, it was fine", "Let the 42 stop at the hospital", "Clean toilets, please"]
+
+
+def test_answers_in_peoples_own_words_are_pointed_to_the_sorting(client):
+    df = pd.DataFrame({
+        "better": (SAID + ["No"] * 6 + ["Late"] * 2) * 2 + [f"Thought number {w} on buses and trains" for w in "abcdefghijklmnopqrst"],
+        "name": [f"{chr(97 + i % 26)}{'xyz'[i // 26]}" for i in range(60)],                      # different for everyone, and one word
+        "address": [f"{i} High Street, Town" for i in range(60)],
+        "job": (["Works in an office", "Works from home now", "Does not work at present", "Studies full time"] * 15),
+        "comment_id": [f"case {w} of the day" for w in range(60)],
+    })
+    f = upload(client, df)
+    found = {x["id"]: x for x in client.get(f"/files/{f['id']}/check", headers=ME).json()["check"]["findings"]}
+    assert [v["name"] for v in found["own_words"]["vars"]] == ["better"]
+    assert found["own_words"]["level"] == "note", "nothing is wrong with them"
+    assert found["own_words"]["fix"]["args"] == {"var": "better"}
+    look = client.post(f"/files/{f['id']}/answers", headers=ME, json={"var": "better"}).json()
+    a = look["answers"][0]
+    r = client.post(f"/files/{f['id']}/transform", headers=ME, json={"op": "sort_answers", "var": "better", "into": "themes", "many": False, "categories": [{"code": 1, "label": "Anything"}], "sorted": {a["key"]: [1]}})
+    assert r.status_code == 200, r.text
+    assert "own_words" not in {x["id"] for x in client.get(f"/files/{f['id']}/check", headers=ME).json()["check"]["findings"]}, "sorted already"

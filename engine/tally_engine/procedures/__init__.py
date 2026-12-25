@@ -314,7 +314,10 @@ class Ctx:
         """A label cut to fit. Beside another variable of this analysis whose
         label reads the same as far as the cut, it keeps the part that tells
         them apart (issue #320)."""
-        return cut_apart(self.label(name), [self.label(n) for n in self.beside if n != name], limit)
+        said = cut_apart(self.label(name), [self.label(n) for n in self.beside if n != name], limit)
+        if "?" in said:
+            self.shared.setdefault("questions", set()).add(said)
+        return said
 
     def short_pair(self, a: str, b: str, limit: int = 60) -> tuple[str, str]:
         """Two labels cut to fit, each telling itself from the other (#277)."""
@@ -927,6 +930,25 @@ def save_variables(files, meta: dict, items: list[dict]) -> dict:
     return done
 
 
+def quoted(text: str, questions) -> str:
+    """A question named in the middle of a sentence goes in quotation marks:
+    "match on “How old are you?”." and not "match on How old are you?.".
+    What a form exports has a question for every variable's label."""
+    if not questions or "?" not in text:
+        return text
+    named = "|".join(re.escape(q) for q in sorted(questions, key=lambda q: (-len(q), q)))
+    return re.sub(rf"(?<![“\w])(?:{named})(?![”\w])", lambda m: f"“{m.group()}”", text)
+
+
+def quote_questions(blocks: list[dict], questions) -> None:
+    """The same in all of a result's sentences; a table's or a chart's title is no sentence."""
+    for b in blocks:
+        where, keys = (b, ("text",)) if b.get("type") in ("sentence", "notice") else (b["chart"], ("headline", "description")) if b.get("type") == "chart" else ({}, ())
+        for key in keys:
+            if where.get(key):
+                where[key] = quoted(where[key], questions)
+
+
 def weight_warning(ctx: Ctx, lost_only: bool = False) -> list[str]:
     """What a weighted result has to say of the weight before anything else:
     that cases were left out for want of one, and that so few cases carry it
@@ -992,7 +1014,9 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
             if c is not None:                       # first, before any figure they bear on
                 r.blocks[:0] = [{"type": "notice", "level": "warn", "text": t} for t in warned]
             return r
-        except Problem:
+        except Problem as e:
+            if e.args and isinstance(e.args[0], str):
+                e.args = (quoted(e.args[0], shared.get("questions")), *e.args[1:])
             raise
         except FormulaError as e:
             raise Problem(str(e))
@@ -1069,6 +1093,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
     if ctx is not None and ctx.matched and proc.weights == "survey" and margins:
         result.notice(ctx.known_note())
     out = result.to_dict()
+    quote_questions(out["blocks"], shared.get("questions"))
     out["spec"] = spec
     out.update(effects)
     if meta is not None:
