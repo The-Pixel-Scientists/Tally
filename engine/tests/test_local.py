@@ -48,7 +48,9 @@ def test_open_change_undo_and_delete_in_the_persons_own_folder(client, store):
     assert first.is_file() and data_in(base) != first and len(list((base / "undo").iterdir())) == 1
     back = client.post(f"{url}/undo").json()["file"]
     assert "twice" not in {v["name"] for v in back["variables"]} and data_in(base) == first
-    assert not list((base / "undo").glob("*")) and list(base.glob("data*.parquet")) == [first], "nothing is left once there is nothing to undo"
+    assert not list((base / "undo").glob("*")) and len(list(base.glob("data*.parquet"))) == 2, "what was undone is kept, for Redo"
+    assert client.post(f"{url}/transform", json={"op": "variables", "vars": ["age"], "folder": "About you"}).status_code == 200
+    assert list(base.glob("data*.parquet")) == [first], "and only until the next change"
     client.post(f"{url}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}})
     assert (base / "output.json").is_file()
     assert client.delete(url).status_code == 200 and not base.exists()

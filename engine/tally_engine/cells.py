@@ -84,7 +84,7 @@ def _read(values: list[str]) -> tuple[pd.Series, dict]:
     write = csv.writer(typed, delimiter="\t", lineterminator="\n")
     write.writerow(["case", "value"])
     write.writerows([i, v] for i, v in enumerate(values, 1))
-    table = textfiles.look_at_text(typed.getvalue())
+    table = textfiles.look_at_text(typed.getvalue(), laid_out=False)
     got = maybe_dates(table.read())["value"].reset_index(drop=True)
     if pd.api.types.is_bool_dtype(got):         # TRUE and FALSE: as numbers, which can be missing in the other cases
         got = got.astype("float64")

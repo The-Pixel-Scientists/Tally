@@ -7,6 +7,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
+import { useStay } from '../app/stay.ts';
 import { useStore } from '../app/store.tsx';
 import type { DataFile, SyntaxLook } from '../engine/types.ts';
 import { Button } from '../fairfold/Button.tsx';
@@ -28,6 +29,7 @@ const PAUSE = 400; // after the last key, before the engine is asked
 
 export function SyntaxDialog({ file, onClose }: { file: DataFile; onClose: () => void }) {
   const { engine, transform } = useStore();
+  useStay(onClose);
   const id = useId();
   const [text, setText] = useState('');
   const [look, setLook] = useState<{ of: string; found?: SyntaxLook; problem?: string } | null>(null);

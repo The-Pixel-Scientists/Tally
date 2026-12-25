@@ -8,6 +8,7 @@
 import { useEffect, useId, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 
+import { useStay } from '../app/stay.ts';
 import { useStore } from '../app/store.tsx';
 import { SlotPicker } from '../analyse/SlotPicker.tsx';
 import type { DataFile, LineUp, LineUpAsk } from '../engine/types.ts';
@@ -33,7 +34,7 @@ const SPELLINGS = {
 };
 
 export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () => void }) {
-  const { engine, files, transform, openBeside } = useStore();
+  const { engine, files, transform } = useStore();
   const id = useId();
   const others = files.filter((f) => f.id !== file.id);
   const [other, setOther] = useState('');
@@ -119,12 +120,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
   }, []);
 
   // A file opened while this is up is one to add from: this file stays, and the new one is chosen.
-  useEffect(() => {
-    openBeside(({ id: opened, name }) => {
-      if (opened !== file.id) choose(opened, name);
-    });
-    return () => openBeside(null);
-  }, [openBeside, file.id]);
+  useStay(onClose, ({ id: opened, name }) => choose(opened, name));
   const openAnother = (
     <Button className="justify-self-start" onClick={() => window.dispatchEvent(new CustomEvent('tally:open'))}>
       {others.length === 0 ? t('Open a file…') : t('Open another file…')}

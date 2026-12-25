@@ -8,7 +8,7 @@ import { counted, missingWords, parseMissing, rangeWords } from './missing.ts';
 import { VariablesView } from './VariablesView.tsx';
 
 const transform = vi.fn((_change: Record<string, unknown>) => Promise.resolve(true));
-vi.mock('../app/store.tsx', () => ({ useStore: () => ({ transform, mode: 'expert' }), useMode: () => 'expert' }));
+vi.mock('../app/store.tsx', () => ({ useStore: () => ({ transform, mode: 'expert', openBeside: vi.fn(), say: vi.fn() }), useMode: () => 'expert' }));
 
 // As the engine describes satisfaction from an SPSS file with 98 THRU HI set as missing.
 const satisfaction: Variable = {

@@ -4,6 +4,8 @@
 // engine keeps a history it can go back to before any step; otherwise only
 // the newest change can be taken back.
 
+import { useEffect, useRef } from 'react';
+
 import { Button } from '../fairfold/Button.tsx';
 import { useStore } from '../app/store.tsx';
 import type { DataFile } from '../engine/types.ts';
@@ -18,23 +20,54 @@ const time = (iso: string) => {
 };
 
 export function StepsView({ file }: { file: DataFile }) {
-  const { steps, undoChange } = useStore();
+  const { steps, undoChange, redoChange } = useStore();
+  // The button pressed goes with its change, so the keyboard's place moves to the one that now does the same, or the other.
+  const box = useRef<HTMLDivElement>(null);
+  const pressed = useRef<'undo' | 'redo' | null>(null);
+  useEffect(() => {
+    const was = pressed.current;
+    pressed.current = null;
+    if (!was || !box.current || document.activeElement !== document.body) return;
+    const button = (which: string) => box.current?.querySelector<HTMLElement>(`[data-does="${which}"]`);
+    (button(was) ?? button(was === 'undo' ? 'redo' : 'undo'))?.focus();
+  }, [steps, file.redo]);
+  const undo = (to?: string) => {
+    pressed.current = 'undo';
+    void undoChange(to);
+  };
+
   // The engine's own history lets any step be gone back to; this session's list only the newest.
   const anyStep = file.steps !== undefined;
   // Made before the project was opened, or more changes ago than are kept: on record, with no way back.
   const earlier = file.earlier ?? [];
 
+  const undone = file.redo && (
+    <div className="flex max-w-3xl items-center gap-4 py-2.5">
+      <span className="min-w-0 flex-1 text-left text-sm text-muted">{t('Undone: {change}', { change: file.redo })}</span>
+      <Button
+        data-does="redo"
+        onClick={() => {
+          pressed.current = 'redo';
+          void redoChange();
+        }}
+      >
+        {t('Redo')}
+      </Button>
+    </div>
+  );
+
   if (steps.length + earlier.length === 0)
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
+      <div ref={box} className="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
         <Icon name="check" className="size-8 text-muted" />
         <h2 className="text-lg font-semibold">{t('No changes yet')}</h2>
         <p className="max-w-sm text-muted">{t('Changes you make to {name}, from the Change menu or on the grid, are listed here, and can be taken back.', { name: file.name })}</p>
+        {undone}
       </div>
     );
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto px-7 py-5">
+    <div ref={box} className="min-h-0 flex-1 overflow-auto px-7 py-5">
       <ol aria-label={t('Changes to {name}', { name: file.name })} className="flex max-w-3xl flex-col">
         {[...earlier, ...steps].map((st, at) => {
           const i = at - earlier.length;
@@ -50,10 +83,12 @@ export function StepsView({ file }: { file: DataFile }) {
                 </span>
               </span>
               {i < 0 ? null : newest ? (
-                <Button onClick={() => void undoChange()}>{t('Undo')}</Button>
+                <Button data-does="undo" onClick={() => undo()}>
+                  {t('Undo')}
+                </Button>
               ) : (
                 anyStep && (
-                  <Button variant="quiet" onClick={() => void undoChange(st.id)}>
+                  <Button variant="quiet" onClick={() => undo(st.id)}>
                     {t('Go back to before this')}
                     <span className="sr-only">, {plural(steps.length - i, 'undoing {n} change', 'undoing {n} changes')}</span>
                   </Button>
@@ -63,6 +98,7 @@ export function StepsView({ file }: { file: DataFile }) {
           );
         })}
       </ol>
+      {undone}
       {earlier.length > 0 && (
         <p className="mt-3 max-w-3xl text-sm text-muted">
           {steps.length === 0

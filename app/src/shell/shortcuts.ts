@@ -4,7 +4,7 @@
 // with App.tsx, the grid (DataGrid.tsx) and the shell's menus.
 
 import type { ShortcutGroup } from '../ui/ShortcutsDialog.tsx';
-import { isMac } from '../ui/icons.tsx';
+import { isMac, isWindows } from '../ui/icons.tsx';
 import { t } from '../i18n/index.ts';
 
 /**
@@ -23,6 +23,7 @@ const menuKeys: Record<string, string> = {
   ',': 'preferences',
   '/': 'shortcuts',
   z: 'undo',
+  y: 'redo',
 };
 
 /** The menu item a key press stands for, if any. Ctrl with Alt is AltGr, which types a character. */
@@ -52,6 +53,7 @@ export function shortcutGroups(desktop: boolean): ShortcutGroup[] {
         { keys: [mod, 'Shift', 'S'], does: t('Save the project somewhere new') },
         ...(desktop ? [{ keys: [mod, 'Shift', 'N'], does: t('Open a new window') }] : []),
         { keys: [mod, 'Z'], does: t('Undo the last change to the data, or in a text box the typing') },
+        { keys: isWindows() ? [mod, 'Y'] : [mod, 'Shift', 'Z'], does: t('Redo what was undone') },
         { keys: [mod, ','], does: t('Open Preferences') },
         { keys: ['?'], does: t('Show these shortcuts') },
         { keys: [mod, '/'], does: t('Show these shortcuts, even while typing') },

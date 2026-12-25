@@ -24,6 +24,8 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
+from . import layout
+
 # A column that was numbers in one piece of a long file and words in another is dealt with by settle(); the
 # warning would only write the column's heading to a log.
 warnings.filterwarnings("ignore", category=pd.errors.DtypeWarning)
@@ -212,7 +214,7 @@ QUALTRICS = "This is a Qualtrics export, so its second row became the variables'
 
 ONE_ANSWER = {"response", "open-ended response", "open ended response"}
 
-TWO_ROWS = "This file has two rows of headings, as SurveyMonkey writes them: the question, then its answers. They were put together, and the second is not counted as a case."
+TWO_ROWS = "This file has two rows of headings, such as a question and under it its answers. They were put together, and the second is not counted as a case."
 
 
 def two_rows(rows: list[list]) -> list[tuple[str, str]] | None:
@@ -358,8 +360,38 @@ def _lines_before(open_: Callable, sep: str, skip: int, rows: int) -> int:
     return before
 
 
-def look(open_: Callable, ext: str = "csv") -> Table:
-    """The shape of a typed table. open_() opens it afresh as text."""
+def _laid_out(open_: Callable, sep: str, skip: int) -> tuple[Callable, list[str], set[int]] | None:
+    """The same table without what was put in it for people to read, as in a
+    spreadsheet saved as CSV (layout.py): how to open it, what to say, and
+    which columns have neither a heading nor anything in them. None when
+    there is nothing of the kind, or it is too long to have been laid out
+    by hand."""
+    try:
+        with open_() as f:
+            read = csv.reader(itertools.islice(f, skip, None), delimiter=sep)
+            rows = list(itertools.islice(read, 20))
+            most = min(layout.MOST, layout.CELLS // max((len(r) for r in rows), default=1))
+            rows += itertools.islice(read, most)
+    except csv.Error:                       # nothing is written out again of a file not read to its end
+        return None
+    empty = next((i for i, r in enumerate(rows) if r and r != [""]), 0)
+    rows, skip = rows[empty:], skip + empty
+    if not 1 < len(rows) <= most:
+        return None
+    totals, under, said = layout.not_cases(rows[1:])
+    width = len(rows[0])
+    bare = {j for j in range(width) if layout.blank(rows[0][j]) and all(j >= len(r) or layout.blank(r[j]) for r in rows[1:])}
+    if not (totals or under or bare):
+        return None
+    leave = {i + 1 for i in (*totals, *under)}
+    text = io.StringIO(newline="")
+    csv.writer(text, delimiter=sep, lineterminator="\n").writerows(r for i, r in enumerate(rows) if i not in leave)
+    return (lambda: io.StringIO(text.getvalue(), newline="")) if leave else open_, layout.said_of(totals, said, skip + 2), bare
+
+
+def look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
+    """The shape of a typed table. open_() opens it afresh as text.
+    laid_out: whether it can have totals and notes in it."""
     with open_() as f:
         first = f.readline(16)
     told = re.match(r"^\s*sep=(.)\s*$", first.rstrip("\r\n") if first[:4] == "sep=" else "")
@@ -374,13 +406,22 @@ def look(open_: Callable, ext: str = "csv") -> Table:
     if above:
         skip += _lines_before(open_, sep, skip, above)
         rows = rows[above:]
+    title = skip - (1 if told else 0)
+    found = _laid_out(open_, sep, skip) if laid_out and len(rows[0]) > 1 else None
+    if found and found[0] is not open_:
+        open_, skip = found[0], 0
+        with open_() as f:
+            rows = _rows(f, sep, 0)
     with open_() as f:
         for _ in range(skip):
             f.readline()
         header = [str(c) for c in pd.read_csv(f, sep=sep, engine="c", nrows=0).columns]
     table = Table(open_, sep, header, list(header), skip)
     if above:
-        table.notes.append(title_note(skip - (1 if told else 0)))
+        table.notes.append(title_note(title))
+    if found:
+        table.notes += found[1]
+        table.columns = [c for j, c in enumerate(header) if j not in found[2]]
     if len(rows) > 2 and is_qualtrics(rows[2]):
         table.under = [1, 2]
         table.known = {c: {"label": " ".join(words.split())} for c, words in zip(header, rows[1]) if words.strip() and words.strip() != c}
@@ -421,8 +462,8 @@ def look_at_file(path: str, ext: str) -> Table:
     return table
 
 
-def look_at_text(text: str) -> Table:
-    return look(lambda: io.StringIO(text, newline=""), "txt")
+def look_at_text(text: str, laid_out: bool = True) -> Table:
+    return look(lambda: io.StringIO(text, newline=""), "txt", laid_out)
 
 
 # ---------------------------------------------------------------- dates

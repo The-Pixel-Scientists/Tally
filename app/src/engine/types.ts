@@ -145,6 +145,22 @@ export interface FileSummary {
   weight: string | null;
 }
 
+/** A file the person removed, kept for a while in case it is wanted after all. */
+export interface RemovedFile extends FileSummary {
+  removed_at: string;
+  /** How many results went with it. */
+  results: number;
+  /** All it takes up on disk, in bytes. */
+  size: number;
+}
+
+export interface Removed {
+  /** The last one removed comes first. */
+  files: RemovedFile[];
+  /** How long each is kept. */
+  days: number;
+}
+
 export interface Variable {
   name: string;
   label: string;
@@ -193,6 +209,8 @@ export interface DataFile {
   earlier?: Step[];
   /** Whether the engine can take back the newest change. */
   can_undo?: boolean;
+  /** What the change said that Redo would do again; null when nothing undone is waiting. */
+  redo?: string | null;
   /** Where the file was last saved as a .tally project, if it was. */
   project?: { path: string; saved_at?: string | null } | null;
   /** The report's own theme, as its project keeps it (#98). Checked again before it is used. */

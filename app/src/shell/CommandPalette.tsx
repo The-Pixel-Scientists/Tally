@@ -47,8 +47,8 @@ export function score(text: string, query: string): number {
   return total;
 }
 
-export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, onPreferences }: { open: boolean; onOpenChange: (open: boolean) => void; onOpenFile: () => void; onShortcuts: () => void; onPreferences: () => void }) {
-  const { catalogue, file, setWorkspace, chooseProcedure, results, openSample, startEmpty, setWantedChange } = useStore();
+export function CommandPalette({ open, onOpenChange, onOpenFile, onRemoved, onShortcuts, onPreferences }: { open: boolean; onOpenChange: (open: boolean) => void; onOpenFile: () => void; onRemoved: () => void; onShortcuts: () => void; onPreferences: () => void }) {
+  const { catalogue, file, setWorkspace, chooseProcedure, results, openSample, startEmpty, setWantedChange, removedFiles } = useStore();
   const language = useLanguage();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -74,6 +74,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
       { id: 'open', group: t('Actions'), title: t('Open a file…'), detail: t('CSV, SPSS, Stata, SAS, R, Excel, Parquet, SQLite or a Fairfold snapshot'), icon: 'open', words: t('import upload load'), run: onOpenFile },
       { id: 'new-file', group: t('Actions'), title: t('Start an empty file'), detail: t('To type or paste answers into'), icon: 'plus', words: t('new blank enter type data'), run: () => void startEmpty() },
       { id: 'sample', group: t('Actions'), title: t('Open the sample survey'), detail: t('600 made-up respondents, to try things on'), icon: 'open', words: t('example demo try data'), run: () => void openSample() },
+      ...(removedFiles.files.length > 0 ? [{ id: 'removed', group: t('Actions'), title: t('Bring back a removed file…'), icon: 'open' as const, words: t('deleted restore undelete recover bin trash'), run: onRemoved }] : []),
       { id: 'preferences', group: t('Actions'), title: t('Preferences…'), detail: t('Basic or Expert, and the appearance'), icon: 'chevron', words: t('settings options basic expert mode guide'), run: onPreferences },
       { id: 'shortcuts', group: t('Actions'), title: t('Show keyboard shortcuts'), icon: 'chevron', words: t('keys help'), run: onShortcuts },
       { id: 'scheme-dark', group: t('Actions'), title: t('Use the dark appearance'), icon: 'chevron', words: t('theme night'), run: () => setSchemeChoice('dark') },
@@ -113,7 +114,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
       run: () => setWorkspace('data'),
     }));
     return [...go, ...actions, ...changes, ...analyses, ...variables];
-  }, [catalogue, file, results.length, setWorkspace, chooseProcedure, onOpenFile, onShortcuts, onPreferences, openSample, startEmpty, setWantedChange, language]);
+  }, [catalogue, file, results.length, setWorkspace, chooseProcedure, onOpenFile, onRemoved, onShortcuts, onPreferences, openSample, startEmpty, setWantedChange, removedFiles, language]);
 
   const shown = useMemo(() => {
     if (!query.trim()) return commands.filter((c) => !/^[vc]-/.test(c.id)).slice(0, 14);
@@ -167,8 +168,9 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
           <Dialog.Title className="sr-only">{t('Find anything')}</Dialog.Title>
           <div className="flex items-center gap-3 border-b border-divider px-4">
             <Icon name="search" className="size-5 text-muted" />
+            {/* The dialog puts the keyboard here, as its first control. With autoFocus it would get here before the dialog keeps
+                watch, and what another dialog does as it goes could take it away again, and the typing with it. */}
             <input
-              autoFocus
               role="combobox"
               aria-expanded="true"
               aria-controls={listId}

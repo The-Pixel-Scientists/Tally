@@ -581,6 +581,8 @@ def test_a_save_while_the_data_is_being_read_does_not_get_in_its_way(study, file
     files._sweep(meta)
     assert sorted(p.name for p in new.parent.glob("data*.parquet")) == sorted([new.name, old.name]), "the old one is kept for Undo"
     files.undo(meta["id"])
+    assert sorted(p.name for p in new.parent.glob("data*.parquet")) == sorted([new.name, old.name]), "and the new one for Redo, until the next change"
+    files.record_step(files.read_meta(meta["id"]), {"op": "variables"})
     assert sorted(p.name for p in new.parent.glob("data*.parquet")) == [old.name]
 
 
@@ -954,7 +956,11 @@ def test_undo_keeps_twenty_changes_and_no_more(study, files):
         meta = files.undo(meta["id"])
     assert meta["steps"] == [] and not files.can_undo(meta["id"])
     assert [c for c in files.read_frame(meta).columns if c.startswith("x")] == ["x0", "x1", "x2"]
-    assert len(list(base.glob("data*.parquet"))) == 1
+    assert len(list(base.glob("data*.parquet"))) == 21, "kept for Redo"
+    df = files.read_frame(meta)
+    df["other"] = 1
+    files.save(meta, df)
+    assert len(list(base.glob("data*.parquet"))) == 2, "until another change takes their place"
 
 
 def test_undo_keeps_fewer_changes_when_they_would_fill_the_disk(study, files, monkeypatch):

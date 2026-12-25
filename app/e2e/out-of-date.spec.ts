@@ -59,4 +59,12 @@ test('a filter turned on is said beside each result, and both are run again and 
   await page.getByRole('button', { name: 'Undo', exact: true }).last().click();
   await expect(counts.getByRole('cell', { name: '600' }).first()).toBeVisible();
   await expect(page.getByText(/^2 results are out of date/)).toBeVisible();
+
+  // The same once its message has gone, by the key.
+  await page.getByRole('button', { name: 'Run all again' }).click();
+  await expect(counts.getByRole('cell', { name: '600' })).toHaveCount(0);
+  while (await page.getByRole('button', { name: 'Dismiss' }).count()) await page.getByRole('button', { name: 'Dismiss' }).last().click();
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('Put back the results from before they were run again.')).toBeVisible();
+  await expect(counts.getByRole('cell', { name: '600' }).first()).toBeVisible();
 });

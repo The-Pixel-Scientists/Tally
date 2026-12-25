@@ -9,6 +9,7 @@ import type { FormEvent } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import { useStay } from '../app/stay.ts';
 import { useStore } from '../app/store.tsx';
 import type { DataFile, Measure, Variable } from '../engine/types.ts';
 import { useRefused } from '../ui/Refused.tsx';
@@ -26,6 +27,7 @@ export type LabelsFrom = 'keep' | 'like' | 'typed' | 'none';
 export function SeveralEditor({ file, variables, start, onClose }: { file: DataFile; variables: Variable[]; start: LabelsFrom; onClose: () => void }) {
   const measureWords = useMeasureWords();
   const { transform } = useStore();
+  useStay(onClose);
   const id = useId();
   const kinds = new Set(variables.map((v) => v.type));
   // Those with something to copy that at least one of the variables could take; one of those ticked comes first.

@@ -8,6 +8,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { Icon } from '../ui/icons.tsx';
 import { copyTable } from './tableCopy.ts';
+import { useCopy } from './useCopy.ts';
 
 import { cx } from '../fairfold/cx.ts';
 import type { TableBlock } from '../engine/types.ts';
@@ -161,15 +162,12 @@ export function ResultTable({ block }: { block: TableBlock }) {
 
 /** Copies the table so it pastes into Word as a table, ruled as here, or into a spreadsheet as cells (#25). */
 function CopyTable({ block }: { block: TableBlock }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy();
   return (
     <button
       type="button"
       onClick={() => {
-        void copyTable(block).then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1600);
-        });
+        copy(() => copyTable(block));
       }}
       // The name starts with the words shown, as speech recognition users say them.
       aria-label={copied ? t('Copied table: {name}', { name: block.title || t('the table') }) : t('Copy table: {name}', { name: block.title || t('the table') })}

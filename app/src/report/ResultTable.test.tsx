@@ -4,10 +4,13 @@
 
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { TableBlock } from '../engine/types.ts';
 import { canSort, ResultTable, sortedRows } from './ResultTable.tsx';
+
+const say = vi.fn();
+vi.mock('../app/store.tsx', () => ({ useStore: () => ({ say }) }));
 
 const block: TableBlock = {
   type: 'table',
@@ -48,5 +51,21 @@ describe('sorting a result table', () => {
     expect(canSort({ ...block, columns: [{ ...block.columns[0]!, merge: true }, block.columns[1]!] })).toBe(false);
     expect(canSort({ ...block, rows: block.rows.slice(0, 2) })).toBe(false);
     expect(sortedRows(block, { key: 'n', dir: 'desc' })).toEqual([0, 3, 2, 1, 4]);
+  });
+});
+
+describe('copying a result table', () => {
+  it('says when the clipboard would not take it, and copies on the next try', async () => {
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new DOMException('busy', 'NotAllowedError'));
+    vi.spyOn(navigator.clipboard, 'write').mockRejectedValue(new DOMException('busy', 'NotAllowedError'));
+    render(<ResultTable block={block} />);
+    const button = screen.getByRole('button', { name: /^Copy table/ });
+    await user.click(button);
+    await vi.waitFor(() => expect(say).toHaveBeenCalledWith(expect.stringMatching(/^It could not be copied/), 'danger'));
+    expect(button.textContent).toBe('Copy table');
+    await user.click(button);
+    await vi.waitFor(() => expect(button.textContent).toBe('Copied'));
+    expect(write).toHaveBeenCalledTimes(2);
   });
 });
