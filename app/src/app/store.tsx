@@ -438,6 +438,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
           const r = removing.current.get(id);
           const done = engine
             .deleteFile(id)
+            .then((kept) => void (kept || say(t('The disk is full, so {name} was not kept and cannot be brought back.', { name: gone.name }), 'danger')))
             .catch(fail)
             .finally(() => removing.current.delete(id))
             .then(() => showRemoved(engine));

@@ -100,6 +100,18 @@ def test_formulas_with_no_answer_saved_are_said_and_gaps_are_no_variables(opened
     assert notes[-1].startswith("12 formulas have no answer saved in the file")
 
 
+def test_a_formula_that_answers_with_nothing_is_no_gap():
+    cell = lambda t, v: f'<c r="B{t}"{" t=" + chr(34) + "str" + chr(34) if v is None else ""}><f>IF(A{t}="","",A{t})</f><v></v></c>'
+    said = lambda *cells: layout.looks_in_sheet(io.BytesIO("".join(cells).encode()))[1]
+    assert said(cell(2, None), '<c t="str" r="B3" s="1"><f>A3</f><v/></c>') == [] and said(cell(2, None), cell(4, 0)) == [4]
+
+
+def test_a_row_with_a_value_too_many_is_said_by_its_own_line():
+    text = "Audit\n\nid,a,b\n" + "".join(f"P{i},{i},2\n" for i in range(1, 9)) + "P9,1,2,3\nTotal,36,16\n"
+    with pytest.raises(textfiles.ReadError, match="Line 12 of that file"):
+        textfiles.look_at_text(text).read()
+
+
 def test_a_column_with_a_heading_or_an_answer_is_kept(opened):
     got, _ = opened([["A", None, None, "B"], [1, None, None, 2], [3, None, 7, 4], [5, None, None, 6]])
     assert got.shape == (3, 3) and got.iloc[1, 1] == 7

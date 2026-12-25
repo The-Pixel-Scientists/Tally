@@ -252,8 +252,8 @@ export interface Engine {
   removePlugin(id: string): Promise<Plugins>;
   /** Ends a plugin's run by closing the room it is in. True when there was one. The engine is left alone. */
   stopPlugin?: () => boolean;
-  /** Takes a file and its results off the list. They are kept a while, and can be brought back. */
-  deleteFile(id: string): Promise<void>;
+  /** Takes a file and its results off the list. They are kept a while, and can be brought back: false when a full disk left no room for that. */
+  deleteFile(id: string): Promise<boolean>;
   /** The files that can be brought back. */
   removedFiles(): Promise<Removed>;
   bringBack(id: string): Promise<FileSummary>;

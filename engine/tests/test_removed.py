@@ -88,7 +88,18 @@ def test_with_no_room_left_a_file_can_still_be_removed(client, store, file, monk
     def full(*_a, **_k):
         raise OSError(28, "No space left on device")
     monkeypatch.setattr(store, "write", full)
-    assert client.delete(f"/files/{file}").status_code == 200 and store.list("files") == [] and store.list("removed") == []
+    r = client.delete(f"/files/{file}")
+    assert r.status_code == 200 and r.json()["kept"] is False and store.list("files") == [] and store.list("removed") == []
+
+
+def test_what_another_program_holds_is_not_taken_for_a_full_disk(client, store, file, monkeypatch):
+    before = whole(store, f"files/{file}")
+
+    def held(*_a, **_k):
+        raise PermissionError(13, "Access is denied")
+    monkeypatch.setattr(store, "write", held)
+    assert client.delete(f"/files/{file}").status_code >= 400
+    assert whole(store, f"files/{file}") == before
 
 
 def test_windows_can_refuse_to_move_a_folder_that_is_being_read(client, store, file, monkeypatch):

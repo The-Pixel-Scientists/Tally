@@ -999,11 +999,20 @@ class Files:
         import pyarrow.parquet as pq
 
         base, best = self.paths(file_id).base, None
+        undone = set()                  # newer than the data as it is, and not what the person left
+        for key in self._undone(file_id):
+            try:
+                undone.add(json.loads(self.store.read(key) or b"").get("tag"))
+            except (ValueError, AttributeError):
+                continue
         for key in self.store.list(base + "/"):
             m = re.fullmatch(r"data(?:-([A-Za-z0-9_-]+))?\.parquet", key[len(base) + 1:])
+            if not m:
+                continue
             path = self.store.local_path(key)
-            if m and (best is None or path.stat().st_mtime > best[0]):
-                best = (path.stat().st_mtime, path, m.group(1))
+            rank = (m.group(1) not in undone, path.stat().st_mtime)
+            if best is None or rank > best[0]:
+                best = (rank, path, m.group(1))
         if best is None:
             raise Problem("That file's description was damaged and its data is not here, so it cannot be opened. Open the original again.", 404)
         with self._reading():
@@ -1570,20 +1579,26 @@ class Files:
         return meta
 
     # -- files the person has removed, kept a week in case they are wanted after all
-    def remove(self, file_id: str) -> None:
+    def remove(self, file_id: str) -> bool:
         """Out of the list, with its results and its undo steps, all of it
-        kept as it is for KEPT_DAYS."""
+        kept as it is for KEPT_DAYS. False when the disk had no room even
+        for the note of when, so that it went for good."""
+        from .saving import kind
+
         # The results' turn too: one kept as the file goes would leave a folder that nothing lists.
         with self.changing(file_id), self.changing_output(file_id):
             base = self.paths(file_id).base
             try:
                 self.store.write(f"{base}/gone.json", json.dumps({"at": iso()}).encode("utf-8"), "application/json")
-            except OSError:             # a full disk, which removing a file may be meant to help: this one goes for good
-                self.store.delete_prefix(base)
-                return
+            except OSError as e:
+                if kind(e) != "full":   # held by another program, say: the file stays, and the person can try again
+                    raise
+                self.store.delete_prefix(base)      # removing it may be meant to make room
+                return False
             self.store.delete_prefix(self._kept(file_id))
             self.store.move_folder(base, self._kept(file_id))
         self.forget_old()
+        return True
 
     def _kept(self, file_id: str) -> str:
         self.paths(file_id)             # only an id is part of a path

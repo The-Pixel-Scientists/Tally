@@ -90,6 +90,14 @@ def test_a_damaged_or_missing_one_is_not_offered(files, made):
         files.redo(made["id"])
 
 
+def test_a_file_described_afresh_is_as_it_was_left_and_not_as_it_was_before_the_undo(files, made):
+    for _ in range(4):
+        files.undo(made["id"])
+    files.store.write(files.paths(made["id"]).meta, b"\x00" * 40)
+    meta = files.read_meta(made["id"])
+    assert meta["name"] == "Recovered file" and has(files, meta) == []
+
+
 def test_twenty_changes_can_be_undone_and_done_again(files, made):
     meta = made
     for n in range(4, 24):

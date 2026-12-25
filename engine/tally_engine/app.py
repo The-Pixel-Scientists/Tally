@@ -651,8 +651,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         be brought back until then."""
         files = files_for(request)
         meta = files.read_meta(file_id)
-        files.remove(file_id)
-        return {"ok": True, "id": file_id, "name": meta["name"]}
+        return {"ok": True, "id": file_id, "name": meta["name"], "kept": files.remove(file_id)}
 
     @app.get("/removed")
     def removed_files(request: Request):

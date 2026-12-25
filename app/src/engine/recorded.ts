@@ -168,6 +168,7 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       if (id === sample.id) removed.add(id);
       opened.delete(id);
       results.delete(id);
+      return true;
     },
     removedFiles: async () => ({ files: [...kept.values()].map((k) => k.summary).reverse(), days: 7 }),
     bringBack: async (id) => {

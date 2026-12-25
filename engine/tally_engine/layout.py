@@ -154,7 +154,8 @@ def said_of(totals: list[int], notes: list[str], first: int) -> list[str]:
     return out
 
 
-_NO_ANSWER = re.compile(rb'<(?:\w+:)?c\s[^>]*?\br="[A-Z]+(\d+)"[^>]*>\s*<(?:\w+:)?f(?:\s[^>]*)?(?:/>|>[^<]*</(?:\w+:)?f>)\s*(?:<(?:\w+:)?v\s*/>|<(?:\w+:)?v>\s*</(?:\w+:)?v>)?\s*</(?:\w+:)?c>')
+# A formula whose answer is empty text says so (t="str"), and is no gap.
+_NO_ANSWER = re.compile(rb'<(?:\w+:)?c\s(?![^>]*\bt="str")[^>]*?\br="[A-Z]+(\d+)"[^>]*>\s*<(?:\w+:)?f(?:\s[^>]*)?(?:/>|>[^<]*</(?:\w+:)?f>)\s*(?:<(?:\w+:)?v\s*/>|<(?:\w+:)?v>\s*</(?:\w+:)?v>)?\s*</(?:\w+:)?c>')
 
 
 def looks_in_sheet(stream) -> tuple[list[tuple[int, int, int, int]], list[int]]:

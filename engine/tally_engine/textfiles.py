@@ -380,6 +380,8 @@ def _laid_out(open_: Callable, sep: str, skip: int) -> tuple[Callable, list[str]
         return None
     totals, under, said = layout.not_cases(rows[1:])
     width = len(rows[0])
+    if any(len(r) > width for r in rows):   # a value too many moves the rest along, and is said by its line in the file as it is
+        return None
     bare = {j for j in range(width) if layout.blank(rows[0][j]) and all(j >= len(r) or layout.blank(r[j]) for r in rows[1:])}
     if not (totals or under or bare):
         return None
