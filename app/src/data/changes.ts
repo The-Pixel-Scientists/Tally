@@ -429,6 +429,7 @@ export const CHANGES: Change[] = [
           { value: ';', label: msg('Semicolons') },
           { value: ',', label: msg('Commas') },
           { value: '|', label: msg('Upright bars') },
+          { value: '/', label: msg('Slashes') },
           { value: '\n', label: msg('New lines') },
         ],
       },

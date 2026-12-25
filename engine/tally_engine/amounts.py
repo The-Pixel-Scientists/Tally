@@ -950,6 +950,24 @@ def _on_earth(answers: list[str]):
     return (out, "degrees") if out and (ways <= {"N", "S"} or ways <= {"E", "W"}) else None
 
 
+_A_SHARE = re.compile(r"^(\d[\d,]*)\s*(?:/|of|out of)\s*(\d[\d,]*)\s*(?:\(|=|:|-)?\s*(\d+(?:\.\d+)?)\s?%\)?$", re.I)
+
+
+def _with_its_share(plain: list[str]) -> dict[str, float] | None:
+    """42/69 (61%): a percentage, with what it is of. The two numbers have to
+    make it, and it is worked out from them, as the one typed was rounded."""
+    if not plain or not any("%" in a for a in plain[:LOOK]):
+        return None
+    found = {}
+    for a in plain:
+        if m := _A_SHARE.match(a):
+            part, whole = (float(m[i].replace(",", "")) for i in (1, 2))
+            if not whole or abs(100 * part / whole - float(m[3])) > 1.01:
+                return None
+            found[a] = 100 * part / whole
+    return found if len(found) >= FEWEST and len(found) >= 0.8 * len(plain) else None
+
+
 def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out. label:
@@ -966,6 +984,8 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() or c in "★⭐🌟✓✔" for a in plain[:50] for c in a):
         return None
+    if (shares := _with_its_share(plain)):              # 42/69 (68%)
+        return {a: shares[t] for a, t in held.items() if t in shares}, "%"
     ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike, _ten_to, _same_ending, _both_ways, _two_grades, lambda some: _degrees(some, label), lambda some: _acuity(some, label), _with_stars)
     # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
     if _FAR.search(label) and not FOR_MONEY.search(label) and not any(c in a for a in plain for c in "£$€"):

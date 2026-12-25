@@ -179,6 +179,7 @@ class Order:
 _CUT_SHORT = tuple((re.compile(short), whole) for short, whole in (
     (r"\b(?:v|vry)\s+(?=[^\W\d]{3})", "very "), (r"\b(?:s|st|str|strng|strgly)\s+(?=(?:dis)?agree)", "strongly "), (r"\bext(?=\s+[^\W\d]{3})", "extremely"), (r"\bmod(?=\s+(?:dis)?(?:agree|sat))", "moderately"),
     (r"\bsl(?=\s+(?:dis)?(?:agree|sat))", "slightly"), (r"\bdis\s?sat\b", "dissatisfied"), (r"\bunsat\b", "unsatisfied"), (r"(?:(?<=very )|(?<=fairly )|(?<=quite )|^)sat$", "satisfied"),
+    (r"(?<!\S)\+ ?ve\b", "positive"), (r"(?<!\S)[-\u2212\u2013] ?ve\b", "negative"),
     (r"^yes (?!to |very )\w+ (?=an? (?:lot|little|bit)$)", "yes "), (r"^no not \w+(?: at all)?$", "no"),              # Yes, limited a lot; Yes, limited a little; No, not limited at all
 ))
 

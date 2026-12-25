@@ -72,3 +72,25 @@ def test_a_row_of_units_over_a_sensor_that_failed_now_and_then(tmp_path):
 def test_p_values_are_numbers_however_few():
     given = ["<0.001", "0.03", "0.2", "0.8", "0.04"]
     assert quality.past_limits(given, "padj")["<0.001"] == (0.0005, True) and quality.past_limits(given, "p-value") and not quality.past_limits(given, "Dose")
+
+
+def test_a_count_of_a_whole_with_its_percentage():
+    from tally_engine import amounts
+
+    table, unit = amounts.read(["42/69 (61%)", "12/20 (60%)", "8/40 (20%)"], "Response rate")
+    assert unit == "%" and table["12/20 (60%)"] == 60 and round(table["42/69 (61%)"], 2) == 60.87
+    assert amounts._with_its_share(["42/69 (12%)", "12/20 (60%)", "8/40 (20%)"]) is None
+
+
+def test_plus_and_minus_ve():
+    assert in_order(("+ve", "neutral", "-ve")).steps == ("-ve", "neutral", "+ve")
+
+
+@pytest.mark.parametrize("cells, sep", [
+    (["Driver", "Cook", "Admin", "Driver/Cook", "Cook/Admin", "Driver/Admin"], "/"),
+    (["White", "Black/Black British", "Asian/Asian British", "White/Asian"], None),
+    (["12/3", "4/5", "3", "4", "5/3", "3/4"], None), (["Yes", "No", "Yes/No", "N/A", "No/Yes"], None)])
+def test_two_roles_with_a_stroke_between_them(cells, sep):
+    from tally_engine import ticks
+
+    assert ticks.separator_in(cells, [10] * len(cells)) == sep
