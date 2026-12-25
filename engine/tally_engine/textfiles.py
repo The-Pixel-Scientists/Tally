@@ -659,16 +659,17 @@ def bands_back(s: pd.Series) -> tuple[pd.Series, list[str]] | None:
     21+ comes as 6 October of this year, or as 06-Oct in a file it saved. A
     band goes up, so its lower end is the smaller of the two whichever way
     round Excel read them. Only where all of the rest are bands."""
-    out = {}
-    others = []
+    out, bands = {}, 0
     for v in s.dropna().unique():
         if isinstance(v, dt.datetime) and v.time() == dt.time() or type(v) is dt.date:
             out[v] = (v.day, v.month)
         elif isinstance(v, str) and (m := _DAY_MONTH.match(v)):
             out[v] = (int(m[1] or m[4]), MONTHS.index((m[2] or m[3]).lower()) + 1)
+        elif isinstance(v, str) and _BAND.match(v):
+            bands += 1
         else:
-            others.append(v)
-    if not out or not others or len(out) > 12 or not all(isinstance(v, str) and _BAND.match(v) for v in others):
+            return None
+    if not out or not bands or len(out) > 12:
         return None
     back = {v: f"{min(pair)}-{max(pair)}" for v, pair in out.items()}
     return s.map(lambda v: back.get(v, v), na_action="ignore"), list(dict.fromkeys(back.values()))

@@ -143,6 +143,13 @@ def _with_bare(table: dict[str, float], unit: str, plain: list[str]) -> dict[str
     return {**table, **bare} if all(as_typed(a) for a in table) else table          # 1h 20m is 80 minutes, and no guide to a bare 40
 
 
+def _read_by(ways, plain: list[str]):
+    """The way that reads most of them, with what it makes of them, or None."""
+    found = [(way, _with_bare(*f, plain), f[1]) for way in ways if (f := way(plain))]
+    found = [f for f in found if len(set(f[1].values())) >= FEWEST]
+    return max(found, key=lambda f: len(f[1])) if found else None
+
+
 def read(answers) -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out."""
@@ -150,15 +157,15 @@ def read(answers) -> tuple[dict[str, float], str] | None:
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() for a in plain[:50] for c in a):
         return None
-    if len(plain) > 2 * LOOK:               # a long column of something else is known by a few of its answers
+    ways = (_clock, _spans, _out_of, _money, _two_units, _one_unit)
+    if len(plain) > 2 * LOOK:               # a long column is known by a few of its answers
         some = plain[:: len(plain) // LOOK]
-        if (first := read(some)) is None or len(first[0]) < len(some) / 2:
+        if (first := _read_by(ways, some)) is None or len(first[1]) < len(some) / 2:
             return None
-    found = [f for way in (_clock, _spans, _out_of, _money, _two_units, _one_unit) if (f := way(plain)) and len(set(_with_bare(*f, plain).values())) >= FEWEST]
-    if not found:
+        ways = (first[0],)
+    if (best := _read_by(ways, plain)) is None:
         return None
-    table, unit = max(found, key=lambda f: len(f[0]))
-    table = _with_bare(table, unit, plain)
+    _, table, unit = best
     return {a: table[t] for a, t in held.items() if t in table}, unit
 
 

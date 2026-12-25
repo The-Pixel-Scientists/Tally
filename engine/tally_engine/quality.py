@@ -93,6 +93,9 @@ _ONLY_POINT = re.compile(r"^-?(\d{1,3}(,\d{3})*\.(\d{1,2}|\d{4,})|\d{4,}\.\d+|0?
 _EITHER = re.compile(r"^-?[1-9]\d{0,2},\d{3}$")
 
 
+_MAY_BE = re.compile(r"\s*[-+\u2212(£$€.,\d]")          # most words are told from a number by their first letter
+
+
 def _bare(text) -> str:
     """A number as typed, less its currency sign, percent sign and spaces,
     with brackets or a typeset minus made an ordinary minus."""
@@ -104,7 +107,7 @@ def comma_is_decimal(answers) -> bool:
     """Whether a column writes 3,5 for three and a half, as most of Europe
     does, judged on all of its answers: "2,125" beside "3,5" is just over
     two, and beside "12,500" it is two thousand."""
-    seen = [_bare(a) for a in answers]
+    seen = [_bare(a) for a in map(str, answers) if "," in a or "." in a]
     sure = sum(1 for s in seen if _ONLY_COMMA.match(s))
     return sure > 0 and not any(_ONLY_POINT.match(s) for s in seen) and sure >= sum(1 for s in seen if _EITHER.match(s))
 
@@ -112,7 +115,7 @@ def comma_is_decimal(answers) -> bool:
 def _as_number(text, decimal_comma: bool = False):
     """One cell of text as a number, or None: "1,250", "12,5", "£40" and
     "35%" read as numbers, as a person would read them."""
-    if text is None or text != text:
+    if text is None or text != text or not _MAY_BE.match(str(text)):
         return None
     s = _bare(text)
     if not s:
@@ -610,7 +613,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 if clean_name(v.get("label") or name, 200) not in ticked:
                     most = max((x for x in spell), key=lambda x: (len(parts_of(x, between)) in (2, 3), counts[x]))
                     together.append({"name": name, "note": f"such as {_show(' '.join(most.split())[:80])}"})
-            elif real and not coded and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * real:
+            elif real and not coded and real / 4 <= ok < real and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * real:
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
                 limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)"})
             elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at])) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0])) >= AMOUNTS * real and covered > ok:
