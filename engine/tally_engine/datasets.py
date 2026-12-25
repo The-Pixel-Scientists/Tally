@@ -436,15 +436,54 @@ def guess_decimals(series: pd.Series) -> int:
     if np.all(np.mod(sample, 1) == 0):
         return 0
     size = np.abs(sample)
-    # A file that keeps numbers in single precision has 3.3 as 3.29999995.
-    with np.errstate(over="ignore"):
-        single = bool(np.all(sample.astype("float32") == sample))
-    near = size * (1e-7 if single else 1e-12) + 1e-12
+    near = size * (1e-7 if single_precision(sample) else 1e-12) + 1e-12
     for d in range(1, MOST_PLACES + 1):
         if np.all(np.abs(sample - np.round(sample, d)) <= near):
             return d
     usual = float(np.median(size[size > 0]))
     return max(3, min(10, 2 - math.floor(math.log10(usual))))
+
+
+def single_precision(x: np.ndarray) -> bool:
+    """Whether every number is one that single precision can hold, as Stata's
+    float does and an average or a measurement kept in full does not. Written
+    out to 15 figures by R they are off by as much as that, and no more."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        return bool(np.all(np.abs(x.astype("float32").astype("float64") - x) <= 1e-14 * np.abs(x)))
+
+
+def shown_short(s: pd.Series, known: dict) -> pd.Series:
+    """0.1 where a file that keeps numbers in single precision has
+    0.10000000149011612. Nothing is lost, as either is held as the same
+    number there, and a filter for 0.1 or a group of that name then works."""
+    if s.dtype != "float64" or any("." in str(c) for c in [*(known.get("values") or {}), *(known.get("missing") or []), *(known.get("missing_range") or [])] if not str(c).endswith(".0")):
+        return s
+    x = s.to_numpy()
+    few = x[:200][np.isfinite(x[:200])]
+    if not single_precision(few):
+        return s
+    held = x[np.isfinite(x)]
+    if not len(held) or np.all(held == np.trunc(held)) or np.abs(held).max() >= 1e6 or not single_precision(held):
+        return s
+    for d in range(1, MOST_PLACES + 1):
+        if 10.0 ** -d < 1e-6 * np.abs(held).max():          # so many places would give back any number at all
+            return s
+        short = np.round(held, d)
+        if np.array_equal(short.astype("float32"), held.astype("float32")):
+            if np.array_equal(short, held):
+                return s
+            out = x.copy()
+            out[np.isfinite(x)] = short
+            return pd.Series(out, index=s.index, name=s.name)
+    return s
+
+
+def without_noise(df: pd.DataFrame, info: dict) -> pd.DataFrame:
+    for n in df.columns:
+        s = df[n]
+        if (short := shown_short(s, info[n])) is not s:
+            df[n] = short
+    return df
 
 
 def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> list[dict]:
@@ -1344,6 +1383,7 @@ def adopt_frame(df: pd.DataFrame, known: dict[str, dict] | None = None) -> tuple
         info[name] = k
     df = df.rename(columns=renamed)
     df = tidy_frame(pd.DataFrame({n: measured(df[n], n, info[n]) for n in df.columns}, index=df.index))
+    df = without_noise(df, info)
     return df, build_variables(df, info)
 
 
@@ -1940,7 +1980,7 @@ class Files:
                 s = each.pop(col)
                 s.index = index
                 part[n] = measured(s, n, info[n])
-            frame = tidy_frame(pd.DataFrame(part, index=index))
+            frame = without_noise(tidy_frame(pd.DataFrame(part, index=index)), info)
             del part
             variables += build_variables(frame, info)
             arrays += pa.Table.from_pandas(frame, preserve_index=False, nthreads=None if len(frame) > 100_000 else 1).columns

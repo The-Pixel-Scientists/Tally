@@ -10,6 +10,7 @@ import shutil
 import zipfile
 
 import openpyxl
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -587,3 +588,19 @@ def test_an_ods_sheet_that_repeats_its_way_past_the_limit_is_refused(tmp_path):
     path = ods(tmp_path / "wide.ods", {"S": [row(cell("x", repeat=16000), repeat=1000000)]})
     with pytest.raises(Problem, match="larger than Tally can open"):
         read_upload(path, "wide.ods")
+
+
+def test_numbers_kept_in_single_precision_are_the_ones_that_were_typed(files, tmp_path):
+    """A dose of 0.1 came in as 0.10000000149011612: a filter for 0.1 found
+    nobody, and a group was called by all seventeen figures."""
+    from tally_engine.datasets import read_in_pieces
+
+    r = np.random.default_rng(1)
+    df = pd.DataFrame({"dose": r.choice([0.1, 0.2, np.nan], 60).astype("float32"), "weight": r.normal(70, 9, 60).astype("float32"), "exact": r.normal(size=60)})
+    path = str(tmp_path / "doses.dta")
+    df.to_stata(path, write_index=False)
+    whole, known, details = read_upload(path, "doses.dta")
+    for meta in (files.adopt("d", whole, known, details), files.adopt("d", pieces := read_in_pieces(path, "doses.dta"), pieces.known, pieces.details)):
+        got = files.read_frame(meta)
+        assert set(got["dose"].dropna()) == {0.1, 0.2} and got["dose"].isna().sum() == df["dose"].isna().sum()
+        assert (got["weight"] == df["weight"].astype("float64")).all() and (got["exact"] == df["exact"]).all(), "a measurement kept in full is left as it is"
