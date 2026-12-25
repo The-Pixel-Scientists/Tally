@@ -684,3 +684,23 @@ def test_a_count_with_few_answers_and_not_known_is_numbers():
     for said in ("Qty on hand", "Stock", "Units ordered"):
         assert textfiles.a_count(said), said
     assert not textfiles.a_count("Stock code") and not textfiles.amounts_to_add("Unit cost") and textfiles.amounts_to_add("Votes")
+
+
+def test_dates_with_no_year_are_settled_by_their_days_of_the_week():
+    s = lambda *said: pd.Series(list(said))
+    today = dt.date(2025, 12, 25)
+    read, year = textfiles.dates_with_no_year(s("Tue 02 Sep 07:00", "Wed 3rd Sept 18:30", None, "Thursday, September 4 5:15 pm"), today)
+    assert year == "2025" and list(read.dropna()) == [pd.Timestamp("2025-09-02 07:00"), pd.Timestamp("2025-09-03 18:30"), pd.Timestamp("2025-09-04 17:15")] and read.isna().tolist() == [False, False, True, False]
+    over, years = textfiles.dates_with_no_year(s("Tue 30 Dec", "Wed 31 Dec", "Thu 1 Jan"), today)
+    assert years == "2025 and 2026" and list(over) == list(pd.date_range("2025-12-30", periods=3))
+    for said in (("Tue 02 Sep", "Tue 03 Sep", "Thu 04 Sep"), ("02 Sep", "03 Sep", "04 Sep"), ("Tue 02 Sep", "Tue 02 Sep"), ("Sun 30 Feb", "Mon 1 Mar", "Tue 2 Mar"), ("Mon 1", "Tue 2", "Wed 3")):
+        assert textfiles.dates_with_no_year(s(*said), today) is None, said
+
+
+def test_a_booking_list_with_no_year_opens_as_dates_and_says_so(tmp_path):
+    path = tmp_path / "b.csv"
+    path.write_text("When,Class\nTue 02 Sep 07:00,Yoga\nWed 03 Sep 18:00,Spin\nThu 04 Sep 07:00,Yoga\n")
+    df = datasets.read_upload(str(path), "b.csv")[0]
+    told = {}
+    assert datasets.maybe_dates(df, told)["When"].dt.month.tolist() == [9, 9, 9]
+    assert "have no year" in textfiles.date_notes(told)[0]

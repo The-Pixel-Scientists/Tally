@@ -634,3 +634,35 @@ def test_ref_among_parties_is_a_party_and_no_reference(files):
     s = Study(files, pd.DataFrame({"Con": votes(), "Lab": votes(), "Ref": votes()}))
     assert "case_number" not in kinds(s, "describe", {"vars": ["Con", "Lab", "Ref"]})
     assert "case_number" in kinds(s, "describe", {"vars": ["Ref"]})
+
+
+def test_a_list_with_a_row_for_each_thing_is_set_side_by_side(files):
+    """A box plot of one case, and a histogram of it, for every line of a budget."""
+    s = Study(files, pd.DataFrame({"Item": ["Rent", "Food", "Travel", "Phone"], "Level": [6937.5, 6195, 7278, 634]}))
+    first = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["Level"], "by": ["Item"]})[0]
+    assert first["procedure"] == "means" and first["options"]["order"] == "mean"
+    out = s.run("means", first["options"], **first["slots"])
+    said = str(out.result["blocks"])
+    assert "fewer than" not in said and "Each group is a single case" in said and "The mean of" not in str([c["headline"] for c in out.charts()])
+    cost = Study(files, pd.DataFrame({"Item": ["Rent", "Food", "Travel", "Phone"], "Cost": [6937.5, 6195, 7278, 634]}))
+    assert [x["procedure"] for x in chooser.fitting(cost.meta, "describe", {"vars": ["Cost"], "by": ["Item"]})].count("means") == 1
+    assert chooser.fitting(cost.meta, "describe", {"vars": ["Cost"], "by": ["Item"]})[0]["options"]["total"]
+
+
+def test_a_rating_is_averaged_by_period_first_and_sales_added_up(files):
+    rng = np.random.default_rng(3)
+    s = Study(files, pd.DataFrame({"When": pd.date_range("2025-01-01", periods=60, freq="D").repeat(3), "Rating": rng.integers(1, 6, 180), "Room temp": rng.normal(20, 2, 180), "Sales": rng.uniform(5, 90, 180), "Visits": rng.integers(0, 6, 180)}))
+    first = {n: next(c for c in chooser.cautions(s.files, s.meta, "series", {"series": [n], "time": ["When"]}) if c["kind"] == "several_a_period") for n in ("Rating", "Room_temp", "Sales", "Visits")}
+    assert {n: c["fix_label"].split()[0] for n, c in first.items()} == {"Rating": "Average", "Room_temp": "Average", "Sales": "Add", "Visits": "Add"}
+    assert first["Rating"]["or"]["fix_label"].startswith("Add up") and first["Rating"]["fills"]["series"] == "Rating_mean"
+
+
+def test_one_word_and_gaps_can_be_two_groups(study):
+    df = pd.DataFrame({"Code": (["SAVE10"] + [None] * 3) * 20, "Total": np.random.default_rng(2).normal(40, 9, 80).round(2)})
+    s = study(df)
+    (one,) = chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Total"], "groups": ["Code"]})
+    assert one["kind"] == "gaps_or_none" and "20 cases and empty for the other 60" in one["text"]
+    transforms.apply(s.files, s.meta["id"], "recode", one["fix"])
+    meta = s.files.read_meta(s.meta["id"])
+    assert s.files.read_frame(meta)["Code"].value_counts().to_dict() == {"None": 60, "SAVE10": 20}
+    assert chooser.suggest_tried(s.files, meta, "groups", {"outcome": ["Total"], "groups": ["Code"]})[0]["procedure"] == "ttest_independent"

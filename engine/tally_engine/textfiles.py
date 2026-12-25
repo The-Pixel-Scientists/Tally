@@ -909,6 +909,69 @@ def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
     return pd.to_datetime(made), way, lost
 
 
+_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+_NAMED = r"^\s*(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+"
+_NO_YEAR = tuple(re.compile(f"{_NAMED}{x},?{_TIME}\\s*$", re.I) for x in (rf"(?P<d>\d{{1,2}})(?:st|nd|rd|th)?[- ]{_MONTH[:1]}?P<m>{_MONTH[1:]}", rf"{_MONTH[:1]}?P<m>{_MONTH[1:]}\s+(?P<d>\d{{1,2}})(?:st|nd|rd|th)?"))
+
+
+def dates_with_no_year(s: pd.Series, today: dt.date | None = None) -> tuple[pd.Series, str] | None:
+    """Tue 2 Sep 07:00 and the like, as a booking system writes them, with
+    the year that the days of the week settle: 2 September was a Tuesday in
+    2025 and will not be one again until 2031. The dates, and the year or
+    years; None where they are not such dates, or no one year fits them all.
+    A list that runs from one year into the next has both."""
+    have = s.dropna()
+    if not len(have) or not _NO_YEAR[0].match(str(have.iloc[0])) and not _NO_YEAR[1].match(str(have.iloc[0])):
+        return None
+    read = {}
+    for said in have.unique():
+        got = _NO_YEAR[0].match(str(said)) or _NO_YEAR[1].match(str(said))
+        if not got:
+            return None
+        hour, minute, second, half = got.groups()[-4:]
+        hour = int(hour or 0) % 12 + 12 * (half.lower() == "pm") if half else int(hour or 0)
+        if hour > 23 or int(minute or 0) > 59 or int(second or 0) > 59:
+            return None
+        read[said] = (_DAYS.index(got[1].lower()), MONTHS.index(got["m"].lower()) + 1, int(got["d"]), dt.timedelta(hours=hour, minutes=int(minute or 0), seconds=int(second or 0)))
+    if len({x[:3] for x in read.values()}) < 3:
+        return None
+
+    def on(year: int, day: tuple) -> dt.date | None:
+        try:
+            at = dt.date(year, day[1], day[2])
+        except ValueError:
+            return None
+        return at if at.weekday() == day[0] else None
+    last = (today or dt.date.today()).year + 1
+    for year in range(last, last - 12, -1):
+        made = {said: on(year, x) or on(year - 1, x) for said, x in read.items()}
+        found = [d for d in made.values() if d]
+        if len(found) == len(made) and max(found).year == year and (max(found) - min(found)).days <= (366 if min(found).year == year else 300):       # a day of the week typed wrong fits the year before as soon as not
+            both = min(found).year != year
+            return pd.to_datetime(s.astype("object").map({said: dt.datetime.combine(made[said], dt.time()) + x[3] for said, x in read.items()})), f"{year - 1} and {year}" if both else str(year)
+    return None
+
+
+MOST_WORDS = 5          # different things written where a date would be, before the column is one of remarks
+
+
+def dates_beside_words(s: pd.Series) -> tuple[pd.Series, str, list[str]] | None:
+    """Dates with a few words where some of them would be: when each book came
+    back, or On loan. (The dates, which way round they were written as dates()
+    says it, and the words, the commonest first.)"""
+    have = s.dropna()
+    first = [str(x) for x in have.iloc[:LOOK]]
+    if len(have) < 6 or sum(bool(DATE.match(x)) for x in first) < 0.3 * len(first):
+        return None
+    have = have[have.map(lambda x: isinstance(x, str) and bool(x.strip()))]
+    dated = have.map(lambda x: any(c.isdigit() for c in x)).astype(bool)
+    words = have[~dated].map(lambda x: " ".join(x.split())).value_counts().index.tolist()
+    if not 1 <= len(words) <= MOST_WORDS or dated.sum() < 5:
+        return None
+    made, way, lost = dates(have[dated])
+    return None if made is None or lost else (made.reindex(s.index), way, words)
+
+
 def _by_the_clock(when: pd.Series, n: int) -> str:
     """Which way round readings through the day were written, where nothing
     past the 12th says: one way they are a run of days, and the other the
@@ -1085,6 +1148,8 @@ def date_notes(told: dict[str, dict]) -> list[str]:
     if some := [f"“{n}”" for n, d in told.items() if d.get("numbered")]:
         out.append(f"{names(some)} held {'its' if len(some) == 1 else 'their'} dates as numbers, such as {next(d['numbered'] for d in told.values() if d.get('numbered'))}, and {'was' if len(some) == 1 else 'were'} read as dates.")
     for n, d in told.items():
+        if d.get("year"):
+            out.append(f"The dates in “{n}” have no year. Their days of the week fit {d['year']}, so they were read as of then.")
         if d.get("bands"):
             one = len(d["bands"]) == 1
             out.append(f"{_some(d['bands'])} in “{n}” had become {'a date' if one else 'dates'}, as Excel makes of a band such as 6-10. {'It was' if one else 'They were'} put back.")

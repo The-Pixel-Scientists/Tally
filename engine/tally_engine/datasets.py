@@ -1115,6 +1115,10 @@ def maybe_dates(df: pd.DataFrame, told: dict[str, dict] | None = None) -> pd.Dat
         parsed, way, lost = textfiles.dates(s)
         if parsed is not None:
             out[col] = parsed
+        elif not way and (found := textfiles.dates_with_no_year(s)) is not None:
+            out[col] = found[0]
+            if told is not None:
+                told[col] = {"way": "", "lost": [], "swap": False, "year": found[1]}
         elif not way and (bands := textfiles.bands_back(s)) is not None:
             out[col] = bands[0]
             if told is not None:

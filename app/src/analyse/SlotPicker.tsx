@@ -44,7 +44,7 @@ const Option = memo(function Option({ v, at, id, active, onReach, onAdd }: Optio
       onClick={() => onAdd(v.name)}
       className={cx('flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm supports-[overflow-anchor:auto]:[contain-intrinsic-size:auto_2.5rem] supports-[overflow-anchor:auto]:[content-visibility:auto]', active && 'bg-accent-soft')}
     >
-      <MeasureIcon measure={v.measure} />
+      <MeasureIcon measure={v.measure} type={v.type} />
       {/* A survey's question leads where there is one, with the short name under it (#277). */}
       {v.label && v.label !== v.name ? (
         <span className="flex min-w-0 flex-1 flex-col" title={`${v.label} (${v.name})`}>
@@ -186,7 +186,7 @@ export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], ch
           const v = byName.get(name);
           return (
             <span key={name} className="inline-flex items-center gap-1.5 rounded-md border border-divider bg-surface py-1 pr-1 pl-2 text-sm shadow-(--shadow-raised)">
-              {v && <MeasureIcon measure={v.measure} />}
+              {v && <MeasureIcon measure={v.measure} type={v.type} />}
               {/* Basic leads with the question, as the list does; Expert with the short name. */}
               {basic && v?.label ? (
                 <>

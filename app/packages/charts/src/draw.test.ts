@@ -125,7 +125,11 @@ describe('charts', () => {
     // More than can be named even so: every other one, not all of them on top of each other.
     const crowd = Array.from({ length: 60 }, (_, i) => `Item ${i}`);
     expect(crowd.map(under(crowd, 9).tickFormat).filter(Boolean)).toHaveLength(30);
-    expect(onLines('Supercalifragilistic', 8, 3)).toBe('Supercal\nifragili\nstic');
+    expect(onLines('Supercalifragilistic', 8, 3)).toBe('Superca-\nlifragi-\nlistic');
+    // One word each, a little too long for its bar: leant over, not broken.
+    const words = ['Energy', 'Insurance', 'Childcare'];
+    expect(words.map(under(words, 58).tickFormat)).toEqual(words);
+    expect(under(words, 58).tickRotate).toBe(-65);
     expect(onLines('one two three four five six seven', 7, 2).split('\n')).toHaveLength(2);
 
     // Alike at both ends: the part that differs is what stays, leant, wrapped or beside a row.

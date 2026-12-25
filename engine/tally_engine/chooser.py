@@ -29,7 +29,7 @@ import threading
 from collections import OrderedDict
 
 from . import amounts, counted
-from .textfiles import amounts_to_add
+from .textfiles import a_count, amounts_to_add
 from .datasets import Problem
 from .procedures import NUMBER_THEM, design_of_file, load_all, run
 from .ratings import ends_in_words
@@ -442,6 +442,9 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             add("careless", "Before you rely on the answers: did anyone give the same one all the way down, or leave most of them blank?", {"vars": rated, "time": []})
         if by and waves(variables[by[0]]):
             add("wave_change", f"{label(by[0])} looks like the waves of a survey, so this sets them side by side and tests what changed since the one before.", {"vars": vs, "by": by})
+        alone = bool(by and num) and not weighted and 3 <= levels(by[0]) <= 60 and all(levels(by[0]) == (variables[n].get("stats") or {}).get("valid") for n in num)
+        if alone:                               # a row for each: a budget, a league table
+            add("means", f"Each {label(by[0])} is one case, so this sets them side by side, from the most to the least.", {"vars": num, "by": by}, {"order": "mean"})
         if len(vs) > 1 and (by or cat and num) and not one:
             add("summary_table", ("Everything you picked in one table, with a column for each group of " + label(by[0]) + " and a test of whether they differ." if by else
                                   "You picked both groups and numbers, so one table holds them all: percentages for the groups, averages for the numbers."), {"vars": vs, "by": by})
@@ -449,13 +452,16 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             if cat:
                 add("crosstabs", f"A table of each answer by {label(by[0])}, with percentages and a chi-square test.", {"rows": cat, "cols": by})
             sums = [] if weighted else [n for n in num if adds_up(variables[n])]
-            if sums:
+            if sums and alone:
+                out[0]["options"].update(total=True, order="total")
+                out[0]["title"] = "Totals and means"
+            elif sums:
                 when = _TURNS.search(f"{by[0]} {variables[by[0]].get('label') or ''}".replace("_", " ")) or variables[by[0]]["type"] != "text"
                 add("means", f"What {label(sums[0])} adds up to for each group of {label(by[0])}, with each group's share of the whole and its average.", {"vars": sums, "by": by}, {"total": True, "order": "coded" if when else "total"})
                 out[-1]["title"] = "Totals and means"
-            if num:
+            if num and not alone:
                 add("explore", f"Averages, spread, box plots and histograms for each group of {label(by[0])}.", {"vars": num, "by": by})
-                if not sums:
+                if not sums and not alone:
                     add("means", "A compact table of means and standard deviations by group.", {"vars": num, "by": by})
         else:
             if cat:
@@ -793,7 +799,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                                   "Cut it into bands first, the same ones as in the figures you have, such as 18 to 34 and 35 to 54. As it is, it will be left out."})
     if not numbered:
         bands += [number_as_groups(variables, n, goal, slots) for r in ("by", "groups") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables and to_be_cut(variables[n], r, goal)]
-    if goal in ("repeated", "groups") and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
+    if goal in ("repeated", "groups", "relate") and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
         return [*dates, one]
     if goal in ("scale", "repeated"):
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
@@ -978,6 +984,21 @@ def born(variables: dict[str, dict], v: dict) -> dict | None:
             "fix": {"op": "age", "start": v["name"], "into": into, **({"end": other["name"]} if other else {"on": today.isoformat()})}, "fix_label": f"Work out ages {on}"}
 
 
+def gaps_or_none(v: dict, rows: int, answers) -> dict | None:
+    """One word and gaps, such as SAVE10 for an order with a discount code
+    and nothing for the rest: the gaps may be the other group."""
+    from .quality import TICKS, text_key
+
+    stats = v.get("stats") or {}
+    if v["type"] != "text" or stats.get("distinct") != 1 or not 3 <= (have := stats.get("valid", 0)) <= rows - 3:
+        return None
+    word, label = " ".join(str(answers.dropna().iloc[0]).split()), v.get("label") or v["name"]
+    none = "No" if text_key(word) in TICKS else "None"
+    return {"kind": "gaps_or_none", "variable": v["name"],
+            "text": f"{label} is “{word}” for {have:,} cases and empty for the other {rows - have:,}, so there is nothing to compare “{word}” with. If empty means {none.lower()}, count the gaps as a group. If it means that nobody knows, leave them.",
+            "fix": {"op": "recode", "vars": [v["name"]], "rules": [{"from": "missing", "to": none}, {"from": "else", "to": "copy"}]}, "fix_label": f"Count the gaps as “{none}”"}
+
+
 def said_in_words(files, meta: dict, v: dict) -> dict | None:
     """What to say of a number held as text, such as “£1,250”, picked as it
     is: read as words it is no measure, and no groups either."""
@@ -1000,9 +1021,14 @@ def said_in_words(files, meta: dict, v: dict) -> dict | None:
         return {"kind": "two_readings", "variable": v["name"], "becomes": into,
                 "text": f"{label} holds two numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the {second} is beside it in the file.",
                 "fix": {"op": "split_pair", "vars": [v["name"]]}, "fix_label": f"Give each number in {label} its own variable"}
+    if not found and (dated := quality.beside_words(v["name"], answers)):
+        return {"kind": "dates_as_text", "variable": v["name"],
+                "text": f"{label} holds dates, with {' or '.join(f'“{w}”' for w in dated[2][:3])} where some would be, so it is stored as text and each date is a group of its own. Read as dates, they can be grouped by month or counted between.",
+                "fix": {"op": "as_dates", "vars": [v["name"]]}, "fix_label": f"Read {label} as dates"}
     if not found:
         return None
-    return {"kind": "numbers_as_text", "variable": v["name"], "text": f"{label} is stored as text, though its values are numbers. As it is, each different number is a group of its own, and there is no average.",
+    return {"kind": "numbers_as_text", "variable": v["name"], "text": f"{label} is stored as text, though its values are numbers. As it is, each different number is a group of its own, and there is no average."
+            + (f" Some are in {' and some in '.join(money)}, and nothing is exchanged, so look at one currency at a time: a second variable will say which each is in." if (money := sorted(set(amounts.currencies(answers.dropna().unique()).values()))) else ""),
             "fix": {"op": "as_numbers", "vars": [v["name"]]}, "fix_label": f"Read {label} as numbers"}
 
 
@@ -1205,6 +1231,16 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
                 s["options"]["horizon"] = season            # tomorrow, and not only its morning
 
 
+_TO_AVERAGE = re.compile(r"%|°|\b(temp(erature)?s?|humidity|rh|pressure|speed|pace|price|unit cost|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|confidence|mood|quality|balance|salary|wage)\b", re.I)
+
+
+def to_average(v: dict) -> bool:
+    """Whether the numbers of a variable are plainly ones to average, not to
+    add up: a rating, a score, a temperature or a price."""
+    said = f"{v['name']}\n{v.get('label') or ''}".replace("_", " ")
+    return not adds_up(v) and not a_count(said) and bool(v.get("measure") == "ordinal" or _TO_AVERAGE.search(said) or _NO_PARTS.search(said))
+
+
 def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
     """A series with more than one row for a period, such as a line for each
     branch each month: one press adds them up, or averages them."""
@@ -1233,10 +1269,13 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
     one = lambda fn: {"fix": {"op": "aggregate", "by": [time], "measures": [{"var": name, "fn": fn}], **({"every": every} if every else {})}, "fills": {"series": f"{name}_{fn}", "time": time}}
     rows = f"There are {len(d):,} rows on {periods:,} different days, and a series has one figure for each {every}" if every else f"There are {len(d):,} rows for {periods:,} different values of {when}, and a series has one figure for each"
     of = f" for each {every}" if every else ""
+    ways = [{**one("sum"), "fix_label": f"Add up {what}{of}"}, {**one("mean"), "fix_label": f"Average {what}{of}"}]
+    if to_average(variables[name]):
+        ways.reverse()
     return {"kind": "several_a_period", "variable": time, "text": f"{rows}. Add them up where they are parts of a whole, such as sales in each shop. "
                                                                   "Average them where they are not, such as a score or a price. Either makes a new file, and leaves this one as it is."
                                                                   + (f" The first {every} and the last may be cut short by where the dates begin and end." if every else ""),
-            **one("sum"), "fix_label": f"Add up {what}{of}", "or": {**one("mean"), "fix_label": f"Average {what}{of}"}}
+            **ways[0], "or": ways[1]}
 
 
 def periods_left_out(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
@@ -1443,6 +1482,9 @@ def about_together(files, meta: dict, names: list[str], plain: bool = True, sets
             found["no_overlap"].append({"kind": "no_overlap", "text": f"No case has an answer for all of {', '.join(label(n) for n in these)}, so no test can use them together. "
                                                                      "Each may be asked of different people: check who answers each one on the Data page."})
             continue
+        if one := next((c for n in these if (c := gaps_or_none(variables[n], rows, answers[n]))), None):
+            out.append(one)
+            continue
         for n in these:
             values = df[n].unique()
             if len(values) == 1:
@@ -1450,7 +1492,8 @@ def about_together(files, meta: dict, names: list[str], plain: bool = True, sets
                 found["constant"].append({"kind": "constant", "variable": n,
                                           "text": f"Among the {together:,} cases that answer {all_of}, {label(n)} is always “{said}”, so no test can show how it goes with the {'others' if len(these) > 2 or len(sets) == 1 else 'other'}. "
                                                   "A variable asked only of some people, such as one country's regions, often does this."})
-        if together < FEW_CASES:
+        a_list = any(variables[n]["type"] == "text" and df[n].is_unique for n in these)          # a budget or a league table: a row for each name, and no test to be had
+        if together < FEW_CASES and not a_list:
             found["few_cases"].append({"kind": "few_cases", "text": (f"Only {together:,} of the {rows:,} cases answer {all_of}, " if together < rows else f"There are only {together:,} cases, ") + ("so any test on them will be very uncertain." if together < VERY_FEW else "so only a large difference or a strong link would show.")})
     for said in found.values():
         out += said[:MOST_SAID]

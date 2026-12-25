@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, split_
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 18
+RULES = 19
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -107,13 +107,16 @@ _EURO_THOUSANDS = re.compile(r"^\s*[-\u2212(]?\s*€\s*[-\u2212]?\s*[1-9]\d{0,2}
 _MAY_BE = re.compile(r"(?!\D{0,3}\d+\s*[-/:A-DF-Za-df-z])\s*[-+\u2212(£$€.,\d]")
 
 
+_SIGNED = re.compile(r"^([-+(]?)[£$€]")               # -£5.00 as banks write it, and (£5.00) as accountants do
+
+
 def _bare(text) -> str:
     """A number as typed, less its currency sign, percent sign and spaces,
     with brackets or a typeset minus made an ordinary minus."""
     parts = str(text).split()
     if len(parts) > 1 and all(p.isdigit() for p in parts) and (len(parts[0]) > 3 or parts[0][0] == "0" or any(len(p) != 3 for p in parts[1:])):          # 943 476 5919 is a number to be known by, and 07700 900123 one to ring
         return str(text)
-    s = "".join(parts).replace("\u2212", "-").lstrip("£$€").rstrip("%")
+    s = _SIGNED.sub(r"\1", "".join(parts).replace("\u2212", "-")).rstrip("%")
     return _IN_BRACKETS.sub(r"-\1", s)
 
 
@@ -597,9 +600,18 @@ def numbers_as_text(meta: dict, var: dict, series: pd.Series) -> dict | None:
     return next((f for f in found if f["id"] in ("numbers_as_text", "amounts_as_text", "past_limits")), None)
 
 
+def beside_words(name: str, s: pd.Series):
+    """textfiles.dates_beside_words, of a variable that may hold dates by its name."""
+    from .datasets import NO_DATE
+    from .textfiles import dates_beside_words
+
+    return None if NO_DATE.search(name.replace("_", " ")) else dates_beside_words(s)
+
+
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
     empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, paired, clocks, ticked_or_blank = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
+    part_dates: list[dict] = []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
@@ -698,7 +710,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             # "007" and "01234 567890" are codes that happen to be digits: read as numbers they would lose their zeros
             coded = _is_id(v) or any(_LEADING_ZERO.match(spell[i].strip()) for i in real_at)
             between = separator_in([spell[i] for i in real_at], [cases[i] for i in real_at]) if len(real_at) > 2 else None
-            if between:
+            if (part := beside_words(name, s)) is not None:
+                part_dates.append({"name": name, "note": f"{_list([_show(x) for x in part[2][:3]])}{' and more' if len(part[2]) > 3 else ''} beside {_n(int(part[0].notna().sum()), 'date')}"})
+            elif between:
                 if clean_name(v.get("label") or name, 200) not in ticked:
                     apart = dict(zip(spell, split_cells(spell, between)))
                     most = max(spell, key=lambda x: (len(apart[x]) in (2, 3), counts[x]))
@@ -716,7 +730,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if a_count(f"{name}\n{v.get('label') or ''}") else 10)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
-                as_text.append({"name": name, "note": ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
+                money = sorted(set(amounts.currencies(spell).values()))
+                as_text.append({"name": name, "note": f"in {' and '.join(money)}, so a second variable will say which" if money else ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
             else:
                 if own_words([spell[i] for i in real_at], [cases[i] for i in real_at], (v.get("label") or name).replace("_", " ")) and not _is_id(v) and not made_from(meta, name):
                     written.append({"name": name, "note": f"{_n(real, 'answer')}, {len(real_at):,} of them different" if len(real_at) < real else f"{_n(real, 'answer')}, all different"})
@@ -855,6 +870,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "far_out", "look", "Values far from the rest",
             f"{_n(len(far), 'measure')} {'has' if len(far) == 1 else 'have'} values a long way outside the range of most cases. They may be real, a slip of a decimal point, or a missing code. A few of them can move a mean or a regression a good deal.",
             far))
+    if part_dates:
+        out.append(_finding(
+            "dates_as_text", "fix", "Dates stored as text",
+            f"{_n(len(part_dates), 'variable')} {'holds' if len(part_dates) == 1 else 'hold'} dates, and words where some of them would be. As text they cannot be put in order, grouped by month or counted between.",
+            part_dates, fix={"label": "Read them as dates, and keep the words beside them", "op": "as_dates", "args": {"vars": [i["name"] for i in part_dates]}}))
     if either:
         out.append(_finding(
             "dates_either_way", "look", "Dates that could have day and month swapped",

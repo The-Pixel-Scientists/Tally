@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import type { Measure } from '../engine/types.ts';
-import { msg, tr } from '../i18n/index.ts';
+import { msg, t, tr } from '../i18n/index.ts';
 
 const paths = {
   data: (
@@ -64,6 +64,7 @@ const paths = {
       <circle cx="11.5" cy="11.25" r="1.75" />
     </>
   ),
+  date: <path d="M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2.25V5M10.5 2.25V5" />,
   ordinal: <path d="M3 13V10M6.33 13V7.5M9.67 13V5M13 13V2.75" />,
   scale: <path d="M2 11.5 11.5 2l2.5 2.5L4.5 14zM5 8.5l1.25 1.25M7 6.5l1.75 1.75M9 4.5l1.25 1.25" />,
 } as const satisfies Record<string, ReactNode>;
@@ -98,13 +99,14 @@ export function useMeasureWords(): Record<Measure, string> {
   return { nominal: tr(words.nominal), ordinal: tr(words.ordinal), scale: tr(words.scale) };
 }
 
-/** A variable's measure as an icon with its name for assistive technology. */
-export function MeasureIcon({ measure, className }: { measure: Measure; className?: string }) {
+/** A variable's measure as an icon with its name for assistive technology. A date is told as one: it is measured as a scale, and nobody thinks of it as numbers. */
+export function MeasureIcon({ measure, type, className }: { measure: Measure; type?: string; className?: string }) {
   const measureWords = useMeasureWords();
+  const word = type === 'date' ? t('Date') : measureWords[measure];
   return (
-    <span className={cx('inline-flex text-muted', className)} title={measureWords[measure]}>
-      <Icon name={measure} />
-      <span className="sr-only">{measureWords[measure]}</span>
+    <span className={cx('inline-flex text-muted', className)} title={word}>
+      <Icon name={type === 'date' ? 'date' : measure} />
+      <span className="sr-only">{word}</span>
     </span>
   );
 }

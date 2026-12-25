@@ -92,7 +92,8 @@ reading it, and you choose whether to go ahead.
   that look like missing values or a variable read as text. It knows the names
   large surveys give their weights, strata and clusters, and says so when they
   are not in use. Where one safe change would fix it, the check offers it as a
-  button.
+  button. Dates with a word among them, such as “On loan” where a book has not
+  come back, are read as dates, and a second variable keeps the words.
 - **Steps** lists every change you have made to the file. Undo the newest, or
   go back to before any step. Gone back too far? **Redo** brings the changes
   back, until you change something else.
@@ -131,6 +132,11 @@ finds the column that says who each row is about, offers to make a column for
 each time in a new file, and carries on there. When nothing in the file says who
 is who, it offers to compare the times as groups of different people. **Compare
 groups** warns when the same people are in more than one of the groups.
+
+Where each person has many rows, such as every go in an experiment or every
+visit by a patient, a test would take 24 people for hundreds and find
+differences that are not there. **Compare groups** and **See whether things go
+together** say so, and offer to average each person's rows first, in a new file.
 
 ### A table that is already counted up
 

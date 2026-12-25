@@ -25,6 +25,7 @@ interface Command {
   detail?: string;
   icon?: IconName;
   measure?: Measure;
+  type?: string;
   /** Extra words it answers to. */
   words?: string;
   run: () => void;
@@ -111,6 +112,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onRemoved, onSh
       title: v.name,
       detail: v.label || undefined,
       measure: v.measure,
+      type: v.type,
       run: () => setWorkspace('data'),
     }));
     return [...go, ...actions, ...changes, ...analyses, ...variables];
@@ -218,7 +220,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onRemoved, onSh
                     onClick={() => choose(c)}
                     className={cx('flex cursor-pointer items-center gap-3 rounded-md px-3 py-2', i === active && 'bg-accent-soft')}
                   >
-                    {c.measure ? <MeasureIcon measure={c.measure} /> : c.icon ? <Icon name={c.icon} className="text-muted" /> : null}
+                    {c.measure ? <MeasureIcon measure={c.measure} type={c.type} /> : c.icon ? <Icon name={c.icon} className="text-muted" /> : null}
                     <span className="font-medium whitespace-nowrap">{c.title}</span>
                     {c.detail && <span className="truncate text-sm text-muted">{c.detail}</span>}
                     {i === active && <Icon name="chevron" className="ml-auto text-muted" />}

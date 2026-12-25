@@ -410,6 +410,8 @@ const CAUTION_TITLES: Record<string, string> = {
   dates_apart: msg('A date, day by day'),
   dates_to_time: msg('A date where a length of time is needed'),
   numbers_as_text: msg('Numbers stored as text'),
+  dates_as_text: msg('Dates stored as text'),
+  gaps_or_none: msg('One answer, and gaps'),
   ratings_as_words: msg('Ratings held as words'),
   two_readings: msg('Two numbers in one answer'),
   several_in_a_cell: msg('Several answers in one cell'),
@@ -418,6 +420,7 @@ const CAUTION_TITLES: Record<string, string> = {
   time_order: msg('Taken in file order'),
   rows_for_times: msg('A row for each time, not a column'),
   same_people: msg('The same people in more than one group'),
+  several_each: msg('Several rows for each person'),
   needs_bands: msg('A number where categories are needed'),
   refused: msg('The usual test will not run on these'),
 };

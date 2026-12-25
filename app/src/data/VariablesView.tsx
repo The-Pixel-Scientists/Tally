@@ -91,8 +91,8 @@ const Row = memo(function Row({ v, shortName, ticked, onTick, onEdit }: RowProps
       <td className="border-b border-divider px-3 py-2">{tr(typeWords[v.type])}</td>
       <td className="border-b border-divider px-3 py-2">
         <span className="inline-flex items-center gap-1.5">
-          <MeasureIcon measure={v.measure} className="text-ink" />
-          <span aria-hidden="true">{measureWords[v.measure]}</span>
+          <MeasureIcon measure={v.measure} type={v.type} className="text-ink" />
+          <span aria-hidden="true">{v.type === 'date' ? t('Date') : measureWords[v.measure]}</span>
         </span>
       </td>
       <td className="max-w-72 border-b border-divider px-3 py-2">

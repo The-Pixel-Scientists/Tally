@@ -131,7 +131,7 @@ def test_its_chart_is_of_what_differs_most(study):
 def test_it_says_which_things_differ(study):
     d = data("study")
     out = study(data("study"), known=KNOWN).run("summary_table", vars=["age", "transport"], by=["gender"])
-    assert out.plain() == ["The groups of Gender differ on none of the 2 things compared by more than chance could give."]
+    assert out.plain() == ["The groups of Gender differ on neither of the two things compared by more than chance could give."]
     d["taller"] = d["score1"] + 30 * (d["gender"] == 1)
     out = study(d, known=KNOWN).run("summary_table", vars=["age", "taller"], by=["gender"])
     assert out.plain() == ["Of the 2 things compared, 1 differs between the groups of Gender by more than chance would give: taller."]

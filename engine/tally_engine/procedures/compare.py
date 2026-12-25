@@ -92,7 +92,8 @@ def means(ctx, slots, o):
         if o.get("order") in ("mean", "total") and len(by) == 1:
             first = "mean" if o["order"] == "mean" else "sum"
             rows.sort(key=lambda r: -r[first] if r.get(first) == r.get(first) and r.get(first) is not None else math.inf)
-        if not o["total"]:                      # a total is of the cases there are, and as good for three as for three hundred
+        single = len(rows) > 1 and all(r["n"] == 1 for r in rows)                # a budget with a row for each thing: nothing is averaged, so no average is uncertain
+        if not o["total"] and not single:       # a total is of the cases there are, and as good for three as for three hundred
             small_base_notice(res, ctx, by[-1], [" / ".join(str(r[f"g{i}"]) for i in range(len(by))) for r in rows], [r["n"] for r in rows], [r["eff"] for r in rows] if ctx.weighted else None)
         tot = describe_numbers(df[name].to_numpy(dtype="float64"), ctx.w(df) if ctx.weighted else None)
         whole = tot.get("sum") or 0.0
@@ -110,6 +111,8 @@ def means(ctx, slots, o):
         rows.append({"g0": "Total", **tot, "_total": True})
         cols = ([col(f"g{i}", ctx.short(b), "text", merge=(i == 0 and len(by) > 1)) for i, b in enumerate(by)] + [col("n", "N", "int")] + ([col("eff", "Effective n", "int")] if ctx.weighted else [])
                 + ([col("sum", "Adds up to", "auto")] if o["total"] else []) + ([col("share", "Share of the whole", "pct")] if shares else []) + [col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error"), col("median", "Median"), col("min", "Minimum", "auto"), col("max", "Maximum", "auto")])
+        if single and not o["total"]:           # one figure each, and their average at the foot
+            cols, rows[-1]["g0"] = [c for c in cols if c["key"].startswith("g")] + [col("mean", "Value", "auto")], "Their average"
         res.table(f"{ctx.label(name)} by {' and '.join(ctx.short(b) for b in by)}", cols, rows, [weights_note(ctx, len(df), ctx.w(df) if ctx.weighted else None)])
         # Whether the groups differ at all: for the table when it is asked for, and for what the chart may claim.
         levels = ctx.levels(by[0], df[by[0]])
@@ -139,6 +142,8 @@ def means(ctx, slots, o):
         top, low = (max(shown, key=lambda r: r["mean"]), min(shown, key=lambda r: r["mean"])) if shown else (None, None)
         whose = lambda r: " and ".join(f"“{r[f'g{i}']}”" for i in range(len(by)))
         fig = in_step([r.get("sd") for r in shown], [r["mean"] for r in shown])
+        if single and all(float(r["mean"]).is_integer() for r in shown):
+            fig = lambda x: fmt_num(x, 0)
         if o["total"] and shown:
             most, least = max(shown, key=lambda r: r["sum"]), min(shown, key=lambda r: r["sum"])
             places = 0 if all(float(r["sum"]).is_integer() for r in shown) else 2
@@ -156,15 +161,17 @@ def means(ctx, slots, o):
                                        + listed(sorted(((r["g0"], r["sum"]) for r in shown), key=lambda x: -x[1]), suffix="", decimals=places) + ".",
                            n=sum(r.get("n") or 0 for r in rows[:-1])))
         elif o["chart"] and not o["total"] and len(by) == 1 and len(rows) <= 31:
-            res.chart(told(bar_chart(f"Mean of {ctx.short(name)} by {ctx.short(by[0])}", [r["g0"] for r in rows[:-1]], [{"name": "Mean", "values": [r["mean"] for r in rows[:-1]]}],
-                                     y_label=f"Mean of {ctx.short(name, 40)}", decimals=2, errors=[[[r.get("ci_lo"), r.get("ci_hi")] for r in rows[:-1]]]),
-                           headline=(f"{ctx.short(name)} was highest on average for “{top['g0']}”" if len(shown) > 1 and significant(p)
+            mean_of = "" if single else "Mean of "
+            res.chart(told(bar_chart(f"{mean_of}{ctx.short(name)} by {ctx.short(by[0])}", [r["g0"] for r in rows[:-1]], [{"name": "Value" if single else "Mean", "values": [r["mean"] for r in rows[:-1]]}],
+                                     y_label=f"{mean_of}{ctx.short(name, 40)}", decimals=0 if single and all(float(r["mean"]).is_integer() for r in shown) else 2, errors=None if single else [[[r.get("ci_lo"), r.get("ci_hi")] for r in rows[:-1]]]),
+                           headline=(f"{ctx.short(name)} ran from {fig(low['mean'])} for “{low['g0']}” to {fig(top['mean'])} for “{top['g0']}”" if single and top and fig(top["mean"]) != fig(low["mean"])
+                                     else f"{ctx.short(name)} was highest on average for “{top['g0']}”" if len(shown) > 1 and significant(p)
                                      else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by[0])}" if len(shown) > 1 and p == p
                                      else f"The mean of {ctx.short(name)} was {fig(top['mean'])} in every group" if len(shown) > 1 and fig(top["mean"]) == fig(low["mean"])
                                      else f"The mean of {ctx.short(name)} ran from {fig(low['mean'])} for “{low['g0']}” to {fig(top['mean'])} for “{top['g0']}”" if len(shown) > 1
                                      else f"The mean of {ctx.short(name)} was {fig(top['mean'])} for “{top['g0']}”" if top
                                      else f"No group had a mean of {ctx.short(name)}"),
-                           description=f"A bar chart of the mean of {ctx.short(name)} for each group of {ctx.short(by[0])}, with 95% confidence intervals: "
+                           description=(f"A bar chart of {ctx.short(name)} for each {ctx.short(by[0])}: " if single else f"A bar chart of the mean of {ctx.short(name)} for each group of {ctx.short(by[0])}, with 95% confidence intervals: ")
                                        + listed(sorted(((r["g0"], r["mean"]) for r in shown), key=lambda x: -x[1]), suffix="", fig=fig) + ".",
                            n=sum(r.get("n") or 0 for r in rows[:-1])))
     res.code = ctx.code_intro(slots["vars"] + by) + f"print(df.groupby({by!r})[{slots['vars']!r}].agg(['count', {"'sum', " if o['total'] else ''}'mean', 'std']))\n" + (

@@ -241,7 +241,7 @@ def summary_table(ctx, slots, o):
     if tested:
         differ = in_a_line([ctx.short(t["name"], 40) for t in sure[:6]]) + (f" and {len(sure) - 6} more" if len(sure) > 6 else "")
         res.plain(f"Of the {fmt_n(len(tested))} things compared, {fmt_n(len(sure))} differ{'s' if len(sure) == 1 else ''} between the groups of {ctx.short(by, 40)} by more than chance would give: {differ}." if sure else
-                  f"The groups of {ctx.short(by, 40)} differ on none of the {fmt_n(len(tested))} things compared by more than chance could give." if len(tested) > 1 else
+                  f"The groups of {ctx.short(by, 40)} differ on {'neither of the two' if len(tested) == 2 else f'none of the {fmt_n(len(tested))}'} things compared by more than chance could give." if len(tested) > 1 else
                   f"The groups of {ctx.short(by, 40)} do not differ on {ctx.short(tested[0]['name'], 40)} by more than chance could give.")
         res.sentence(f"The groups of {ctx.short(by)} differed on {len(sure)} of the {len(tested)} compared" + (": " + "; ".join(f"{ctx.short(t['name'], 40)}, {fmt_p(t['p'])}" for t in sure[:6]) if sure else "") + ".")
     else:
