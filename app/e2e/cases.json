@@ -1161,6 +1161,25 @@
   "checked_by": "engine/tests/test_weighting.py::test_raking_two_variables"
  },
  {
+  "procedure": "rates",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "events": [
+    "visits"
+   ],
+   "base": [
+    "age"
+   ],
+   "by": [
+    "region"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_rates.py::test_visits_for_the_years_people_have_lived"
+ },
+ {
   "procedure": "regression_linear",
   "file": "study.csv",
   "known": true,
