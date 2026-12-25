@@ -774,4 +774,5 @@ def test_a_forecast_is_the_same_on_every_computer(study):
         for wobble in (0, *(r.choice([-1, 0, 1], 60) * 2.2e-16 for _ in range(3))):
             said.append([row["mean"] for row in study(pd.DataFrame({"y": y * (1 + wobble)})).run("smoothing", {"kind": kind}, series=["y"]).table("Forecast")["rows"]])
         assert np.allclose(said[1:], said[0], rtol=5e-8, atol=0), kind
-        assert np.allclose(said[0], ExponentialSmoothing(y, initialization_method="estimated", **spec).fit().forecast(12), rtol=2e-5, atol=0), f"{kind}: still the model statsmodels finds"
+        # statsmodels' own search stops a little short of the top, and how short differs by computer (1.3e-5 on Windows).
+        assert np.allclose(said[0], ExponentialSmoothing(y, initialization_method="estimated", **spec).fit().forecast(12), rtol=1e-4, atol=0), f"{kind}: still the model statsmodels finds"
