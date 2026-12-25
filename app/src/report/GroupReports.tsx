@@ -33,6 +33,8 @@ const KINDS: { format: Kind; label: string; desktop?: boolean }[] = [
   { format: 'xlsx', label: msg('Excel workbooks') },
 ];
 
+/** Staff surveys seldom give a team smaller than this a report of its own. */
+const FEWEST = 10;
 /** Below this a group's figures are uncertain, and its people easier to tell: the engine's SMALL_BASE. */
 const FEW = 30;
 const field = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm font-normal';
@@ -102,6 +104,7 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
   if (!engine || !file) return null;
 
   const variables = file.variables.filter((v) => v.type !== 'date' && v.measure !== 'scale');
+  const called = (name: string) => (mode === 'basic' && file.variables.find((v) => v.name === name)?.label) || name;
   /** Results that already use the variable: inside one of its groups it has one answer. */
   const using = variable ? output.filter(isResult).filter((r) => !r.left_out && Object.values(r.spec.slots).some((names) => names.includes(variable))) : [];
   const words = output.some((item) => !item.left_out && (!isResult(item) || item.note));
@@ -237,8 +240,7 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
               <option value="">{t('Choose a variable')}</option>
               {variables.map((v) => (
                 <option key={v.name} value={v.name}>
-                  {v.name}
-                  {v.label ? ` (${v.label})` : ''}
+                  {mode === 'basic' ? called(v.name) : v.label ? `${v.name} (${v.label})` : v.name}
                 </option>
               ))}
             </select>
@@ -253,7 +255,7 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
               <p>{t('Everyone in a group has the same answer to {variable}, so in each file these results have nothing to compare on it:', { variable: found.title })}</p>
               <ul className="list-disc pl-5">
                 {using.map((r) => (
-                  <li key={r.id}>{t('{result}: {variables}', { result: r.title, variables: [...new Set(Object.values(r.spec.slots).flat())].join(', ') })}</li>
+                  <li key={r.id}>{t('{result}: {variables}', { result: r.title, variables: [...new Set(Object.values(r.spec.slots).flat())].map(called).join(', ') })}</li>
                 ))}
               </ul>
               <p>{t('You can still make the files, or leave those results out of the Report first.')}</p>
@@ -265,6 +267,9 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
               <div className="flex items-start gap-2">
                 <Button onClick={() => setPicked(new Set(found.groups.map((g) => g.at)))}>{t('All')}</Button>
                 <Button onClick={() => setPicked(new Set())}>{t('None')}</Button>
+                {found.groups.some((g) => g.n < FEWEST) && found.groups.some((g) => g.n >= FEWEST) && (
+                  <Button onClick={() => setPicked(new Set(found.groups.filter((g) => g.n >= FEWEST).map((g) => g.at)))}>{t('Those with {n} cases or more', { n: FEWEST })}</Button>
+                )}
               </div>
               <div className="grid max-h-60 grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-x-4 gap-y-0.5 overflow-y-auto">
                 {found.groups.map((g) => (

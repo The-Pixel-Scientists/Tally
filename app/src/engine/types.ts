@@ -315,6 +315,21 @@ export interface ResultContext {
   split?: string[];
 }
 
+/**
+ * A step offered under an answer. With options or slots the same analysis is
+ * run again in its place, with those over its own; change names a change to
+ * the data, its dialog filled in with values; apply is one that needs nothing
+ * more said.
+ */
+export interface NextStep {
+  label: string;
+  options?: Record<string, OptionValue>;
+  slots?: Record<string, string[]>;
+  change?: string;
+  values?: Record<string, string | string[]>;
+  apply?: Record<string, unknown>;
+}
+
 export interface Result {
   id: string;
   at: string;
@@ -330,6 +345,8 @@ export interface Result {
   spec: { slots: Record<string, string[]>; options: Record<string, OptionValue> };
   seconds: number;
   context?: ResultContext;
+  /** What the answer calls for next, each a button under it. */
+  next?: NextStep[];
   /** The person's own note under the result. */
   note?: string;
   /** The plugin it came from. */
@@ -468,6 +485,11 @@ export interface LineUp {
   rows: number;
   /** The other file is this one downloaded again later: the cases both have, those that are new, and those with another answer now. */
   later?: { here: number; new: number; changed: number };
+  /** The other file has more about these cases: the variable that says which is which, here and there. */
+  beside?: { key: string; there: string };
+  /** The other file's variables, and the keys that are in it under no name yet. */
+  names?: { name: string; label: string }[];
+  unnamed?: string[];
 }
 
 /** The open file that another is a later download of. */

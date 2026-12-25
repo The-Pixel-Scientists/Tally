@@ -956,16 +956,23 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             if new:
                 files.add_to_output(file_id, new, lambda items: room_for(items, len(new)))
 
-    def one_again(files: Files, meta: dict, item: dict) -> dict:
+    def one_again(files: Files, meta: dict, item: dict, step: dict | None = None) -> dict:
         """A result made afresh on a file, with its own variables and
-        options. It never saves variables or makes files. Raises Problem
-        with the reason when it cannot be."""
+        options. It never saves variables or makes files, unless that is the
+        step the person took from under it (Result.then): its options and
+        slots go over the ones the result had. Raises Problem with the
+        reason when it cannot be."""
         if item.get("plugin"):
             raise Problem(f"It came from the plugin {plugins.plain_words(item['plugin'].get('name'), 80)}. Run it again from Analyse.")
         if not item.get("procedure") or not isinstance(item.get("spec"), dict):
             raise Problem("This result does not say how it was made, so it cannot be run again.")
         started = time.monotonic()
-        result = stamp(run_procedure(item["procedure"], later.with_new_answers(item["spec"], item.get("reading"), meta), files, meta, keep=False), meta["name"])
+        spec = later.with_new_answers(item["spec"], item.get("reading"), meta)
+        if step:
+            spec = {**spec, **{part: {**(spec.get(part) or {}), **step[part]} for part in ("slots", "options") if part in step}}
+        result = stamp(run_procedure(item["procedure"], spec, files, meta, keep=bool(step)), meta["name"])
+        if result.get("saved"):
+            meta = files.read_meta(meta["id"])
         if not meta.get("within"):                  # a report for one group is held for its download, and never goes out of date
             fresh.note(files, meta, result)
         result["seconds"] = round(time.monotonic() - started, 2)
@@ -1097,13 +1104,23 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         """{ids}: run these results again on the file as it is now, each in
         its place and under its own id, with its note, its chart edits and
         whether it is left out. One that cannot be run stays as it was, and
-        is in skipped with the reason. {undo: true}: put back the results
+        is in skipped with the reason. {ids: [one], step: n}: with the nth of
+        the steps offered under it taken. {undo: true}: put back the results
         the last such run replaced."""
         files = files_for(request)
         data = await body(request)
         wanted = data.get("ids")
         if data.get("undo") is not True and (not isinstance(wanted, list) or not wanted or not all(isinstance(i, str) for i in wanted)):
             raise Problem("Name the results to run again by their ids.")
+        step = data.get("step")
+
+        def taken(item: dict) -> dict | None:
+            if step is None:
+                return None
+            offered = item.get("next") or []
+            if len(wanted) != 1 or not isinstance(step, int) or not 0 <= step < len(offered) or not {"slots", "options"} & set(offered[step]):
+                raise Problem("That is no longer offered under this result.")
+            return offered[step]
 
         def put(items: list[dict], new: dict[str, dict]) -> None:
             """These results in the places of the ones with their ids, and
@@ -1145,7 +1162,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                 if item.get("id") not in wanted or item.get("kind") in OWN_ITEMS:
                     continue
                 try:
-                    made[item["id"]] = {**one_again(files, meta, item), "id": item["id"], "again": secrets.token_hex(4)}
+                    made[item["id"]] = {**one_again(files, meta, item, taken(item)), "id": item["id"], "again": secrets.token_hex(4)}
                 except Problem as e:
                     skipped.append({"id": item["id"], "title": item.get("title") or "Result", "reason": str(e)})
             with files.changing_output(file_id):
@@ -1160,7 +1177,10 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                     files.write_rerun(file_id, [{"item": json.loads(json.dumps(was)), "again": made[i]["again"]} for i, was in before.items()])
                     put(items, made)
                     files.write_output(file_id, items)
-            return {"results": items, "skipped": skipped, "ran": len(before)}
+            out = {"results": items, "skipped": skipped, "ran": len(before)}
+            if any(r.get("saved") for r in made.values()):          # the step added variables: the page needs the file again
+                out["file"] = describe(files, files.read_meta(file_id))
+            return out
         return await run_in_threadpool(work)
 
     @app.delete("/files/{file_id}/output")

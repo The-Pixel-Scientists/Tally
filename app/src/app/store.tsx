@@ -160,7 +160,8 @@ interface Store {
   /** The results the file has moved on from since they ran, by id, each with what has changed. Asked for while the Report is shown (#399). */
   outOfDate: Record<string, string>;
   /** Runs these results again on the file as it is now, each in its place. */
-  runAgain: (ids: string[]) => Promise<void>;
+  /** step: with that one of the steps offered under the one result taken. */
+  runAgain: (ids: string[], step?: number) => Promise<void>;
   /** Changes the open file. Resolves true when the engine took the change. */
   transform: (body: Record<string, unknown>, how?: { /** Says nothing when it works: a cell filled in shows it well enough. */ quiet?: boolean }) => Promise<boolean>;
   /** The changes made to the open file, oldest first. */
@@ -1091,7 +1092,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const outOfDate = useMemo(() => (changedSince && changedSince.of === file?.id ? changedSince.by : {}), [changedSince, file?.id]);
 
   const runAgain = useCallback(
-    async (ids: string[]) => {
+    async (ids: string[], step?: number) => {
       if (!engine || !file) return;
       const of = file.id;
       const settled = (items: OutputItem[]) => {
@@ -1099,7 +1100,11 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         return engine.changedSince(of).then((by) => setChangedSince({ of, by }), () => undefined);
       };
       try {
-        const { results: items, skipped, ran = 0 } = await engine.runAgain(of, ids);
+        const { results: items, skipped, ran = 0, file: changed } = await engine.runAgain(of, ids, ...(step === undefined ? [] : [step]));
+        if (changed) {
+          showChanged(changed);
+          await showFiles(engine);
+        }
         await settled(items);
         const not = skipped.length > 0 ? t('Not run, and left as it was: {list}.', { list: skipped.map((k) => `${k.title} (${k.reason.replace(/\.$/, '')})`).join('; ') }) : '';
         if (ran === 0) return void say(not || t('Those results have already gone.'), 'danger');
@@ -1109,14 +1114,14 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
           return engine.runAgain(of, 'undo').then((back) => settled(back.results).then(() => true), fail);
         };
         takenOut.current = [...others(), { file: of, id: '', title: null, ranAgain }];
-        say([plural(ran, 'Ran {n} analysis again.', 'Ran {n} analyses again.'), not].filter(Boolean).join(' '), not ? 'neutral' : 'success', {
+        say([changed ? t('The new variables are at the end of the file.') : plural(ran, 'Ran {n} analysis again.', 'Ran {n} analyses again.'), not].filter(Boolean).join(' '), not ? 'neutral' : 'success', {
           action: { label: t('Undo'), run: () => void ranAgain() },
         });
       } catch (error) {
         fail(error);
       }
     },
-    [engine, file, fail, say, showOutput],
+    [engine, file, fail, say, showOutput, showChanged, showFiles],
   );
 
   // The changes made to each file. An engine that keeps its own history (#14)

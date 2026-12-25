@@ -137,3 +137,17 @@ def test_every_analysis_downloads_in_every_format(files, how):
             assert zipfile.ZipFile(io.BytesIO(made)).testzip() is None and ext == {"tex": "zip"}.get(fmt, fmt), (group[0]["id"], fmt)
         assert export.export(group, st.meta, "html")[0].lower().startswith(b"<!doctype html>")
         json.dumps(export.to_blocks(export.edited(group), st.meta, {}))
+
+
+def test_codes_with_noughts_in_front_keep_them():
+    from tally_engine.textfiles import look_at_text
+
+    table = look_at_text("id,postcode,age,amount,year\n001234,02139,07,0450.50,2024\n000077,10001,12,12.5,2025\n004321,NA,08,3,2024\n")
+    got = table.read()
+    assert got["id"].tolist() == ["001234", "000077", "004321"] and got["postcode"].tolist()[:2] == ["02139", "10001"]
+    assert [got[c].tolist() for c in ("age", "amount", "year")] == [[7, 12, 8], [450.5, 12.5, 3], [2024, 2025, 2024]]
+    assert table.notes == ["“id” and “postcode” hold codes that start with 0, such as 001234, so they were kept as text and no 0 was lost."]
+    assert table.read(["id"])["id"].tolist() == got["id"].tolist()
+    # of different lengths, or with a word among them further down, they are read as they were
+    assert look_at_text("id,x\n0012,1\n134,2\n").read()["id"].tolist() == [12, 134]
+    assert look_at_text("id\n" + "\n".join(f"{i:05d}" for i in range(1, 2500)) + "\n123456\n").read()["id"].tolist()[-1] == 123456

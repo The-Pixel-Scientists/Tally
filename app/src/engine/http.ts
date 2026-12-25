@@ -156,7 +156,7 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
     editOutputItem: async (id, itemId, change) => (await call<{ item: OutputItem }>('PATCH', `${f(id)}/output/${itemId}`, change)).item,
     replayOutput: (id, from, ids) => call<{ results: OutputItem[]; skipped: Skipped[] }>('POST', `${f(id)}/output/replay`, ids ? { from, ids } : { from }),
     changedSince: async (id) => (await call<{ changed: Record<string, string> }>('GET', `${f(id)}/output/changed`)).changed,
-    runAgain: (id, ids) => call<{ results: OutputItem[]; skipped: Skipped[]; ran?: number }>('POST', `${f(id)}/output/again`, ids === 'undo' ? { undo: true } : { ids }),
+    runAgain: (id, ids, step) => call<{ results: OutputItem[]; skipped: Skipped[]; ran?: number; file?: DataFile }>('POST', `${f(id)}/output/again`, ids === 'undo' ? { undo: true } : { ids, ...(step === undefined ? {} : { step }) }),
     groups: (id, variable) => call<{ title: string; groups: Group[] }>('POST', `${f(id)}/groups`, { var: variable }),
     groupOutput: (id, variable, at) => call<GroupOutput>('POST', `${f(id)}/output/group`, { var: variable, at }),
     // The engine takes the dialog's answers as a spec: { slots, options }.

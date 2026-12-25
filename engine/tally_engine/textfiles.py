@@ -30,6 +30,7 @@ from . import layout
 # warning would only write the column's heading to a log.
 warnings.filterwarnings("ignore", category=pd.errors.DtypeWarning)
 
+PEEK = 2000                     # rows looked at to tell codes with noughts in front from numbers
 LOOK = 200                      # rows looked at to find what stands between the values
 WHOLE = 2 ** 53                 # whole numbers past this are not all told apart as numbers
 
@@ -58,6 +59,14 @@ def short_codes(name: str, answers) -> bool:
     return bool(answers) and fit >= 0.9 * len(answers) and (len(answers) >= 5 or bool(_COUNTRY.search(str(name))))
 
 
+def padded(answers: pd.Series) -> bool:
+    """Codes written to one length with noughts in front, such as the student
+    number 001234 or the American postcode 02139: read as numbers they would
+    lose the noughts. Not for one to three figures, where 07 is as likely an age."""
+    said = answers.astype(str).str.strip()
+    return len(said) > 1 and len(said.iloc[0]) >= 4 and bool(said.str.startswith("0").any()) and bool(said.str.fullmatch(r"[0-9]+").all()) and said.str.len().nunique() == 1 and said.nunique() > 1
+
+
 def settle(name, s: pd.Series, typed: bool = False) -> pd.Series | None:
     """A column as pandas read it with only NEVER as empty, its other words
     for "no answer" settled by what the rest of it holds. None when the
@@ -82,7 +91,7 @@ def settle(name, s: pd.Series, typed: bool = False) -> pd.Series | None:
     rest = have.drop(words.index[apart])
     if len(rest):
         numbers = pd.to_numeric(rest, errors="coerce")
-        if numbers.notna().all():
+        if numbers.notna().all() and not (text and padded(rest)):
             return numbers.astype("float64").reindex(s.index)
     if not text and not typed:
         return None
@@ -284,6 +293,13 @@ class Table:
             except pd.errors.ParserError as e:
                 raise ReadError(_uneven(str(e), self.skip)) from None
 
+    def _padded(self, names: list[str]) -> list[str]:
+        """Those that look like codes with noughts in front, by their first rows."""
+        if not names:
+            return []
+        first = self._pass(names, dtype=str, nrows=PEEK)
+        return [c for c in names if padded(first[c][~first[c].isin(BLANKS + NONE)].dropna())]
+
     def every_row_fits(self) -> None:
         """Refuse a file with a row that has more values than there are
         columns, as reading it whole does. For a file read a few columns at
@@ -301,7 +317,7 @@ class Table:
         whole = names is None
         names = list(self.columns if whole else names)
         df = self._pass(None if whole else names)[names]
-        again, long = [], []
+        again, long, noughts = [], [], []
         for col in names:
             s = settle(col, df[col])
             if s is None:
@@ -309,9 +325,17 @@ class Table:
             elif pd.api.types.is_numeric_dtype(s.dtype) and not pd.api.types.is_bool_dtype(s.dtype) and len(s) and s.abs().max() >= WHOLE:
                 long.append(col)
             else:
+                if s is not df[col] and not pd.api.types.is_numeric_dtype(s.dtype) and padded(s.dropna()):
+                    noughts.append(col)
                 df[col] = s
-        if again or long:
-            text = self._pass(again + long, dtype=str)
+        coded = self._padded([c for c in names if c not in again + long and pd.api.types.is_numeric_dtype(df[c].dtype)])
+        if again or long or coded:
+            text = self._pass(again + long + coded, dtype=str)
+            for col in coded:
+                said = text[col].mask(text[col].isin(BLANKS + NONE) | text[col].str.strip().eq(""))
+                if padded(said.dropna()):
+                    df[col] = said.str.strip()
+                    noughts.append(col)
             for col in again:
                 df[col] = settle(col, text[col])
             for col in long:
@@ -323,6 +347,11 @@ class Table:
                     self.notes.append(f"The numbers in “{col}” are too long to hold exactly, so it was kept as text and no two of them run together.")
                 else:
                     df[col] = pd.to_numeric(s, errors="coerce")
+        if noughts:
+            noughts.sort(key=names.index)
+            listed = [f"“{c}”" for c in noughts[:3]] + ([f"{len(noughts) - 3} more"] if len(noughts) > 3 else [])
+            said = " and ".join(filter(None, [", ".join(listed[:-1]), listed[-1]]))
+            self.notes.append(f"{said} hold{'s' if len(noughts) == 1 else ''} codes that start with 0, such as {df[noughts[0]].dropna()[lambda x: x.str.startswith('0')].iloc[0]}, so {'it was' if len(noughts) == 1 else 'they were'} kept as text and no 0 was lost.")
         for col in names:
             if pd.api.types.is_float_dtype(df[col].dtype):
                 far = np.isinf(df[col].to_numpy(dtype="float64", na_value=np.nan))

@@ -423,7 +423,7 @@ def autorecode(meta, df, o):
         ends = [(int(t["codes"][k]), t["label"][k]) for k in (steps[0], steps[-1])]
         made = [into[n] for n in t["vars"]]
         listed += made if order.listed else []
-        say.append(f"{_listed(made, 'and')} {'is' if len(made) == 1 else 'are'} numbered from {ends[0][0]} ({ends[0][1]}) to {ends[1][0]} ({ends[1][1]}).")
+        say.append(f"{_listed(made, 'and') if len(made) < 4 else f'{len(made)} variables'} {'is' if len(made) == 1 else 'are'} numbered from {ends[0][0]} ({ends[0][1]}) to {ends[1][0]} ({ends[1][1]}).")
         beside += [t["label"][text_key(w)] for w in order.beside]
     for n in names:
         var, t = info[n], ordered.get(n)
@@ -1255,14 +1255,16 @@ def merge(meta, df, o, other_meta=None, other_df=None, read=None):
         mine = df.assign(**{plan.mark["name"]: plan.mark["here"]}) if plan.mark and plan.mark["here"] is not None else df
         out = pd.concat([mine, waves.shaped(other_df, plan)], ignore_index=True, sort=False)
         return {"df": out[merged_columns(meta, plan)], "known": plan.known, "say": cases_said(meta, other_meta, len(other_df), plan)}
-    plan = waves.beside(meta, other_meta, o)
-    keys = plan["keys"]
-    theirs = other_df[keys + [c.there for c in plan["add"]]].dropna(subset=keys)       # no key matches nothing, not another case with none
-    if theirs.duplicated(keys).any() and df.dropna(subset=keys).duplicated(keys).any():
+    plan = waves.beside(meta, other_meta, o, read or (lambda m, names: (other_df if m is other_meta else df)[names]))
+    loose = [k in plan["loose"] for k in plan["keys"]]
+    mine, theirs = waves.keyed(df, plan["keys"], loose), waves.keyed(other_df, plan["there"], loose)
+    on = list(mine)
+    added = other_df[[c.there for c in plan["add"]]].set_axis([c.name for c in plan["add"]], axis=1)
+    theirs = theirs.join(added).dropna(subset=on)       # no key matches nothing, not another case with none
+    if theirs.duplicated(on).any() and mine.dropna().duplicated().any():
         raise Problem("Both files have more than one case with the same key, so cases cannot be matched one to one or one to many.")
-    theirs.columns = keys + [c.name for c in plan["add"]]
-    out = df.merge(theirs, on=keys, how="left", sort=False)
-    matched = int(df[keys].merge(theirs[keys].drop_duplicates(), on=keys, how="inner").shape[0])
+    out = df.join(mine).merge(theirs, on=on, how="left", sort=False).drop(columns=on)
+    matched = int(mine.merge(theirs[on].drop_duplicates(), on=on, how="inner").shape[0])
     return {"df": out, "known": plan["known"], "say": waves.beside_said(plan, other_meta["name"], len(df), matched, len(out))}
 
 

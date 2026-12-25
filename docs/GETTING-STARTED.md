@@ -301,8 +301,11 @@ file**. The dialog says what will happen before it does.
   case came from. **Change between waves** in the Analyse workspace then shows
   what moved. Add a third wave to the same file and it joins the others.
 
-**Its variables, beside these** is for more about the same people. Choose the
-variable that identifies them in both files, such as an ID. To bring in
+**Its variables, beside these** is for more about the same people. Where
+the other file has hardly a question in common with this one and mostly the same
+people, Tally turns to this by itself and finds what says who is who. Otherwise
+choose it, such as a student number. It may have another name in the other file,
+and be written another way: 001234 there is 1234 here. To bring in
 questions both files have, give them an ending such as `_2`. Cases with no ID are
 matched to nothing.
 
@@ -351,6 +354,10 @@ and charts.
 - **Save chart** saves it as SVG or PNG.
 - Add your own **headings** and **notes**, and move any item up or down, or with
   Alt+Up and Alt+Down.
+- Where an answer calls for something, a button under it does it: **Reverse it
+  and look again** for a question worded the other way round, **Make the score**
+  for questions that hang together, **Save each case's cluster as a new
+  variable**. The analysis runs again in its place, and Undo puts it back.
 - When the file has changed since a result was run (another filter or weight, a
   recoded answer, corrected values), the result says what changed. **Run again**
   works it out again in its place, and **Run all again** does all of them. Undo
