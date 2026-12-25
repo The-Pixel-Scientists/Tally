@@ -1,5 +1,7 @@
 """A result says when its file has moved on, and is run again in its place (fresh.py, issue #399)."""
 
+import numpy as np
+import pandas as pd
 import pytest
 
 from conftest import Study, data
@@ -7,7 +9,7 @@ from test_bygroup import ran, report_on, tables
 from test_engine import client, upload  # noqa: F401  (client is a fixture)
 from test_sketch import RUNS, frame  # noqa: F401  (frame is a fixture)
 
-from tally_engine import fresh
+from tally_engine import datasets, fresh
 
 
 def told(client, url):
@@ -150,3 +152,20 @@ def test_a_sort_is_told_only_where_it_matters(client):
     ran(client, url, "means", vars=["score1"], by=["region"])
     change(client, url, op="sort", by=[{"var": "score1", "dir": "asc"}])
     assert told(client, url) == {runs: SINCE + "the cases are in another order."}
+
+
+def test_a_wide_file_is_opened_a_few_times_and_not_once_for_each_variable(tmp_path, monkeypatch):
+    from tally_engine.procedures import run
+    from tally_engine.storage import LocalStore
+
+    files = datasets.Files(LocalStore(str(tmp_path)))
+    df = pd.DataFrame(np.arange(6000.0).reshape(20, 300) % 7, columns=[f"q{i}" for i in range(300)])
+    meta = files.adopt("wide", df.copy())
+    opened, read = [], files.read_frame
+    monkeypatch.setattr(files, "read_frame", lambda *a: opened.append(a) or read(*a))
+    result = run("descriptives", {"slots": {"vars": list(df)}, "options": {}}, files, meta)
+    fresh.note(files, meta, result)
+    assert len(opened) < 12
+    rows = next(b for b in result["blocks"] if b["type"] == "table")["rows"]
+    assert [r["mean"] for r in rows] == pytest.approx(df.mean().tolist())
+    assert len(result["seen"]["marks"]) == 300
