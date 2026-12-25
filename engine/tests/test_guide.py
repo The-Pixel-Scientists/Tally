@@ -12,7 +12,7 @@ import pytest
 from conftest import Study, data
 from test_compare import KNOWN
 
-from tally_engine import chooser, transforms
+from tally_engine import chooser, quality, transforms
 from tally_engine.datasets import Problem
 from tally_engine.procedures import cut_apart, load_all, run
 from tally_engine.results import format_value
@@ -755,6 +755,15 @@ def test_rows_for_everybody_are_no_group(files):
     assert said["fix"]["expr"] == 'Sex = "Persons"'
     meta = transforms.apply(s.files, s.meta["id"], "select", {"expr": said["fix"]["expr"]})["meta"]
     assert not any(c["kind"] == "for_everybody" for c in chooser.cautions(s.files, meta, "describe", {"vars": ["Rate"]}))
+    assert quality.signature(meta) != quality.signature(s.meta)              # and the data check looks again
     # In a survey it is an answer like another.
     s = Study(files, pd.DataFrame({"Which": ["Tea", "Coffee", "All"] * 20, "Spend": range(60)}))
     assert not any(c["kind"] == "for_everybody" for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Spend"], "groups": ["Which"]}))
+
+
+def test_the_test_fits_the_cases_in_use(files):
+    rng = np.random.default_rng(2)
+    s = Study(files, pd.DataFrame({"arm": ["A", "B", "C"] * 30, "score": rng.normal(20, 3, 90).round(1)}))
+    first = lambda meta: chooser.suggest_tried(s.files, meta, "groups", {"outcome": ["score"], "groups": ["arm"]})[0]["procedure"]
+    assert first(s.meta) == "anova_oneway"
+    assert first(transforms.apply(s.files, s.meta["id"], "select", {"expr": 'arm <> "C"'})["meta"]) == "ttest_independent"

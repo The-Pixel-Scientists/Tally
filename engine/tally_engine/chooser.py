@@ -220,6 +220,33 @@ def cases_worked_on(files, meta: dict) -> float:
         return rows
 
 
+def as_in_use(files, meta: dict, slots: dict) -> dict:
+    """The file's description, with what is said of the chosen variables
+    counted on the cases in use. Once the rows for Persons are set aside, Sex
+    has two groups and not three, and a different test fits."""
+    if not ((meta or {}).get("filter") or {}).get("expr"):
+        return meta
+    from . import repeats
+    from .datasets import column_stats, count_answers, says
+
+    given = {n for r in (slots or {}).values() for n in as_list(r)}
+    names = [v["name"] for v in meta["variables"] if v["name"] in given]
+    try:
+        frame = repeats.in_use(files, meta, names)
+    except Exception:       # noqa: BLE001 — a filter that no longer works is said where the analysis runs
+        return meta
+    if not names or not len(frame):
+        return meta
+    out = []
+    for v in meta["variables"]:
+        if v["name"] in names:
+            v = {**v, "stats": column_stats(frame[v["name"]], v["type"])}
+            count_answers(v)
+            says(v, frame[v["name"]])
+        out.append(v)
+    return {**meta, "variables": out}
+
+
 def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     """Suggestions, each tried on the file first when it is not a big one,
     so that Basic never recommends an analysis and then refuses to run it
@@ -236,6 +263,7 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             return [dict(s) for s in _tried[key]]
         trial = _trials.get(key)
     if trial is None:
+        meta = as_in_use(files, meta, slots)
         found = fitting(meta, goal, slots, counter(files, meta) if meta else None)
         if goal == "series":
             in_seasons(found, files, meta, slots)
@@ -779,6 +807,7 @@ VERY_FEW = 10
 def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     """What a person should know of these variables, and for a series the
     variable that would put it in time order."""
+    meta = as_in_use(files, meta, slots)
     found = judged(files, meta, goal, slots)
     when = time_order(files, meta, slots) if goal == "series" and meta else None
     return [when, *found] if when else found

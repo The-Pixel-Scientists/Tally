@@ -85,7 +85,7 @@ def signature(meta: dict) -> str:
     """Changes whenever the data or anything the check reads about the
     variables does, so a kept answer is reused only while it still holds."""
     seen = [meta.get("tag") or meta.get("changed_at"), meta.get("rows"), meta.get("weight"), meta.get("design"),
-            [[v["name"], v["type"], v.get("measure"), v.get("values"), v.get("missing"), v.get("missing_range"), v.get("either_way")] for v in meta["variables"]]]
+            [[v["name"], v["type"], v.get("measure"), v.get("values"), v.get("missing"), v.get("missing_range"), v.get("either_way")] for v in meta["variables"]], *([meta["filter"]] if meta.get("filter") else [])]
     return hashlib.sha256(json.dumps(seen, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
 
