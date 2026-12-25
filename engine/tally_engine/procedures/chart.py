@@ -182,7 +182,7 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
         df[along], period = _dated(df[along])
         places = [(v, v) for v in sorted(df[along].unique())]
     elif along and kind == "line" and _is_measure(ctx, along):
-        places = [(v, v) for v in ctx.levels(along, df[along])]         # in proportion, so any number of them can be read
+        places = [(v, f"{v:.0f}" if of_years(ctx.meta, [along]) else v) for v in ctx.levels(along, df[along])]         # in proportion, so any number of them can be read
     else:
         places = _groups(ctx, df, along, MOST_PLACES, "along the bottom") if along else []
     colours = _groups(ctx, df, colour, MOST_COLOURS, "colours") if colour else []
@@ -222,6 +222,8 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
     title = ctx.short(show) if alone else f"{up}: {ctx.short(show)}"
     headline = ctx.short(show) + (f" by {ctx.short(along)}" if along else "") + (f"{' and' if along else ' by'} {ctx.short(colour)}" if colour else "")
     across = (ctx.short(along) + (f" ({period})" if period and period != "day" else "")) if along else ctx.short(show) if of_answers else ""
+    if alone and not colour:
+        colours = [(c, ctx.short(show, 40)) for c, _ in colours]
     series = [{"name": str(label), "values": [r["v"] for r in row]} for (_, label), row in zip(colours, cells)]
     if kind == "line":
         if len(places) < 2:
@@ -262,7 +264,7 @@ def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bo
     at_ = "on" if dated and len(str(places[0][0])) > 7 else "in"
     ends = []
     for (_, name), row in zip(colours, cells):
-        held = [(f"{at:.0f}" if isinstance(at, float) else str(at), r["v"]) for (_, at), r in zip(places, row) if r["v"] is not None and r["v"] == r["v"]]
+        held = [(str(at), r["v"]) for (_, at), r in zip(places, row) if r["v"] is not None and r["v"] == r["v"]]
         if len(held) > 1:
             ends.append((str(name), held[0], held[-1], held[-1][1] - held[0][1]))
     if not ends:

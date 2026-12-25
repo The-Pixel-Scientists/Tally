@@ -17,7 +17,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import amounts, cells, counted, duck, later, opentext, survey, syntax, textfiles, ticks, waves
+from . import amounts, cells, counted, duck, later, opentext, published, survey, syntax, textfiles, ticks, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -1567,6 +1567,27 @@ def spread_names(ids: list[str], names: list[str], levels: list) -> dict[tuple, 
     return called
 
 
+def _a_column_each(long: pd.DataFrame, known: dict, ids: list[str], which: str, turn: list, when: str, value: str) -> tuple[pd.DataFrame, dict]:
+    """Rows that are of several measures, Population and GDP under Indicator,
+    with each measure in a column of its own."""
+    if which not in ids:
+        raise Problem(f"{which} has to be kept on every row to say which measure each is of.")
+    if long[which].isna().any():
+        raise Problem(f"Some rows do not say which measure they are of under {which}.")
+    one_to_one = [n for n in ids if n != which and long[n].nunique(dropna=False) > 1 and not (long.groupby(which)[n].nunique(dropna=False) > 1).any()]          # the measure's code or unit, which goes with its name
+    rest = [n for n in ids if n != which and n not in one_to_one]
+    if long.duplicated([*rest, when, which]).any():
+        raise Problem("Some cases have more than one row for the same measure, so they cannot be spread into columns.")
+    at = long[[*rest, when]].drop_duplicates().reset_index(drop=True)
+    kept = {n: known[n] for n in [*rest, when]}
+    for m in turn:
+        said = clean_name(code_key(m), 200)
+        name = safe_var_name(said, {c.lower() for c in at.columns})
+        at = at.merge(long.loc[long[which] == m, [*rest, when, value]].rename(columns={value: name}), on=[*rest, when], how="left")
+        kept[name] = {**known[value], "label": said}
+    return at, kept
+
+
 def restructure(meta, df, o):
     """Wide to long (several columns become rows), long to wide, or the whole table turned round: a new file."""
     info = _vars(meta)
@@ -1586,7 +1607,7 @@ def restructure(meta, df, o):
         value_name = _name(o.get("value_name") or "value", set(ids) | {index_name})
         labels, marks, said = _stacked(df, info, names)
         long = df[ids].join(df[names] if marks is not None else apply_missing(df[names], meta)).melt(id_vars=ids, value_vars=names, var_name="__which", value_name=value_name)
-        years = {n: str(info[n].get("label") or n).strip() for n in names} if o.get("periods") else {}
+        years = {n: published.said(info[n]) for n in names} if o.get("periods") else {}
         in_years = bool(years) and all(re.fullmatch(r"(19|20)\d\d", y) for y in years.values())
         if years:                                   # a year still to come has a column and no figures
             long = long[~long["__which"].isin([n for n in names if long.loc[long["__which"] == n, value_name].isna().all()])]
@@ -1599,6 +1620,8 @@ def restructure(meta, df, o):
         if years:
             known[index_name] = {"label": index_name, "measure": "scale"} if in_years else {**known[index_name], "label": index_name, "measure": "ordinal"}
         known[value_name] = {"label": clean_name(o.get("value_label") or "Value", 200), "measure": info[names[0]]["measure"], "values": labels, **(marks or {})}
+        if o.get("measures_in"):
+            long, known = _a_column_each(long, known, ids, _one(meta, o["measures_in"]), list(df[o["measures_in"]].dropna().unique()), index_name, value_name)
         return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known}, "say": made_with(len(long), 0, []) + said}
     ids = _need(meta, o.get("id"))
     names = _need(meta, o.get("vars"))

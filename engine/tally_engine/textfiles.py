@@ -340,10 +340,15 @@ def _is_word(cell) -> bool:
 TITLE_ROWS = 20                         # how far down the headings can be
 
 
+def _as_heading(cell) -> str:
+    """A cell as the heading it would be: 2024 of a sheet's 2024.0."""
+    return str(int(cell)) if isinstance(cell, float) and cell.is_integer() else _said(cell)
+
+
 def _years_running(row: list) -> list:
     """The headings that are years one after another, in a row with a word or more too."""
-    said = [c for c in row if isinstance(c, str) and published.A_YEAR.fullmatch(c.strip())]
-    first = [int(c.strip()[:4]) for c in said]
+    said = [c for c in row if not isinstance(c, bool) and published.A_YEAR.fullmatch(_as_heading(c))]
+    first = [int(_as_heading(c)[:4]) for c in said]
     return said if len(said) > 1 and any(_is_word(c) for c in row) and len({b - a for a, b in zip(first, first[1:])}) == 1 and first[0] != first[1] else []
 
 
@@ -367,7 +372,7 @@ def headings_at(rows: list[list]) -> int:
             at = i + 1 + (_said(rows[i + 1][0] if rows[i + 1] else None).casefold() in ("", "unit", "units"))         # past (kg) and (cm), if they are given
             under = [[(row[j] if j < len(row) else None) for row in rows[at:at + 3]] for j in range(len(r)) if _is_word(r[j]) or r[j] in years]
             apart = any(have and not any(_is_word(c) for c in have) for col in under for have in [[c for c in col if not (c is None or c != c or str(c).strip() == "")]])
-            alike = 2 * len({h.strip().casefold() for h in heads}) <= width          # conf beside each of several measures is only repeated
+            alike = 2 * len({_as_heading(h).casefold() for h in heads}) <= width          # conf beside each of several measures is only repeated
             return i if len(heads) == width and apart and (not alike or i > 1 and two_rows(rows[i - 1:])) else 0
     return 0
 

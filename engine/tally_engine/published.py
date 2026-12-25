@@ -49,7 +49,7 @@ def marked(s: pd.Series, heading: str) -> tuple[pd.Series, list[str], list[str]]
             return None
         read[raw] = float(m["n"].replace(",", "").replace("\u2212", "-"))
     year = bool(A_YEAR.fullmatch(heading.strip()))
-    if not gaps and not beside or len(plain) < 2 or len(plain) < len(beside) and not year or any(re.match(r"0\d", a) for a in plain):
+    if not gaps and not beside or len(plain) < (1 if year else 2) or len(plain) < len(beside) and not year or any(re.match(r"0\d", a) for a in plain):
         return None
     if any(re.search(r"\s[a-z]{1,2}$", a) for a in beside) and not year and 2 * sum("." in a for a in plain) < len(plain):
         return None
@@ -114,17 +114,19 @@ def lined_up(open_) -> str | None:
         lines = [line.rstrip("\r\n") for line, _ in zip(f, range(MOST_LINED_UP + 1))]
     if len(lines) > MOST_LINED_UP or not any("  " in line for line in lines[:200]):
         return None
+    figures = lambda line: 2 * sum(bool(_PLAIN.fullmatch(c)) for c in line.split()) >= max(len(line.split()), 1)
+    first = next((i for i, line in enumerate(lines) if line.strip() and figures(line)), 0)          # past the title and what is said of it
     for gap, least in ((r"\s", 0.98), ("", 1), (r"\s{2,}", 0.8), (r"\s", 0.8)):          # the surest way first
         if not gap:
             if found := _by_its_gaps(lines):
                 return found
             continue
         widths = [len(_spans(line, gap)) for line in lines]
-        body = [w for w in widths[len(widths) // 5:] if w > 1]
+        body = [w for w in widths[first:] if w > 1]
         if not body:
             continue
         wide, many = collections.Counter(body).most_common(1)[0]
-        if wide < 3 or many < least * len(body):
+        if wide < 3 or many < min(least * len(body), len(body) - (len(body) > 4)):
             continue
         top = next((i for i, w in enumerate(widths) if w == wide), None)
         if top is None:
@@ -142,13 +144,14 @@ def lined_up(open_) -> str | None:
             continue
         out = io.StringIO()
         write = csv.writer(out, delimiter="\t", lineterminator="\n").writerow
+        more = max(widths[top:]) - wide                 # Provisional, after the last figure of a few rows
         for i, line in enumerate(lines):
             at = _spans(line, gap)
-            cells = [""] * (rows_named and i == top) + [line[a:b] for a, b in at]
+            cells = [""] * (rows_named and i == top) + [line[a:b] for a, b in at] + (["Note", *(f"Note {j}" for j in range(2, more + 1))][:more] if i == top else [])
             if i < top:
                 write([line.strip()] if line.strip() else [])
                 continue
-            if 1 < len(cells) < wide or len(cells) > wide and i > top:       # by where they stand, as a gap has nothing in it
+            if i > top and 1 < len(cells) and len(cells) != wide:       # by where they stand, as a gap has nothing in it
                 near = [min(range(wide), key=lambda j: abs(heads[j][1] - b) if a >= heads[0][0] else j) for a, b in at]
                 if len(set(near[:wide])) == min(len(near), wide):
                     row = [""] * wide
@@ -180,7 +183,13 @@ def several_in_first(open_, first: str) -> str | None:
 
 # ---------------------------------------------------------------- a column for each year
 
+MOST_MEASURES = 40
 MEASURE = re.compile(r"\b(indicator|series|measure|variable|statistic|item|unit)\b", re.I)
+
+
+def said(v: dict) -> str:
+    """A variable's heading, without the World Bank's second telling of the year: 2021 [YR2021]."""
+    return re.sub(r"\s*\[YR\d{4}\]$", "", " ".join(str(v.get("label") or v["name"]).split()))
 
 
 def periods(variables: list[dict]) -> tuple[str, list[str]] | None:
@@ -190,7 +199,6 @@ def periods(variables: list[dict]) -> tuple[str, list[str]] | None:
     from .sheets import called
 
     number = [v for v in variables if v["type"] == "number"]
-    said = lambda v: " ".join(str(v.get("label") or v["name"]).split())
     dated = {said(v): v["name"] for v in number if not v.get("values") and re.search(r"(19|20)\d\d|^[a-z]{3,9}$", said(v), re.I)}
     kind = called([n for n in dated if (called([n], ()) in ("Year", "Month", "Quarter"))], ()) if dated else None
     if kind not in ("Year", "Month", "Quarter"):
@@ -213,10 +221,12 @@ def finding(df, variables: list[dict]) -> dict | None:
     rest = [v["name"] for v in variables if v["name"] not in names and not df.one(v["name"]).isna().all()]
     if not any(of[n]["type"] == "text" for n in rest) and len(df) > 1 or all(df.one(n).nunique() < 3 and len(df) > 5 for n in names):          # ticks, in a survey
         return None
+    several = next((n for n in rest if of[n]["type"] == "text" and MEASURE.search(str(of[n].get("label") or n)) and 2 <= df.one(n).nunique() <= MOST_MEASURES and not df.one(n).isna().any()
+                    and not pd.DataFrame({m: df.one(m) for m in rest}).duplicated().any()), None)
     label = next((str(df.one(n).dropna().iloc[0]) for n in rest if of[n]["type"] == "text" and MEASURE.search(str(of[n].get("label") or n)) and df.one(n).nunique() == 1 and " " in str(df.one(n).dropna().iloc[0])), "Value")
-    a, z = (str(of[n].get("label") or n).strip() for n in (names[0], names[-1]))
+    a, z = (said(of[n]) for n in (names[0], names[-1]))
     return {"title": f"A column for each {kind.lower()}", "names": names, "kind": kind,
-            "detail": f"{a} to {z} are {len(names)} columns of one measure, a {kind.lower()} in each. That is right for comparing one {kind.lower()} with another. "
-                      f"To chart it over time, or look for a trend, it takes a row for each {kind.lower()}. Tally can lay it out so in a new file, and leave this one as it is.",
+            "detail": f"{a} to {z} are {len(names)} columns of {'one measure' if not several else 'the same measures'}, a {kind.lower()} in each. That is right for comparing one {kind.lower()} with another. "
+                      f"To chart it over time, or look for a trend, it takes a row for each {kind.lower()}{f", and a column for each of the {df.one(several).nunique()} things under {of[several].get('label') or several}" if several else ""}. Tally can lay it out so in a new file, and leave this one as it is.",
             "fix": {"label": f"Make a row for each {kind.lower()}", "op": "restructure",
-                    "args": {"to": "long", "id": rest, "vars": names, "index_name": kind, "value_name": "Value", "value_label": label[:200], "periods": True}}}
+                    "args": {"to": "long", "id": rest, "vars": names, "index_name": kind, "value_name": "Value", "value_label": label[:200], "periods": True, **({"measures_in": several} if several else {})}}}

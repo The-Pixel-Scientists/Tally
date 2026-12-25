@@ -1064,10 +1064,18 @@ def banded(v: dict, variables: dict[str, dict]) -> dict:
     return {"change": "bins", "values": {"var": [v["name"]], "into": into, "method": "cutpoints", **({"cuts": ", ".join(map(str, cuts))} if cuts else {})}, "fix_label": f"Cut {v.get('label') or v['name']} into bands"}
 
 
+def years_of(variables: list[dict]) -> bool:
+    from .procedures import of_years
+
+    return bool(of_years({"variables": variables}, [v["name"] for v in variables]))
+
+
 def to_be_cut(v: dict, role_id: str, goal: str) -> bool:
     """Whether a variable chosen as the groups is something measured, such
     as age or pay: not a few answers, and no number for each case."""
     if goal not in ("describe", "groups", "repeated") or role_id not in ("by", "groups") or v["type"] != "number" or v.get("measure") != "scale":
+        return False
+    if goal == "describe" and years_of([v]):              # a line over the years is offered first
         return False
     st = v.get("stats") or {}
     st = st.get("said") or st
@@ -1262,23 +1270,27 @@ def to_average(v: dict) -> bool:
 def along_the_years(found: list[dict], files, meta: dict, slots: dict) -> None:
     """A measure for each year is a line before it is anything else, with one
     for each place where the file holds a series of each."""
-    from .procedures import of_years
+    from .procedures.chart import MOST_COLOURS
 
     variables = {v["name"]: v for v in meta["variables"]}
     vs, by = as_list(slots.get("vars")), as_list(slots.get("by"))
-    if len(vs) != 1 or len(by) != 1 or not {*vs, *by} <= variables.keys() or not of_years(meta, by):
+    if len(vs) != 1 or len(by) != 1 or not {*vs, *by} <= variables.keys() or not years_of([variables[by[0]]]):
         return
     v, when = variables[vs[0]], variables[by[0]]
     rows, count = int(meta.get("rows") or 0), lambda x: (x.get("stats") or {}).get("distinct", 0)
-    if v["type"] != "number" or v.get("measure") != "scale" or when.get("measure") != "scale" or count(when) <= FEW_PERIODS or adds_up(v) and count(when) < rows:
+    if v["type"] != "number" or v.get("measure") != "scale" or count(when) <= FEW_PERIODS or adds_up(v) and count(when) < rows:
         return
     try:
-        each = next((x for x in variables.values() if x["type"] == "text" and 2 <= count(x) <= 10 and count(when) < rows and _one_each(files, meta, x["name"], v["name"], when["name"])), None)
+        each = next((x for x in variables.values() if x["type"] == "text" and 2 <= count(x) <= rows / FEW_PERIODS and count(when) < rows and _one_each(files, meta, x["name"], v["name"], when["name"])), None)
     except Exception:       # noqa: BLE001 — looking must never stop the guide
         each = None
+    if waves(when) and not each and count(when) < rows and count(when) <= 12:           # the waves of a survey, with many people in each
+        return
+    crowd, each = (each, None) if each and count(each) > MOST_COLOURS else (None, each)
     what, year = (x.get("label") or x["name"] for x in (v, when))
     said = f"A line for each {each.get('label') or each['name']}" if each else "A line" if count(when) == rows else "A line of the average"
-    found.insert(0, {"procedure": "chart", "title": load_all()["chart"].title, "why": f"{said} shows how {what} went from one {year} to the next.", "best": False, "_unweighted": False,
+    found.insert(0, {"procedure": "chart", "title": load_all()["chart"].title, "why": f"{said} shows how {what} went from one {year} to the next."
+                     + (f" To see a line for each {crowd.get('label') or crowd['name']} instead, keep up to {MOST_COLOURS} of them with Select cases first." if crowd else ""), "best": False, "_unweighted": False,
                      "slots": {"show": vs, "along": by, "colour": [each["name"]] if each else []}, "options": {"kind": "line"}})
 
 
