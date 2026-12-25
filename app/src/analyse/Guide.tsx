@@ -441,6 +441,7 @@ const CAUTION_TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
   no_overlap: msg('No case answers all of these'),
   constant: msg('One of these does not vary here'),
+  row_for_each: msg('A row for each thing'),
   few_cases: msg('Not many cases answer all of these'),
   case_number: msg('Nearly every case has its own value'),
   unlike: msg('Two different things'),
@@ -508,7 +509,7 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
       {cautions.map((c) => (
         <Notice
           key={`${c.kind}:${c.variable ?? ''}`}
-          tone={['time_order', 'studies'].includes(c.kind) ? 'info' : 'warning'}
+          tone={['time_order', 'studies', 'row_for_each'].includes(c.kind) ? 'info' : 'warning'}
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
           action={
             (c.fix || c.goal || c.change || c.fills) && c.fix_label ? (
@@ -520,7 +521,7 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
             ) : undefined
           }
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'time_order', 'studies'].includes(c.kind) && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'time_order', 'studies', 'row_for_each'].includes(c.kind) && t('You can still go on.')}
         </Notice>
       ))}
       {change && file && (

@@ -117,6 +117,29 @@ def named_by(meta: dict, goal: str, slots: dict) -> dict:
     return {**slots, "vars": [n for n in names if n not in words], "by": words}
 
 
+_SOMEBODY = re.compile(r"(^|[^a-z])((first|last|full|sur)? ?names?|who)([^a-z]|$)", re.I)
+
+
+def row_for_each(meta: dict, variables: dict[str, dict], names: list[str], slots: dict) -> dict | None:
+    """What to say of an average over a short table with a row for each thing,
+    such as the steps of signing up or the costs of a trip. The names of
+    people are another matter: the average of eight people is wanted."""
+    from .quality import ID_NAME
+    from .repeats import WHO
+
+    rows = int(meta.get("rows") or 0)
+    if as_list(slots.get("by")) or not 3 <= rows <= SHORT_TABLE or design_of_file(meta)["weight"] or not names or not all(variables[n]["type"] == "number" and not variables[n].get("values") for n in names):
+        return None
+    of = [v for v in variables.values() if v["type"] == "text" and (v.get("stats") or {}).get("distinct") == rows]
+    if len(of) != 1 or any(p.search(f"{of[0]['name']} {of[0].get('label') or ''}".replace("_", " ")) for p in (_SOMEBODY, WHO)) or ID_NAME.search(of[0]["name"]):
+        return None
+    if not all(a_count(h) or re.fullmatch(rf"\W*(?:{counted.COUNT_WORDS})\W*", h, re.I) for n in names for h in [(variables[n].get("label") or n).replace("_", " ")]):
+        return None                             # an average price of eight things is worth having
+    said = of[0].get("label") or of[0]["name"]
+    return {"kind": "row_for_each", "variable": of[0]["name"], "fills": {"by": [of[0]["name"]]}, "fix_label": f"Show each {said} by itself",
+            "text": f"This file has {rows} rows, one for each {said}, so an average of them all may say little. Tally can show them side by side instead."}
+
+
 def ranked(found: list[dict]) -> list[dict]:
     """What runs before what refuses, each keeping its order, and the first that runs marked as best."""
     found = sorted(found, key=lambda s: "refused" in s)
@@ -610,7 +633,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 if ordi:
                     add("kruskal_wallis", f"Checks whether some of the {k or 'several'} groups of {label(g)} tend to give higher answers than others, from the order of the answers rather than an average.", {"vars": ordi, "by": [g]})
                     add("anova_oneway", "If you are content to treat the answers in order as numbers, one-way ANOVA compares their means.", {"vars": ordi, "by": [g]})
-            add("means", "Just the table of means by group, with no test.", {"vars": measures, "by": [g]})
+            add("means", f"Each {label(g)} is one case, so this sets them side by side." if k == int(meta.get("rows") or 0) > 2 else "Just the table of means by group, with no test.", {"vars": measures, "by": [g]})
             if num and k == 2:
                 add("equivalence_independent", "Checks whether the two averages are close enough to count as the same, which finding no difference does not show. You say how close is close enough.", {"vars": num, "by": [g]}, {"units": "raw" if len(num) == 1 else "sd"})
                 out[-1]["ask"] = {"option": "margin", "text": MARGIN_ASKED} if len(num) == 1 else {
@@ -910,6 +933,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append(area)
     if goal == "describe" and one_a_time(meta, slots):
         return []
+    if goal == "describe" and not numbered and (one := row_for_each(meta, variables, names, slots)):
+        return [one]
     if goal in ("series", "groups", "relate", "predict", "describe") and (one := over_time(files, meta, goal, names)):
         return [one]
     if names and goal not in ("missing", "population", "plan") and not set_against(files, meta, goal, slots) and (one := counted_up(files, meta)):
@@ -975,7 +1000,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return []
     tried = suggest_tried(files, meta, goal, slots)
     refused = next((s["refused"] for s in tried if first and s["procedure"] == first["procedure"] and "refused" in s), "")
-    if refused and not (goal == "describe" and any("refused" not in s for s in tried)):          # another way to describe them loses nothing
+    each_one = goal == "groups" and len(by := as_list(slots.get("groups"))) == 1 and by[0] in variables and (variables[by[0]].get("stats") or {}).get("distinct") == int(meta.get("rows") or 0)
+    if refused and not ((goal == "describe" or each_one) and any("refused" not in s for s in tried)):          # another way to describe them loses nothing, and a row for each has nothing to test
         out.append({"kind": "refused", "text": f"{first['title']} is the usual choice for these, but it will not run on them as they are. {refused}"})
     return out
 

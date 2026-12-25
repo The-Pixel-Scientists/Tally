@@ -34,6 +34,19 @@ NOT_COUNTS = re.compile(r"%|percent|per[ _]?cent|\bpct\b|average|\bmean\b|median
 A_STUDY = re.compile(r"^\s*(study|studies|trial|authors?|paper|publication)\b", re.I)        # one row for each study is what a meta-analysis takes as it is
 
 
+_A_STEP = re.compile(r"(^|[^a-z])(steps?|funnel)([^a-z]|$)", re.I)
+_A_STAGE = re.compile(r"(^|[^a-z])(stages?|phases?)([^a-z]|$)", re.I)          # of a sale, and also of a cancer, where nobody goes from the first to the last
+_GOING_ON = re.compile(r"visit|view|sign|regist|lead|appl(y|i)|enquir|inquir|invit|screen|enrol|consent|random|eligib|paid|pay|purchas|order|won|hired?|offer|interview|check ?out|basket|cart|download|install|click|open|complet|submit|deliver|trial|qualif|propos", re.I)
+
+
+def got_through(label: str, steps, n) -> bool:
+    """Whether these are how many got to each step of something, such as
+    signing up: in the file's order, no step has more than the one before."""
+    n, steps, label = [float(x) for x in n], [str(x) for x in steps], label.replace("_", " ")
+    named = _A_STEP.search(label) or _A_STAGE.search(label) and sum(bool(_GOING_ON.search(x)) for x in steps) >= len(steps) / 2
+    return bool(named) and len(n) > 2 and all(x.is_integer() for x in n) and n[-1] >= 0 and n[0] > n[-1] and all(b <= a for a, b in zip(n, n[1:]))
+
+
 def said_as(var: dict) -> str:
     return str(var.get("label") or var["name"]).strip()
 
@@ -66,6 +79,8 @@ def look(df, variables: list[dict], meta: dict) -> dict | None:
     if not all(whole(s) for s in columns.values()):
         return None
     names = [v["name"] for v in number]
+    if len(beside) == 1 and any(got_through(said_as(beside[0]), keys.iloc[:, 0], s) for s in columns.values()):
+        return None                     # the same people are at one step after another, so its rows are not to be added up
     if len(number) == 1:
         # every row a name of its own, and long: more likely a list of places than a count of answers
         return {"kind": "rows", "counts": names, "of": None} if IS_COUNT.search(said_as(number[0])) and (len(beside) > 1 or len(df) <= MOST_IN_NOTE) else None

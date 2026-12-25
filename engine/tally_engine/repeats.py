@@ -24,7 +24,8 @@ _A_PERSON = re.compile(r"(^|[^a-z])(participant|patient|pupil|student|subject|re
 _ABOUT_THEM = re.compile(r"(^|[^a-z])(age|sex|gender|type|group|count|number of|score|status|notes?|comments?|feedback)([^a-z]|$)", re.I)
 _A_PLACE = re.compile(r"(^|[^a-z])(school|class|classroom|family|household|litter|pair|centre|center|site|clinic|hospital|ward|team|village|cluster|cage|city|town|area|region|country|branch|store)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)", re.I)
 A_TIME = re.compile(r"(^|[^a-z])(year|quarter|month|week|day|date|season|age)([^a-z]|$)", re.I)          # a year with four quarters is nobody who comes back
-WHO = re.compile(r"(^|[^a-z])(participant|person|patient|pupil|student|member|subject|customer|employee|respondent|case|e-?mail|email address)([^a-z]|$)", re.I)
+WHO = re.compile(r"(^|[^a-z])(participant|person|patient|pupil|student|member|subject|customer|employee|respondent|case|e-?mail|email address|taster|panell?ist|judge|donor|volunteer|child|player|athlete|animal|mouse|rat|plot|sample|specimen|pp|ppt)([^a-z]|$)", re.I)
+_NOT_PEOPLE = re.compile(r"(^|[^a-z])(case|animal|mouse|rat|plot|sample|specimen)([^a-z]|$)", re.I)
 
 
 def tells_when(files, meta: dict, v: dict) -> bool:
@@ -251,7 +252,7 @@ def caution(files, meta: dict, goal: str, variables: dict[str, dict], slots: dic
             return checked(several_each(files, meta, goal, variables, others, when), slots.get("allow"))
         fix, made = laid_out(files, meta, variables, who, when, others)
         return {"kind": "same_people", "variable": when, "goal": "repeated", "fills": {"measures": made[others[0]]}, "fix": fix,
-                "text": f"By {said(who)}, the same people are in more than one group of {said(when)}. The tests here take the groups for different people, and can miss a change that comparing each with themselves would find.",
+                "text": f"By {said(who)}, the same {'ones' if (things := _NOT_PEOPLE.search(said(who).replace('_', ' '))) else 'people'} are in more than one group of {said(when)}. The tests here take the groups for different {'ones' if things else 'people'}, and can miss a change that comparing each with themselves would find.",
                 "fix_label": "Compare each with themselves"}
     if goal == "relate" and len(slots.get("vars") or []) == 2:
         return checked(several_each(files, meta, goal, variables, slots["vars"], None), slots.get("allow"))
