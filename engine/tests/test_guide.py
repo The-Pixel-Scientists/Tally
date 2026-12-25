@@ -782,7 +782,7 @@ def test_a_code_for_no_answer_is_said_before_it_is_averaged(files):
 
 
 def test_the_guide_takes_the_year_from_dates_typed_any_way(files):
-    s = Study(files, pd.DataFrame({"Joined": ["Sept 2019", "01/09/2020", "2022", "Spring 2021", "2018"] * 12, "Score": range(60)}))
+    s = Study(files, pd.DataFrame({"Joined": ["Sept 2019", "01/09/2020", "2022", "Spring 2021", "2018"] * 12, "Score": [x % 7 for x in range(60)]}))
     (said,) = chooser.cautions(s.files, s.meta, "relate", {"vars": ["Joined", "Score"]})
     assert said["kind"] == "years_typed" and said["becomes"] == "Joined_year"
     meta = transforms.apply(s.files, s.meta["id"], said["fix"]["op"], {k: v for k, v in said["fix"].items() if k != "op"})["meta"]
