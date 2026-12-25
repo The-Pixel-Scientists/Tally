@@ -219,7 +219,7 @@ def nil_is_nought(answers) -> bool:
     return read is not None and len(read[0]) >= 0.9 * len(others)
 
 
-_FREE = {"free", "no charge", "free of charge", "foc", "gratis", "complimentary", "nothing"}
+_FREE = {"free", "no charge", "free of charge", "foc", "gratis", "complimentary", "nothing", "waived", "no fee", "no fine"}
 
 
 def words_for_nought(answers) -> set[str]:
@@ -802,7 +802,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 like = max(as_read, key=lambda a: (not amounts.a_guess(a), not a.lstrip("£$€-").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
                 measured_in.append({"name": name, "_like": like, "_read": read[0][like], "_unit": (read[1], float(np.median(list(read[0].values())))), "_about": about,
                                     "note": (f", with {_list([_show(x) for x in sorted(no_time)[:4]])} missing" if no_time else "")
-                                    + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x)]) else "")})
+                                    + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x)]) else "")
+                                    + (f", and {_show(bare[0])} with no unit as {_show(round(read[0][bare[0]], 2))}" if (bare := [spell[i] for i in real_at if nums[i] and spell[i] in read[0] and abs(read[0][spell[i]] - nums[i]) > 1e-9]) else "")})
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if a_count(f"{name}\n{v.get('label') or ''}") or amounts.in_units_of_time(about) else 10)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))

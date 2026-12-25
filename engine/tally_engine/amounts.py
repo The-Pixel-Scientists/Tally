@@ -331,16 +331,17 @@ def _share_of(answers: list[str]):
     return {a: round(100 * n / of, 2) for a, (n, of) in found.items()}, "%"
 
 
-_STARS = re.compile(r"^([★⭐🌟]{1,10})(☆{0,9})$")
+_STARS = re.compile(r"^([★⭐🌟]{1,10}|[✓✔]{1,10})(☆{0,9})$")
 
 
 def _stars(answers: list[str]):
     """★★★★ and ★★★☆☆, by how many are filled in."""
     found = {a: (len(m[1]), len(m[1] + m[2])) for a in answers if (m := _STARS.match(a.replace("\ufe0f", "").replace(" ", "")))}
-    if not found:
+    ticks = any(a[:1] in "✓✔" for a in found)
+    if not found or ticks and max(n for n, _ in found.values()) < 2:              # ✓ alone is yes
         return None
     whole = {of for (_, of), a in zip(found.values(), found) if "☆" in a}
-    return {a: float(n) for a, (n, _) in found.items()}, f"out of {whole.pop()}" if len(whole) == 1 else "stars"
+    return {a: float(n) for a, (n, _) in found.items()}, f"out of {whole.pop()}" if len(whole) == 1 else "ticks" if ticks else "stars"
 
 
 _SIGN = re.compile(r"^[-+\u2212(\s]*([£$€])")
@@ -571,6 +572,38 @@ def _agrees(unit: str, label: str, with_it: int, without: int) -> bool:
     return with_it >= max(3, without) if not named or ours and len(named) > 1 and ours <= _LONG.keys() else bool(ours)
 
 
+_WORDS = {w: float(i) for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)} | {"a couple": 2.0, "couple": 2.0, "a dozen": 12.0, "a few": 3.0}
+_OF_TIME = r"(?:second|sec|minute|min|hour|hr|day|week|wk|month|year|yr)s?"
+_IN_WORDS = re.compile(rf"\b(?:half|quarters?|couple|an?|{'|'.join(list(_WORDS)[:12])})\b.*\b{_OF_TIME}\b|\bhour and a|\d\s?h(?:ou)?rs?\.?\s?\d\d?$|\d\s?h\s?\d\d$|\d and a half", re.I)
+_AS_FIGURES = tuple((re.compile(rf"\b(?:{said})\b", re.I), now) for said, now in (
+    (r"three[- ]quarters of an hour", "45 minutes"), (r"(?:a )?quarter of an hour", "15 minutes"), (r"(?:a )?half (?:an |a )?hour", "30 minutes"),
+    (rf"(?:an? |one )?({_OF_TIME}) and a half", r"1.5 \1"), (rf"(\d+|{'|'.join(list(_WORDS)[:12])}) and a half ({_OF_TIME})", r"\1½ \2"), (rf"half a ({_OF_TIME})", r"0.5 \1"),
+    (rf"(?:a )?couple (?:of )?({_OF_TIME})", r"2 \1"), (rf"an? ({_OF_TIME})", r"1 \1")))
+
+
+def times_as_figures(text: str) -> str:
+    """Half an hour, an hour and a half and two hours as 30 minutes, 1.5
+    hours and 2 hours; 1hr 15 as 1hr 15 minutes."""
+    if not _IN_WORDS.search(text):
+        return text
+    for how, now in _AS_FIGURES:
+        text = how.sub(now, text)
+    text = re.sub(rf"\b({'|'.join(list(_WORDS)[:12])})(?=½?\s{_OF_TIME}\b)", lambda m: f"{_WORDS[m[1].lower()]:g}", text, flags=re.I)
+    return parts_as_decimals(re.sub(r"(\d\s?h(?:(?:ou)?rs?)?\.?)\s?(\d\d?)$", r"\1 \2 minutes", text, flags=re.I))
+
+
+def _bare_times(table: dict[str, float], unit: str, plain: list[str]) -> dict[str, float]:
+    """20 beside 45 mins, 30 mins and 1 hour: minutes too, as it would be out
+    of all proportion as hours."""
+    bare = {a: _number(a) for a in plain if a not in table and _BARE.match(a)}
+    if not bare or unit not in ("seconds", "minutes", "hours", "days") or len(bare) > len(table):
+        return {}
+    typed = [_part(m[2]) for a in table if (m := _SPAN.search(a))]
+    low, high = min(table.values()) / 2, 2 * max(table.values())
+    fits = [by for u in dict.fromkeys(typed) if u in _SECONDS and all(low <= n * (by := _SECONDS[u] / _SECONDS[unit[:-1]]) <= high for n in bare.values())]
+    return {a: round(n * fits[0], 4) for a, n in bare.items()} if len(fits) == 1 and len(typed) > 2 else {}
+
+
 def _with_bare(table: dict[str, float], unit: str, plain: list[str], label: str) -> tuple[dict[str, float], str]:
     """16 hrs beside 20, 37.5 and 40: the numbers with no unit are hours too
     where the ones with it are of their size. Beside 30 and 45, 1 hour says
@@ -599,11 +632,15 @@ def near(table: dict[str, float], plain: list[str], unit: str) -> dict[str, floa
         return {}
     one = _known_by(unit).split(" a ")[0]
     ours = lambda said: (_spelt(said) or _known_by(said).split(" a ")[0]) == one or _spelt(unit) == _spelt(said) is not None or unit in _LONG and (_SAID[unit].fullmatch(said) or said == unit[0])
-    held = {f"{n:g}": "" for n in table.values()}
+    held = {f"{n:g}": ("", 1.0) for n in table.values()}
     for a in plain:
-        if a not in table and (m := re.match(r"^(.*?\d\s?\+?)\s*([^\W\d][^\d]*?)(\s(?:or|and) (?:more|over))?$", a)) and ours(m[2].strip()):
-            held[f"{m[1].strip()}{m[3] or ''}"] = a
-    return {held[said]: n for said, n in roughly(held, "").items() if held[said]}
+        if a not in table and (m := re.match(r"^(.*?\d\s?\+?)\s*([^\W\d][^\d]*?)(\s(?:or|and) (?:more|over))?$", a)):
+            said = m[2].strip()
+            if ours(said):
+                held[f"{m[1].strip()}{m[3] or ''}"] = (a, 1.0)
+            elif unit in _LONG and unit not in ("months", "years") and (other := next((u for u in ("seconds", "minutes", "hours", "days", "weeks") if _SAID[u].fullmatch(said)), None)):          # 1-2 hours beside 45 mins
+                held[f"{m[1].strip()}{m[3] or ''}"] = (a, _LONG[other] / _LONG[unit])
+    return {held[said][0]: n * held[said][1] for said, n in roughly(held, "").items() if held[said][0]}
 
 
 def _read_by(ways, plain: list[str], label: str):
@@ -618,9 +655,9 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     None. An answer that is not written as the rest are is left out. label:
     the variable's name and label, which may say what a bare number is in."""
     label = label.replace("_", " ")
-    held = {a: parts_as_decimals(" ".join(with_signs(str(a)).replace("\u2212", "-").split())) for a in answers}
+    held = {a: parts_as_decimals(" ".join(times_as_figures(with_signs(str(a))).replace("\u2212", "-").split())) for a in answers}
     plain = list(dict.fromkeys(held.values()))
-    if not any(c.isdigit() or c in "★⭐🌟" for a in plain[:50] for c in a):
+    if not any(c.isdigit() or c in "★⭐🌟✓✔" for a in plain[:50] for c in a):
         return None
     ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike)
     # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
@@ -647,10 +684,10 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     if "0" in plain and unit and not unit.startswith("out of"):
         table = {**table, "0": 0.0}
     table = {**near(table, plain, unit), **table}
+    table = {**_bare_times(table, unit, plain), **table}
     return {a: table[t] for a, t in held.items() if t in table}, unit
 
 
-_WORDS = {w: float(i) for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)} | {"a couple": 2.0, "couple": 2.0, "a dozen": 12.0, "a few": 3.0}
 _ABOUT = re.compile(r"^(?:about|abt\.?|approx(?:imately|\.)?|around|roughly|circa|ca\.|c(?:\.| )\s?(?=\d)|~|almost|nearly|just (?:over|under)|maybe|probably|perhaps|at least|up to|say)\s*(?=\S)", re.I)
 _OR_SO = re.compile(r"\s*-?(?:ish|or so|approx(?:imately|\.)?|roughly|ca\.?|max|\?)$", re.I)
 _BETWEEN = re.compile(rf"^(?:between )?{_N}\s?(?:-|\u2013|\u2014|to|or|and)\s?{_N}$", re.I)

@@ -481,3 +481,22 @@ def test_a_number_and_another_in_brackets(said, found, names):
 
 def test_stones_with_nothing_after_the_pounds():
     assert amounts.read(["11st 4", "9st 0", "10st 13"], "Weight") == ({"11st 4": 158, "9st 0": 126, "10st 13": 153}, "pounds")
+
+
+@pytest.mark.parametrize("said, figures", [
+    ("half an hour", "30 minutes"), ("an hour and a half", "1.5 hour"), ("two and a half hours", "2.5 hours"), ("1hr 15", "1hr 15 minutes"), ("2h30", "2h 30 minutes"),
+    ("three quarters of an hour", "45 minutes"), ("a couple of hours", "2 hours"), ("half a day", "0.5 day"), ("a cat and a half", "a cat and a half"), ("an apple", "an apple"),
+])
+def test_a_time_in_words(said, figures):
+    assert amounts.times_as_figures(said) == figures
+
+
+def test_how_long_the_way_people_say_it():
+    said = {"45 mins": 45, "1 hour": 60, "an hour and a half": 90, "30-40 mins": 35, "1hr 15": 75, "20": 20, "half an hour": 30, "1-2 hours": 90, "about an hour": 60}
+    assert amounts.read(list(said), "How long is your commute?") == (said, "minutes")
+    assert amounts.read(["1 hour", "2 hours", "45 mins", "2"], "x")[0]["2"] == 120                       # nobody means two minutes
+    assert "9" not in amounts.read(["3 hours", "8 hours", "45 mins", "5 mins", "9"], "x")[0]              # and nine may be either
+
+
+def test_ticks_that_are_counted():
+    assert amounts.read(["✓", "✓✓", "✓✓✓"], "Homework") == ({"✓": 1, "✓✓": 2, "✓✓✓": 3}, "ticks") and amounts.read(["✓", "✗"], "Done") is None
