@@ -809,6 +809,39 @@ describe('Tally', () => {
     expect(screen.getByText('One is 900.').closest('li')).toBeTruthy();
   });
 
+  it("mends what stops a question in two ways, or in a dialog that is the person's to finish", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('tally.mode', 'basic');
+    const engine = { ...recordedEngine(recording as unknown as Recording), kind: 'engine' as const };
+    const sum = { op: 'aggregate', by: ['age'], measures: [{ var: 'score1', fn: 'sum' }] };
+    const mean = { ...sum, measures: [{ var: 'score1', fn: 'mean' }] };
+    vi.spyOn(engine, 'cautions').mockResolvedValue([
+      { kind: 'several_a_period', variable: 'age', text: 'One figure for each.', fix: sum, fix_label: 'Add up score1', fills: { series: 'score1_sum' }, or: { fix: mean, fix_label: 'Average score1', fills: { series: 'score1_mean' } } },
+      { kind: 'needs_bands', variable: 'score1', text: 'Cut it first.', change: 'bins', values: { var: ['score1'], into: 'score1_band', method: 'cutpoints', cuts: '24, 34' }, fix_label: 'Cut score1 into bands' },
+    ]);
+    const file = await engine.file((await engine.files())[0]!.id);
+    const transform = vi.spyOn(engine, 'transform').mockResolvedValue({ file: { ...file, variables: [...file.variables, { ...file.variables.find((v) => v.name === 'score1')!, name: 'score1_band', label: 'The bands' }] }, say: 'Made.' });
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByRole('button', { name: /^Compare groups/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to What you measured' }));
+    await user.keyboard('score{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Add a variable to The groups' }));
+    await user.keyboard('gender{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
+    await user.click(await screen.findByRole('button', { name: 'Average score1' }));
+    expect(transform).toHaveBeenLastCalledWith(expect.any(String), mean);
+    await user.click(screen.getByRole('button', { name: 'Cut score1 into bands' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Cut into bands' });
+    expect((within(dialog).getByRole('textbox', { name: /^Cut points/ }) as HTMLInputElement).value).toBe('24, 34');
+    await user.click(within(dialog).getByRole('button', { name: 'Make bands' }));
+    expect(transform).toHaveBeenLastCalledWith(expect.any(String), { op: 'bins', var: 'score1', into: 'score1_band', method: 'cutpoints', cuts: [24, 34] });
+    // The bands take the place of the number they were cut from.
+    expect(await screen.findByText('The bands')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('starts the guide again in another file (#390)', async () => {
     const user = userEvent.setup();
     localStorage.setItem('tally.mode', 'basic');
