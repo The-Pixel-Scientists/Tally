@@ -18,6 +18,7 @@ from ..results import (
     fmt_n,
     fmt_num,
     fmt_p,
+    in_a_line,
     listed,
     rain_chart,
     significant,
@@ -132,6 +133,13 @@ def missing_analysis(ctx, slots, o):
             text += f" Little's test {'rejected' if significant(lt['p']) else 'did not reject'} missing completely at random, χ²({lt['df']}) = {fmt_num(lt['chi'])}, {fmt_p(lt['p'])}."
     elif not miss.any().any():
         text = f"Nothing is missing in these {len(names)} variables."
+    if not miss.any().any():
+        res.plain(f"Nothing is missing: all {fmt_n(n)} cases have an answer to {'both' if len(names) == 2 else 'each'} of these.")
+    else:
+        gappy = max(rows, key=lambda r: r["pct"])
+        tested = next((b["rows"][0]["p"] for b in res.blocks if b.get("title") == "Little's MCAR test"), None)
+        res.plain(f"{fmt_n(n - complete)} of the {fmt_n(n)} cases ({100 * (1 - complete / n):.0f}%) lack at least one of these. {gappy['variable']} has the most gaps, {fmt_n(gappy['missing'])}."
+                  + ("" if tested is None else " The gaps are not scattered by chance: the cases with gaps differ from the rest, so leaving them out may tilt your results." if significant(tested) else f" Among the {len(numeric)} that are numbers, nothing shows that the cases with gaps differ from the rest."))
     res.sentence(text)
     if o["chart"] and miss.any().any():
         top = sorted(rows, key=lambda r: -r["pct"])[:30]
@@ -227,6 +235,9 @@ def multiple_imputation(ctx, slots, o):
     res.table("Pooled means", [col("variable", "", "text"), col("obs_mean", "Mean of the observed values"), col("mean", "Pooled mean"), col("se", "Std. error"), col("lo", "95% CI from"), col("hi", "to"), col("fmi", "Information lost to the gaps", "pct")], mrows,
               ["Pooled by Rubin's rules. A pooled mean that differs from the observed one shows the gaps were not spread evenly."])
     text = f"{int(miss.sum()):,} gaps in {p} variables were filled {m} times over. "
+    moved = max((r for j, r in enumerate(mrows) if miss[:, j].any()), key=lambda r: abs(r["mean"] - r["obs_mean"]) / r["se"] if r["se"] else 0.0)
+    plain = (f"{fmt_n(int(miss.sum()))} gaps were filled with what each case's other answers suggest, {m} times over, so that the results allow for not knowing the real answers. "
+             + (f"The average that moved most is {moved['variable']}: {fmt_num(moved['obs_mean'])} before and {fmt_num(moved['mean'])} after." if fmt_num(moved["obs_mean"]) != fmt_num(moved["mean"]) else "No average moved enough to matter."))
     if dep:
         j = names.index(dep)
         others = [k for k in range(p) if k != j]
@@ -236,7 +247,7 @@ def multiple_imputation(ctx, slots, o):
             betas.append(f.beta)
             vars_.append(np.diag(f.cov))
         betas, vars_ = np.array(betas), np.array(vars_)
-        rrows, sig = [], []
+        rrows, sig, known = [], [], []
         for t, label in enumerate(["(Intercept)"] + [ctx.short(names[k], 40) for k in others]):
             r = rubin(betas[:, t], vars_[:, t], n - p)
             tval = r["est"] / r["se"]
@@ -244,13 +255,16 @@ def multiple_imputation(ctx, slots, o):
             h = stats.t.ppf(0.975, r["df"]) * r["se"]
             rrows.append({"term": label, "b": r["est"], "se": r["se"], "stat": tval, "df": r["df"], "p": pv, "lo": r["est"] - h, "hi": r["est"] + h, "fmi": 100 * r["fmi"]})
             if t > 0 and significant(pv):
+                known.append(label)
                 sig.append(f"{label} (B = {fmt_num(r['est'])}, {fmt_p(pv)})")
         res.table(f"Pooled regression: {ctx.short(dep, 40)}", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t"), col("df", "df", "num1"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to"), col("fmi", "Information lost", "pct")], rrows,
                   ["A linear regression run in each imputed data set and pooled by Rubin's rules."])
+        plain += f" With the gaps filled, {in_a_line(known)} {'is' if len(known) == 1 else 'are'} linked with {ctx.short(dep, 40)} more clearly than chance would give." if known else f" With the gaps filled, nothing here is linked with {ctx.short(dep, 40)} more clearly than chance would give."
         text += f"In the pooled regression of {ctx.short(dep, 40)}, " + ("significant predictors were " + "; ".join(sig[:6]) + "." if sig else "no predictor was significant.")
     else:
         worst = max(mrows, key=lambda r: r["fmi"])
         text += f"The gaps cost most information for {worst['variable']} ({worst['fmi']:.0f}% of it)."
+    res.plain(plain)
     res.sentence(text)
     if o["chart"]:
         gappy = sorted((j for j in range(p) if miss[:, j].any()), key=lambda j: -miss[:, j].sum())[:4]

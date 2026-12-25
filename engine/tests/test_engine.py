@@ -27,7 +27,7 @@ ME: dict = {}      # no request says whose files it means: there is one person
 
 def first(result: dict, kind: str) -> dict:
     """The first block of one kind in a result (a result with one finding opens with its sentence)."""
-    return [b for b in result["blocks"] if b["type"] == kind][0]
+    return [b for b in result["blocks"] if b["type"] == kind and not b.get("plain")][0]
 
 
 def test_formulas_compute():

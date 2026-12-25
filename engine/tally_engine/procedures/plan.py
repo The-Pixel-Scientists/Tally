@@ -11,7 +11,7 @@ from scipy import optimize, stats
 
 from ..datasets import Problem
 from ..models import build_design, fit_glm, must_vary
-from ..results import Result, col, fmt_num, fmt_p, forest_chart, line_chart, scatter_chart, significant, size_word, told
+from ..results import Result, chance, col, fmt_n, fmt_num, fmt_p, forest_chart, line_chart, scatter_chart, significant, size_word, told
 from . import Opt, Slot, procedure
 from .sketch import target, terms
 from .predict import binary_outcome
@@ -155,11 +155,15 @@ def power(ctx, slots, o):
         rows += [{"what": "Design effect", "value": f"{deff:g}"}, {"what": f"Effective sample size {where}", "value": f"{n / deff:,.0f}"}]
         notes.append("The design effect is the cases divided by their effective sample size: the cases counted are the ones to collect, and the power is that of the effective sample size.")
     res.table("Result", [col("what", "", "text"), col("value", "", "text")], rows, notes)
+    shows = f"{min(round(achieved * 100), 99)} times in 100"
     if o["solve"] == "n":
+        res.plain(f"You need {n:,.0f} cases {where}".rstrip() + (f", {total:,.0f} in all" if total != n else "") + f". If what you are looking for is there and as large as you said, a study that big would show it {shows}.")
         res.sentence(f"To detect an effect of {es_name} = {es:.3g} with {pw * 100:.0f}% power at the {alpha:g} level, the study needs {n:,.0f} cases {where}" + (f" ({total:,.0f} in total)" if total != n else "") + f"{allowing}; that gives {achieved * 100:.1f}% power.")
     elif o["solve"] == "power":
+        res.plain(f"If what you are looking for is there and as large as you said, a study with {n:,.0f} cases {where}".rstrip() + f" would show it {shows}" + (". Most people aim for at least 80, so this one could easily miss it." if achieved < 0.8 else "."))
         res.sentence(f"With {n:,.0f} cases {where}{allowing}, a study has {achieved * 100:.1f}% power to detect an effect of {es_name} = {es:.3g} at the {alpha:g} level" + (", short of the usual 80%." if achieved < 0.8 else "."))
     else:
+        res.plain(f"With {n:,.0f} cases {where}".rstrip() + f", the smallest effect the study would show {shows} is {es_name} = {es:.3g}. A smaller one would show less often.")
         res.sentence(f"With {n:,.0f} cases {where}{allowing} and {pw * 100:.0f}% power at the {alpha:g} level, the smallest effect the study could detect is {es_name} = {es:.3g} (a {size_word(es, cuts)} effect).")
     top = max(n * 2.5, 20)
     start = {"correlation": 5, "chisquare": 2}.get(test, 3) * deff
@@ -281,6 +285,8 @@ def meta_analysis(ctx, slots, o):
     elif eg:
         res.notice("Egger's test for funnel-plot asymmetry needs about ten studies to mean anything, so it is not shown.")
     hetero = "low" if m["I2"] < 40 else "moderate" if m["I2"] < 60 else "substantial" if m["I2"] < 75 else "considerable"
+    res.plain(f"Put together, the {fmt_n(k)} studies point to {'a ratio' if o['exp'] else 'an effect'} of {fmt_num(tr(m['est']))}, and it could be anything from {fmt_num(tr(m['lo']))} to {fmt_num(tr(m['hi']))}. {chance(m['p'], 'effect')} "
+              + ("The studies agree well with one another." if hetero == "low" else "The studies differ among themselves by more than chance would give." if significant(m["Q_p"]) else "The studies differ somewhat among themselves."))
     res.sentence(f"Across {k} studies the pooled {unit.lower()} was {fmt_num(tr(m['est']))} (95% CI {fmt_num(tr(m['lo']))} to {fmt_num(tr(m['hi']))}), z = {fmt_num(m['z'])}, {fmt_p(m['p'])}"
                  f"{', a significant effect' if significant(m['p']) else ', not significant'}. Disagreement between studies was {hetero} (I² = {m['I2']:.0f}%, Q({m['Q_df']}) = {fmt_num(m['Q'])}, {fmt_p(m['Q_p'])}).")
     if o["chart"]:
@@ -414,7 +420,11 @@ def propensity(ctx, slots, o):
     res.table("Balance", [col("term", "", "text"), col("t_before", "Treated mean"), col("c_before", "Untreated mean, all"), col("smd_before", "Standardised difference before", "num3"), col("c_after", "Untreated mean, matched"), col("smd_after", "Standardised difference after", "num3")], brows,
               ["Standardised differences are in standard deviations of the treated group. After matching they should be below about 0.1."])
     worst = max(abs(r["smd_after"]) for r in brows[1:]) if len(brows) > 1 else abs(brows[0]["smd_after"])
-    text = f"{len(pairs):,} of {n1:,} treated cases were matched to an untreated case. The largest standardised difference fell from {max(abs(r['smd_before']) for r in brows[1:] or brows):.2f} to {worst:.2f}" + (", so the matched groups are well balanced." if worst < 0.1 else ", so some imbalance remains.")
+    first = max(abs(r["smd_before"]) for r in brows[1:] or brows)
+    if worst > first and worst >= 0.1:
+        res.notice("Matching left the two groups less alike than they were, so do not go by the matched figures. " + (f"There are more treated cases ({n1:,}) than untreated ones ({n0:,}) to match them to: ask for a closer match, or swap which group counts as treated." if n1 > n0 else "Ask for a closer match, or balance on other things."), "warn")
+    text = f"{len(pairs):,} of {n1:,} treated cases were matched to an untreated case. The largest standardised difference {'fell' if worst < first else 'went'} from {first:.2f} to {worst:.2f}" + (", so the matched groups are well balanced." if worst < 0.1 else ", so some imbalance remains.")
+    beside = f"{fmt_n(len(pairs))} of the {fmt_n(n1)} cases of “{yes}” were each set beside a case of “{no}” " + ("that is like it on the rest." if worst < 0.1 else "chosen to be like it on the rest, but the two sets still differ, so what is found between them may come from that.")
     if out_name:
         yv = df[out_name].to_numpy(dtype="float64")
         diff = yv[mt] - yv[mc]
@@ -431,7 +441,9 @@ def propensity(ctx, slots, o):
         tied = sum(s in spare for s in np.round(ps[mc], 12).tolist())
         if tied >= 0.1 * len(pairs):
             res.notice(f"For {tied:,} of the {len(pairs):,} pairs there were other untreated cases exactly as near, and the first in the file was taken. Others would balance the groups just as well and give {ctx.short(out_name, 40)} a somewhat different gap, so do not lean on a small one. Balancing on more things, or on a measure in finer steps, leaves fewer ties.")
+        beside += f" Between those pairs, {ctx.short(out_name, 40)} was {fmt_num(abs(diff.mean()))} {'higher' if diff.mean() > 0 else 'lower'} for “{yes}”. {chance(p)}"
         text += f" Among matched pairs, {ctx.short(out_name, 40)} was {fmt_num(abs(diff.mean()))} {'higher' if diff.mean() > 0 else 'lower'} for the treated ({fmt_p(p)}), against a raw gap of {fmt_num(raw)}."
+    res.plain(beside)
     res.sentence(text)
     if o["chart"]:
         from ..results import bar_chart

@@ -523,7 +523,7 @@ def test_power_needs_no_file():
     chart = next(b["chart"] for b in result["blocks"] if b["type"] == "chart")
     (mark,) = chart["points"]
     assert mark["x"] == 64 and abs(mark["y"] - 80.15) < 0.01 and chart["series"][1]["name"] == "80%, the power wanted"
-    assert "needs 64 cases in each group" in result["blocks"][0]["text"] and result["blocks"][0]["type"] == "sentence"
+    assert "needs 64 cases in each group" in result["blocks"][1]["text"] and result["blocks"][0].get("plain")
     result, rows = power(test="proportions", solve="n", p1=0.6, p2=0.45, power=0.8)
     assert rows["Cases in each group"] == str(int(np.ceil(ref("power", "p_n"))))
 
@@ -538,7 +538,7 @@ def test_power_allows_for_a_design_effect():
     need = int(np.ceil(exact * 1.5))
     assert need == 96 and rows["Cases in each group"] == "96" and rows["Cases in total"] == "192" and rows["Design effect"] == "1.5" and rows["Effective sample size in each group"] == "64"
     close(float(rows["Power"]), power_of("ttest_ind", 0.5, need / 1.5, 0.05), 1e-4)
-    assert "needs 96 cases in each group (192 in total), allowing for a design effect of 1.5" in result["blocks"][0]["text"]
+    assert "needs 96 cases in each group (192 in total), allowing for a design effect of 1.5" in result["blocks"][1]["text"]
     result, rows = power(test="ttest_ind", solve="power", effect=0.3, n=120, deff=2)
     close(float(rows["Power"]), power_of("ttest_ind", 0.3, 60, 0.05), 1e-4)
     result, rows = power(test="correlation", solve="effect", n=300, power=0.8, deff=1.5)
@@ -547,7 +547,7 @@ def test_power_allows_for_a_design_effect():
     assert all(0 <= v <= 100 for v in chart["series"][0]["values"]) and min(chart["x"]) / 1.5 >= 5
     # left at 1, nothing about a design effect is said and the figures are the old ones
     result, rows = power(test="ttest_ind", solve="n", effect=0.5, power=0.8)
-    assert "Design effect" not in rows and "design effect" not in result["blocks"][0]["text"] and rows["Cases in each group"] == "64"
+    assert "Design effect" not in rows and "design effect" not in result["blocks"][1]["text"] and rows["Cases in each group"] == "64"
 
 
 def test_meta_analysis(study):

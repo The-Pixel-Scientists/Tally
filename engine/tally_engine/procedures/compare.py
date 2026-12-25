@@ -12,7 +12,7 @@ from scipy import stats
 from .. import survey
 from ..datasets import Problem
 from ..models import build_design, emm, fit_ols, must_vary, pairwise
-from ..results import Result, bar_chart, chance, col, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, line_chart, listed, significant, size_word, slope_chart, told
+from ..results import Result, bar_chart, chance, col, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, in_a_line, line_chart, listed, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
 from .describe import describe_numbers, small_base_notice, weights_note
 
@@ -119,9 +119,13 @@ def means(ctx, slots, o):
                 res.notice(refused)
             else:
                 res.table(f"{ctx.short(name)}: ANOVA table", ANOVA_COLS, anova_rows(a), [f"Eta squared = {a['eta2']:.3f}"])
+        shown = [r for r in rows[:-1] if r.get("mean") is not None and r["mean"] == r["mean"]]
+        top, low = (max(shown, key=lambda r: r["mean"]), min(shown, key=lambda r: r["mean"])) if shown else (None, None)
+        if len(shown) > 1:
+            whose = lambda r: " and ".join(f"“{r[f'g{i}']}”" for i in range(len(by)))
+            res.plain(f"On average, {ctx.short(name)} was {fmt_num(top['mean'])} in every group." if top["mean"] == low["mean"] else
+                      f"On average, {ctx.short(name)} was highest for {whose(top)} ({fmt_num(top['mean'])}) and lowest for {whose(low)} ({fmt_num(low['mean'])}).{' ' + chance(p) if len(by) == 1 else ''}")
         if o["chart"] and len(by) == 1 and len(rows) <= 31:
-            shown = [r for r in rows[:-1] if r.get("mean") is not None and r["mean"] == r["mean"]]
-            top, low = (max(shown, key=lambda r: r["mean"]), min(shown, key=lambda r: r["mean"])) if shown else (None, None)
             res.chart(told(bar_chart(f"Mean of {ctx.short(name)} by {ctx.short(by[0])}", [r["g0"] for r in rows[:-1]], [{"name": "Mean", "values": [r["mean"] for r in rows[:-1]]}],
                                      y_label=f"Mean of {ctx.short(name, 40)}", decimals=2, errors=[[[r.get("ci_lo"), r.get("ci_hi")] for r in rows[:-1]]]),
                            headline=(f"{ctx.short(name)} was highest on average for “{top['g0']}”" if len(shown) > 1 and significant(p)
@@ -601,6 +605,15 @@ def anova_factorial(ctx, slots, o):
         verb = "a significant" if significant(p) else "no significant"
         what = "interaction between" if t.kind == "interaction" else "effect of"
         parts.append(f"{verb} {what} {t.label.replace(' × ', ' and ') if t.kind == 'interaction' else t.label}, F({q}, {int(dfe)}) = {fmt_num(F)}, {fmt_p(p)}, partial η² = {fmt_num(eta)}")
+    alone = [(t, p) for t, *_, p, _ in effects if t.kind == "factor" and significant(p)]
+    joint = [t for t, *_, p, _ in effects if t.kind == "interaction" and significant(p)]
+    words = []
+    for t, _ in alone:
+        ends = sorted(emm(d, f, df, [t.vars[0]], w), key=lambda x: x["mean"])
+        said = [(d.labels[t.vars[0]][x["levels"][t.vars[0]]], fmt_num(x["mean"])) for x in (ends[-1], ends[0])]
+        words.append(f"by {t.label} (highest for “{said[0][0]}”, {said[0][1]}, and lowest for “{said[1][0]}”, {said[1][1]})")
+    res.plain((f"On average, {ctx.short(y_name)} differs {in_a_line(words)}. {chance(max(p for _, p in alone)).replace('This difference is', 'These differences are' if len(words) > 1 else 'This difference is')}" if words else f"Taken one at a time, none of these makes a clear difference to {ctx.short(y_name)}." if joint else f"On average, {ctx.short(y_name)} differs no more between these groups than chance could give.")
+              + (f" {joint[0].label.replace(' × ', ' and ')} {'also ' if words else ''}work together: the gap between the groups of one depends on the other, so read the chart before either alone." if joint else ""))
     res.sentence(f"For {ctx.short(y_name)}, there was " + "; ".join(parts) + ".")
     if o["emm"]:
         for fn in factors:
@@ -827,7 +840,7 @@ def manova(ctx, slots, o):
     dfe = n - X.shape[1]
     if dfe < pdim:
         raise Problem("There are too few cases for this many measures and groups.")
-    rows, said = [], []
+    rows, said, ps = [], [], []
     for t in d.terms:
         L = np.zeros((len(t.cols), X.shape[1]))
         for i, c in enumerate(t.cols):
@@ -861,9 +874,12 @@ def manova(ctx, slots, o):
         for stat_name, value, F, d1, d2, note in (("Pillai's trace", pillai, Fp, df1p, df2p, ""), ("Wilks' lambda", wilks, Fw, df1w, df2w, ""), ("Hotelling's trace", hotelling, Fh, df1h, df2h, ""), ("Roy's largest root", roy, Fr, df1r, df2r, "upper bound")):
             rows.append({"effect": t.label, "stat": stat_name, "value": value, "F": F, "df1": d1, "df2": d2, "p": float(stats.f.sf(F, d1, d2)) if F == F else None})
         pp = float(stats.f.sf(Fp, df1p, df2p)) if Fp == Fp else float("nan")
+        ps.append(pp)
         said.append(f"{'a significant' if significant(pp) else 'no significant'} multivariate effect of {t.label}, Pillai's trace = {fmt_num(pillai, 3)}, F({fmt_num(df1p, 0)}, {fmt_num(df2p, 0)}) = {fmt_num(Fp)}, {fmt_p(pp)}")
     res.table("Multivariate tests", [col("effect", "Effect", "text", merge=True), col("stat", "", "text"), col("value", "Value"), col("F", "F"), col("df1", "Hypothesis df", "auto"), col("df2", "Error df", "num1"), col("p", "p", "p")], rows,
               ["Roy's largest root gives an upper bound on F, so its p is a lower bound.", f"{n:,} cases with every variable."])
+    known = [t.label.replace(" × ", " and ") + (" together" if t.kind == "interaction" else "") for t, p in zip(d.terms, ps) if significant(p)]
+    res.plain(f"Taken together, {in_a_line((ctx.short(x, 30) for x in deps), 5)} " + (f"differ by {in_a_line(known)}. {chance(max(p for p in ps if significant(p)))}" if known else "differ no more between these groups than chance could give."))
     res.sentence("Taking " + ", ".join(ctx.short(x, 30) for x in deps) + " together, there was " + "; ".join(said) + ".")
     if o["univariate"]:
         urows = []

@@ -449,6 +449,9 @@ def descriptives(ctx, slots, o):
     res.table("Descriptive statistics", cols, rows, notes)
     if rows and rows[0].get("n"):
         r = rows[0]
+        others = [x for x in rows[1:] if x.get("n")]
+        res.plain(f"On average, {r['variable']} was {fmt_num(r['mean'])}, over {fmt_n(r['n'])} cases with an answer."
+                  + (f" {others[0]['variable']} was {fmt_num(others[0]['mean'])}." if len(others) == 1 else f" The table and chart have the other {len(others)} too." if others else ""))
         res.sentence(f"{r['variable']} had a mean of {fmt_num(r['mean'])} (SD = {fmt_num(r['sd'])}, N = {fmt_n(r['n'])})" + (f". The table also covers {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''}." if len(rows) > 1 else "."))
     shown = [r for r in rows if r.get("ci_lo") is not None and math.isfinite(r["ci_lo"])]
     if o.get("chart") and shown:
@@ -468,6 +471,20 @@ def descriptives(ctx, slots, o):
 
 
 # ---------------------------------------------------------------- explore
+
+def spread_plain(name: str, rows: list[dict]) -> str:
+    """What a measure's values look like, in everyday words (#275)."""
+    if len(rows) > 1:
+        top, low = max(rows, key=lambda r: r["mean"]), min(rows, key=lambda r: r["mean"])
+        wide = max(rows, key=lambda r: r["sd"] if r["sd"] == r["sd"] else -1)
+        return f"On average, {name} was highest for “{top['group']}” ({fmt_num(top['mean'])}) and lowest for “{low['group']}” ({fmt_num(low['mean'])}). The answers of “{wide['group']}” are the most spread out."
+    r = rows[0] if rows else {"mean": float("nan"), "median": float("nan"), "skew": float("nan")}
+    lean = r.get("skew")
+    lean = 0.0 if lean is None or lean != lean else lean
+    return (f"On average, {name} was {fmt_num(r['mean'])}, and half the cases were below {fmt_num(r['median'])}. "
+            + ("A few high values pull the average up, so the middle one is the fairer figure for a typical case." if lean > 1 else "A few low values pull the average down, so the middle one is the fairer figure for a typical case." if lean < -1
+               else "The values are spread fairly evenly either side of the middle." if abs(lean) < 0.5 else f"There are somewhat more {'low values than high' if lean > 0 else 'high values than low'} ones."))
+
 
 @procedure(
     "explore", "describe", "Explore", "What does the distribution of a measure look like, overall or in each group?",
@@ -515,6 +532,7 @@ def explore(ctx, slots, o):
             col("group", ctx.short(by) if by else "", "text"), col("n", "N", "int"), col("mean", "Mean"), col("ci_lo", "95% CI from"), col("ci_hi", "to"),
             col("trimmed", "5% trimmed mean"), col("median", "Median"), col("sd", "Std. deviation"), col("min", "Minimum", "auto"), col("max", "Maximum", "auto"),
             col("iqr", "Interquartile range"), col("skew", "Skewness"), col("kurtosis", "Kurtosis")], rows, [weights_note(ctx, len(df)), "The trimmed mean is unweighted." if ctx.weighted else ""])
+        res.plain(spread_plain(ctx.short(name), [r for r in rows if r.get("n")]))
         if norm_rows:
             res.table(f"{ctx.short(name)}: tests of normality", [
                 col("group", ctx.short(by) if by else "", "text"), col("n", "N", "int"), col("ks", "Kolmogorov-Smirnov"), col("ks_p", "p", "p"), col("sw", "Shapiro-Wilk"), col("sw_p", "p", "p")],
@@ -1528,7 +1546,7 @@ def multiple_response(ctx, slots, o):
         g_rows = [{"option": label, **{f"g{j}": 100 * float(w[g & m].sum()) / float(w[g].sum()) if w[g].sum() > 0 else None for j, g in enumerate(parts)}} for label, m in options]
         apart = widest_gap(ctx, g_rows, size)
     top = max(rows[:-1], key=lambda r: r["n"])
-    res.sentence(f"{f'For “{asked}”, the' if asked else 'The'} option chosen most often was “{top['option']}”, by {fmt_num(top['pct_cases'], 1)}% of the {answered:,} cases that answered.{f" {apart(ctx.short(by), bl)}" if apart else ''}")
+    res.sentence(f"{f'For “{asked}”, the' if asked else 'The'} option chosen most often was “{top['option']}”, by {fmt_num(top['pct_cases'], 1)}% of the {answered:,} case{'' if answered == 1 else 's'} that answered.{f" {apart(ctx.short(by), bl)}" if apart else ''}")
     if by:
         note = None
         higher = []
