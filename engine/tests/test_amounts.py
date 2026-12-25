@@ -26,7 +26,6 @@ from tally_engine import amounts, chooser, datasets, quality, textfiles, transfo
     (["5'11\"", "6'", "5’ 4”"], [71, 72, 64], "inches"),
     (["11 st 4 lb", "9 stone", "12st 10lbs"], [158, 126, 178], "pounds"),
     (["12 kg", "9.5kg", "1,200 kg"], [12, 9.5, 1200], "kg"),
-    (["37.5", "40", "20", "16 hrs"], [37.5, 40, 20, 16], "hours"),                      # the ones with no unit are hours too
     (["5 stars", "1 star", "3 stars"], [5, 1, 3], "stars"),
     (["5m", "12m", "7.5m"], [5, 12, 7.5], "m"),
     (["−3 °C", "4 °C", "11.5 °C"], [-3, 4, 11.5], "°C"),
@@ -57,6 +56,25 @@ def test_an_amount_is_read_as_it_is_said(typed, numbers, unit):
 def test_what_is_no_amount_is_left_alone(typed):
     found = amounts.read(typed)
     assert found is None or len(found[0]) < 0.9 * len(typed)
+
+
+@pytest.mark.parametrize("heading, typed, unit", [
+    ("weekly_hours", ["37.5", "40", "20", "16 hrs"], "hours"),
+    ("How long have you worked here? (years)", ["2", "7", "12", "3 yrs"], "years"),
+    ("Weight in kilograms", ["61", "74", "82 kg"], "kg"),
+    ("How long is your visit?", ["2 days", "3 days", "5 days", "4", "7"], "days"),
+    ("Years at this address", ["1", "2", "3", "5", "10", "6 months"], None),        # six months is no reason to make months of ten years
+    ("Hours worked each week", ["16", "20", "37.5", "30 mins"], None),
+    ("Age", ["4", "7", "9", "11", "8 months"], None),
+    ("How long have you lived here?", ["1", "2", "3", "5", "10", "6 months"], None),
+    ("How long have you lived here?", ["2", "3", "5", "10", "4 months", "6 months"], None),
+])
+def test_numbers_with_no_unit_take_one_only_where_the_heading_or_most_answers_say(heading, typed, unit):
+    found = amounts.read(typed, heading)
+    if unit is None:
+        assert found is None or len(found[0]) < 0.9 * len(typed)
+    else:
+        assert found[1] == unit and [found[0][t] for t in typed] == pytest.approx([float(t.split()[0]) for t in typed])
 
 
 def test_the_label_says_the_unit_once():

@@ -364,6 +364,32 @@ def test_bands_excel_took_for_dates_are_put_back(tmp_path):
     assert got["Staff"].tolist() == bands * 3 and got["Born"].tolist() == saved["Born"].tolist(), "birthdays are days"
 
 
+@pytest.mark.parametrize("bands, took", [
+    (["1-5", "6-10", "11-50", "51-200", "201+"], {"1-5": dt.datetime(2025, 5, 1), "6-10": dt.datetime(2025, 10, 6), "11-50": dt.datetime(1950, 11, 1)}),
+    (["1-5", "6-10", "11-20", "21+"], {"1-5": dt.datetime(2025, 5, 1), "6-10": dt.datetime(2025, 10, 6), "11-20": dt.datetime(2020, 11, 1)}),
+    (["1-5", "6-10", "11-50", "51-200", "201+"], {"1-5": "01-May", "6-10": "06-Oct", "11-50": "Nov-50"}),
+    (["0-9", "10-49", "50-249", "250+"], {"10-49": dt.datetime(1949, 10, 1)}),
+])
+def test_a_band_that_became_a_month_and_year_is_put_back(tmp_path, bands, took):
+    got, (note,) = sheet(tmp_path, [took.get(b, b) for b in bands * 6], "Staff")
+    assert got.tolist() == bands * 6 and "put back" in note
+
+
+def test_dates_that_fit_no_set_of_bands_are_left(tmp_path):
+    got, _ = sheet(tmp_path, [dt.datetime(2025, 5, 1), dt.datetime(2019, 10, 6), "11-20", "21+"] * 6, "Staff")
+    assert "6-10" not in got.tolist()
+
+
+def test_none_is_nobody_under_how_many(tmp_path):
+    text = "How many children do you have?,Score\nNone,None\n1,1\n2,2\n3,3\nNA,4\n"
+    (tmp_path / "c.csv").write_text(text, encoding="utf-8")
+    df = datasets.read_upload(str(tmp_path / "c.csv"), "c.csv")
+    assert df[0].iloc[:, 0].fillna(-1).tolist() == [0, 1, 2, 3, -1] and df[0]["Score"].fillna(-1).tolist() == [-1, 1, 2, 3, 4]
+    assert any("read as 0" in n for n in df[2]["notes"])
+    assert sheet(tmp_path, ["None", 1, 2, 3] * 5, "Number of pets")[0].tolist() == [0, 1, 2, 3] * 5
+    assert any("read as 0" in n for n in datasets.read_upload(str(tmp_path / "s.xlsx"), "s.xlsx")[2]["notes"])
+
+
 def test_a_date_kept_as_text_is_given_no_time(tmp_path):
     got, _ = sheet(tmp_path, [dt.datetime(2025, 3, 4), "Hull", dt.datetime(2025, 3, 4, 9, 30), "Leeds"] * 5)
     assert got.astype(str).tolist()[:4] == ["2025-03-04", "Hull", "2025-03-04 09:30:00", "Leeds"]

@@ -1642,7 +1642,7 @@ def as_numbers(meta, df, o):
     for n in names:
         nums = to_numbers(df[n])
         var = dict(_vars(meta)[n])
-        units = as_amounts(df[n]) if nums.notna().sum() < df[n].notna().sum() else None
+        units = as_amounts(df[n], f"{var.get('label') or ''} {n}") if nums.notna().sum() < df[n].notna().sum() else None
         if units is not None and units[0].notna().sum() > nums.notna().sum():
             nums = units[0]
             var["label"] = amounts.named(var.get("label") or n, units[1])

@@ -17,6 +17,12 @@ LOOK = 200              # answers looked at first
 FEWEST = 3              # different amounts, below which a column is a few answers that begin with a number
 _N = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
 _USUAL = {"seconds", "minutes", "hours", "days", "weeks", "months", "years", "kg", "kgs", "g", "mg", "lb", "lbs", "cm", "mm", "m", "km", "miles", "ml", "l", "litres"}
+# How a heading or an answer says each unit, for telling whether they agree
+_SAID = {unit: re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for unit, words in {
+    "seconds": "seconds?|secs?", "minutes": "minutes?|mins?", "hours": "hours?|hrs?", "days": "days?", "weeks": "weeks?|wks?", "months": "months?|mths?",
+    "years": "years?|yrs?|ages?|aged|how old", "kg": "kgs?|kilos?|kilogram(?:me)?s?", "g": "g|gram(?:me)?s?", "mg": "mgs?|milligram(?:me)?s?", "lb": "lbs?|pounds?",
+    "cm": "cms?|centimet(?:re|er)s?", "mm": "mms?|millimet(?:re|er)s?", "m": "m|met(?:re|er)s?", "km": "kms?|kilomet(?:re|er)s?", "miles": "miles?",
+    "ml": "mls?|millilit(?:re|er)s?", "l": "l|lit(?:re|er)s?"}.items()}
 _BARE = re.compile(rf"^{_N}$")
 _CLOCK = re.compile(r"^(\d{1,3}):([0-5]\d):([0-5]\d(?:\.\d+)?)$")
 _MINUTES = re.compile(r"^(\d{1,3}):([0-5]\d(?:\.\d+)?)$")
@@ -130,29 +136,40 @@ def _one_unit(answers: list[str]):
     return by[key], said[key]
 
 
-def _with_bare(table: dict[str, float], unit: str, plain: list[str]) -> dict[str, float]:
+def _agrees(unit: str, label: str, with_it: int, without: int) -> bool:
+    """Whether numbers with no unit may be taken to be in the one others are
+    typed with. A heading that names units settles it: "6 months" beside 1, 2
+    and 5 under Years at this address makes no month of those. Under one that
+    names none, most answers have to be typed with it."""
+    named = {u for u, said in _SAID.items() if said.search(label)}
+    return any(_SAID[u].fullmatch(unit) for u in named) if named else with_it >= max(3, without)
+
+
+def _with_bare(table: dict[str, float], unit: str, plain: list[str], label: str = "") -> dict[str, float]:
     """16 hrs beside 20, 37.5 and 40: the numbers with no unit are hours too
     where the ones with it are of their size. Beside 30 and 45, 1 hour says
     that those are minutes, and nothing is made of them."""
     if not unit or unit.startswith("out of") or unit.lower() not in _USUAL:        # “1068 again” is a slip, and no unit
         return table
     bare = {a: _number(a) for a in plain if a not in table and _BARE.match(a)}
-    if len(bare) < 2 or not table or not all(min(bare.values()) / 2 <= v <= 2 * max(bare.values()) for v in table.values()):
+    if len(bare) < 2 or not table or not _agrees(unit, label, len(table), len(bare)) or not all(min(bare.values()) / 2 <= v <= 2 * max(bare.values()) for v in table.values()):
         return table
     as_typed = lambda a: (m := re.search(_N, a)) is not None and _number(m[0]) == abs(table[a])
     return {**table, **bare} if all(as_typed(a) for a in table) else table          # 1h 20m is 80 minutes, and no guide to a bare 40
 
 
-def _read_by(ways, plain: list[str]):
+def _read_by(ways, plain: list[str], label: str):
     """The way that reads most of them, with what it makes of them, or None."""
-    found = [(way, _with_bare(*f, plain), f[1]) for way in ways if (f := way(plain))]
+    found = [(way, _with_bare(*f, plain, label), f[1]) for way in ways if (f := way(plain))]
     found = [f for f in found if len(set(f[1].values())) >= FEWEST]
     return max(found, key=lambda f: len(f[1])) if found else None
 
 
-def read(answers) -> tuple[dict[str, float], str] | None:
+def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
-    None. An answer that is not written as the rest are is left out."""
+    None. An answer that is not written as the rest are is left out. label:
+    the variable's name and label, which may say what a bare number is in."""
+    label = label.replace("_", " ")
     held = {a: " ".join(str(a).replace("\u2212", "-").split()) for a in answers}
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() for a in plain[:50] for c in a):
@@ -160,10 +177,10 @@ def read(answers) -> tuple[dict[str, float], str] | None:
     ways = (_clock, _spans, _out_of, _money, _two_units, _one_unit)
     if len(plain) > 2 * LOOK:               # a long column is known by a few of its answers
         some = plain[:: len(plain) // LOOK]
-        if (first := _read_by(ways, some)) is None or len(first[1]) < len(some) / 2:
+        if (first := _read_by(ways, some, label)) is None or len(first[1]) < len(some) / 2:
             return None
         ways = (first[0],)
-    if (best := _read_by(ways, plain)) is None:
+    if (best := _read_by(ways, plain, label)) is None:
         return None
     _, table, unit = best
     return {a: table[t] for a, t in held.items() if t in table}, unit

@@ -35,7 +35,7 @@ from .expressions import FormulaError, names_used
 from .opentext import made_from
 from .ratings import in_order
 from .survey import kish_n
-from .textfiles import could_be_swapped, short_codes
+from .textfiles import HOW_MANY, could_be_swapped, short_codes
 from .ticks import columns_of_ticks, columns_of_yes_and_no, parts_of, separator_in
 
 # Raise this when a rule changes what a file is told, so that answers kept
@@ -142,13 +142,13 @@ def to_numbers(series: pd.Series) -> pd.Series:
     return pd.Series([np.nan if v is None or v != v or table.get(v) is None else table[v] for v in series], index=series.index, dtype="float64")
 
 
-def as_amounts(series: pd.Series) -> tuple[pd.Series, str] | None:
+def as_amounts(series: pd.Series, label: str = "") -> tuple[pd.Series, str] | None:
     """A text column of amounts with their units (amounts.py) as numbers, and
     the unit, where that reads nearly all of it and to_numbers does not."""
     cases = series.dropna().astype(str)
     cases = cases[~cases.map(text_key).isin(NO_ANSWER_TEXT)]
     counts = cases.value_counts()
-    found = amounts.read(counts.index) if len(cases) else None
+    found = amounts.read(counts.index, label) if len(cases) else None
     if found is None or counts[counts.index.isin(found[0])].sum() < AMOUNTS * len(cases):
         return None
     return pd.Series([found[0].get(str(v), np.nan) if v is not None and v == v else np.nan for v in series], index=series.index, dtype="float64"), found[1]
@@ -156,7 +156,6 @@ def as_amounts(series: pd.Series) -> tuple[pd.Series, str] | None:
 
 _LIMIT = re.compile(r"^(<=?|>=?|≤|≥|less than|under|below|more than|over|above)\s*(\S.*)$|^(\S.*?)\s*(\+|(?:or|and) (?:more|over|above|older))$", re.I)
 OF_AGE = re.compile(r"(^|[^a-z])(age[ds]?|old)($|[^a-z])", re.I)
-_HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(^|[^a-z])(children|kids|dependants|dependents|pets)($|[^a-z])", re.I)
 
 
 def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tuple[float, bool]]:
@@ -183,7 +182,7 @@ def none_is_nought(answers, label: str) -> bool:
         return False
     rest = [a for a, x in zip(plain, numbers) if x is None]
     open_ended = [a for a in rest if (m := _LIMIT.match(a)) and m[3] and _as_number(m[3]) is not None]
-    return len(open_ended) == len(rest) and 1 in whole and bool(open_ended or _HOW_MANY.search(label))
+    return len(open_ended) == len(rest) and 1 in whole and bool(open_ended or HOW_MANY.search(label))
 
 
 MANY = 10               # different numbers, from which a column is measured and not a few groups
@@ -616,7 +615,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real and not coded and real / 4 <= ok < real and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * real:
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
                 limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)"})
-            elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at])) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0])) >= AMOUNTS * real and covered > ok:
+            elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0])) >= AMOUNTS * real and covered > ok:
                 like = next(spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None)
                 measured_in.append({"name": name, "note": f"such as {_show(like)}, read as {_show(round(read[0][like], 2))}{f' {read[1]}' if read[1] else ''}"})
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None})):

@@ -303,6 +303,9 @@ def test_ods_reader_holds_a_large_sheet_to_its_limit(tmp_path, monkeypatch):
     with pytest.raises(Problem) as told:
         read_upload(path, "big.ods", None)
     assert "larger than Tally can open" in str(told.value)
+    path = ods(tmp_path / "few.ods", {"S": [row('<table:table-cell office:value-type="float" office:value="1" table:number-columns-repeated="50"/>', repeat=50)]})
+    with pytest.raises(Problem, match="larger than Tally can open"):
+        read_upload(path, "few.ods", None)
 
 
 def test_a_spreadsheet_libreoffice_saved_reads_as_its_csv_does():
@@ -517,7 +520,10 @@ def test_no_file_is_held_open_once_it_is_read(tmp_path, name, old_workbook):
 
 
 @pytest.mark.parametrize("held, table", [
-    ({"meta": {"page": 1}, "payload": {"responses": [{"x": 1}, {"x": 2}], "errors": [{"x": 0}]}}, {"x": [1, 2]}),
+    ({"meta": {"page": 1}, "payload": {"responses": [{"x": 1}, {"x": 2}], "errors": []}}, {"x": [1, 2]}),
+    ({"schema": {"fields": [{"name": "index", "type": "integer"}, {"name": "x", "type": "integer"}, {"name": "y", "type": "string"}]}, "data": [{"x": 1}, {"x": 2}]}, {"x": [1, 2]}),
+    ({"data": [{"x": 1}], "included": [{"z": 1}, {"z": 2}]}, {"x": [1]}),
+    ({"p1": {"a": 1, "seen": [{"on": 1}]}, "p2": {"a": 3, "seen": []}}, {"id": ["p1", "p2"], "a": [1, 3], "seen": ['[{"on": 1}]', None]}),
     ({"columns": ["a", "b"], "index": [0, 1], "data": [[1, "x"], [2, "y"]]}, {"a": [1, 2], "b": ["x", "y"]}),
     ({"p1": {"a": 1, "b": 2}, "p2": {"a": 3, "b": 4}}, {"id": ["p1", "p2"], "a": [1, 3], "b": [2, 4]}),
     ([{"who": {"home": {"city": "Leeds"}}}, {"who": {"home": {"city": "Hull"}}}, {"who": None}], {"who.home.city": ["Leeds", "Hull", None]}),
@@ -527,6 +533,16 @@ def test_json_as_other_programs_wrap_it(tmp_path, held, table):
     path.write_text(json.dumps(held), encoding="utf-8")
     df = read_upload(str(path), "a.json")[0]
     assert df.astype(object).where(df.notna(), None).to_dict("list") == table
+
+
+def test_json_with_two_lists_of_records_asks_which(tmp_path):
+    path = tmp_path / "a.json"
+    path.write_text(json.dumps({"payload": {"responses": [{"x": 1}, {"x": 2}], "people": [{"who": "a"}, {"who": "b"}, {"who": "c"}]}}), encoding="utf-8")
+    with pytest.raises(Problem) as told:
+        read_upload(str(path), "a.json")
+    assert [(t["name"], t["about"], t["rows"]) for t in told.value.extra["choose_table"]["tables"]] == [("payload.responses", "x", 2), ("payload.people", "who", 3)]
+    df, _, details = read_upload(str(path), "a.json", table="payload.people")
+    assert df["who"].tolist() == ["a", "b", "c"] and details["table"] == "payload.people"
 
 
 def test_json_that_is_no_table_says_so(tmp_path):

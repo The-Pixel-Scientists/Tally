@@ -68,13 +68,27 @@ def padded(answers: pd.Series) -> bool:
     return len(said) > 1 and len(said.iloc[0]) >= 4 and bool(said.str.startswith("0").any()) and bool(said.str.fullmatch(r"[0-9]+").all()) and said.str.len().nunique() == 1 and said.nunique() > 1
 
 
-def settle(name, s: pd.Series, typed: bool = False) -> pd.Series | None:
+# A question that None is an answer to, and a number: nobody, and not that nobody said.
+HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(^|[^a-z])(children|kids|dependants|dependents|pets)($|[^a-z])", re.I)
+
+
+def is_nobody(name, numbers: pd.Series) -> bool:
+    """Whether None beside these numbers is 0: under How many children?, where there is a 1 and no 0."""
+    return bool(HOW_MANY.search(str(name).replace("_", " ")) and numbers.min() > 0 and (numbers == 1).any() and (numbers % 1 == 0).all())
+
+
+def none_note(names: list[str]) -> list[str]:
+    return [f"“None” in {', '.join(f'“{n}”' for n in names[:3])}{' and more' if len(names) > 3 else ''} was read as 0, as the question is how many."] if names else []
+
+
+def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None) -> pd.Series | None:
     """A column as pandas read it with only NEVER as empty, its other words
     for "no answer" settled by what the rest of it holds. None when the
     column must be read again as text: pandas reads a long file in pieces,
     and one it took for numbers in one piece and words in another holds both
     "4" and "4.0" for the same answer. typed: a sheet's column, whose cells
-    each have a kind of their own, so none is read again."""
+    each have a kind of their own, so none is read again. noughts: given the
+    name of a column in which None was read as 0, for none_note to say so."""
     if not (pd.api.types.is_object_dtype(s.dtype) or pd.api.types.is_string_dtype(s.dtype)):
         return s
     have = s.dropna()
@@ -93,7 +107,11 @@ def settle(name, s: pd.Series, typed: bool = False) -> pd.Series | None:
     if len(rest):
         numbers = pd.to_numeric(rest, errors="coerce")
         if numbers.notna().all() and not (text and padded(rest)):
-            return numbers.astype("float64").reindex(s.index)
+            out = numbers.astype("float64").reindex(s.index)
+            if noughts is not None and none.any() and is_nobody(name, numbers):
+                out[words.index[none]] = 0.0
+                noughts.append(str(name))
+            return out
     if not text and not typed:
         return None
     gone = empty
@@ -326,9 +344,9 @@ class Table:
         whole = names is None
         names = list(self.columns if whole else names)
         df = self._pass(None if whole else names)[names]
-        again, long, noughts = [], [], []
+        again, long, noughts, nobody = [], [], [], []
         for col in names:
-            s = settle(col, df[col])
+            s = settle(col, df[col], noughts=nobody)
             if s is None:
                 again.append(col)
             elif pd.api.types.is_numeric_dtype(s.dtype) and not pd.api.types.is_bool_dtype(s.dtype) and len(s) and s.abs().max() >= WHOLE:
@@ -347,7 +365,7 @@ class Table:
                     df[col] = said.str.strip()
                     noughts.append(col)
             for col in again:
-                df[col] = settle(col, text[col])
+                df[col] = settle(col, text[col], noughts=nobody)
             for col in long:
                 s = settle(col, text[col].mask(text[col].isin(BLANKS + NONE)))
                 digits = text[col].dropna()
@@ -357,6 +375,7 @@ class Table:
                     self.notes.append(f"The numbers in “{col}” are too long to hold exactly, so it was kept as text and no two of them run together.")
                 else:
                     df[col] = pd.to_numeric(s, errors="coerce")
+        self.notes += none_note(nobody)
         if noughts:
             noughts.sort(key=names.index)
             listed = [f"“{c}”" for c in noughts[:3]] + ([f"{len(noughts) - 3} more"] if len(noughts) > 3 else [])
@@ -654,24 +673,54 @@ _BAND = re.compile(r"^\s*(\d+\s*(-|–|to)\s*\d+|\d+\s*\+|(under|over|less than|
 _DAY_MONTH = re.compile(rf"^\s*(?:(\d{{1,2}})[- ]{_MONTH}|{_MONTH}[- ](\d{{1,2}}))\s*$", re.I)
 
 
+def _may_be(day: int, month: int, year: int | None) -> list[tuple[int, int]]:
+    """The bands a date may have been. 11-50 has no day 50, so Excel makes it
+    November 1950: the first of a month may be a month and a year."""
+    out = [(min(day, month), max(day, month))] if day <= 31 else []
+    return [*out, (month, year)] if year is not None and year > month and (month, year) not in out else out
+
+
+def _ends(band: str) -> tuple[float, float]:
+    """The lowest and highest a band as written takes in."""
+    at = [int(n) for n in re.findall(r"\d+", band)]
+    if len(at) == 2:
+        return at[0], at[1]
+    return (-np.inf, at[0]) if re.search(r"under|less|up to|below|<|≤", band, re.I) else (at[0], np.inf)
+
+
+def _in_a_row(bands: list[tuple[float, float]]) -> bool:
+    """Whether no two bands take in the same number, unless one ends where the next begins."""
+    bands = sorted(bands)
+    return all(low <= high for low, high in bands) and all(a[1] <= b[0] and a != b for a, b in zip(bands, bands[1:]))
+
+
 def bands_back(s: pd.Series) -> tuple[pd.Series, list[str]] | None:
     """Bands that Excel took for dates, as they were: 6-10 beside 11-20 and
     21+ comes as 6 October of this year, or as 06-Oct in a file it saved. A
     band goes up, so its lower end is the smaller of the two whichever way
     round Excel read them. Only where all of the rest are bands."""
-    out, bands = {}, 0
+    ways, bands, years = {}, [], {}             # what each may have been
     for v in s.dropna().unique():
         if isinstance(v, dt.datetime) and v.time() == dt.time() or type(v) is dt.date:
-            out[v] = (v.day, v.month)
+            ways[v] = _may_be(v.day, v.month, v.year % 100 if v.day == 1 else None)
+            years[v] = v.year
         elif isinstance(v, str) and (m := _DAY_MONTH.match(v)):
-            out[v] = (int(m[1] or m[4]), MONTHS.index((m[2] or m[3]).lower()) + 1)
+            ways[v] = _may_be(int(m[1] or m[4]), MONTHS.index((m[2] or m[3]).lower()) + 1, int(m[4]) if m[4] else None)
         elif isinstance(v, str) and _BAND.match(v):
-            bands += 1
+            bands.append(_ends(v))
         else:
             return None
-    if not out or not bands or len(out) > 12:
+    if not ways or not bands or len(ways) > 12 or np.prod([len(w) for w in ways.values()]) > 256:
         return None
-    back = {v: f"{min(pair)}-{max(pair)}" for v, pair in out.items()}
+    # Only the one reading that leaves no two bands over one another will do.
+    fit = []
+    for pairs in itertools.product(*ways.values()):
+        typed = {years[v] for v, pair in zip(ways, pairs) if v in years and pair == ways[v][0]}         # a day and a month get the year they were typed in
+        if len(typed) <= 1 and _in_a_row([*bands, *set(pairs)]):
+            fit.append(pairs)
+    if len(fit) != 1:
+        return None
+    back = {v: f"{low}-{high}" for v, (low, high) in zip(ways, fit[0])}
     return s.map(lambda v: back.get(v, v), na_action="ignore"), list(dict.fromkeys(back.values()))
 
 

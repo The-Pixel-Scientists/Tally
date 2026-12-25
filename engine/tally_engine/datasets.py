@@ -689,13 +689,16 @@ def read_in_pieces(path: str, file_name: str) -> Pieces | None:
     return Pieces(columns, take, known, details, notes)
 
 
-def _settled(df: pd.DataFrame) -> pd.DataFrame:
+def _settled(df: pd.DataFrame, notes: list[str] | None = None) -> pd.DataFrame:
     """A sheet's columns with the words that mean "no answer" made missing
     (textfiles.settle)."""
+    nobody: list[str] = []
     for i, col in enumerate(df.columns):
-        s = textfiles.settle(col, df.iloc[:, i], typed=True)
+        s = textfiles.settle(col, df.iloc[:, i], typed=True, noughts=nobody)
         if s is not df.iloc[:, i]:
             df.isetitem(i, s)
+    if notes is not None:
+        notes += textfiles.none_note(nobody)
     return df
 
 
@@ -703,7 +706,7 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.D
     """A sheet as read, without what was put in it for people to read
     (layout.py). above: the rows of the sheet left out so far, from 0."""
     if not 0 < len(df) <= layout.MOST or df.size > layout.CELLS:
-        return _settled(df), []
+        return _settled(df, notes := []), notes
     if hasattr(book, "merged"):             # an OpenDocument sheet
         merged, unanswered = book.merged.get(how["sheet_name"], []), []
     elif book.engine == "calamine":
@@ -733,7 +736,7 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.D
     if unanswered:
         notes.append(f"{unanswered:,} formula{' has' if unanswered == 1 else 's have'} no answer saved in the file, so {'its cell is' if unanswered == 1 else 'their cells are'} empty here. Open it in the program it was made in, save it, and open it here again.")
     held = [j for j, c in enumerate(names) if not NO_HEADING.match(str(c)) or df.iloc[:, j].notna().any()]          # a gap between columns is not a variable
-    return _settled(df.iloc[:, held] if held else df), notes
+    return _settled(df.iloc[:, held] if held else df, notes), notes
 
 
 def _some_names(names: list[str]) -> str:
@@ -750,7 +753,7 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
     df = pd.read_excel(book, **how)
     if len(df) > 1 and textfiles.is_qualtrics(df.iloc[1]):
         known = {c: {"label": " ".join(str(words).split())} for c, words in df.iloc[0].items() if words == words and str(words) != str(c)}
-        return _settled(pd.read_excel(book, skiprows=[1, 2], **how)), known, [textfiles.QUALTRICS]
+        return _settled(pd.read_excel(book, skiprows=[1, 2], **how), notes := []), known, [textfiles.QUALTRICS, *notes]
     if len(df) > 1 and any(NO_HEADING.match(str(c)) or str(df.iat[0, i]).strip().casefold() in textfiles.ONE_ANSWER for i, c in enumerate(df.columns)):
         top = [None if NO_HEADING.match(str(c)) else c for c in df.columns]
         both = textfiles.two_rows([top, *df.iloc[:textfiles.LOOK].to_numpy(dtype=object).tolist()])
@@ -869,7 +872,11 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
             if asked:
                 details["table"] = use
         elif ext in ("json", "jsonl", "ndjson"):
-            df = readers.read_json(path, lines=ext != "json")
+            value = readers.read_json(path, lines=ext != "json")
+            use, asked = _which(table, [_offered(n, readers.keys_of(rows), len(rows)) for n, rows in readers.lists_of(value).items()], "table")
+            if asked:
+                details["table"] = use
+            df = readers.from_json(value, use)
         elif ext == "omv":
             df, known, more = readers.read_jamovi(path)
             details.update(more)

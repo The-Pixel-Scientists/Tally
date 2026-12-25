@@ -114,10 +114,11 @@ class Database:
         except sqlite3.DatabaseError:
             raise ReadError(DAMAGED)
         df = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=names)
+        nobody: list[str] = []
         for c in df.columns:                        # words in some rows and numbers in others, or an ID too long for a number: words throughout
             if df[c].dtype == object:
-                df[c] = settle(c, pd.Series([_as_words(v) for v in df[c]], dtype=object))
-        notes = []
+                df[c] = settle(c, pd.Series([_as_words(v) for v in df[c]], dtype=object), nobody)
+        notes = textfiles.none_note(nobody)
         if left:
             df = df.drop(columns=list(left))
             many = [c for c in names if c in left]
@@ -127,7 +128,7 @@ class Database:
         return df, notes
 
 
-def settle(name: str, s: pd.Series) -> pd.Series:
+def settle(name: str, s: pd.Series, noughts: list[str]) -> pd.Series:
     """A column of words with those that mean "no answer" made missing. It is
     numbers if every other one is written as a number, as a table made from
     a CSV often holds them. If any is a code, all stay as they are."""
@@ -137,10 +138,15 @@ def settle(name: str, s: pd.Series) -> pd.Series:
     none = said.isin(["", *textfiles.BLANKS, *textfiles.NONE])
     rest = said[~none]
     if len(rest) and rest.map(lambda v: bool(PLAIN.fullmatch(v))).all():
-        return pd.to_numeric(rest).astype("float64").reindex(s.index)
+        numbers = pd.to_numeric(rest).astype("float64")
+        out, nobody = numbers.reindex(s.index), said.isin(textfiles.NONE)
+        if nobody.any() and textfiles.is_nobody(name, numbers):
+            out[nobody.index[nobody]] = 0.0
+            noughts.append(name)
+        return out
     if len(rest) and pd.to_numeric(rest, errors="coerce").notna().all():
         return s.mask(s.index.isin(none.index[none]))
-    return textfiles.settle(name, s, typed=True)
+    return textfiles.settle(name, s, typed=True, noughts=noughts)
 
 
 def _as_words(v) -> str | None:

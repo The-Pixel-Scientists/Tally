@@ -31,6 +31,7 @@ MOST_CELLS = 50_000_000            # cells in one sheet, empties included
 MOST_MISSING = 1000                # codes a variable can have for "missing", past which their values are made blank instead
 
 T = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+O = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 
 
 ReadError = textfiles.ReadError         # a file that cannot be read as what it says it is, in words for the person
@@ -197,7 +198,7 @@ def ods_merged(tables: list[ET.Element]) -> dict[str, list[tuple[int, int, int, 
                 if down > 1:
                     held.append((at, at + down - 1, left, left + across - 1))
                 left += int(cell.get(f"{{{T}}}number-columns-repeated") or 1)
-                if len(cell):                           # a cell with something in it
+                if len(cell) or cell.get(f"{{{O}}}value-type"):         # a cell with something in it, which may be only in its attributes
                     widest, last = max(widest, left - 1), at + again - 1
             at += again
         if widest * last > MOST_CELLS:
@@ -356,27 +357,60 @@ NOT_A_TABLE = "That JSON is not a table: Tally reads a list of records, or an ob
 DEEPEST = 5             # objects in objects, each a column of its own, as home.city is
 
 
-def _records(value, depth: int = 0) -> list | None:
-    """The longest list of records in an object, however it is wrapped:
-    {"payload": {"responses": [{...}, ...]}}."""
+def _records(value, at: str = "", depth: int = 0) -> dict[str, list]:
+    """Each list of records in an object by where it is, however it is
+    wrapped: {"payload": {"responses": [{...}, ...]}} has payload.responses."""
     if isinstance(value, list):
-        return value if value and all(isinstance(r, dict) for r in value) else None
-    found = [r for v in value.values() if (r := _records(v, depth + 1))] if isinstance(value, dict) and depth < DEEPEST else []
-    return max(found, key=len, default=None)
+        return {at: value} if value and all(isinstance(r, dict) for r in value) else {}
+    if not isinstance(value, dict) or depth > DEEPEST:
+        return {}
+    return {name: rows for k, v in value.items() for name, rows in _records(v, f"{at}.{k}" if at else str(k), depth + 1).items()}
 
 
-def _from_json(value) -> pd.DataFrame:
+def _side_by_side(value) -> bool:
+    """{"a": [...], "b": [...]}, a list for each variable."""
+    return isinstance(value, dict) and bool(value) and all(isinstance(v, list) for v in value.values()) and len({len(v) for v in value.values()}) == 1 and (len(value) > 1 or not _records(value))
+
+
+def _split(value) -> bool:
+    """{"columns": ["a", "b"], "data": [[1, 2], ...]}"""
+    heads, rows = (value.get("columns"), value.get("data")) if isinstance(value, dict) else (None, None)
+    return bool(heads and isinstance(heads, list) and isinstance(rows, list) and rows and all(isinstance(r, list) and len(r) == len(heads) for r in rows))
+
+
+def _by_key(value) -> bool:
+    """{"p1": {...}, "p2": {...}}, a record for each key, and not a list of
+    records in each."""
+    return isinstance(value, dict) and len(value) > 1 and all(isinstance(v, dict) for v in value.values()) and len({frozenset(v) for v in value.values()}) == 1 \
+        and any(not isinstance(x, (dict, list)) for v in value.values() for x in v.values())
+
+
+def lists_of(value) -> dict[str, list]:
+    """The lists of records to choose from in what a JSON file holds. "data"
+    at the top is the records, by custom, and what stands beside it is about
+    them: pandas writes its columns there, and others what they refer to."""
+    if not isinstance(value, dict) or _split(value) or _side_by_side(value) or _by_key(value):
+        return {}
+    found = _records(value)
+    return {"data": found["data"]} if "data" in found else found
+
+
+def keys_of(rows: list[dict]) -> list[str]:
+    return list(dict.fromkeys(k for r in rows[:20] for k in r))
+
+
+def from_json(value, use: str | None = None) -> pd.DataFrame:
+    """The table in what a JSON file holds. use: which of lists_of."""
     if isinstance(value, dict):
-        lists = {k: v for k, v in value.items() if isinstance(v, list)}
-        heads, rows = value.get("columns"), value.get("data")
-        if heads and isinstance(heads, list) and isinstance(rows, list) and rows and all(isinstance(r, list) and len(r) == len(heads) for r in rows):
-            return _flat(pd.DataFrame(rows, columns=[str(c) for c in heads]))                   # {"columns": ["a", "b"], "data": [[1, 2], ...]}
-        if lists and len(lists) == len(value) and len({len(v) for v in lists.values()}) == 1 and (len(lists) > 1 or not _records(value)):
-            return _flat(pd.DataFrame(value))                           # {"a": [...], "b": [...]}
-        records = _records(value)                               # {"data": [{...}, ...]}
-        if records is None and len(value) > 1 and all(isinstance(v, dict) for v in value.values()) and len({frozenset(v) for v in value.values()}) == 1:
+        if _split(value):
+            return _flat(pd.DataFrame(value["data"], columns=[str(c) for c in value["columns"]]))
+        if _side_by_side(value):
+            return _flat(pd.DataFrame(value))
+        if _by_key(value):
             key = next(k for k in ("id", "key", "record") if k not in next(iter(value.values())))
-            records = [{key: k, **v} for k, v in value.items()]             # {"p1": {...}, "p2": {...}}
+            records = [{key: k, **v} for k, v in value.items()]
+        else:
+            records = lists_of(value).get(use)
         if records is None:
             raise ReadError(NOT_A_TABLE)
         value = records
@@ -408,7 +442,8 @@ def _flat(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def read_json(path: str, lines: bool) -> pd.DataFrame:
+def read_json(path: str, lines: bool):
+    """What a JSON file holds, for lists_of and from_json."""
     try:
         with open(path, "rb") as f:
             raw = f.read()
@@ -422,7 +457,7 @@ def read_json(path: str, lines: bool) -> pd.DataFrame:
             value = json.loads(text)
     except ValueError as e:
         raise ReadError(f"That JSON could not be read: {str(e)[:120]}") from None
-    return _from_json(value)
+    return value
 
 
 # ---------------------------------------------------------------- pasted from the clipboard
