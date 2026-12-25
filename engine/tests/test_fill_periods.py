@@ -84,7 +84,7 @@ def test_months_and_quarters_in_words_are_put_back_in_the_same_words(files, said
     slots = {"series": ["y"], "time": ["when"]}
     (c,) = chooser.cautions(files, s.meta, "series", slots)
     assert f"but 3, the last of them {words[20]}, and" in c["text"]
-    assert "3 " in next(b["text"] for b in s.run("decomposition", {"period": 4}, **slots).result["blocks"] if "no row in the file" in b.get("text", ""))
+    assert "3 " in next(b["text"] for b in s.run("decomposition", {"period": 4}, **slots).result["blocks"] if "no figure in the file" in b.get("text", ""))
     got, _, _ = fill(files, s.meta, **{k: v for k, v in c["fix"].items() if k != "op"})
     assert got["when"].tolist() == words and np.allclose(got["y"], df["y"], atol=0.2)
 

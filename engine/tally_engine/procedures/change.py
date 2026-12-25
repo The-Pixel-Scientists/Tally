@@ -245,7 +245,8 @@ def wave_change(ctx, slots, o):
         size = f"{fmt_num(abs(r['change']), 1)} points" if share else fmt_num(abs(r["change"]), 2)
         a, b = (f"{fmt_num(v, 1)}%" if share else fmt_num(v, 2) for v in (r[f"g{r['_base']}"], r[f"g{G - 1}"]))
         return f"{called(r)} went {'up' if r['change'] > 0 else 'down'} {size}, from {a} to {b}"
-    since = heads[aim]
+    # since quarter 3, and since 2019 or Baseline as they are
+    since = f"{title if title.isupper() else title.lower()} {heads[aim]}" if re.fullmatch(r"\d{1,3}", heads[aim]) and re.fullmatch(r"[A-Za-z]{2,12}", title) else heads[aim]
     sure = sorted((r for r in tested if significant(r["p"])), key=lambda r: r["p"])
     many = len(tested) > 1
     if sure:

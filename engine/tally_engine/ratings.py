@@ -564,6 +564,18 @@ def steps_say_little(steps: list[str], bands) -> bool:
     return bands is None and {text_key(s) for s in steps} in ({"yes", "no"}, {"pass", "fail"}, {"passed", "failed"})
 
 
+_PLUSES = re.compile(r"(\+{1,5})|([1-5])\s?\+|(\+\s?/\s?[-\u2212\u2013]|±|trace|tr|weak(?: positive)?|scanty)|([-\u2212\u2013]|neg(?:ative)?|nil|none|absent|0|no growth)", re.I)
+
+
+def _by_pluses(words: tuple[str, ...]) -> tuple[str, ...] | None:
+    """Neg, Trace, +, ++ and +++, as a dipstick or a culture is graded."""
+    found = {w: m for w in words if (m := _PLUSES.fullmatch(w.strip()))}
+    at = {w: len(m[1]) if m[1] else float(m[2]) if m[2] else 0.5 if m[3] else 0.0 for w, m in found.items()}
+    if len(found) < len(words) or len({x for x in at.values() if x >= 1}) < 2 or len(set(at.values())) < len(words) or not any(m[1] for m in found.values()) and "0" in words:
+        return None                     # 0, 1+ and 2+ may be how many
+    return tuple(sorted(words, key=at.get))
+
+
 def in_order(words) -> Order | None:
     """The answers in the order their own words give, or None where the
     words do not say. Spellings that differ in capitals or spaces are one
@@ -575,7 +587,7 @@ def in_order(words) -> Order | None:
         if w.strip():
             groups.setdefault(text_key(w), []).append(w)
     firsts = tuple(sorted(g[0] for g in groups.values()))
-    found = _order(firsts)
+    found = Order(graded, ()) if (graded := _by_pluses(firsts)) else _order(firsts)
     if found is None and any(w.rstrip().endswith(")") for w in firsts):             # Low (0-3) and High (7-10): by what stands before the brackets
         bare = {re.sub(r"\s*\([^()]*\)\s*$", "", w).strip(): w for w in firsts}
         if len(bare) == len(firsts) and "" not in bare and (found := _order(tuple(sorted(bare)))):

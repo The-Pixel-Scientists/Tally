@@ -445,13 +445,13 @@ def test_the_season_comes_from_the_dates(files):
         s = Study(files, pd.DataFrame({"when": pd.date_range("1960-01-01", periods=n, freq=freq), "y": y}))
         found = {x["procedure"]: x for x in chooser.suggest_tried(files, s.meta, "series", {"series": ["y"], "time": ["when"]})}
         assert found["smoothing"]["options"]["period"] == season and "refused" not in found["smoothing"], freq
-        assert not [b for b in s.run("smoothing", {"period": season}, series=["y"], time=["when"]).result["blocks"] if "no row in the file" in b.get("text", "")], freq
+        assert not [b for b in s.run("smoothing", {"period": season}, series=["y"], time=["when"]).result["blocks"] if "no figure in the file" in b.get("text", "")], freq
     s = Study(files, pd.DataFrame({"when": [f"{2010 + i // 4} Q{i % 4 + 1}" for i in range(n)], "y": y}))
     assert chooser.suggest_tried(files, s.meta, "series", {"series": ["y"], "time": ["when"]})[0]["options"]["period"] == 4
     short = Study(files, pd.DataFrame({"when": pd.date_range("2024-01-01", periods=11, freq="MS"), "y": y[:11]}))
     assert chooser.suggest_tried(files, short.meta, "series", {"series": ["y"], "time": ["when"]})[0]["options"]["horizon"] == 3, "eleven months say little of the next twelve"
     left = pd.DataFrame({"when": pd.date_range("2020-01-01", periods=n, freq="MS"), "y": y}).drop([7, 8]).reset_index(drop=True)
-    said = [b["text"] for b in Study(files, left).run("smoothing", series=["y"], time=["when"]).result["blocks"] if "no row in the file" in b.get("text", "")]
+    said = [b["text"] for b in Study(files, left).run("smoothing", series=["y"], time=["when"]).result["blocks"] if "no figure in the file" in b.get("text", "")]
     assert len(said) == 1 and said[0].startswith("2 months between the first and the last have no figure")
 
 

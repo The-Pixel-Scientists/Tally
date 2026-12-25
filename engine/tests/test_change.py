@@ -190,3 +190,13 @@ def test_a_change_of_spelling_is_not_a_change(study):
     assert [r["answer"] for r in rows] == [r["answer"] for r in was] and all(rows[0][k] == was[0][k] for k in ("g1", "g2", "change", "p"))
     assert "counted as one here: sex (“female ” as “Female”)" in said(out) and "spelt" not in said(clean)
     assert "df['sex'].replace({'female ': 'Female'})" in out.result["code"]
+
+
+def test_since_which_quarter(files):
+    """“No clear change since 3” left out three of what."""
+    import pandas as pd
+    from conftest import Study
+
+    f = pd.DataFrame({"Quarter": [1, 2, 3, 4] * 20, "Score": np.random.default_rng(1).normal(50, 9, 80).round(1)})
+    out = Study(files, f, known={"Quarter": {"measure": "ordinal"}}).run("wave_change", vars=["Score"], by=["Quarter"])
+    assert "since quarter 3" in out.sentences()[0]

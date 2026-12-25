@@ -339,6 +339,8 @@ def _sign_after(s: pd.Series) -> tuple[pd.Series, str, str] | None:
     signs = {m["sign"] for m in found.values() if m["sign"]}
     if len(found) < len(kinds) or not ends - {""} or "-" in ends and len(ends - {""}) > 1 or len(signs) > 1:
         return None
+    if "dr" in ends and not signs and "cr" not in ends and not any("." in m["n"] or "," in m["n"] for m in found.values()):
+        return None                             # 3dr and 5dr are cars, by their doors
     below = "-" if "-" in ends else "dr" if "dr" in ends else "cr" if "" in ends else ""
     whose = lambda m: end(m) == below and below
     read = {a: float(m["n"].replace(",", "")) * (-1 if whose(m) else 1) for a, m in found.items()}

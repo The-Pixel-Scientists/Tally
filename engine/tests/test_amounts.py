@@ -531,6 +531,9 @@ def test_what_a_computer_writes_and_two_scales_of_heat():
     ("Jump", ["1.2m", "4m", "6m"], [1.2, 4, 6], "m"),
     ("WBC", ["14.5 x10^9/L", "4.1 x10⁹/L", "9 ×10*9/L"], [14.5, 4.1, 9], "×10⁹/L"),
     ("RBC", ["4.5 10^12/L", "5.1 10^12/L", "4.9 10^12/L"], [4.5, 5.1, 4.9], "×10¹²/L"),
+    ("Mileage", ["55k", "12,300 miles", "43210"], [55e3, 12300, 43210], "miles"),
+    ("Engine", ["1.3L", "2L", "1.6L"], [1.3, 2, 1.6], "L"),
+    ("Size", ["330ml", "440ml", "1 pint", "75cl"], [330, 440, 568.26, 750], "ml"),
     ("O2 sats", ["99% RA", "97% RA", "90% RA"], [99, 97, 90], "% RA"),
 ])
 def test_views_in_thousands_and_blood_counts(label, said, found, unit):
@@ -542,6 +545,7 @@ def test_a_match_report_a_pressure_typed_backwards_and_out_of_stock():
     assert amounts.read(["1,522'", "900'", "88'"], "Mins")[0] == {"1,522'": 1522, "900'": 900, "88'": 88}
     typed = [f"{120 + i}/{70 + i % 9}" for i in range(30)]
     assert amounts.two_readings([*typed, "80/120"], "BP")["80/120"] == (80, 120) and amounts.two_readings([*typed, "80/120"], "Ref") is None
+    assert not quality.words_for_nought(["12", "4", "SOLD OUT", "9"], "Tickets sold")
     assert quality.words_for_nought(["12", "4", "OOS", "9"], "Qty") == {"OOS"} and not quality.words_for_nought(["12", "4", "OOS", "9"], "Shelf")
 
 

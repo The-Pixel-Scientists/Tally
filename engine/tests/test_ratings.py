@@ -359,3 +359,10 @@ def test_a_score_out_of_ten_keeps_its_own_numbers(files):
     # and one that starts at nought and has words all the way keeps them too
     s = Study(files, pd.DataFrame({"pain": ["0 = none", "1 = mild", "3 = severe"] * 6}))
     assert s.files.read_frame(transforms.apply(s.files, s.meta["id"], "autorecode", {"vars": ["pain"], "replace": True})["meta"])["pain"].tolist()[:3] == [0, 1, 3]
+
+
+def test_a_dipstick_is_graded_by_its_pluses():
+    from tally_engine.ratings import in_order
+
+    assert in_order(("+", "+++", "Neg", "++", "Trace")).steps == ("Neg", "Trace", "+", "++", "+++") and in_order(("2+", "-", "1+", "+/-", "3+")).steps == ("-", "+/-", "1+", "2+", "3+")
+    assert in_order(("+", "-")) is None

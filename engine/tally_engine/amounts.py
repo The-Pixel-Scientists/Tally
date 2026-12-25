@@ -24,7 +24,7 @@ _SAID = {unit: re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for unit, wo
     "seconds": "seconds?|secs?", "minutes": "minutes?|mins?", "hours": "hours?|hrs?", "days": "days?", "weeks": "weeks?|wks?", "months": "months?|mths?",
     "years": "years?|yrs?|ages?|aged|how old", "kg": "kgs?|kilos?|kilogram(?:me)?s?", "g": "g|gram(?:me)?s?", "mg": "mgs?|milligram(?:me)?s?", "lb": "lbs?|pounds?",
     "cm": "cms?|centimet(?:re|er)s?", "mm": "mms?|millimet(?:re|er)s?", "m": "m|met(?:re|er)s?", "km": "kms?|kilomet(?:re|er)s?", "miles": "miles?|mi",
-    "ml": "mls?|millilit(?:re|er)s?", "l": "l|lit(?:re|er)s?"}.items()}
+    "ml": "mls?|millilit(?:re|er)s?", "cl": "cls?|centilit(?:re|er)s?", "pints": "pints?|pts?", "l": "l|lit(?:re|er)s?"}.items()}
 _BARE = re.compile(rf"^{_N}$")
 _PARTS = {"½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875}
 _PART = re.compile(r"(\d*)\s?([½¼¾⅓⅔⅛⅜⅝⅞])")
@@ -511,6 +511,16 @@ def _millions(answers: list[str]):
     return (found, "") if any(not a[-1].isdigit() for a in found) else None
 
 
+_MILEAGE = re.compile(r"\b(mileage|odometer|miles)\b", re.I)
+_SO_FAR = re.compile(rf"^{_N}\s?(k)?\s?(miles?|mi)?\.?$", re.I)
+
+
+def _mileage(answers: list[str]):
+    """55k, 12,300 miles and 43210, of cars for sale."""
+    found = {a: _number(m[1]) * (1000 if m[2] else 1) for a in answers if (m := _SO_FAR.match(a))}
+    return (found, "miles") if any(not a[-1].isdigit() for a in found) else None
+
+
 _TEN_TO = re.compile(rf"^({_N})\s*[x×*.]?\s*10\s?(?:\^|\*\*?|e)?\s?(1?\d|[¹]?[²³⁶⁹])\s*/\s*(l|litre|u?l|[µμ]l|ml|mm\^?[3³])$", re.I)
 _RAISED = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 
@@ -578,7 +588,7 @@ def _two_units(answers: list[str]):
 
 
 # Units of one kind, by the size of each. "m" is kept from km and miles, beside which it may be miles or minutes.
-_KINDS = ({"mm": 0.1, "cm": 1.0, "m": 100.0, "inches": 2.54}, {"km": 1.0, "miles": 1.609344}, {"mg": 0.001, "g": 1.0, "kg": 1000.0, "lb": 453.59237}, {"ml": 1.0, "l": 1000.0})
+_KINDS = ({"mm": 0.1, "cm": 1.0, "m": 100.0, "inches": 2.54}, {"km": 1.0, "miles": 1.609344}, {"mg": 0.001, "g": 1.0, "kg": 1000.0, "lb": 453.59237}, {"ml": 1.0, "cl": 10.0, "l": 1000.0, "pints": 568.26125})
 
 
 def _spelt(unit: str) -> str | None:
@@ -658,6 +668,7 @@ def _one_unit(answers: list[str]):
     warm = sum(bool(_TENTHS.match(a)) for a in answers) >= max(3, len(answers) / 2)
     said: dict[str, str] = {}
     more: dict[str, bool] = {}
+    litres = sum(a.endswith("L") and a[-2:-1] in "0123456789 " for a in answers) >= 0.9 * len(answers) and any("." in a for a in answers)          # 1.6L of an engine, and not 5.2 L, a low result among others
     for a in answers:
         m = _UNIT.match(a)
         if m and (m[3] == "°" or warm and _TENTHS.match(a)):
@@ -665,7 +676,7 @@ def _one_unit(answers: list[str]):
             by.setdefault(word, {})[a] = (-1 if m[1] else 1) * _number(m[2])
             said[word] = word
             continue
-        if not m or _NO_UNIT.match(m[3]) or _STREET.search(m[3]) or len(m[3].strip()) == 1 and m[3].strip() not in "gml":
+        if not m or _NO_UNIT.match(m[3]) or _STREET.search(m[3]) or len(m[3].strip()) == 1 and m[3].strip() not in ("gmlL" if litres else "gml"):
             continue
         unit = " ".join(m[3].split()).rstrip(".")
         key = _spelt(unit) or _known_by(unit)
@@ -849,6 +860,8 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (_pence, *ways)
     if any(_BARE.match(a) for a in plain):
         ways = (*ways, lambda some: _in_the_headings(some, label), _flagged)
+    if _MILEAGE.search(label):
+        ways = (_mileage, *ways)
     if _IN_MILLIONS.search(label):
         ways = (_millions, *(w for w in ways if w is not _money))
     if _DONE.search(label):

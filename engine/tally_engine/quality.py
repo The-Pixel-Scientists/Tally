@@ -246,7 +246,7 @@ def words_for_nought(answers, about: str = "") -> set[str]:
     out = {a for a in said if text_key(a) in _FREE} if any(re.search(r"[£$€]", a) for a in figures) else set()
     if all(re.match(r"\s*(?:[-+\u2212]\s?\d|0\s*$)", a) for a in figures) and any("+" in a for a in figures):
         out |= {a for a in said if text_key(a) in ("e", "even", "level", "par", "ev")}
-    if a_count(about) or a_count(about[: len(about) // 2].strip()):
+    if (a_count(about) or a_count(about[: len(about) // 2].strip())) and not re.search(r"\b(sold|sales|booked|attend\w*)\b", about, re.I):          # sold out is none left, and not none sold
         out |= {a for a in said if text_key(a) in ("oos", "out of stock", "sold out")}
     if _BEDROOMS.search(about):
         out |= {a for a in said if text_key(a) in ("studio", "bedsit", "studio flat", "studio apartment")}
