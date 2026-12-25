@@ -19,6 +19,7 @@ from ..results import (
     Result,
     bar_chart,
     col,
+    date_in_words,
     fmt_n,
     fmt_num,
     fmt_p,
@@ -277,7 +278,7 @@ def when(ctx, slots, label: str) -> str:
     if label[:1] == "+":            # dates with no even step between them, so none can be named
         return "the next period" if label == "+1" else f"{label[1:]} periods on"
     if not label.isdigit() or slots["time"] and len(label) > 3:
-        return label
+        return date_in_words(label)
     return f"{ctx.short(slots['time'][0], 30) if slots['time'] else 'period'} {label}"
 
 
@@ -319,7 +320,7 @@ def forecast_chart(title, labels, y, fitted, flabels, mean, lo, hi, y_label, lo8
         fc |= {"lo2": join + [float(v) for v in lo80], "hi2": join + [float(v) for v in hi80], "bands": ["95% interval", "80% interval"]}
     series = [{"name": "Observed", "values": [float(v) for v in y] + pad_h}, {"name": "Fitted", "values": [None if v != v else float(v) for v in fitted] + pad_h, "dashed": True}, fc]
     return told(line_chart(title, labels + flabels, series, y_label=y_label),
-                f"The forecast for {flabels[-1]} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))})",
+                f"The forecast for {date_in_words(flabels[-1])} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))})",
                 f"{y_label} over the {fmt_n(n)} observed periods, with the model's fitted values dashed, then a forecast for the next {h} "
                 + ("as a fan: its 80% interval shaded darker inside its 95% interval." if lo80 is not None else "with its 95% interval shaded."),
                 n=n, n_label="periods")
@@ -411,7 +412,7 @@ def decomposition(ctx, slots, o):
               + (f"It is usually highest {in_season(labels, hi, period)} and lowest {in_season(labels, lo, period)}, and that pattern is strong." if strength > 0.64 else
                  f"It tends to be highest {in_season(labels, hi, period)} and lowest {in_season(labels, lo, period)}, though not every time." if strength > 0.4 else "There is hardly any pattern by season."))
     res.sentence(f"Over the series the trend {'rose' if change > 0 else 'fell'} from {fig(t_ok[0])} to {fig(t_ok[-1])}. The season is {'strong' if strength > 0.64 else 'moderate' if strength > 0.4 else 'weak'} (strength {fmt_num(strength)}): "
-                 f"highest at position {hi + 1} of {period} ({'+' if o['model'] == 'additive' and seas[hi] > 0 else ''}{swing(seas[hi])}) and lowest at position {lo + 1} ({swing(seas[lo])}).")
+                 f"highest {in_season(labels, hi, period)} ({'+' if o['model'] == 'additive' and seas[hi] > 0 else ''}{swing(seas[hi])}) and lowest {in_season(labels, lo, period)} ({swing(seas[lo])}).")
     nn = lambda arr: [None if v != v else float(v) for v in arr]
     word = "strong" if strength > 0.64 else "moderate" if strength > 0.4 else "weak"
     who = ctx.short(name, 40)
@@ -421,7 +422,7 @@ def decomposition(ctx, slots, o):
                         {"name": "Trend", "y_label": who, "series": [{"name": "Trend", "values": nn(d.trend)}]},
                         {"name": "Season", "y_label": "Effect" if add else "Factor", "series": [{"name": "Season", "values": nn(d.seasonal)}], "ref": 0.0 if add else 1.0},
                         {"name": "Left over", "y_label": "Remainder", "series": [{"name": "Remainder", "values": nn(d.resid)}], "ref": 0.0 if add else 1.0}]},
-                   f"The trend {'rose' if change > 0 else 'fell'} from {fig(t_ok[0])} to {fig(t_ok[-1])}, with a {word} season highest at position {hi + 1} of {period} and lowest at {lo + 1}",
+                   f"The trend {'rose' if change > 0 else 'fell'} from {fig(t_ok[0])} to {fig(t_ok[-1])}, with a {word} season highest {in_season(labels, hi, period)} and lowest {in_season(labels, lo, period)}",
                    f"Four panels sharing one time axis, over {fmt_n(len(y))} periods: {who} with its trend dashed; the trend alone, a moving average over each season of {period}; "
                    f"the seasonal {'effect, added to the trend' if add else 'factor, which multiplies the trend (1.1 is 10% above it)'}, repeating every {period}; "
                    "and what is left over, where a pattern would be something the decomposition missed.", n=len(y), n_label="periods"))
@@ -612,11 +613,16 @@ def smoothing(ctx, slots, o):
     return res
 
 
-def differences(res, name: str, r, order, seas) -> None:
+def differences(res, name: str, r, order, seas, y, patterned: bool) -> None:
     """Say so when the model itself asks for one difference more, or shows
-    one was too many, with a button that does it."""
+    one was too many, with a button that does it. patterned: its errors
+    still show a pattern."""
+    along = float(np.corrcoef(np.arange(len(y)), y)[0, 1]) if np.ptp(y) > 0 else 0.0
     if order[1] == 0 and r.n * (1 - r.near_one("ar")) < 3:
         res.notice(f"{name} wanders, with no average it clearly comes back to{', so the constant above says little and the forecasts lean on it' if not seas[1] else ''}. A model of the change from each period to the next (one difference) suits it better.", "warn")
+        res.then("Take one difference", options={"d": 1})
+    elif order[1] == 0 and not seas[1] and patterned and abs(along) > 0.6:
+        res.notice(f"{name} goes {'up' if along > 0 else 'down'} over these periods, and this model takes it to have one average that it comes back to, so its forecasts turn back too. A model of the change from each period to the next (one difference) suits it better.", "warn")
         res.then("Take one difference", options={"d": 1})
     elif seas[1] == 0 and r.near_one("ar.S") > 0.99:
         res.notice(f"The season in {name} repeats almost exactly, so a model of the change from the same period a season before (one seasonal difference) suits it better.", "warn")
@@ -688,7 +694,7 @@ def arima(ctx, slots, o):
     res.plain(next_plain(ctx, slots, fl, mean, lo, hi))
     fig = ahead_in_step(mean, lo)
     res.sentence(f"{title} fitted {ctx.short(name, 40)} with a typical error of {fig(acc['rmse'])}; its errors {'still show a pattern' if pq < 0.05 else 'look random'} (Ljung-Box {fmt_p(pq)}). The forecast for {when(ctx, slots, fl[-1])} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))}).")
-    differences(res, ctx.short(name, 40), r, order, seas)
+    differences(res, ctx.short(name, 40), r, order, seas, y, pq < 0.05)
     res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, lo, hi, ctx.short(name, 40), mean - 1.281552 * off, mean + 1.281552 * off))
     res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.arima.model import ARIMA\ny = {in_order(slots)}.to_numpy()\nfit = ARIMA(y, order={order!r}{', seasonal_order=' + repr(seas + (period,)) if seasonal else ''}).fit()\nprint(fit.summary())\nprint(fit.forecast({h}))\n"
     return res

@@ -227,6 +227,15 @@ def chance(p, what: str = "difference", slight: bool = False) -> str:
     return f"This {what} is unlikely to be chance alone{', but it is very small beside how far apart single cases are' if slight else ''}." if significant(p) else f"This {what} could easily be chance."
 
 
+def date_in_words(said) -> str:
+    """2025-06-29 01:00 as a sentence has it, 29 June 2025, 01:00. Anything else stays as it is."""
+    m = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d:\d\d)(?::\d\d)?)?", str(said))
+    if not m or not 1 <= int(m[2]) <= 12:
+        return str(said)
+    months = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+    return f"{int(m[3])} {months[int(m[2]) - 1]} {m[1]}{f', {m[4]}' if m[4] else ''}"
+
+
 def in_a_line(words, most: int = 4) -> str:
     """Names in a sentence: "a, b and c", or "a, b, c and 5 more"."""
     words = list(words)

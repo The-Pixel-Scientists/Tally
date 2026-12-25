@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from conftest import Study
 from tally_engine import autoregress
 from tally_engine.datasets import Problem
 
@@ -117,3 +118,13 @@ def test_a_season_too_long_for_the_model_is_refused_at_once(study):
     s = study(pd.DataFrame({"sales": np.random.default_rng(1).normal(100, 5, 800)}))
     with pytest.raises(Problem, match="A season of 365 periods is too long"):
         s.run("arima", {"p": 1, "d": 0, "q": 1, "sp": 0, "sd": 1, "sq": 1, "period": 365}, series=["sales"])
+
+
+def test_a_forecast_that_turns_back_against_the_trend_says_so(files):
+    days = pd.date_range("2025-03-01", periods=120, freq="D")
+    df = pd.DataFrame({"day": days, "visits": 100 + np.arange(120) * 0.5 + np.random.default_rng(3).normal(0, 9, 120).round(1)})
+    said = Study(files, df).run("arima", series=["visits"], time=["day"])
+    assert "visits goes up over these periods" in " ".join(said.notices()) and said.result["next"][0]["options"] == {"d": 1}
+    assert "for 29 June 2025, and most likely" in said.plain()[0]
+    again = Study(files, df).run("arima", {"d": 1, "q": 1}, series=["visits"], time=["day"])
+    assert "goes up over these periods" not in " ".join(again.notices())
