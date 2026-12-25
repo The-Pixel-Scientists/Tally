@@ -143,3 +143,14 @@ def test_a_sequence_that_would_fill_the_memory_is_refused(tmp_path, monkeypatch)
     monkeypatch.setattr(rfiles.memory, "upload_limit", lambda: 1_000_000)
     with pytest.raises(rfiles.ReadError, match="1,000,000 numbers"):
         rfiles.read_objects(path)
+
+
+def test_groups_that_are_numbers_keep_their_own(tmp_path):
+    """factor(c(6, 4, NA)) was 2, 1 and nothing, with 6 and 4 as their words."""
+    # data.frame(cyl = factor(c(6, 4, NA, 6)))
+    column = whole(13 | 0x300, 4, 2, 1, -2147483648, 2) + whole(0x402) + symbol("levels") + words("4", "6") + whole(0x402) + symbol("class") + words("factor") + whole(254)
+    path = r_file(tmp_path, whole(2, 0x40300, 0x20300) + whole(19 | 0x300, 1) + column + whole(0x402) + symbol("names") + words("cyl")
+                  + whole(0x402) + symbol("class") + words("data.frame") + whole(0x402) + symbol("row.names") + whole(13, 2, -2147483648, -4) + whole(254))
+    df, known, _ = rfiles.to_frame(next(iter(rfiles.frames(path).values())))
+    assert df["cyl"].tolist()[:2] == [6, 4] and df["cyl"].isna().tolist() == [False, False, True, False]
+    assert known["cyl"]["measure"] == "nominal" and not known["cyl"].get("values")
