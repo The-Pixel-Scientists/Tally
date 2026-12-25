@@ -350,6 +350,9 @@ def answers_named(var: dict) -> int:
     return len(without_codes(codes, var)) if len(codes) else 0
 
 
+_CODED = re.compile(r"(^|[^a-z])(ids?|codes?|no|nr|num|number|ref|years?|yr|date|class|grade|level|group|type|category|zone|sic|soc)([^a-z]|$)", re.I)
+
+
 def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | None = None, said: str = "") -> str:
     """labelled: how many answers have a label. An income with a word for its
     top code alone, or an age with "90 or over", is still a number.
@@ -371,6 +374,8 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
         return "ordinal"
     if labelled >= distinct / 2:
         return "nominal"
+    if whole and valid.max() > 20 and distinct >= 0.7 * len(valid) and valid.max() - valid.min() >= 3 * distinct and not _CODED.search(said.replace("_", " ")):
+        return "scale"                  # what ten things cost, or how many live in five towns: hardly two the same, and no codes
     if whole and distinct <= 10 and not textfiles.a_count(said) and (valid.max() <= 10 or not re.search("[£$€%]", said) and not textfiles.amounts_to_add(said)):
         return "ordinal"
     return "scale"

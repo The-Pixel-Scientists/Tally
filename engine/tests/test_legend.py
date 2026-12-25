@@ -69,3 +69,11 @@ def test_t_and_f_from_a_database_and_an_overdrawn_account(tmp_path):
     values = {v["name"]: v.get("values") for v in variables}
     assert values["Superhost"] == {"t": "True", "f": "False"} and not values["Gender"]
     assert df["Balance"].tolist() == [120.5, -68.41, 1200, -3.2]
+
+
+def test_a_few_amounts_that_are_all_different_are_no_ratings():
+    from tally_engine.datasets import guess_measure
+
+    guess = lambda values, said="": guess_measure(pd.Series(values, dtype="float64"), "number", 0, said=said)
+    assert guess([2218, 885, 1099, 2735, 6937], "Rent") == guess([71, 50, 30, 100], "Freq") == "scale"
+    assert guess([4, 5, 3, 1, 2], "Rating") == guess([2019, 2020, 2022, 2025], "Year") == guess([110, 240, 330, 510], "Area code") == guess([20, 40, 60] * 5, "Mark") == "ordinal"
