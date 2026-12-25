@@ -1144,6 +1144,9 @@ def _open_times(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+TICK_BOX = {"1": "True", "0": "False"}
+
+
 def measured(s: pd.Series, name: str, info: dict) -> pd.Series:
     """Lengths of time, as Excel's [h]:mm:ss and Parquet hold them, as
     numbers: whole days where all of them are, and minutes where not. The
@@ -1152,7 +1155,7 @@ def measured(s: pd.Series, name: str, info: dict) -> pd.Series:
     column as it is."""
     if not pd.api.types.is_timedelta64_dtype(s):
         if not info.get("values") and (s.dtype == bool or s.dtype == "boolean" or s.dtype == object and pd.api.types.infer_dtype(s, skipna=True) == "boolean"):
-            info["values"] = {"1": "True", "0": "False"}
+            info["values"] = dict(TICK_BOX)
         return s
     days = s / pd.Timedelta(days=1)
     whole = days.notna().any() and bool((days.dropna() % 1 == 0).all())
