@@ -111,6 +111,40 @@ const usesEnds = (v: Values) => turned(v).length > 0 || one(v, 'score') === 'per
 const NUMBERS = { types: ['number'] as VariableType[] };
 const CATEGORIES = { measures: ['nominal', 'ordinal'] as Measure[] };
 
+/** The figures each kind of study report needs, in the order they are asked for. */
+const STUDY_PARTS: Record<string, string[]> = {
+  means: ['n1', 'mean1', 'sd1', 'n2', 'mean2', 'sd2'],
+  events: ['events1', 'n1', 'events2', 'n2'],
+  correlation: ['r', 'n'],
+  interval: ['estimate', 'low', 'high'],
+  variance: ['estimate', 'variance'],
+};
+const STUDY_PART_LABELS: [string, string][] = [
+  ['events1', msg('First group: how many it happened to')],
+  ['n1', msg('First group: cases')],
+  ['mean1', msg('First group: mean')],
+  ['sd1', msg('First group: standard deviation')],
+  ['events2', msg('Second group: how many it happened to')],
+  ['n2', msg('Second group: cases')],
+  ['mean2', msg('Second group: mean')],
+  ['sd2', msg('Second group: standard deviation')],
+  ['r', msg('Correlation')],
+  ['n', msg('Cases')],
+  ['estimate', msg('Effect')],
+  ['low', msg('Lower end of its interval')],
+  ['high', msg('Upper end of its interval')],
+  ['variance', msg('Its variance')],
+];
+const studyParts: Change['fields'] = STUDY_PART_LABELS.map(([id, label]) => ({
+  kind: 'vars',
+  id,
+  label,
+  min: 1,
+  max: 1,
+  types: ['number'],
+  when: (v) => (STUDY_PARTS[one(v, 'gives')] ?? []).includes(id),
+}));
+
 export const CHANGES: Change[] = [
   {
     op: 'compute',
@@ -682,6 +716,66 @@ export const CHANGES: Change[] = [
     ],
     body: (v) => ({ date: one(v, 'date'), time: one(v, 'time'), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) }),
     verb: msg('Put them together'),
+  },
+  {
+    op: 'study_effects',
+    title: msg('Study effects'),
+    group: 'Variables',
+    about: msg('For a file with a row for each study: works out the effect in each, and its standard error, from what the studies report. Meta-analysis then puts them together.'),
+    start: { gives: 'means', of_means: 'smd', of_events: 'rr', of_interval: 'ratio' },
+    fields: [
+      {
+        kind: 'choice',
+        id: 'gives',
+        label: msg('What the studies give'),
+        options: [
+          { value: 'means', label: msg('Cases, mean and standard deviation of two groups') },
+          { value: 'events', label: msg('How many it happened to in two groups') },
+          { value: 'correlation', label: msg('A correlation and its cases') },
+          { value: 'interval', label: msg('An effect and its confidence interval') },
+          { value: 'variance', label: msg('An effect and its variance') },
+        ],
+      },
+      ...studyParts,
+      {
+        kind: 'choice',
+        id: 'of_means',
+        label: msg('Tell the effect as'),
+        when: (v) => one(v, 'gives') === 'means',
+        options: [
+          { value: 'smd', label: msg('Standardised mean difference'), hint: msg("Hedges' g. For studies that measured the same thing in different ways.") },
+          { value: 'md', label: msg('Mean difference'), hint: msg('In the units of the measure, which must be the same in every study.') },
+        ],
+      },
+      {
+        kind: 'choice',
+        id: 'of_events',
+        label: msg('Tell the effect as'),
+        when: (v) => one(v, 'gives') === 'events',
+        options: [
+          { value: 'rr', label: msg('Risk ratio'), hint: msg('How many times as likely it was in the first group.') },
+          { value: 'or', label: msg('Odds ratio'), hint: msg('For case-control studies, where a risk cannot be known.') },
+          { value: 'rd', label: msg('Risk difference') },
+        ],
+      },
+      {
+        kind: 'choice',
+        id: 'of_interval',
+        label: msg('The effect is'),
+        when: (v) => one(v, 'gives') === 'interval',
+        options: [
+          { value: 'ratio', label: msg('A ratio'), hint: msg('An odds, risk or hazard ratio, where 1 is no difference.') },
+          { value: 'difference', label: msg('A difference'), hint: msg('Where 0 is no difference.') },
+        ],
+      },
+      { kind: 'text', id: 'into', label: msg('New variable'), placeholder: 'Effect', name: true },
+    ],
+    body: (v) => {
+      const gives = one(v, 'gives');
+      const measure = one(v, `of_${gives}`);
+      return { gives, ...(measure ? { measure } : {}), ...Object.fromEntries((STUDY_PARTS[gives] ?? []).map((id) => [id, one(v, id)])), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) };
+    },
+    verb: msg('Work them out'),
   },
   {
     op: 'clock_hours',

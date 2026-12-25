@@ -186,6 +186,25 @@ def _beside_brackets(answers) -> tuple[dict[str, tuple[float, float]], str] | No
     return {a: (number(m[1]), number(m[2])) for a, m in found.items()}, "percent" if word == "%" else word or "bracketed"
 
 
+_WITH_ENDS = re.compile(rf"^(-?{_N})\s?%?\s?[*†‡]{{0,3}}\s*[;,]?\s*[(\[{{]\s*(?:(?:\d\d(?:\.\d+)?\s?%\s?)?(?:ci|cri|iqr|range)?[:,;=]?\s*)(-?{_N})\s?%?\s*(?:to|,|;|–|—|-|\.\.+)\s*(-?{_N})\s?%?\s*[)\]}}]\s?[*†‡]{{0,3}}$", re.I)
+_REFERENCE = re.compile(rf"^(?:({_N})\s*)?[(\[]?\s*(?:ref|reference|referent)?(?: (?:group|category))?\.?\s*[)\]]?$", re.I)
+
+
+def with_ends(answers) -> dict[str, tuple[float, float, float]] | None:
+    """1.25 (0.98 to 1.60), as a paper prints an effect and its interval, or a
+    median and its quartiles: the figure, and the two it lies between. A
+    group the others are set against, 1.00 (reference), has no interval."""
+    number = lambda x: (-1 if x.startswith("-") else 1) * _number(x.lstrip("-"))
+    found = {a: (number(m[1]), number(m[3]), number(m[5])) for a in answers if (m := _WITH_ENDS.match(" ".join(str(a).replace("\u2212", "-").split())))}
+    if len(found) < FEWEST or not all(low <= x <= high for x, low, high in found.values()) or all(low == high for _, low, high in found.values()):
+        return None
+    alone = {a: (number(m[1]) if m[1] else float("nan"), float("nan"), float("nan")) for a in answers if a not in found and (m := _REFERENCE.match(str(a).strip())) and str(a).strip()}
+    return {**found, **alone} if len(found) + len(alone) >= 0.9 * len(answers) and len(alone) <= len(found) else None
+
+
+_INTERVAL_SAID = re.compile(r"\s*[,;:(\[]*\s*(?:and\s+|with\s+)?(?:\d\d(?:\.\d+)?\s?%\s*)?(?:\b(?:ci|cri|iqr|range|confidence interval|credible interval|interquartile range|quartiles|q1\s?[-,to ]+\s?q3|min\s?[-,to ]+\s?max)\b)\s*[)\]]*\s*$", re.I)
+
+
 def _headed(label: str) -> re.Match | None:
     """Where a heading names two things with a stroke between them."""
     label = label.replace("_", " ")
@@ -203,6 +222,8 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
     two = {a: (float(m[1]), float(m[3])) for a in answers if (m := _ANY_TWO.match(str(a).strip()))} if not _PRESSURE.search(label.replace("_", " ")) else {}
     if (both := _headed(label)) and ":" in both[0]:                  # 24:13 under GF:GA, and 12:3 under Win:Loss
         two = {a: (float(m[1]), float(m[2])) for a in answers if (m := _SCORE.match(str(a).strip())) and ":" in str(a)}
+    if ends := with_ends(answers):
+        return ends
     if not two and (beside := _beside_brackets(answers)):
         return beside[0]
     if len(two) >= FEWEST and len(two) >= 0.9 * len(answers) and (_headed(label) or not any("/" in str(a) or "|" in str(a) for a in two)):
@@ -225,6 +246,8 @@ def two_names(label: str, others=(), answers=()) -> tuple[str, str]:
     """What the two halves are. others: the names of the file's variables,
     as a score beside Home and Away is theirs, in that order. answers: as
     they were typed, for what is said of the second."""
+    if with_ends(answers):
+        return "estimate", "low", "high"
     if beside := _beside_brackets(answers):
         return "number" if beside[1] == "percent" else "figure", beside[1]
     if (both := _headed(label)) and not _PRESSURE.search(label.replace("_", " ")):
@@ -248,6 +271,11 @@ _OF_BOTH = re.compile(r"(.*?)((?:n|no|number|count|freq|frequency|mean|median|av
 
 def one_of_the_two(label: str, what: str) -> str:
     """Temp max for the first of Temp max/min, and Drug n and Drug (%) for the two of Drug n (%)."""
+    if what in ("estimate", "low", "high"):
+        said = label.strip()
+        bare = _INTERVAL_SAID.sub("", said).strip() or said
+        level = re.search(r"\d\d(?:\.\d+)?\s?%", said)
+        return bare if what == "estimate" else f"{bare}, {'lower' if what == 'low' else 'upper'} end" + (f" of {level[0]} interval" if level else "")
     if m := _OF_BOTH.fullmatch(label.strip()):
         return f"{m[1]}{m[2]}" if what in ("number", "figure") else f"{m[1]}({m[3]})" if m[3] == "%" else f"{m[1]}{m[3]}"
     both = _BOTH.search(label) or _ON_TWO_SIDES.search(label)

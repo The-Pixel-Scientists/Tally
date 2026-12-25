@@ -757,6 +757,35 @@ describe('Tally', () => {
     expect(await screen.findByRole('region', { name: 'Compare means' })).toBeTruthy();
   });
 
+  it('starts from Meta-analysis where the file holds studies, and offers to work their effects out first', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('tally.mode', 'basic');
+    const engine = recordedEngine(recording as unknown as Recording);
+    const cautions = vi.spyOn(engine, 'cautions').mockResolvedValue([{ kind: 'studies', text: 'Each case looks like a study.', fix: { op: 'study_effects', gives: 'variance', estimate: 'score1', variance: 'score2' }, fix_label: "Work out each study's effect" }]);
+    const suggest = vi.spyOn(engine, 'suggest').mockResolvedValue([{ procedure: 'power', title: 'Power and sample size', why: '', slots: {}, options: {}, best: true }]);
+    const transform = vi.spyOn(engine, 'transform').mockImplementation(async (id) => {
+      cautions.mockResolvedValue([]);
+      suggest.mockResolvedValue([
+        { procedure: 'meta_analysis', title: 'Meta-analysis', why: 'Pools the effects of the studies.', slots: { effect: ['score1'], se: ['score2'], study: [] }, options: {}, best: true },
+        { procedure: 'propensity', title: 'Propensity score matching', why: '', slots: {}, options: {}, best: false, refused: 'Put a variable in it.' },
+      ]);
+      return { file: { ...(await engine.file(id)), changed_at: 'later' }, say: 'Effect and Effect_se made.' };
+    });
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByText('More questions'));
+    await user.click(screen.getByRole('button', { name: /^Plan or combine studies/ }));
+    expect(await screen.findByRole('region', { name: 'Power and sample size' })).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: "Work out each study's effect" }));
+    expect(transform.mock.calls[0]![1]).toMatchObject({ op: 'study_effects' });
+    const first = await screen.findByRole('region', { name: 'Meta-analysis' });
+    expect(within(first).getByText('Recommended')).toBeTruthy();
+    // The others are offered as they were, and none is said not to run for want of what nobody was asked for.
+    expect(within(screen.getByRole('region', { name: 'Other tests that fit' })).getByText('Propensity score matching')).toBeTruthy();
+    expect(screen.queryByText('Put a variable in it.')).toBeNull();
+  });
+
   it('asks for the number only the person can decide on before it runs a test in Basic', async () => {
     const user = userEvent.setup();
     localStorage.setItem('tally.mode', 'basic');

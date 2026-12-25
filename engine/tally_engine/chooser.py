@@ -28,7 +28,7 @@ import re
 import threading
 from collections import OrderedDict
 
-from . import amounts, counted
+from . import amounts, counted, studies
 from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
@@ -823,8 +823,16 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             add("rake", ("You give the shares you know, and raking weights the cases until the sample has all of them." if len(cats) > 1 else f"You give the population's shares for {label(cats[0])}, and each case is weighted so that the sample has them.")
                 + (f" It starts from the weight now on the file ({design['weight']})." if weighted else ""), {"vars": cats, "start": [design["weight"]] if weighted and design["weight"] not in cats else []})
     elif goal == "plan":
+        said = {n: v.get("label") or n for n, v in variables.items()}
+        held = studies.ready(said, [n for n, v in variables.items() if v["type"] == "number"])
+        named = studies.study_name(said, [n for n, v in variables.items() if v["type"] == "text"])
+        pool = ("meta_analysis", "Pools the effects of several studies, one row a study.", {}) if held is None else (
+            "meta_analysis", f"Pools the effects of the studies ({studies.mid(label(held[0]))}) into one, and says how far they agree.", {"effect": [held[0]], "se": [held[1]], "study": [named] if named else []}, {"exp": True} if held[2] else {"corr": True} if label(held[0]) == studies.MEASURES["z"] else {})
+        if held:
+            add(*pool)
         add("power", "How many cases a study needs, or what it could detect. Needs no data.", {})
-        add("meta_analysis", "Pools the effects of several studies, one row a study.", {})
+        if not held:
+            add(*pool)
         add("propensity", "Pairs each treated case with a similar untreated one.", {})
     # With a survey weight on, what can use it comes before what cannot (each keeping its order).
     if any(not s["_unweighted"] for s in out):
@@ -867,6 +875,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     roles = next((g["roles"] for g in GOALS if g["id"] == goal), None)
     if roles is None:
         return []
+    if goal == "plan":
+        return studies_to_pool(meta)
     names: list[str] = []
     numbered: list[dict] = []
     for r in roles:
@@ -1257,11 +1267,12 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
                 "text": f"{label} is a time of day, held as words, so there is no average or trend of it. As hours after midnight it is a number: {like} is {f'{clock[like]:.2f}'.rstrip('0').rstrip('.')}.",
                 "fix": {"op": "clock_hours", "vars": [v["name"]]}, "fix_label": f"Make {label} a number of hours"}
     if pairs:
-        first, second = amounts.two_names(f"{label} {v['name']}", [x["name"] for x in meta["variables"]], list(pairs))
+        first, *rest = amounts.two_names(f"{label} {v['name']}", [x["name"] for x in meta["variables"]], list(pairs))
         stem, taken = f"{v['name'][:50]}_{first.split()[0]}", {x["name"].lower() for x in meta["variables"]}
         into = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
         return {"kind": "two_readings", "variable": v["name"], "becomes": into,
-                "text": f"{label} holds two numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the {second if second != 'bracketed' else 'one in brackets'} is beside it in the file.",
+                "text": f"{label} holds two numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the {rest[0] if rest[0] != 'bracketed' else 'one in brackets'} is beside it in the file." if len(rest) == 1 else
+                        f"{label} holds a figure and the two it lies between, such as {next(iter(pairs))}. Give each a variable of its own, and they can be compared and pooled. {into} is used here, and its interval is beside it in the file.",
                 "fix": {"op": "split_pair", "vars": [v["name"]]}, "fix_label": f"Give each number in {label} its own variable"}
     if not found and (years := years_typed(answers.dropna().unique())) and in_order(tuple(answers.dropna().unique())) is None:
         into = free_name(f"{v['name'][:50]}_year", [x["name"] for x in meta["variables"]])
@@ -1795,6 +1806,13 @@ def _numbers_with_ends(files, meta: dict, v: dict) -> bool:
         return False
     said = [str(a).strip() for a in files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique()]
     return sum(a.isdigit() for a in said) >= len(said) / 2 and sum(not re.match(r"\d{1,2}\b", a) for a in said) < 2                # and Don't know
+
+
+def studies_to_pool(meta: dict) -> list[dict]:
+    """A file with a row for each study, before there is an effect of each to pool."""
+    from . import quality
+
+    return [{"kind": "studies", "text": f["detail"], "fix": {"op": f["fix"]["op"], **f["fix"]["args"]}, "fix_label": f["fix"]["label"]} for f in quality._studies(meta or {}, (meta or {}).get("variables", []))]
 
 
 def order_unused(files, meta: dict, goal: str, variables: dict, slots: dict) -> list[dict]:

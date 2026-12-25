@@ -29,7 +29,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import amounts, counted, dated, published
+from . import amounts, counted, dated, published, studies
 from .datasets import TICK_BOX, apply_missing, clean_name, code_key, json_value, one_answer, text_key
 from .expressions import FormulaError, names_used
 from .opentext import made_from
@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, so_man
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 27
+RULES = 28
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -686,6 +686,7 @@ def beside_words(name: str, s: pd.Series):
 
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
+    with_ends: list[str] = []
     empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, by_hand, spans, paired, clocks, ticked_or_blank, so_many_of = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     part_dates: list[dict] = []
     no_year: list[dict] = []
@@ -814,7 +815,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 spans.append({"name": name, "note": f"such as {_show(like)}, from {_day(ends[like][0])} to {_day(ends[like][1])}"})
             elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about, by_name, [spell[i] for i in real_at])[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
                 like = next(iter(halves))
-                paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g}' + ('' if what in ('figure', 'number', 'bracketed') else f' {what}') for x, what in zip(halves[like], amounts.two_names(about, by_name, list(halves))))}"})
+                if len(halves[like]) == 3:
+                    x, low, high = halves[like]
+                    with_ends.append(name)
+                    paired.append({"name": name, "note": f"such as {_show(like)}, {x:g} between {low:g} and {high:g}"})
+                else:
+                    paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g}' + ('' if what in ('figure', 'number', 'bracketed') else f' {what}') for x, what in zip(halves[like], amounts.two_names(about, by_name, list(halves))))}"})
             elif real and not coded and AMOUNTS * real / 2 <= ok < real and (near := amounts.roughly([spell[i] for i in real_at], about)) and ok + (guessed := sum(cases[i] for i in real_at if nums[i] is None and spell[i] in near)) >= AMOUNTS * real:
                 most = sorted((i for i in real_at if nums[i] is None and spell[i] in near), key=lambda i: -cases[i])
                 left = [spell[i] for i in real_at if nums[i] is None and spell[i] not in near]
@@ -933,8 +939,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     if paired:
         one = len(paired) == 1
         out.append(_finding(
-            "two_readings", "fix", "Two readings in one answer",
-            f"{_n(len(paired), 'variable')} {'holds' if one else 'hold'} two numbers in each answer. Neither can be averaged until each has a variable of its own. The answers as typed are kept too.",
+            "two_readings", "fix", "Two readings in one answer" if not with_ends else "A figure and its interval in one answer" if len(with_ends) == len(paired) else "Several readings in one answer",
+            f"{_n(len(paired), 'variable')} {'holds' if one else 'hold'} {'a figure and the two it lies between' if with_ends and len(with_ends) == len(paired) else 'two or three numbers' if with_ends else 'two numbers'} in each answer. {'None of them' if with_ends else 'Neither'} can be averaged until each has a variable of its own. The answers as typed are kept too.",
             paired, fix={"label": "Give each reading its own variable", "op": "split_pair", "args": {"vars": [i["name"] for i in paired]}}))
     if limited:
         one = len(limited) == 1
@@ -1091,6 +1097,25 @@ def _date_in_parts(df: Columns, variables: list[dict]) -> list[dict]:
                      [{"name": n, "note": f"the {part}"} for part, n in found.items()], fix={"label": "Make one date of them", "op": "one_date", "args": found})]
 
 
+def _studies(meta: dict, variables: list[dict]) -> list[dict]:
+    """A row for each study, as a review sets them out, before the one figure of each that a meta-analysis takes is worked out."""
+    if not 3 <= int(meta.get("rows") or 0) <= 2000:
+        return []
+    of = {v["name"]: str(v.get("label") or v["name"]) for v in variables}
+    numbers = [v["name"] for v in variables if v["type"] == "number"]
+    found = None if studies.ready(of, numbers) else studies.columns_of(of, numbers)
+    if not found:
+        return []
+    gives = found["gives"]
+    measure = studies.usual(gives, of.get(found.get("estimate"), ""))
+    known = "" if measure == "same" else f", {'' if measure == 'z' else 'the '}{studies.mid(studies.called(measure, of.get(found.get('estimate'), '')))}"
+    return [_finding("studies", "look", "Studies that can be put together",
+                     f"Each case looks like a study, with {studies.GIVEN[gives]}. A meta-analysis pools one effect from each{known}, and needs its standard error too. Both can be worked out from these. "
+                     + ("Study effects, under Change, has the other ways of saying it." if len(studies.TAKES[gives]) > 1 and gives != "interval" else ""),
+                     [{"name": n, "note": studies.PARTS[k]} for k, n in found.items() if k != "gives"],
+                     fix={"label": "Work out each study's effect", "op": "study_effects", "args": {**found, "measure": measure}})]
+
+
 def _for_everybody(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
     """Rows for Persons beside those for Male and Female, which count everybody twice."""
     if meta.get("filter") or not (found := published.everybody_too(df.read, variables)):
@@ -1205,7 +1230,7 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     named = [] if waiting else _on_its_side(df, variables) or _named_once(df, variables)
     parts = [] if waiting or named else _sections(df, meta, variables)
     apart = {v["name"] for f in added + named for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
-    findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
+    findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting or added else _studies(meta, variables)) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))
     counts = {level: sum(1 for f in findings if f["level"] == level) for level in LEVELS}
     return {"signature": signature(meta), "rules": RULES, "cases": int(len(df)), "variables": len(variables), "counts": counts, "findings": findings}

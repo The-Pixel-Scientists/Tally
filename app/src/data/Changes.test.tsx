@@ -111,7 +111,7 @@ describe('The changes', () => {
   });
 
   it('names every change once, and only engine changes', () => {
-    const ops = new Set(['compute', 'recode', 'autorecode', 'bins', 'standardise', 'rank', 'count', 'scale', 'dummies', 'sort', 'select', 'weight', 'split', 'variable', 'delete_variables', 'reorder', 'cells', 'delete_cases', 'add_case', 'sets', 'aggregate', 'restructure', 'fill_periods', 'missing_codes', 'clean_cases', 'as_numbers', 'tidy_text', 'split_answers', 'swap_dates', 'split_pair', 'one_date', 'clock_hours', 'date_groups', 'time_between', 'age', 'count_table', 'base', 'measures']);
+    const ops = new Set(['compute', 'recode', 'autorecode', 'bins', 'standardise', 'rank', 'count', 'scale', 'dummies', 'sort', 'select', 'weight', 'split', 'variable', 'delete_variables', 'reorder', 'cells', 'delete_cases', 'add_case', 'sets', 'aggregate', 'restructure', 'fill_periods', 'missing_codes', 'clean_cases', 'as_numbers', 'tidy_text', 'split_answers', 'swap_dates', 'split_pair', 'one_date', 'clock_hours', 'study_effects', 'date_groups', 'time_between', 'age', 'count_table', 'base', 'measures']);
     expect(CHANGES.every((c) => ops.has(c.op))).toBe(true);
     expect(new Set(CHANGES.map((c) => c.title)).size).toBe(CHANGES.length);
   });
