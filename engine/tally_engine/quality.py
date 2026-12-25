@@ -176,6 +176,8 @@ def as_amounts(series: pd.Series, label: str = "") -> tuple[pd.Series, str] | No
 
 
 _LIMIT = re.compile(r"^(<=?|>=?|≤|≥|less than|under|below|more than|over|above)\s*(\S.*)$|^(\S.*?)\s*(\+|(?:or|and) (?:more|over|above|older))$", re.I)
+_TOO_LITTLE = re.compile(r"n\.?d\.?|not detect(ed|able)|non-?\s?detect(ed|able)?|undetect(ed|able)|[<≤]?\s?(lod|loq|mdl|lloq)|bdl|bql|bloq|blq|trace|below (the )?(limit of )?(detection|quantification)( limit)?|below (the )?(lod|loq|mdl|limit)", re.I)
+_TOO_MANY = re.compile(r"tntc|too numerous( to count)?|too many( to count)?|confluent( growth)?|[>≥]\s?(uloq|loq)|above (the )?(range|limit|scale)|over ?range|off (the )?scale", re.I)
 OF_AGE = re.compile(r"(^|[^a-z])(age[ds]?|old)($|[^a-z])", re.I)
 
 
@@ -184,14 +186,26 @@ def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tup
     ">200", as {answer: (the number it is read as, whether it is a low one)}:
     half of a lower limit, as laboratories do, and an upper limit itself. An
     age under 18 is 18, as nobody's guess is nine. {} unless there are many
-    different numbers beside them, as "1, 2, 3 or more" is a set of groups."""
+    different numbers beside them, as "1, 2, 3 or more" is a set of groups.
+    ND and TNTC (too numerous to count) go with the limits the others give,
+    or else with half the lowest reading, or the highest."""
     comma = comma_is_decimal(answers) if comma is None else comma
     out = {}
     for a in answers:
         if (m := _LIMIT.match(str(a).strip())) and (at := _as_number(m[2] or m[3], comma)) is not None:
             low = bool(m[1]) and m[1].lower() in ("<", "<=", "≤", "less than", "under", "below")
             out[a] = (at / 2 if low and at > 0 and not OF_AGE.search(label) else at, low)
-    return out if out and len({x for a in answers if (x := _as_number(a, comma)) is not None}) >= MANY else {}
+    figures = {x for a in answers if (x := _as_number(a, comma)) is not None}
+    if len(figures) < MANY:
+        return {}
+    for words, low in ((_TOO_LITTLE, True), (_TOO_MANY, False)):            # a laboratory's own words for past the limit
+        if said := [a for a in answers if a not in out and words.fullmatch(str(a).strip()) and (len(str(a).strip()) > 2 or out)]:
+            stated = [x for x, below in out.values() if below is low]
+            reading = [x for x in figures if x > 0]
+            if stated or reading:
+                at = (min(stated) if stated else min(reading) / 2) if low else max(stated or reading)
+                out |= {a: (at, low) for a in said}
+    return out
 
 
 def nil_is_nought(answers) -> bool:
@@ -645,7 +659,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         if distinct == 1 and n > 1 and 3 <= have < n and not (v.get("missing") or v.get("missing_range")) and (kind == "text" and (text_key(s.iloc[0]) in TICKS or text_key(s.iloc[0]) in (text_key(name), text_key(v.get("label") or name))) or kind == "number" and s.iloc[0] == 1 and (v.get("values") or TICK_BOX) == TICK_BOX):
             ticked_or_blank.append({"name": name, "note": f"{_show(json_value(s.iloc[0]))} for {_n(have, 'case')} and nothing for {n - have:,}", "_text": kind == "text", "_as": sorted(map(str, s.unique()))})
         elif distinct == 1 and n > 1:
-            always = json_value(s.iloc[0])          # a code, such as an account number, has no commas
+            always = (v.get("values") or {}).get(code_key(s.iloc[0])) or json_value(s.iloc[0])          # a code, such as an account number, has no commas
             constant.append({"name": name, "note": f"always {int(always) if v['measure'] == 'nominal' and isinstance(always, float) and always.is_integer() else _show(always)}"})
         if n and have / n < 1 - MOSTLY_MISSING and not (ticked_or_blank and ticked_or_blank[-1]["name"] == name):
             mostly.append({"name": name, "note": f"{100 * (1 - have / n):.0f}% missing", "_gap": 1 - have / n})

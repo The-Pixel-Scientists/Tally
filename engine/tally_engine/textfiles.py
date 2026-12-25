@@ -715,6 +715,46 @@ class Table:
         return df
 
 
+def again(said: list, names: list[str]) -> dict[str, dict]:
+    """The second of two columns headed Distance is Distance.1 to pandas, and
+    Distance (2) to a person. said: the headings as they are in the file,
+    where Q1 and Q1.1 may be two questions."""
+    out, seen = {}, collections.Counter()
+    for a, name in zip(said, names):
+        a = _as_heading(a) if a is not None and a == a else ""
+        seen[a] += 1
+        if a and name != a and name.startswith(f"{a}.") and name[len(a) + 1:].isdigit():
+            out[name] = {"label": f"{' '.join(a.split())} ({seen[a]})"}
+    return out
+
+
+def again_note(df: pd.DataFrame, known: dict[str, dict]) -> list[str]:
+    """What to say of columns with the same heading: whether they hold the
+    same, or the same in another unit, as Strava has its kilometres and metres."""
+    out, names = [], set(df.columns)
+    for c in df.columns:
+        first, _, k = str(c).rpartition(".")
+        label = str((known.get(c) or {}).get("label") or "")
+        if not k.isdigit() or first not in names or not label.startswith(f"{' '.join(first.split())} (") or not label.endswith(")"):
+            continue
+        a, b = df[first], df[c]
+        what = "holds something else"
+        if a.astype(object).where(a.notna(), None).equals(b.astype(object).where(b.notna(), None)):
+            what = "holds the same, so use either"
+        elif pd.api.types.is_numeric_dtype(a) and pd.api.types.is_numeric_dtype(b) and not pd.api.types.is_bool_dtype(a) and not pd.api.types.is_bool_dtype(b):
+            both = pd.DataFrame({"a": a, "b": b}).astype("float64").dropna()
+            both = both[(both["a"] != 0) & (both["b"] != 0)]
+            by = both["b"] / both["a"]
+            if len(both) > 2 and both["a"].nunique() > 2 and (by / by.median() - 1).abs().quantile(0.9) < 0.02 and abs(by.median() - 1) > 0.05:
+                times = by.median() if by.median() > 1 else 1 / by.median()
+                near = next((x for x in (10, 12, 60, 100, 1000, 3600) if abs(times / x - 1) < 0.01), None)
+                what = f"is the same in another unit, {f'{near:,}' if near else f'{times:.3g}'} times as {'large' if by.median() > 1 else 'small'}"
+        out.append(f"“{label}” {what}")
+    if not out:
+        return []
+    return [f"Some headings are there more than once, and the later ones have a number after them. {'. '.join(out[:4])}{f', and {len(out) - 4:,} more' if len(out) > 4 else ''}."]
+
+
 def _uneven(said: str, above: int) -> str:
     """pandas' word on a row too long, in ours. above: the lines before the headings, which it was not shown."""
     at = re.search(r"Expected (\d+) fields in line (\d+), saw (\d+)", said)
@@ -826,6 +866,8 @@ def look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
         table.notes += found[1]
         table.columns = [c for j, c in enumerate(header) if j not in found[2]]
         table.known = {header[j]: {"label": layout.with_unit(header[j], unit)} for j, unit in found[3].items()}
+    if not names and not found:
+        table.known = again(rows[0], header)
     if len(rows) > 2 and is_qualtrics(rows[2]):
         table.under = [1, 2]
         table.known = {c: {"label": " ".join(words.split())} for c, words in zip(header, rows[1]) if words.strip() and words.strip() != c}

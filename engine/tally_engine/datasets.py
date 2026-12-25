@@ -864,7 +864,7 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
             return df, {**{name: {"label": label} for name, label in both if label != name}, **known}, [textfiles.title_note(above - 1), textfiles.TWO_ROWS, *notes]
     if above:
         df, notes = _laid_out(book, how, list(range(above)), _cells(book, skiprows=above, **how), known := {})
-        return df, known, [textfiles.title_note(above), *notes]
+        return df, {**textfiles.again(first[above], list(map(str, df.columns))), **known}, [textfiles.title_note(above), *notes]
     if first and textfiles.no_headings([r for r in first if any(textfiles._said(c) for c in r)]):
         how["header"] = None
         df = _cells(book, **how)
@@ -884,7 +884,7 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
             df, notes = _laid_out(book, how, [1], df, known := {})
             return df, {**{name: {"label": label} for name, label in both if label != name}, **known}, [textfiles.TWO_ROWS, *notes]
     df, notes = _laid_out(book, how, [], df, known := {})
-    return df, known, notes
+    return df, {**(textfiles.again(first[0], list(map(str, df.columns))) if first else {}), **known}, notes
 
 
 def _on_the_sheet(book, sheet: str) -> dict[str, tuple[list[list], list[str], int]] | None:
@@ -1145,6 +1145,8 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
         raise Problem(f"That file has {df.shape[1]:,} columns; Tally takes up to {MAX_VARIABLES:,}.")
     if (ext in ("html", "csv", "tsv", "txt") or ext in readers.BOOKS) and (figures := textfiles.read_figures(df, known, sep)):
         details["notes"] = [*(details.get("notes") or []), *figures]
+    if known and (twice := textfiles.again_note(df, known)):
+        details["notes"] = [*(details.get("notes") or []), *twice]
     return df, known, details
 
 

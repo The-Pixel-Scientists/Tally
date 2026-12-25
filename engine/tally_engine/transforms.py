@@ -11,6 +11,7 @@ reads the file, runs the change, saves it (keeping the state before for
 
 from __future__ import annotations
 
+import collections
 import copy
 import re
 
@@ -1741,7 +1742,7 @@ def as_numbers(meta, df, o):
     names = [n for n in asked if _vars(meta)[n]["type"] == "text"]
     if not names and not (asked and all(_vars(meta)[n]["type"] == "number" for n in asked)):          # numbers already, as the file opens now, are left so
         raise Problem("Choose the text variables to read as numbers.")
-    out, known, lost, past, abroad = df.copy(), {}, 0, [], ""
+    out, known, lost, past, abroad = df.copy(), {}, 0, collections.Counter(), ""
     for n in names:
         nums = to_numbers(df[n])
         var = dict(_vars(meta)[n])
@@ -1760,7 +1761,7 @@ def as_numbers(meta, df, o):
             nums = nums.where(nums.notna(), df[n].map({a: at for a, (at, _) in limit.items()}))
             for low, what in ((True, "below a limit now half of it" if not OF_AGE.search(said) else "below a limit now the limit"), (False, "above a limit now the limit")):
                 if count := int(df[n].isin([a for a, (_, below) in limit.items() if below is low]).sum()):
-                    past.append(f"{count:,} {what}")
+                    past[what] += count
         if none_is_nought(answers, said):
             nums = nums.where(nums.notna(), df[n].map(lambda a: 0.0 if isinstance(a, str) and text_key(a) == "none" else np.nan))
         marked = {text_key(str(m)) for m in missing_codes_of(var)}
@@ -1777,7 +1778,7 @@ def as_numbers(meta, df, o):
         var.pop("measure", None)
         var.pop("decimals", None)
         known[n] = var
-    return {"df": out, "known": known, "say": f"{len(names):,} variable{'s' if len(names) != 1 else ''} now read as numbers.{abroad}" + (f" Of the readings past a limit, {' and '.join(past)}." if past else "") + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
+    return {"df": out, "known": known, "say": f"{len(names):,} variable{'s' if len(names) != 1 else ''} now read as numbers.{abroad}" + (f" Of the readings past a limit, {' and '.join(f'{count:,} {what}' for what, count in past.items())}." if past else "") + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
 
 
 def as_dates(meta, df, o):
