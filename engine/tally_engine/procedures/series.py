@@ -462,6 +462,22 @@ def smoothing(ctx, slots, o):
     return res
 
 
+def differences(res, name: str, r, order, seas) -> None:
+    """Say so when the model itself asks for one difference more, or shows
+    one was too many, with a button that does it."""
+    if order[1] == 0 and r.n * (1 - r.near_one("ar")) < 3:
+        res.notice(f"{name} wanders, with no average it clearly comes back to{', so the constant above says little and the forecasts lean on it' if not seas[1] else ''}. A model of the change from each period to the next (one difference) suits it better.", "warn")
+        res.then("Take one difference", options={"d": 1})
+    elif seas[1] == 0 and r.near_one("ar.S") > 0.99:
+        res.notice(f"The season in {name} repeats almost exactly, so a model of the change from the same period a season before (one seasonal difference) suits it better.", "warn")
+        res.then("Take one seasonal difference", options={"sd": 1})
+    elif order[1] and r.near_one("ma") > 1 - 1e-4:
+        res.notice(f"The moving-average part undoes a difference, which says that {name} was differenced once too often. One difference fewer suits it better.", "warn")
+        res.then("Take one difference fewer", options={"d": order[1] - 1})
+    elif seas[1] and r.near_one("ma.S") > 1 - 1e-4:
+        res.notice(f"The seasonal moving-average part undoes a seasonal difference: the season in {name} is the same every time, and one seasonal difference fewer may do.")
+
+
 @procedure(
     "arima", "series", "ARIMA", "What will a series do next, going by how each value depends on the ones before?",
     slots=[SERIES, TIME],
@@ -472,7 +488,7 @@ def smoothing(ctx, slots, o):
     about="An ARIMA(p, d, q) model, with a seasonal part if you ask, fitted by maximum likelihood, with forecasts and their intervals.",
 )
 def arima(ctx, slots, o):
-    from statsmodels.tsa.arima.model import ARIMA
+    from .. import autoregress
 
     name, y, labels = ordered(ctx, slots)
     order = (int(o["p"]), int(o["d"]), int(o["q"]))
@@ -488,37 +504,38 @@ def arima(ctx, slots, o):
         raise Problem(f"The series has {len(y)} periods, too few for this model (it needs about {need}).")
     res = Result("ARIMA")
     file_order(res, ctx, slots)
+    flat = order[1] + seas[1] == 0
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            r = ARIMA(y, order=order, seasonal_order=seas + (period,) if seasonal else (0, 0, 0, 0), trend="c" if order[1] + seas[1] == 0 else "n").fit(cov_type="approx")
-    except Exception:
+        r = autoregress.fit(y, order, seas, period if seasonal else 0)
+    except autoregress.Settled:
+        raise Problem(f"{ctx.short(name)} is the same in every period, so there is nothing to forecast." if flat else
+                      f"Once the difference is taken, {ctx.short(name)} is the same in every period: it goes up or down by a fixed amount, and there is nothing left for a model to explain.")
+    except (ArithmeticError, ValueError, np.linalg.LinAlgError):
         raise Problem("This model could not be fitted to the series. Try fewer terms, or one more difference.")
-    names = list(r.param_names)
+    names = r.names
     nice = {"const": "Constant (mean)", "sigma2": "Error variance"}
     rows = []
     for j, nm in enumerate(names):
         label = nice.get(nm) or nm.replace("ar.S.L", "Seasonal AR, lag ").replace("ma.S.L", "Seasonal MA, lag ").replace("ar.L", "AR, lag ").replace("ma.L", "MA, lag ")
-        est, se = float(r.params[j]), float(r.bse[j])
+        est, se = float(r.params[j]), float(r.se[j])
         z = est / se if se > 0 else float("nan")
-        rows.append({"term": label, "b": est, "se": se, "stat": z if nm != "sigma2" else None, "p": float(2 * stats.norm.sf(abs(z))) if nm != "sigma2" and z == z else None})
+        rows.append({"term": label, "b": est, "se": se if se == se else None, "stat": z if nm != "sigma2" and z == z else None, "p": float(2 * stats.norm.sf(abs(z))) if nm != "sigma2" and z == z else None})
     title = f"ARIMA({order[0]}, {order[1]}, {order[2]})" + (f"({seas[0]}, {seas[1]}, {seas[2]})[{period}]" if seasonal else "")
-    resid = np.asarray(r.resid)[order[1] + seas[1] * period:]
+    resid = (y - r.fitted)[order[1] + seas[1] * period:]
     lags = int(min(max(10, 2 * period if seasonal else 10), len(resid) // 2 - 1))
     q, dfree, pq = ljung_box(resid, lags, order[0] + order[2] + seas[0] + seas[2])
-    fitted = np.array(r.fittedvalues, dtype="float64")
+    fitted = r.fitted
     fitted[: order[1] + seas[1] * period] = np.nan
     acc = accuracy(y, fitted)
     res.table(title, [col("term", "", "text"), col("b", "Estimate", "num4"), col("se", "Std. error", "num4"), col("stat", "z"), col("p", "p", "p")], rows, [f"{len(y):,} periods. Log likelihood = {float(r.llf):.3f}; AIC = {float(r.aic):.3f}; BIC = {float(r.bic):.3f}.", f"RMSE = {acc['rmse']:.4g}" + (f"; mean absolute percentage error = {acc['mape']:.1f}%." if "mape" in acc else ".")])
     res.table("Are the errors random?", [col("q", "Ljung-Box Q"), col("df", "df", "int"), col("p", "p", "p")], [{"q": q, "df": dfree, "p": pq}], [f"Over {lags} lags. " + ("The errors still show a pattern (p < .05): the model is missing something." if pq < 0.05 else "No pattern is left in the errors, as a good model should leave.")])
-    fc = r.get_forecast(h)
-    mean = np.asarray(fc.predicted_mean)
-    ci = np.asarray(fc.conf_int(alpha=0.05))
+    mean, off = r.ahead(h)
+    lo, hi = mean - 1.959964 * off, mean + 1.959964 * off
     fl = future_labels(labels, h)
-    res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(ci[i, 0]), "hi": float(ci[i, 1])} for i in range(h)])
-    res.plain(next_plain(ctx, slots, fl, mean, ci[:, 0], ci[:, 1]))
-    res.sentence(f"{title} fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}; its errors {'still show a pattern' if pq < 0.05 else 'look random'} (Ljung-Box {fmt_p(pq)}). The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(ci[-1, 0]))} to {fmt_num(float(ci[-1, 1]))}).")
-    ci80 = np.asarray(fc.conf_int(alpha=0.2))
-    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, ci[:, 0], ci[:, 1], ctx.short(name, 40), ci80[:, 0], ci80[:, 1]))
+    res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)])
+    res.plain(next_plain(ctx, slots, fl, mean, lo, hi))
+    res.sentence(f"{title} fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}; its errors {'still show a pattern' if pq < 0.05 else 'look random'} (Ljung-Box {fmt_p(pq)}). The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(lo[-1]))} to {fmt_num(float(hi[-1]))}).")
+    differences(res, ctx.short(name, 40), r, order, seas)
+    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, lo, hi, ctx.short(name, 40), mean - 1.281552 * off, mean + 1.281552 * off))
     res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.arima.model import ARIMA\ny = {in_order(slots)}.to_numpy()\nfit = ARIMA(y, order={order!r}{', seasonal_order=' + repr(seas + (period,)) if seasonal else ''}).fit()\nprint(fit.summary())\nprint(fit.forecast({h}))\n"
     return res

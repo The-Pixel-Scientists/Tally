@@ -1003,6 +1003,8 @@ def mixed(ctx, slots, o):
         raise Problem(f"{ctx.short(cluster)} has {n_groups} clusters among the cases used; a mixed model needs several (ideally 20 or more).")
     if n_groups == len(df):
         raise Problem(f"Every case has its own value of {ctx.short(cluster)}, so there are no clusters to model.")
+    if fam in ("gaussian", "logit") and df.groupby(cluster)[y_name].nunique().max() == 1:
+        raise Problem(f"{ctx.short(y_name)} is the same for every case of each {ctx.short(cluster, 30)}, so there is nothing within the clusters to model. Make one row for each {ctx.short(cluster, 30)} with Aggregate, under Data, and run a regression on those.")
     sizes = groups.value_counts()
     res.table("Clusters", [col("what", "", "text"), col("value", "Value", "auto")], [{"what": "Cases", "value": len(df)}, {"what": f"Clusters ({ctx.short(cluster, 30)})", "value": int(n_groups)},
                                                                                       {"what": "Smallest cluster", "value": int(sizes.min())}, {"what": "Average cluster", "value": float(sizes.mean())}, {"what": "Largest cluster", "value": int(sizes.max())}])

@@ -22,6 +22,8 @@ from .predict import binary_outcome
 NUM = ("scale", "ordinal")
 CAT = dict(measures=("nominal", "ordinal", "scale"), types=("number", "text"))
 
+CHECKED_TWICE = 3000             # as many cases as are sorted both ways round, to see if the order of the file matters
+
 
 def standardise(X: np.ndarray) -> np.ndarray:
     sd = X.std(axis=0, ddof=1)
@@ -40,6 +42,16 @@ def by_size(labels: np.ndarray) -> np.ndarray:
     met = first_met(labels)
     order = np.argsort(-np.bincount(met), kind="stable")
     return np.argsort(order)[met]
+
+
+def otherwise(a: np.ndarray, b: np.ndarray) -> int:
+    """How many cases two sortings into groups put apart, however the groups
+    are numbered."""
+    from scipy.optimize import linear_sum_assignment
+
+    both = np.zeros((a.max() + 1, b.max() + 1), dtype="int64")
+    np.add.at(both, (a, b), 1)
+    return len(a) - int(both[linear_sum_assignment(-both)].sum())
 
 
 def best_of_ten(Z: np.ndarray, k: int, seed: int) -> tuple[np.ndarray, int]:
@@ -177,6 +189,13 @@ def hierarchical(ctx, slots, o):
     raw = fcluster(link, t=k, criterion="maxclust") - 1
     kk = int(raw.max()) + 1
     labels = by_size(raw)
+    if n <= CHECKED_TWICE:
+        # Where two pairs of cases are as far apart, the one the file comes to first joins first. So the same again from the end.
+        back = fcluster(linkage(Z[::-1], method=o["method"], metric="euclidean"), t=k, criterion="maxclust")[::-1] - 1
+        moved = otherwise(raw, back)
+        if moved > n / 100:
+            res.notice(f"Many of these cases are exactly as far apart as one another, so which join first depends on the order of the file. With the file the other way up, {moved:,} of the {n:,} cases ({100 * moved / n:.0f}%) would be in another cluster. "
+                       "Groups that stand clear of one another do not move about like that, so do not make much of these.", "warn")
     rows = cluster_tables(ctx, res, names, X, labels, kk)
     last = link[-min(12, len(link)):][::-1]
     res.table("The last joins", [col("step", "Clusters left", "int"), col("height", "Distance at which they joined"), col("size", "Cases in the new cluster", "int")],
