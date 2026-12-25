@@ -99,7 +99,7 @@ def test_the_workbook_has_a_sheet_of_variables_and_a_sheet_of_values(client, stu
     variables, values = (next(rows for name, rows in cells.items() if word in name) for word in ("Variables", "Values"))
     d = data("study")
     region = next(row for row in variables if row[0] == "region")
-    assert region[:8] == ["region", "Region", "Number", "Ordinal", int((d.region != 4).sum()), int((d.region == 4).sum()), 0, "4"], "every case, with no weight or filter"
+    assert region[:8] == ["region", "Region", "Number", "Nominal", int((d.region != 4).sum()), int((d.region == 4).sum()), 0, "4"], "every case, with no weight or filter"
     west = next(row for row in values if row[0] == "region" and "West" in row)
     assert int((d.region == 4).sum()) in west and "Yes" in west
     assert {row[0] for row in variables} >= set(d.columns)

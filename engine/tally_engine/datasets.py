@@ -399,13 +399,14 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
     apart = distinct == len(valid) == 2 and not labelled and (valid.abs().max() > 10 or not whole) and not (whole and valid.max() - valid.min() == 1) and not (whole and valid.min() >= 1900 and valid.max() <= 2100)
     if distinct <= 2 and not (apart and not _CODED.search(said.replace("_", " "))):               # the visitors of version A and of version B are numbers
         return "nominal"
+    if whole and valid.min() > 0 and any(_WHICH_ONE.fullmatch(line.strip()) or valid.max() > 25 and _OR_HOW_MANY.fullmatch(line.strip()) for line in said.replace("_", " ").splitlines()) \
+            and (labelled >= distinct / 2 or len(valid) >= (2 if valid.max() - valid.min() < 3 * distinct else 5) * distinct):
+        return "nominal"                # school 1 to 65, each with its pupils, or 1 for North: a name, however it is written
     if labelled and distinct <= 12:
         return "ordinal"
     if labelled >= distinct / 2:
         return "nominal"
     in_a_row = whole and valid.max() - valid.min() + 1 <= distinct * (1.5 if valid.min() in (0, 1) else 1) or whole and valid.min() >= 1900 and valid.max() <= 2100
-    if whole and valid.min() > 0 and any(_WHICH_ONE.fullmatch(line.strip()) or valid.max() > 25 and _OR_HOW_MANY.fullmatch(line.strip()) for line in said.replace("_", " ").splitlines()) and len(valid) >= (2 if valid.max() - valid.min() < 3 * distinct else 5) * distinct:
-        return "nominal"                # school 1 to 65, each with its pupils: a name, however it is written
     if whole and valid.max() > 10 and distinct >= 0.7 * len(valid) and not in_a_row and not _CODED.search(said.replace("_", " ")):
         return "scale"                  # what ten things cost, or how many live in five towns: hardly two the same, and no codes
     if whole and valid.max() > 20 and distinct >= 5 and not in_a_row and _ADDED.search(said.replace("_", " ")):
