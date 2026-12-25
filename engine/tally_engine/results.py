@@ -21,7 +21,7 @@ from scipy import stats
 
 from .datasets import json_value
 
-FORMATS = ("text", "int", "n", "num", "num1", "num2", "num3", "num4", "pct", "p", "bf", "auto")
+FORMATS = ("text", "int", "n", "num", *(f"num{k}" for k in range(1, 10)), "pct", "p", "bf", "auto")
 
 
 def col(key: str, label: str, fmt: str = "num", **extra) -> dict:
@@ -32,6 +32,19 @@ def col(key: str, label: str, fmt: str = "num", **extra) -> dict:
     if extra.get("plain") == label:
         del extra["plain"]
     return {"key": key, "label": label, "format": fmt, **extra}
+
+
+def small_figures(column: dict, rows: list[dict]) -> dict:
+    """The column, with the places its figures need where all of them are
+    under a hundredth: 0.00194, 0.00262 and 0.00286, not 0.002, 0.003 and
+    0.003 (nor 3.48e-04, which few people read)."""
+    if column.get("format", "num") != "num":
+        return column
+    here = [abs(v) for r in rows if not r.get("_format") and isinstance(v := r.get(column["key"]), (int, float)) and not isinstance(v, bool)]
+    biggest = max(here, default=0.0)
+    if not 1e-7 <= biggest < 0.01:
+        return column
+    return column | {"format": f"num{2 - math.floor(math.log10(biggest))}"}
 
 
 def column_names(block: dict) -> list[str]:
@@ -152,8 +165,8 @@ def format_value(v, fmt: str = "num") -> str:
         # A share of 1, a correlation or an effect size: always three places,
         # so that -0.001 sits beside 0.003, and one that rounds to nought has no sign.
         return fmt_num(v, 3)
-    if fmt in ("num1", "num2", "num4"):
-        return f"{v:,.{int(fmt[3])}f}"
+    if fmt[:3] == "num" and fmt[3:].isdigit():
+        return f"{v:,.{int(fmt[3:])}f}"
     if fmt == "auto" and whole and abs(v) < 1e15:
         return f"{v:,.0f}"
     if v != 0 and abs(v) < 0.001 or fmt == "bf" and v >= 1e6:      # a Bayes factor can run to hundreds of digits
@@ -247,7 +260,8 @@ class Result:
         return self
 
     def table(self, title: str, columns: list[dict], rows: list[dict], footnotes: list[str] | None = None, **extra) -> Result:
-        return self._add({"type": "table", "title": title, "columns": columns, "rows": clean(rows), "footnotes": [f for f in (footnotes or []) if f], **extra})
+        rows = clean(rows)
+        return self._add({"type": "table", "title": title, "columns": [small_figures(c, rows) for c in columns], "rows": rows, "footnotes": [f for f in (footnotes or []) if f], **extra})
 
     def sentence(self, text: str) -> Result:
         """The finding in plain words, written from a template."""
@@ -402,7 +416,7 @@ def drawn_in_step(chart: dict) -> dict:
     shown = [float(v) for v in shown if v is not None and math.isfinite(v)]
     biggest = max(map(abs, shown), default=0.0)
     if 0 < biggest < 0.1:
-        return chart | {"decimals": max(places, min(12, 1 - math.floor(math.log10(biggest))))}
+        return chart | {"decimals": max(places, min(12, 2 - math.floor(math.log10(biggest))))}
     if biggest >= 10_000 and max(shown) - min(shown) >= 100:
         return chart | {"decimals": 0}
     return chart

@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 from conftest import data
 
-from tally_engine import chooser, export
+from tally_engine import chooser, export, results
 from tally_engine.datasets import Problem
 from tally_engine.procedures import classify
 from tally_engine.results import just_one
@@ -488,4 +488,10 @@ def test_a_chart_labels_its_bars_with_figures_that_differ(study):
     df["sales"], df["score"] = df["share"] * 1e10, df["share"] * 1000
     s = study(df)
     places = {v: next(b["chart"] for b in s.run("means", vars=[v], by=["team"]).result["blocks"] if b["type"] == "chart")["decimals"] for v in ("share", "sales", "score")}
-    assert places == {"share": 4, "sales": 0, "score": 2}
+    assert places == {"share": 5, "sales": 0, "score": 2}
+
+
+def test_a_column_of_small_figures_keeps_enough_places_to_tell_them_apart():
+    made = results.Result("T").table("Means", [results.col("g", "Group", "text"), results.col("mean", "Mean"), results.col("sd", "SD"), results.col("b", "B"), results.col("t", "t")], [
+        {"g": "North", "mean": 0.00194, "sd": 0.000348, "b": 0.002, "t": None}, {"g": "West", "mean": 0.00286, "sd": 0.0003712, "b": 1.5, "t": 0.0}]).to_dict()["blocks"][0]
+    assert export.table_cells(made) == [["North", "0.00194", "0.000348", "0.002", ""], ["West", "0.00286", "0.000371", "1.500", "0.000"]]

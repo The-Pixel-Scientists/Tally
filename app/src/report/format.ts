@@ -9,7 +9,7 @@ import type { Cell, ColumnFormat, ColumnHeading, TableBlock } from '../engine/ty
 
 export { fixed };
 
-export function formatValue(v: Cell | boolean | undefined, format: ColumnFormat | 'num2' | 'num3' | 'num4' = 'num'): string {
+export function formatValue(v: Cell | boolean | undefined, format: ColumnFormat = 'num'): string {
   if (v === null || v === undefined || (typeof v === 'number' && !Number.isFinite(v))) return '';
   if (typeof v === 'string') return v;
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
@@ -29,7 +29,7 @@ export function formatValue(v: Cell | boolean | undefined, format: ColumnFormat 
     const text = commas(fixed(v, 3));
     return Number(text) === 0 ? '0.000' : text;
   }
-  if (f === 'num1' || f === 'num2' || f === 'num4') return commas(fixed(v, Number(f.charAt(3))));
+  if (/^num\d$/.test(f)) return commas(fixed(v, Number(f.charAt(3))));
   if (f === 'auto' && whole && Math.abs(v) < 1e15) return commas(fixed(v, 0));
   // A Bayes factor can run to hundreds of digits.
   if ((v !== 0 && Math.abs(v) < 0.001) || (f === 'bf' && v >= 1e6)) {
