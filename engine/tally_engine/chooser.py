@@ -817,6 +817,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]
     if names and goal not in ("missing", "population", "plan") and (one := counted_up(files, meta)):
         return [one]                    # what is said of a handful of rows would be wrong of the many they stand for
+    if names and goal in ("describe", "groups", "relate", "predict", "series") and (one := for_everybody(files, meta, goal, names, [n for r in GROUP_ROLES for n in as_list(slots.get(r))])):
+        return [one]                    # everybody twice over is no more cases
     if goal not in ("missing", "population", "series", "survival") and (one := several_in_a_cell(files, meta, roles, variables, slots)):
         return [one]                    # as it is, every mix of answers is an answer of its own
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
@@ -919,6 +921,34 @@ def time_order(files, meta: dict, slots: dict) -> dict | None:
     name, label = found[0]["name"], found[0].get("label") or found[0]["name"]
     return {"kind": "time_order", "variable": name, "fills": {"time": name}, "fix_label": f"Use {label} for the time order",
             "text": f"Nothing gives the time order yet, so the cases are read as periods in the order they are in the file. {label} looks as if it says when each one was, and it would date the forecasts too."}
+
+
+FEW_PARTS = 6               # Male and Female, or the age groups: with none of them asked for, the rows wanted are those for everybody
+
+
+def for_everybody(files, meta: dict, goal: str, names: list[str], grouped: list[str]) -> dict | None:
+    """A published table has a row for Persons beside those for Male and
+    Female, and one for England beside those for its counties. Where cases
+    are compared by sex the first is left out; where they are not, the rows
+    for Male and Female are, as everybody is in the others already."""
+    from . import published
+
+    try:
+        found = {} if meta.get("filter") else published.everybody_too(lambda some: files.read_frame(meta, some), meta["variables"])
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    if not found:
+        return None
+    info = {v["name"]: v for v in meta["variables"]}
+    few = lambda n: (info[n].get("stats") or {}).get("distinct", 0) - len(found[n]) <= FEW_PARTS
+    kept = {n: {min(found[n])} for n in found if n not in names and (goal == "series" or few(n))}
+    out = {n: said for n, said in found.items() if n not in kept}
+    label = lambda n: info[n].get("label") or n
+    said = " ".join(f"In {label(n)}, the rows for “{min(whole)}” are for all of the others together, "
+                    + ("so everybody is in here twice." if n in kept else f"so “{min(whole)}” is not one more group to compare." if n in grouped else "and say no more than the rest do.") for n, whole in found.items())
+    expr = " and ".join(x for x in (published.only(kept, True) if kept else "", published.only(out, False) if out else "") if x)
+    return {"kind": "for_everybody", "variable": next(iter(found)), "text": f"{said} The rows left out stay in the file, and Select cases brings them back.",
+            "fix": {"op": "select", "expr": expr}, "fix_label": f"Keep only “{min(next(iter(kept.values())))}”" if len(kept) == 1 and not out else f"Leave out “{min(next(iter(out.values())))}”" if len(out) == 1 and not kept else "Keep only the rows wanted here"}
 
 
 def counted_up(files, meta: dict) -> dict | None:

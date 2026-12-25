@@ -393,3 +393,24 @@ def test_lengths_of_time_in_a_file_are_all_in_one_unit(study):
     after = s.files.read_frame(meta)
     assert [v["label"] for v in meta["variables"]] == ["Estimate (hours)", "Spent (hours)", "Break (mins)", "Load (seconds)"]
     assert after["Spent"].tolist()[:4] == [1.3333, 4, 48, 3.0833] and after.iloc[:4, 2].tolist() == [60, 20, 25, 10] and after["Load"].tolist()[:4] == [2, 3, 4, 1]
+
+
+def test_grams_beside_kilograms_are_in_what_the_heading_says():
+    assert amounts.read(["3.2", "203g", "1.3kg", "655g", "4.1"], "Yield (kg)") == ({"3.2": 3.2, "203g": 0.203, "1.3kg": 1.3, "655g": 0.655, "4.1": 4.1}, "kg")
+    read = amounts.read(["9 lb", "10 lb", "11 lb", "5", "6"], "Weight in kg")
+    assert read is None or "5" not in read[0]                      # may be pounds
+
+
+def test_units_a_week_however_they_are_said():
+    plain = [f"{n} units/week" for n in (2, 3, 5, 8, 10)]
+    table, unit = amounts.read([*plain, "14 units", "4 units per week", "10-15 units/week", "20+ units", "0"], "Alcohol")
+    assert unit == "units per week" and (table["14 units"], table["4 units per week"], table["10-15 units/week"], table["20+ units"], table["0"]) == (14, 4, 12.5, 20, 0)
+    assert amounts.a_guess("10-15 units/week") and not amounts.a_guess("5 units/week") and not amounts.a_guess("09:00-17:30")
+    assert amounts.read(["1 person found this helpful", "7 people found this helpful", "20 people found this helpful"], "Votes")[1] == "people found this helpful"
+
+
+def test_times_of_day_run_on_past_midnight():
+    assert amounts.hours_on(["22:30", "23:45", "00:30"]) == {"22:30": 22.5, "23:45": 23.75, "00:30": 24.5}
+    assert amounts.hours_on(["09:00", "17:30", "0710"]) == {"09:00": 9, "17:30": 17.5, "0710": 7 + 10 / 60}
+    assert amounts.hours_on(["09:00", "late"]) == {}
+    assert amounts.start_and_finish({"a": "What time did you go to bed?", "b": "What time did you wake up?"}) == ("a", "b")

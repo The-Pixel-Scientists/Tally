@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, so_man
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 24
+RULES = 25
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -341,6 +341,9 @@ class Columns:
 
     def __len__(self) -> int:
         return self.rows
+
+    def read(self, names: list[str]) -> pd.DataFrame:
+        return self._read(list(names))
 
     def one(self, name: str) -> pd.Series:
         return self._read([name])[name]
@@ -1001,6 +1004,18 @@ def _date_in_parts(df: Columns, variables: list[dict]) -> list[dict]:
                      [{"name": n, "note": f"the {part}"} for part, n in found.items()], fix={"label": "Make one date of them", "op": "one_date", "args": found})]
 
 
+def _for_everybody(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
+    """Rows for Persons beside those for Male and Female, which count everybody twice."""
+    if meta.get("filter") or not (found := published.everybody_too(df.read, variables)):
+        return []
+    of = {v["name"]: v.get("label") or v["name"] for v in variables}
+    n, said = next(iter(found.items()))
+    return [_finding("for_everybody", "look", "Rows that are for all the others together",
+                     f"In {of[n]}, {_show(min(said))} is not one more group: its rows are for all of the others together, as in a published table. With them in, an average or a total counts everybody twice. Set aside, they stay in the file and can be brought back with Select cases.",
+                     [{"name": k, "note": _list([_show(a) for a in sorted(w)][:4])} for k, w in found.items()],
+                     fix={"label": "Set those rows aside", "op": "select", "args": {"expr": published.only(found, False)}})]
+
+
 def _over_time(df: Columns, variables: list[dict]) -> list[dict]:
     found = published.finding(df, variables)
     if not found:
@@ -1103,7 +1118,7 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     named = [] if waiting else _on_its_side(df, variables) or _named_once(df, variables)
     parts = [] if waiting or named else _sections(df, meta, variables)
     apart = {v["name"] for f in added + named for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
-    findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
+    findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))
     counts = {level: sum(1 for f in findings if f["level"] == level) for level in LEVELS}
     return {"signature": signature(meta), "rules": RULES, "cases": int(len(df)), "variables": len(variables), "counts": counts, "findings": findings}

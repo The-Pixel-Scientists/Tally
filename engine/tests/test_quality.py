@@ -446,6 +446,15 @@ def test_one_answer_typed_several_ways():
         assert best_spelling(dict.fromkeys(apart, 2)) == {a: a for a in apart}
 
 
+def test_one_name_in_short_and_in_full():
+    from tally_engine.datasets import best_spelling
+
+    assert best_spelling({"Acme Ltd": 2, "ACME Limited": 1, "Acme": 5, "HR": 9, "H.R.": 1, "Human Resources": 2, "The Red Lion": 1, "Red Lion": 3}) == {
+        "Acme Ltd": "Acme Ltd", "ACME Limited": "Acme Ltd", "Acme": "Acme Ltd", "HR": "Human Resources", "H.R.": "Human Resources", "Human Resources": "Human Resources", "The Red Lion": "Red Lion", "Red Lion": "Red Lion"}
+    for apart in (["Acme", "Acme Ltd", "Acme plc"], ["NO", "Not Obese", "Obese"], ["CC", "Conservative Club", "Cricket Club"], ["Lion", "Red Lion"]):
+        assert best_spelling(dict.fromkeys(apart, 2)) == {a: a for a in apart}
+
+
 def test_a_letter_beside_its_word_is_put_right(study):
     s = study(pd.DataFrame({"sex": ["M", "F", "Female", "M", "f", "Male"] * 4, "n": range(24)}))
     found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
