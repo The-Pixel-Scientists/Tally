@@ -149,3 +149,10 @@ def test_office_hours_have_a_season_of_the_working_day():
     assert series.a_day(office) == 8 == series.season("reading", office)
     assert series.a_day(pd.Series(pd.date_range("2025-03-03", periods=60))) == 0        # one a day
     assert series.a_day(pd.Series(np.random.default_rng(1).choice(hours, 90, replace=False))) == 0
+    labels = [d.strftime("%Y-%m-%d %H:%M") for d in office]
+    assert labels[-1] == "2025-03-28 16:00" and future_labels(labels, 9)[::8] == ["2025-03-31 09:00", "2025-04-01 09:00"]
+    assert series.in_season(labels, 4, 8) == "at 13:00"
+
+
+def test_years_and_numbers_go_on_by_the_same_step():
+    assert future_labels(["2018", "2019", "2020"], 2) == ["2021", "2022"] and future_labels(["1", "3", "5"], 2) == ["7", "9"]

@@ -73,3 +73,17 @@ def test_what_cannot_be_filled_says_why(files):
                    ({"time": "twice", "vars": ["y"]}, "more than one case"), ({"time": "when", "vars": ["y"], "how": "guess"}, "either side")):
         with pytest.raises(Problem, match=why):
             fill(files, s.meta, **o)
+
+
+@pytest.mark.parametrize("said", ["%B %Y", "%b %Y", "%b-%y", "%m/%Y", "quarter"])
+def test_months_and_quarters_in_words_are_put_back_in_the_same_words(files, said):
+    when = pd.period_range("2019-04", periods=36, freq="Q" if said == "quarter" else "M")
+    words = [f"{p.year} Q{p.quarter}" if said == "quarter" else p.strftime(said) for p in when]
+    df = pd.DataFrame({"when": words, "y": 100.0 + np.arange(36)})
+    s = Study(files, df.drop([12, 13, 20]).reset_index(drop=True))
+    slots = {"series": ["y"], "time": ["when"]}
+    (c,) = chooser.cautions(files, s.meta, "series", slots)
+    assert f"but 3, the last of them {words[20]}, and" in c["text"]
+    assert "3 " in next(b["text"] for b in s.run("decomposition", {"period": 4}, **slots).result["blocks"] if "no row in the file" in b.get("text", ""))
+    got, _, _ = fill(files, s.meta, **{k: v for k, v in c["fix"].items() if k != "op"})
+    assert got["when"].tolist() == words and np.allclose(got["y"], df["y"], atol=0.2)

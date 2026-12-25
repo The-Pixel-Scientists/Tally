@@ -1491,11 +1491,12 @@ def fill_periods(meta, df, o):
     how: "between" puts each on a straight line from the figure before to
     the one after, "nought" makes them 0. The other variables are left empty
     there. A blank in the series between two figures is filled as well."""
-    from .procedures.series import left_out
+    from .procedures.series import absent, written
 
     info = _vars(meta)
     time, names = _one(meta, o.get("time"), "Choose the date."), _need(meta, o.get("vars"))
-    if info[time]["type"] != "date":
+    words = info[time]["type"] == "text"
+    if info[time]["type"] == "number":
         raise Problem(f"{time} is not a date, so there is no telling which are left out.")
     if not names or any(info[n]["type"] != "number" for n in names):
         raise Problem("Choose the numbers to fill in.")
@@ -1506,15 +1507,19 @@ def fill_periods(meta, df, o):
     clean = clean[clean[time].notna()]
     if clean[time].duplicated().any():
         raise Problem(f"{time} has the same value for more than one case, and a series has one case for each period. Summarise the file by {time} first.")
-    found = left_out(clean[time])
-    if found is None:
+    read = written(clean[time]) if words else (pd.to_datetime(clean[time]).reset_index(drop=True), None)
+    found = read and absent(read[0])
+    if not found:
         raise Problem(f"The dates in {time} keep no even step, such as a day, a week or an hour, so there is no telling which are left out.")
-    unit, absent = found
-    if len(absent) > max(MOST_PERIODS, len(clean)):
-        raise Problem(f"{len(absent):,} are left out and the file has {len(clean):,}, so most of the series would be made up.")
-    down = bool(clean[time].is_monotonic_decreasing)                 # the latest first, as a bank has it
-    out = pd.concat([clean, pd.DataFrame({time: pd.Series(absent, dtype=clean[time].dtype)})], ignore_index=True).sort_values(time, kind="stable", ignore_index=True)
-    made, at = pd.Series(False, index=out.index), out[time].astype("int64").to_numpy(dtype="float64")
+    (dates, write), (unit, gone) = read, found
+    if len(gone) > max(MOST_PERIODS, len(clean)):
+        raise Problem(f"{len(gone):,} are left out and the file has {len(clean):,}, so most of the series would be made up.")
+    down = bool(dates.is_monotonic_decreasing)                 # the latest first, as a bank has it
+    out = pd.concat([clean, pd.DataFrame({time: pd.Series([write(d) for d in gone] if words else gone, dtype=clean[time].dtype)})], ignore_index=True)
+    dates = pd.concat([dates, pd.Series(gone, dtype=dates.dtype)], ignore_index=True)
+    turn = dates.argsort(kind="stable")
+    out = out.iloc[turn].reset_index(drop=True)
+    made, at = pd.Series(False, index=out.index), (dates.iloc[turn] - dates.min()).dt.total_seconds().to_numpy()
     for n in names:
         y = out[n].to_numpy(dtype="float64", na_value=np.nan).copy()
         have = np.flatnonzero(~np.isnan(y))

@@ -451,7 +451,7 @@ export const CHANGES: Change[] = [
     about: msg('Makes a copy of the file with a row for each day, week, month or hour that has none, so that a season does not slip at every gap. A new variable says which figures were filled in.'),
     start: { how: 'between' },
     fields: [
-      { kind: 'vars', id: 'time', label: msg('The date'), min: 1, max: 1, types: ['date'] },
+      { kind: 'vars', id: 'time', label: msg('The date'), min: 1, max: 1, types: ['date', 'text'] },
       { kind: 'vars', id: 'vars', label: msg('The figures to fill in'), min: 1, max: null, types: ['number'] },
       {
         kind: 'choice',

@@ -1057,10 +1057,10 @@ def periods_left_out(files, meta: dict, variables: dict[str, dict], slots: dict)
     """A series that skips days, months or hours: a season slips at every
     gap, so one press fills them in, in a copy."""
     from . import repeats
-    from .procedures.series import left_out
+    from .procedures.series import left_out, written
 
     name, time = (next(iter(as_list(slots.get(r))), None) for r in ("series", "time"))
-    if name not in variables or time not in variables or variables[time]["type"] != "date" or variables[name]["type"] != "number":
+    if name not in variables or time not in variables or variables[time]["type"] == "number" or variables[name]["type"] != "number":
         return None
     try:
         d = repeats.in_use(files, meta, [name, time]).dropna(subset=[name, time])
@@ -1071,7 +1071,7 @@ def periods_left_out(files, meta: dict, variables: dict[str, dict], slots: dict)
         return None
     unit, n = found[0], len(found[1])
     what, it, last = variables[name].get("label") or name, "it" if n == 1 else "them", found[1][-1]
-    said = f"{last.day} {last:%B %Y}" + ("" if last == last.normalize() else f"{last:, %H:%M}")
+    said = written(d[time])[1](last) if variables[time]["type"] == "text" else f"{last.day} {last:%B %Y}" + ("" if last == last.normalize() else f"{last:, %H:%M}")
     one = lambda how: {"fix": {"op": "fill_periods", "time": time, "vars": [name], "how": how}, "fills": {"series": name, "time": time}}
     return {"kind": "periods_left_out", "variable": time,
             "text": f"There is a figure for every {unit} but {'one' if n == 1 else f'{n:,}'}, {'' if n == 1 else 'the last of them '}{said}, and each gap moves the season along a place. "
