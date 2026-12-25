@@ -1,6 +1,8 @@
 """More ways in (readers.py): OpenDocument spreadsheets, jamovi files, JSON
 and JSON Lines, and a table pasted from the clipboard."""
 
+import csv
+import io
 import json
 import zipfile
 
@@ -8,7 +10,7 @@ import openpyxl
 import pandas as pd
 import pytest
 
-from conftest import data
+from conftest import DATA, data
 from tally_engine import readers
 from tally_engine.datasets import Problem, export_frame, read_upload
 from test_engine import client, upload  # noqa: F401  (client is a fixture)
@@ -410,3 +412,76 @@ def test_a_transport_file_with_several_data_sets_offers_them(tmp_path):
     got, _, details = read_upload(str(path), "both.xpt", table="VISITS")
     assert got["WHERE"].tolist() == ["Leeds", "Hull", "York"] and got["LONG"].tolist() == [pd.Timedelta(hours=25), pd.Timedelta(minutes=1), pd.Timedelta(minutes=2)] and details["table"] == "VISITS"
     assert read_upload(str(path), "both.xpt", table="PEOPLE")[0]["AGE"].tolist() == [31, 45]
+
+
+WEB_PAGE = """<html><head><meta charset="utf-8"></head><body><table><tr><td><table><tr><th>Name</th><th colspan="2">Score</th></tr>
+<tr><td rowspan="2">Zoë</td><td>12</td><td>13/04/2024</td></tr><tr><td>6</td><td>14/04/2024</td></tr></table></td></tr></table></body></html>"""
+
+
+def test_a_file_is_read_as_what_it_is_and_not_what_it_is_called(tmp_path):
+    """Websites' downloads named .xls are often a web page or text."""
+    from openpyxl import Workbook
+
+    def said(name, content):
+        (tmp_path / name).write_bytes(content)
+        df, _, details = read_upload(str(tmp_path / name), name)
+        return df, " ".join(details["notes"])
+
+    rows = "Club,Score\nHarriers,12\nStriders,9\n"
+    for name, content, kind in (("a.xls", rows.encode(), "text"), ("b.xlsx", rows.replace(",", "\t").encode("utf-16"), "text"), ("c.xls", WEB_PAGE.encode(), "web page")):
+        df, notes = said(name, content)
+        assert f"It was read as the {kind} it is." in notes and df.iloc[:, 1].tolist() == ([12, 6] if kind == "web page" else [12, 9])
+    assert df["Name"].tolist() == ["Zoë", "Zoë"]
+    book = Workbook()
+    for row in csv.reader(io.StringIO(rows)):
+        book.active.append(row)
+    book.save(tmp_path / "d.xlsx")
+    assert said("d.csv", (tmp_path / "d.xlsx").read_bytes())[0]["Club"].tolist() == ["Harriers", "Striders"]
+    for content, words in ((b"<html><body>Log in</body></html>", "no table in it"), (b'<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"/>', "old form"),
+                           (bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 600 + "EncryptedPackage".encode("utf-16-le"), "has a password"), (b"\0\1\2\3" * 200, "could not be read as Excel")):
+        with pytest.raises(Problem, match=words):
+            said("e.xls", content)
+
+
+@pytest.fixture
+def old_workbook():
+    return str(DATA / "old.xls")
+
+
+def test_an_old_workbook_opens(old_workbook):
+    with pytest.raises(Problem) as asked:
+        read_upload(old_workbook, "old.xls")
+    assert [t["name"] for t in asked.value.extra["choose_table"]["tables"]] == ["Sales", "Staff"]
+    df, _, details = read_upload(old_workbook, "old.xls", table="Sales")
+    assert details["format"] == "Excel" and df["Region"].tolist() == ["North", "North", "South", "South"], "a cell merged over two rows is given in both"
+    assert df["Sold"].tolist() == [10, 20, 30, 40] and df["On"].iloc[0] == pd.Timestamp("2024-01-31") and "only sums up the rows above it" in " ".join(details["notes"])
+
+
+def test_the_data_file_in_a_zip_opens(tmp_path, old_workbook):
+    from fastapi.testclient import TestClient
+
+    from tally_engine.app import create_app
+    from tally_engine.storage import LocalStore
+
+    client = TestClient(create_app(LocalStore(tmp_path / "store")))
+
+    def opened(files, **more):
+        with zipfile.ZipFile(tmp_path / "Survey_export.zip", "w") as z:
+            for name, content in files.items():
+                z.writestr(name, content)
+        return client.post("/files/open", json={"path": str(tmp_path / "Survey_export.zip"), **more})
+
+    clutter = {"__MACOSX/._Answers.csv": "x", "Read me.pdf": "x", "CSV/.hidden.csv": "a,b\n1,2\n"}
+    one = opened({**clutter, "CSV/Answers.csv": "Age,Region\n31,North\n45,South\n"}).json()["file"]
+    assert one["name"] == "Answers" and one["rows"] == 2 and one["source"]["file_name"] == "Answers.csv"
+    several = {"Answers.csv": "Age\n31\n45\n", "old.xls": open(old_workbook, "rb").read()}
+    asked = opened(several)
+    assert asked.status_code == 409 and [(t["name"], t["about"]) for t in asked.json()["choose_table"]["tables"]] == [("Answers.csv", "CSV"), ("old.xls", "Excel")]
+    assert opened(several, table="Answers.csv").json()["file"]["name"] == "Answers"
+    assert client.post("/files/open", json={"path": str(tmp_path / "Survey_export.zip"), "table": "Answers.csv"}).json()["already_open"] is True
+    sheets = opened(several, table="old.xls").json()["choose_table"]["tables"]
+    assert [t["name"] for t in sheets] == ["old.xls/Sales", "old.xls/Staff"]
+    assert opened(several, table="old.xls/Staff").json()["file"]["name"] == "old (Staff)"
+    assert "no data file" in opened({"Read me.pdf": "x"}).json()["error"]
+    (tmp_path / "Survey_export.zip").write_bytes(b"PK\3\4 cut short")
+    assert "damaged" in client.post("/files/open", json={"path": str(tmp_path / "Survey_export.zip")}).json()["error"]

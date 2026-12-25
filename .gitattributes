@@ -2,3 +2,4 @@
 engine/tests/data/*.sql -text
 *.rds binary
 *.RData binary
+*.xls binary

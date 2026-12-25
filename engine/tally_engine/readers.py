@@ -10,10 +10,13 @@ cells. Each reader returns (data, details) for datasets.read_upload.
 
 from __future__ import annotations
 
+import csv
+import io
 import itertools
 import json
 import math
 import re
+import shutil
 import struct
 import zipfile
 import zlib
@@ -39,6 +42,115 @@ ReadError = textfiles.ReadError         # a file that cannot be read as what it 
 # What Python raises for a zip whose bytes were changed: its checksum, its
 # packing, or a field that now asks for a password or an unknown method.
 UNREADABLE = (zipfile.BadZipFile, zlib.error, struct.error, EOFError, NotImplementedError, RuntimeError, ValueError, OSError)
+
+
+# ---------------------------------------------------------------- what a file is, whatever its name says
+
+BOOKS = ("xlsx", "xlsm", "xls", "xlsb", "ods")
+OLD_OFFICE = bytes.fromhex("d0cf11e0a1b11ae1")
+LOCKED = "EncryptedPackage".encode("utf-16-le")
+AS_EXCEL = "This file has an Excel name and is not a workbook, as the downloads of some websites are. It was read as the {kind} it is."
+
+
+def really(path: str, ext: str) -> str:
+    """The kind of a workbook or a text file, from what is in it: a website's
+    .xls is often a web page or tab-separated text, and a workbook may have
+    been named .csv. Any other file is what its name says."""
+    if ext not in BOOKS and ext not in ("csv", "tsv", "txt"):
+        return ext
+    with open(path, "rb") as f:
+        head = f.read(8192)
+        if head.startswith(OLD_OFFICE):
+            f.seek(0)
+            held = b""
+            while more := f.read(1 << 20):
+                if LOCKED in held[-len(LOCKED):] + more:
+                    raise ReadError("That workbook has a password, so Tally cannot read it. Open it in the program it was made in, save a copy with no password, and open that.")
+                held = more
+            return "xls"
+    if head.startswith(b"PK\x03\x04"):
+        try:
+            with zipfile.ZipFile(path) as z:
+                names = set(z.namelist())
+        except UNREADABLE:
+            return ext
+        for part, kind in (("xl/workbook.bin", "xlsb"), ("xl/workbook.xml", "xlsx"), ("content.xml", "ods")):
+            if part in names:
+                return ext if (kind, ext) == ("xlsx", "xlsm") else kind
+        return ext
+    if ext not in BOOKS or ext == "ods":
+        return ext
+    words = head.lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+    if words.startswith(b"<"):
+        if b"schemas-microsoft-com:office:spreadsheet" in words and b"<html" not in words:
+            raise ReadError("That workbook is in an old form that Tally cannot read (XML Spreadsheet 2003). Open it in Excel or LibreOffice, save it as .xlsx, and open that.")
+        return "html"
+    if not head or head[:2] not in (b"\xff\xfe", b"\xfe\xff") and re.search(rb"[\x00-\x08\x0e-\x1f]", head):         # no text, whatever it is
+        return ext
+    return "txt"
+
+
+def packed(path: str, kinds) -> dict[str, zipfile.ZipInfo]:
+    """The data files in a .zip, as survey tools send their downloads, by
+    name. kinds: the endings that are data."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            held = [i for i in z.infolist() if not i.is_dir() and i.file_size]
+    except UNREADABLE:
+        raise ReadError("That .zip file is damaged, or not a .zip file. Download it again.")
+    out = {}
+    for i in held:
+        place, _, name = i.filename.replace("\\", "/").rpartition("/")
+        if not name.startswith((".", "~$")) and "__MACOSX" not in place and name.rpartition(".")[2].lower() in kinds:
+            out[name if name not in out else i.filename] = i
+    if not out:
+        raise ReadError("There is no data file in that .zip file. If it holds another .zip file, take that out first.")
+    if any(i.flag_bits & 1 for i in out.values()):
+        raise ReadError("That .zip file has a password. Take the data file out of it first, and open that.")
+    return out
+
+
+def unpack(path: str, part: zipfile.ZipInfo, to: str) -> None:
+    try:
+        with zipfile.ZipFile(path) as z, z.open(part) as f, open(to, "wb") as out:
+            shutil.copyfileobj(f, out, 1 << 22)
+    except UNREADABLE:
+        raise ReadError("That .zip file is damaged. Download it again.")
+
+
+def web_tables(path: str) -> dict[str, str]:
+    """The tables of a web page, each as comma-separated text, by a name:
+    a cell over several columns or rows is given in each of them."""
+    from lxml import html
+
+    with open(path, "rb") as f:
+        page = html.fromstring(f.read() or b"<p>")
+    out = {}
+    for table in page.iter("table"):
+        if table.find(".//table") is not None:              # one that lays the page out
+            continue
+        rows, below = [], {}
+        for r, tr in enumerate(table.iter("tr")):
+            row, cells = [], [c for c in tr if c.tag in ("td", "th")]
+            while cells or (r, len(row)) in below:
+                if (r, len(row)) in below:
+                    row.append(below.pop((r, len(row))))
+                    continue
+                cell = cells.pop(0)
+                said = " ".join(cell.text_content().split())
+                across, down = (min(int(n), 1000) if (n := cell.get(k) or "").isdigit() and int(n) else 1 for k in ("colspan", "rowspan"))
+                for _ in range(across):
+                    below.update({(r + d, len(row)): said for d in range(1, down)})
+                    row.append(said)
+            if any(row):
+                rows.append(row)
+        if len(rows) > 1:
+            text = io.StringIO()
+            csv.writer(text).writerows(rows)
+            out[f"Table {len(out) + 1}"] = text.getvalue()
+    if not out:
+        raise ReadError("That file is a web page with an Excel name, and there is no table in it. Download it again as .xlsx or CSV, and open that.")
+    return out
 
 
 # ---------------------------------------------------------------- OpenDocument spreadsheets

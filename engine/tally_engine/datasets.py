@@ -57,8 +57,8 @@ UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memo
 ROW_GROUP = 20_000
 MAX_VARIABLES = 5000
 MOST_MISSING = readers.MOST_MISSING     # codes a variable can have for "missing"
-OPENS = ("Tally opens CSV, Excel (.xlsx), OpenDocument (.ods), SPSS (.sav, .zsav, .por), jamovi (.omv), Stata (.dta), "
-         "SAS (.sas7bdat, .xpt), R (.rds, .RData), Parquet, JSON and SQLite (.sqlite, .db) files, and Fairfold's warehouse snapshot (.sql).")
+OPENS = ("Tally opens CSV, Excel (.xlsx, .xls), OpenDocument (.ods), SPSS (.sav, .zsav, .por), jamovi (.omv), Stata (.dta), "
+         "SAS (.sas7bdat, .xpt), R (.rds, .RData), Parquet, JSON and SQLite (.sqlite, .db) files, a .zip file holding one of these, and Fairfold's warehouse snapshot (.sql).")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{22}$")
 TAG_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 UNDO_RE = re.compile(r"^\d{6}\.json$")
@@ -68,12 +68,13 @@ NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 SPSS_WORDS = {"ALL", "AND", "BY", "EQ", "GE", "GT", "LE", "LT", "NE", "NOT", "OR", "TO", "WITH"}          # no name in SPSS: a variable called To is To_ there (spss.py)
 MEASURES = ("nominal", "ordinal", "scale")
 FILE_TYPES = {
-    "csv": "CSV", "tsv": "tab-separated text", "txt": "text", "xlsx": "Excel", "xlsm": "Excel",
+    "csv": "CSV", "tsv": "tab-separated text", "txt": "text", "xlsx": "Excel", "xlsm": "Excel", "xls": "Excel", "xlsb": "Excel",
     "sav": "SPSS", "zsav": "SPSS", "por": "SPSS portable", "omv": "jamovi", "dta": "Stata",
     "sas7bdat": "SAS", "xpt": "SAS transport", "parquet": "Parquet",
     "ods": "OpenDocument spreadsheet", "json": "JSON", "jsonl": "JSON Lines", "ndjson": "JSON Lines",
     "sql": "Fairfold snapshot", "rds": "R", "rdata": "R", "rda": "R",
     "sqlite": "SQLite database", "sqlite3": "SQLite database", "db": "SQLite database", "db3": "SQLite database",
+    "zip": "zip",
 }
 
 
@@ -649,10 +650,13 @@ def read_in_pieces(path: str, file_name: str) -> Pieces | None:
     details: dict = {"format": FILE_TYPES.get(ext, "")}
     notes: list = []
     try:
+        named, ext = ext, readers.really(path, ext)
         if ext in ("csv", "tsv", "txt"):
             table = textfiles.look_at_file(path, ext)
             table.every_row_fits()
             columns, take, known, notes = table.columns, table.read, table.known, table.notes
+            if named in readers.BOOKS:
+                notes.insert(0, readers.AS_EXCEL.format(kind="text"))
         elif ext == "parquet":
             import pyarrow.parquet as pq
 
@@ -700,8 +704,12 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.D
     (layout.py). above: the rows of the sheet left out so far, from 0."""
     if not 0 < len(df) <= layout.MOST or df.size > layout.CELLS:
         return _settled(df), []
-    with book.book[how["sheet_name"]]._get_source() as f:
-        merged, unanswered = layout.looks_in_sheet(f)
+    if book.engine == "calamine":
+        merged = [(top + 1, bottom + 1, left + 1, right + 1) for (top, left), (bottom, right) in book.book.get_sheet_by_name(how["sheet_name"]).merged_cell_ranges or [] if bottom > top]
+        unanswered: list[int] = []
+    else:
+        with book.book[how["sheet_name"]]._get_source() as f:
+            merged, unanswered = layout.looks_in_sheet(f)
     first = next(i for i in range(len(above) + 1) if i not in above) + 1            # where the cases begin: under the headings, and what is left out under those
     while first in above:
         first += 1
@@ -763,6 +771,17 @@ def _offered(name: str, headings: list, rows: int | None = None, about: str = ""
 ABOUT_VARIABLES = ["Variable", "Label", "Measure", "Value labels", "Missing"]     # the headings of the second sheet of a workbook Tally makes
 
 
+def _tops(book) -> list[tuple[str, bool, list[list]]]:
+    """Each sheet of a workbook as _sheets takes them."""
+    if book.engine == "calamine":
+        from python_calamine import SheetTypeEnum, SheetVisibleEnum
+
+        found = [(s.name, s.visible == SheetVisibleEnum.Visible, book.book.get_sheet_by_name(s.name).to_python(nrows=50)) for s in book.book.sheets_metadata if s.typ == SheetTypeEnum.WorkSheet]
+    else:
+        found = [(s.title, s.sheet_state == "visible", s.iter_rows(max_row=50, values_only=True)) for s in book.book.worksheets]
+    return [(name, shows, [[None if v == "" else v for v in r] for r in rows if any(v not in (None, "") for v in r)]) for name, shows, rows in found]
+
+
 def _sheets(tops: list[tuple[str, bool, list[list]]]) -> list[dict]:
     """The sheets a person can choose from, each given as (name, whether it
     shows, its first rows with something in them). One with no row under its
@@ -797,15 +816,28 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
         raise Problem(OPENS)
     known: dict[str, dict] = {}
     details: dict = {"format": FILE_TYPES[ext]}
+    if ext == "zip":                    # app.take_in takes the data file out of one; a script is given that file itself
+        raise Problem("Take the data file out of the .zip file, and use that.")
+    named = ext
     try:
-        if ext in ("csv", "tsv", "txt"):
-            table = textfiles.look_at_file(path, ext)
-            df, known, details["notes"] = table.read(), table.known, table.notes
-        elif ext in ("xlsx", "xlsm"):
-            book = pd.ExcelFile(path, engine="openpyxl")
+        ext = readers.really(path, ext)
+        if ext == "html":
+            pages = readers.web_tables(path)
+            use, asked = _which(table, [_offered(n, next(csv.reader(io.StringIO(text)))) for n, text in pages.items()], "table")
+            if asked:
+                details["table"] = use
+            read = textfiles.look_at_text(pages[use])
+            df, known, details["notes"] = read.read(), read.known, [readers.AS_EXCEL.format(kind="web page"), *read.notes]
+        elif ext in ("csv", "tsv", "txt"):
+            read = textfiles.look_at_file(path, ext)
+            df, known, details["notes"] = read.read(), read.known, read.notes
+            if named in readers.BOOKS:
+                details["notes"] = [readers.AS_EXCEL.format(kind="text"), *read.notes]
+        elif ext in ("xlsx", "xlsm", "xls", "xlsb"):
+            details["format"] = "Excel"
+            book = pd.ExcelFile(path, engine="openpyxl" if ext in ("xlsx", "xlsm") else "calamine")
             details["sheets"] = list(book.sheet_names)
-            use, asked = _which(table or sheet, _sheets([(s.title, s.sheet_state == "visible", [list(r) for r in s.iter_rows(max_row=50, values_only=True) if any(v not in (None, "") for v in r)])
-                                                                 for s in book.book.worksheets]), "sheet") if table or not sheet else (sheet, False)
+            use, asked = _which(table or sheet, _sheets(_tops(book)), "sheet") if table or not sheet else (sheet, False)
             use = use if use in book.sheet_names else book.sheet_names[0]
             details.update({"sheet": use, **({"table": use} if asked else {})})
             df, known, details["notes"] = _read_sheet(book, use)
@@ -865,7 +897,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
     except readers.ReadError as e:
         raise Problem(str(e))
     except Exception as e:  # a damaged or mislabelled file
-        raise Problem(f"That file could not be read as {FILE_TYPES[ext]}: {str(e)[:200]}")
+        raise Problem(f"That file could not be read as {FILE_TYPES[named]}: {str(e)[:200]}")
     if df.shape[1] == 0:
         raise Problem("That file has no columns.")
     if df.shape[1] > MAX_VARIABLES:
