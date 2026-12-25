@@ -411,6 +411,7 @@ def test_true_and_false_are_the_same_with_na_beside_them_as_with_a_blank(tmp_pat
 FIGURES = pd.DataFrame({
     "Month": ["Jan 2024", "Feb 2024", "Mar 2024", "Apr 2024"], "Donations": ["£1,341.03", "-£20", "(£5.00)", "£0"], "share_who_agree": ["24%", "7.5%", "N/A", "0%"],
     "People": ["12,500", "900", "1,250.0", "7"], "Cost (£)": ["£5", "£6", "£7", "£8"], "either": ["1,234", "2,345", "3,456", "4,567"], "mixed": ["£5", "$6", "£7", "£8"],
+    "Change": ["+2.1%", "-3%", "0%", "+10%"], "Profit": ["1,250.50", "(12,000)", "(9)", "+300"],
     "euros": ["€5,500", "€6,250", "€7,125", "€8,000"], "points": ["€1.500", "€2.300", "€950", "€12.000"], "phone": ["01234", "01235", "01236", "01237"], "about": ["£5", "about £6", "£7", "£8"]})
 
 
@@ -429,12 +430,13 @@ def test_a_column_of_money_or_percentages_opens_as_numbers(tmp_path, how):
         df, known, details = datasets.read_upload(str(path), path.name)
         notes = details["notes"]
     assert df["Donations"].tolist() == [1341.03, -20, -5, 0] and df["People"].tolist() == [12500, 900, 1250, 7] and df["Cost (£)"].tolist() == [5, 6, 7, 8]
+    assert df["Change"].tolist() == [2.1, -3, 0, 10] and df["Profit"].tolist() == [1250.5, -12000, -9, 300]
     assert df["share_who_agree"].tolist()[:2] == [24, 7.5] and df["share_who_agree"].isna().tolist() == [False, False, True, False]
     # A comma that could be a decimal one, two currencies and words are left for the data check to ask about.
     assert all(isinstance(df[c].iloc[0], str) for c in ("Month", "either", "mixed", "euros", "points", "about"))
     assert quality.to_numbers(df["points"]).tolist() == [1500, 2300, 950, 12000]          # no price has three figures after its point
     assert (known["Donations"]["label"], known["share_who_agree"]["label"], known["Cost (£)"]["label"]) == ("Donations (£)", "share who agree (%)", "Cost (£)")
-    assert " ".join(notes).count("read as numbers") == (3 if how == "pieces" else 2)
+    assert " ".join(notes).count("read as numbers") == (4 if how == "pieces" else 2)
 
 
 def test_reading_as_numbers_what_already_opened_so_changes_nothing(study):

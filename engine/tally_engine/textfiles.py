@@ -169,9 +169,9 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
 # ---------------------------------------------------------------- figures typed with a sign
 
 _WHOLE = r"(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)"
-_MONEY = re.compile(rf"(?P<out>\()?\s*(?P<less>[-\u2212])?\s*(?P<sign>[£$€])\s*(?P<also>[-\u2212])?\s*(?P<n>{_WHOLE}(?:\.\d+)?)\s*(?(out)\))")
-_SHARE = re.compile(r"(?P<less>[-\u2212])?(?P<n>(?:0|[1-9]\d*)(?:\.\d+)?)\s*(?P<sign>%)")
-_THOUSANDS = re.compile(rf"(?P<less>[-\u2212])?(?P<n>{_WHOLE}(?:\.\d+)?)")
+_MONEY = re.compile(rf"(?P<out>\()?\s*(?P<less>[-+\u2212])?\s*(?P<sign>[£$€])\s*(?P<also>[-+\u2212])?\s*(?P<n>{_WHOLE}(?:\.\d+)?)\s*(?(out)\))")
+_SHARE = re.compile(r"(?P<less>[-+\u2212])?(?P<n>(?:0|[1-9]\d*)(?:\.\d+)?)\s*(?P<sign>%)")
+_THOUSANDS = re.compile(rf"(?P<out>\()?(?P<less>[-+\u2212])?(?P<n>{_WHOLE}(?:\.\d+)?)(?(out)\))")
 # A comma that can only stand between thousands: two of them, or one beside a decimal point.
 _SURE = re.compile(r",\d{3},\d{3}|,\d{3}\.\d")
 _POINT = re.compile(r"[1-9]\d{0,2}\.\d{3}(?!\d)")
@@ -195,8 +195,8 @@ def _all_alike(s: pd.Series, first: str) -> tuple[pd.Series, str] | None:
 
 
 def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] | None:
-    """A column of words that are all figures typed one way (£1,341.03, 24%
-    or 12,500), as numbers, with the sign they had. None for any other, and
+    """A column of words that are all figures typed one way (£1,341.03, +24%
+    or 12,500, and (300) for 300 below nought), as numbers, with the sign they had. None for any other, and
     where a comma could be a decimal one, which the data check asks about.
     In a file whose own columns are parted by commas (commas_part), eight
     figures that all have three after the comma will do: decimals would have
@@ -217,7 +217,7 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
         got = m.groupdict()
         signs.add(got.get("sign") or "")
         sure = sure or bool(_SURE.search(a))
-        read[a] = float(got["n"].replace(",", "")) * (-1 if got["less"] or got.get("also") or got.get("out") else 1)
+        read[a] = float(got["n"].replace(",", "")) * (-1 if got.get("out") or (got["less"] or got.get("also") or "+") != "+" else 1)
     sure = sure or sum("," in a for a in read) >= 8 and commas_part
     if len(signs) > 1 or way is _THOUSANDS and not sure and not any("," not in a and v >= 1000 for a, v in read.items()):
         return None
