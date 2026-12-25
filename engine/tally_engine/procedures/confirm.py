@@ -96,7 +96,7 @@ def gather(ctx, names: list[str], by: str | None, use: bool, word: str = "item")
     alike = pd.DataFrame(X).corr().to_numpy() if with_gaps else np.corrcoef(X, rowvar=False)
     if np.any(np.abs(alike[np.tril_indices(p, -1)]) > 1 - 1e-12) or (not with_gaps and np.linalg.matrix_rank(alike) < p):
         spare = None if with_gaps else made_of_the_rest(X)
-        raise the_repeat(names[spare], f"other {word}s") if spare is not None else Problem(f"Some {word}s repeat one another exactly, so a model cannot tell them apart. Take one out.")
+        raise the_repeat(ctx, names[spare], f"other {word}s") if spare is not None else Problem(f"Some {word}s repeat one another exactly, so a model cannot tell them apart. Take one out.")
     points = [len(np.unique(x[~np.isnan(x)])) for x in X.T]
     return Gathered(df, X, n, asked, partly, with_gaps, points)
 

@@ -243,7 +243,7 @@ def discriminant(ctx, slots, o):
     Bm = Tm - Wm
     if np.linalg.matrix_rank(Wm) < p:
         spare = made_of_the_rest(X - means[codes])
-        raise the_repeat(ctx.short(names[spare]), "other measures") if spare is not None else Problem("Some measures repeat one another exactly within the groups. Take one out.")
+        raise the_repeat(ctx, names[spare], "other measures") if spare is not None else Problem("Some measures repeat one another exactly within the groups. Take one out.")
     vals, vecs = np.linalg.eig(np.linalg.solve(Wm, Bm))
     idx = np.argsort(-vals.real)[: min(k - 1, p)]
     eig = np.clip(vals.real[idx], 0, None)

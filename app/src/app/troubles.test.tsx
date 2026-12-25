@@ -134,3 +134,21 @@ it('leaves what the person did meanwhile alone', async () => {
   await act(async () => answer());
   expect(store.file!.name).toBe('Mine');
 });
+
+it('runs an analysis again without the one variable that stopped it', async () => {
+  const why = 'Total follows exactly from the variables beside it. Take it out.';
+  const asked = vi.spyOn(engine, 'run').mockRejectedValue(new EngineError(why, 400, { error: why, spare: ['total'] }));
+  const request = { procedure: 'regression_linear', slots: { dependent: ['age'], covariates: ['q1', 'total'], factors: [] }, options: {} };
+  await act(async () => void (await store.run(request)));
+  const said = store.toasts.at(-1)!;
+  expect(said.text).toBe(why);
+  await act(async () => said.action!.run());
+  expect(said.action!.label).toBe('Take it out and run again');
+  expect(asked).toHaveBeenLastCalledWith(store.file!.id, { ...request, slots: { dependent: ['age'], covariates: ['q1'], factors: [] } });
+  // With nothing left to run, and with nothing named, there is only the reason.
+  await act(async () => void (await store.run({ ...request, slots: { dependent: ['age'], covariates: ['total'] } })));
+  expect(store.toasts.at(-1)!.action).toBeUndefined();
+  asked.mockRejectedValue(new EngineError(why, 400, { error: why }));
+  await act(async () => void (await store.run(request)));
+  expect(store.toasts.at(-1)!.action).toBeUndefined();
+});

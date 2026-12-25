@@ -111,7 +111,7 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
     for f in factors:
         levels = ctx.levels(f, df[f])
         if len(levels) < 2:
-            raise Problem(f"{ctx.short(f)} has only one group among the cases used, so it cannot be a factor.")
+            raise Problem(f"{ctx.short(f)} has only one group among the cases used, so it cannot be a factor.", spare=[f])
         if len(levels) > 50 and f not in many:
             raise Problem(f"{ctx.short(f)} has {len(levels)} categories. Use it as a covariate if it is a measure, or recode it into fewer groups.")
         d.factors[f] = levels
@@ -142,7 +142,7 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
     for c in covariates:
         x = pd.to_numeric(df[c], errors="coerce").to_numpy(dtype="float64")
         if np.ptp(x) == 0:
-            raise Problem(f"{ctx.short(c)} is the same for every case used, so it cannot explain anything.")
+            raise Problem(f"{ctx.short(c)} is the same for every case used, so it cannot explain anything.", spare=[c])
         d.short[c] = ctx.short(c, 40)
         blocks[c] = (x[:, None], [d.short[c]])
         terms.append(Term(d.short[c], [len(cols)], (c,), "covariate"))
@@ -175,7 +175,7 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
         spare = [v for v in dict.fromkeys(of.values()) if rank(np.column_stack([np.ones(n), d.X[:, [c for c in of if of[c] != v]]])) == rank(np.column_stack([np.ones(n), d.X[:, list(of)]]))]        # the continent of a country, not the country
         if spare:
             told = made_of_the_rest(d.X[:, list(of)])
-            raise the_repeat(ctx.short(next((v for v in spare if told is not None and v == of[list(of)[told]]), spare[-1]), 40))
+            raise the_repeat(ctx, next((v for v in spare if told is not None and v == of[list(of)[told]]), spare[-1]))
         raise Problem("Some of the variables repeat one another exactly (or a combination of groups has no cases), so their effects cannot be told apart. Take one out.")
     return d
 
@@ -261,9 +261,11 @@ def must_leave_some(ctx, name: str, y: np.ndarray, resid: np.ndarray) -> None:
         raise Problem(f"{ctx.short(name)} follows exactly from the variables beside it, as a total does from the answers it adds up, so there is nothing left to test. Take out what it is made of.")
 
 
-def the_repeat(name: str, others: str = "variables beside it") -> Problem:
-    """What to say of a variable that adds nothing to the others, by name: which one it is can be hard to see in a long list."""
-    return Problem(f"{name} follows exactly from the {others}, as a copy does, or a total from the answers it adds up, so what it does cannot be told apart from what they do. Take it out.")
+def the_repeat(ctx, name: str, others: str = "variables beside it") -> Problem:
+    """What to say of a variable that adds nothing to the others, by name:
+    which one it is can be hard to see in a long list. spare: what the page
+    offers to run the analysis without."""
+    return Problem(f"{ctx.short(name, 40)} follows exactly from the {others}, as a total or a copy does, so its part cannot be told from theirs. Take it out.", spare=[name])
 
 
 def left_by(X: np.ndarray, y: np.ndarray) -> np.ndarray:

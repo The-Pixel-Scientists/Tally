@@ -851,7 +851,7 @@ def manova(ctx, slots, o):
     B = xtx_inv @ X.T @ Y
     resid = Y - X @ B
     if (same := made_of_the_rest(resid)) is not None:
-        raise Problem(f"{ctx.short(deps[same])} follows exactly from the other measures, as a total does from the answers it adds up, so it cannot be tested beside them. Take it out, or take out what it is made of.")
+        raise Problem(f"{ctx.short(deps[same])} follows exactly from the other measures, as a total does from the answers it adds up, so it cannot be tested beside them. Take it out, or take out what it is made of.", spare=[deps[same]])
     E = resid.T @ resid
     dfe = n - X.shape[1]
     if dfe < pdim:

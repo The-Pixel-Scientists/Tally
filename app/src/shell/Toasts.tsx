@@ -41,17 +41,20 @@ function One({ toast, onDone, onAct }: { toast: Toast; onDone: () => void; onAct
       )}
     >
       <Icon name={toast.tone === 'danger' ? 'close' : 'check'} className={cx('mt-0.5', toast.tone === 'danger' ? 'text-danger' : toast.tone === 'success' ? 'text-success' : 'text-muted')} />
-      <p className="min-w-0 flex-1 wrap-anywhere">{toast.text}</p>
-      {toast.action && (
-        <button
-          type="button"
-          onClick={onAct}
-          aria-keyshortcuts="Control+Z Meta+Z"
-          className="-my-1 rounded-sm px-1.5 py-0.5 text-sm font-semibold text-accent hover:bg-accent-soft"
-        >
-          {toast.action.label}
-        </button>
-      )}
+      {/* A short message has its button beside it, and a long one under it, or its words are a column of three each. */}
+      <div className={cx('flex min-w-0 flex-1 gap-3', toast.text.length > 90 && 'flex-col items-start gap-2')}>
+        <p className="min-w-0 flex-1 wrap-anywhere">{toast.text}</p>
+        {toast.action && (
+          <button
+            type="button"
+            onClick={onAct}
+            aria-keyshortcuts={toast.action.label === t('Undo') ? 'Control+Z Meta+Z' : undefined}
+            className={cx('rounded-sm px-1.5 py-0.5 text-sm font-semibold text-accent hover:bg-accent-soft', toast.text.length > 90 ? '-ml-1.5' : '-my-1 self-start')}
+          >
+            {toast.action.label}
+          </button>
+        )}
+      </div>
       <button type="button" onClick={onDone} className="-m-1 inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
         <Icon name="close" className="size-3.5" />
         <span className="sr-only">{t('Dismiss')}</span>

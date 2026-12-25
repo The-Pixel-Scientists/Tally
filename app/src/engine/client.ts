@@ -136,6 +136,15 @@ export function notSaved(error: unknown): NotSaved | null {
   return { why: error.message, over: over === 'changed' || over === 'gone' ? over : null };
 }
 
+/** The boxes of an analysis without the variable it could not be run for, when the engine names one (`spare`) and two or more are left. */
+export function spareIn(error: unknown, slots: Record<string, string[]>): Record<string, string[]> | null {
+  const spare = error instanceof EngineError ? error.detail['spare'] : null;
+  const name: unknown = Array.isArray(spare) ? spare[0] : null;
+  if (typeof name !== 'string' || !Object.values(slots).some((names) => names.includes(name))) return null;
+  const without = Object.fromEntries(Object.entries(slots).map(([slot, names]) => [slot, names.filter((n) => n !== name)]));
+  return Object.values(without).flat().length > 1 ? without : null;
+}
+
 export type EngineState = 'starting' | 'ready' | 'restarting' | 'failed' | 'stopped';
 
 export interface EngineLife {

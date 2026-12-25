@@ -49,8 +49,9 @@ def test_a_total_is_not_tested_against_what_it_is_made_of(s, procedure, slots, o
     ("factor", {"vars": ["total", *Q]}, "total"), ("cfa", {"items": ["total", *Q]}, "total"), ("discriminant", {"group": ["country"], "vars": ["total", *Q]}, "total"),
 ])
 def test_what_repeats_the_rest_is_named(s, procedure, slots, which):
-    with pytest.raises(Problem, match=f"^{which} follows exactly from the "):
+    with pytest.raises(Problem, match=f"^{which} follows exactly from the ") as refused:
         s.run(procedure, **slots)
+    assert refused.value.extra["spare"] == [which], "what the page offers to run it without"
 
 
 def test_a_total_among_the_items_of_a_scale_or_the_parts_of_an_outcome_is_said(s):

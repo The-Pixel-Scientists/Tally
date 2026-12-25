@@ -205,3 +205,5 @@ countries that have few cases.
   (`memory.py`): the largest file is an eighth of it (300 MB to 4 GB), and a file whose estimate
   would not fit in the memory free now is answered with 409 and `too_big` before it is read. The
   interface asks the person and sends the request again with `"anyway": true`.
+- An analysis that one variable stops, such as a total beside the answers it adds up, is refused with
+  its name in `spare`. The interface offers to run it again without.

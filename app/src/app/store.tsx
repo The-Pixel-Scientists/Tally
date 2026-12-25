@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import type { ReactNode } from 'react';
 
 import { connectEngine } from '../engine/index.ts';
-import { isPlugin, notSaved, tablesToChoose, tooBig } from '../engine/client.ts';
+import { isPlugin, notSaved, spareIn, tablesToChoose, tooBig } from '../engine/client.ts';
 import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import { pickSavePath } from '../report/saveFile.ts';
 import { movedSection } from '../report/sections.ts';
@@ -886,8 +886,9 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     };
   }, [engine, inTheRoom, fail]);
 
+  const latestRun = useRef<((request: RunRequest) => Promise<Result | null>) | null>(null);
   const run = useCallback(
-    async (request: RunRequest) => {
+    async (request: RunRequest): Promise<Result | null> => {
       if (!engine || !file) return null;
       cancelled.current = false;
       setInTheRoom(isPlugin(request.procedure));
@@ -916,7 +917,12 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         return result;
       } catch (error) {
         if (cancelled.current) say(t('Stopped the analysis. Your files are as they were.'));
-        else fail(error);
+        else {
+          // One of the variables chosen is why there is no answer: the same again without it is a press away.
+          const spare = spareIn(error, request.slots);
+          if (spare) say((error as Error).message, 'danger', { action: { label: t('Take it out and run again'), run: () => void latestRun.current?.({ ...request, slots: spare }) } });
+          else fail(error);
+        }
         return null;
       } finally {
         setInTheRoom(false);
@@ -924,6 +930,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     },
     [engine, file, fail, say, showFiles, openFile, showChanged],
   );
+  latestRun.current = run;
 
   // What has been taken out of each Report, the newest last: Ctrl+Z puts it back there after its message has gone too.
   // So it does with results as they were before they were last run again, which the engine keeps too.
