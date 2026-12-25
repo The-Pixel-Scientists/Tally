@@ -82,6 +82,11 @@ def test_a_model_stopped_by_one_group_names_it(df, s, procedure, slots, options,
         s.run(procedure, options, **slots)
 
 
+def test_groups_that_settle_the_outcome_between_them_are_said_to(df, study):
+    with pytest.raises(Problem, match="^Which group of country a case is in settles the outcome"):
+        study(df.assign(coast=df["country"].isin(["Peru", "Chile"]).astype(int))).run("regression_logistic", dependent=["coast"], covariates=["q1"], factors=["country"])
+
+
 def test_counts_that_vary_no_more_than_poisson_have_an_answer_from_the_negative_binomial(df, study):
     """Its extra spread is nought. It was refused, with words about counts of nought. R's glm.nb stops at the same likelihood, warning that it ran out of turns."""
     even = study(df.assign(size=3 + (df["q1"] > 2) + (df["q2"] > 3)), known={v: {"measure": "scale"} for v in ("q1", "q2")})

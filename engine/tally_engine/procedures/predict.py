@@ -42,10 +42,13 @@ def naming_groups(ctx, df, y: np.ndarray, groups: list[str], covariates: list[st
         for name in groups + covariates:
             if df[name].nunique() > (50 if name in groups else 2):
                 continue
-            for level in ctx.levels(name, df[name]):
+            levels, before = ctx.levels(name, df[name]), len(found)
+            for level in levels:
                 of = y[(df[name] == level).to_numpy()]
                 if np.ptp(of) == 0 and (said or of[0] == 0):
                     found.append((name, ctx.vlabel(name, level), len(of), said[int(of[0])] if said else "0"))
+            if len(found) - before == len(levels):
+                raise Problem(f"Which group of {ctx.short(name)} a case is in settles the outcome: within each, every case has the same answer. That leaves nothing to model, so take {ctx.short(name)} out.") from None
         if not found:
             raise
         name, level, n, answer = min(found, key=lambda x: x[2])
