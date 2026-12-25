@@ -618,3 +618,8 @@ def test_words_that_say_why_there_is_no_figure_do_not_make_numbers_words():
     assert found(["45", "absent", "61", "58", "absent"])["id"] == "numbers_as_text"
     assert found(["1", "2", "3", "Other", "Tuesday"]) is None
     assert found(["0.4", "ND", "0.6", "ND", "0.9"]) is None, "not detected is little, and not missing"
+
+
+def test_a_number_that_names_a_patient_is_told_by_its_heading():
+    said = [n for n in ("ptnum", "patid", "SUBJNO", "emp_id", "invoice_no", "resp_num", "row_id") if not quality.ID_NAME.search(n)]
+    assert said == [] and not any(quality.ID_NAME.search(n) for n in ("pid", "ptsd", "staff_number", "respond", "recency", "number_of_rows"))

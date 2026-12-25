@@ -83,7 +83,7 @@ TICKS = {"y", "yes", "x", "✓", "✔", "✅", "☑", "√", "true", "tick", "ti
 FEW_ANSWERS = 12     # a variable with no more answers than this, each with a label, is a question and not a measurement
 # Short codes that are answers in their own right: Namibia's country code is NA.
 _SHORT_CODE = re.compile(r"^[A-Z]{2,3}$")
-ID_NAME = re.compile(r"(^|_)((id|uuid|guid|key|serial|respondent|record|case|upn|uprn)(_?(id|no|num|number|key))?|(nhs|patient|participant|pupil|student|customer|account|phone|mobile|telephone)_?(no|num|number|ref))($|_)", re.I)
+ID_NAME = re.compile(r"(^|_)((id|uuid|guid|key|serial|respondent|record|case|upn|uprn)(_?(id|no|num|number|key))?|(nhs|patient|participant|pupil|student|customer|account|phone|mobile|telephone)_?(no|num|number|ref)|(pt|pat|subj|subject|resp|emp|employee|client|invoice|rec|row)_?(no|num|number|nr|id))($|_)", re.I)
 
 
 def signature(meta: dict) -> str:
