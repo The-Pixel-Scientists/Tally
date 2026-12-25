@@ -17,7 +17,7 @@ const count = (n: number) => plural(n, '{n} row', '{n} rows');
 const WORDS = {
   sheet: {
     title: msg('Choose a sheet to open'),
-    about: msg('{name} has more than one sheet of data. Each opens as a file of its own. Open the workbook again for another.'),
+    about: msg('{name} has more than one sheet of data. A sheet opens as a file of its own. Open the workbook again for another.'),
     all: msg('Sheets'),
     open: msg('Open sheet'),
   },
@@ -40,6 +40,9 @@ const WORDS = {
     open: msg('Open file'),
   },
 };
+
+/** What the engine calls every sheet with the same headings at once (sheets.py). */
+const TOGETHER = '*';
 
 export function TableChoiceDialog() {
   const { tableChoice, answerTable } = useStore();
@@ -84,7 +87,7 @@ export function TableChoiceDialog() {
         <>
           <Button onClick={() => answerTable(null)}>{t('Cancel')}</Button>
           <Button variant="primary" disabled={!table} onClick={() => table && answerTable({ table: table.name, ...(every && { history: true }) })}>
-            {words ? tr(words.open) : table ? t('Open {table}', { table: table.label.charAt(0).toLowerCase() + table.label.slice(1) }) : t('Open table')}
+            {picked === TOGETHER ? t('Open them together') : words ? tr(words.open) : table ? t('Open {table}', { table: table.label.charAt(0).toLowerCase() + table.label.slice(1) }) : t('Open table')}
           </Button>
         </>
       }
