@@ -673,3 +673,15 @@ def test_the_same_shares_have_no_largest_gap(study):
     made = study(pd.DataFrame({"stage": ["early", "late"] * 20, "xray": ["yes", "yes", "no", "no"] * 10})).run("bayes_crosstab", rows=["xray"], cols=["stage"])
     text = " ".join(b["text"] for b in made.result["blocks"] if b["type"] == "sentence")
     assert "Every answer has the same share in each group" in text and "largest gap" not in text
+
+
+def test_a_gap_in_pay_is_told_as_a_percentage(files):
+    """13% less is how a pay gap is talked about; of a rating it would mean nothing, and by chance it is none."""
+    n = 60
+    rng = np.random.default_rng(2)
+    f = pd.DataFrame({"sex": ["Women", "Men"] * n, "Pay (£)": np.where(np.arange(2 * n) % 2, 34_000, 30_000) + rng.normal(0, 2_000, 2 * n).round(), "Score": np.where(np.arange(2 * n) % 2, 7, 5) + rng.normal(0, 1, 2 * n).round(1),
+                      "Bonus": rng.normal(900, 90, 2 * n).round()})
+    s = Study(files, f)
+    names = [v["name"] for v in s.meta["variables"]]
+    pay, score, bonus = (s.run("ttest_independent", vars=[x], by=["sex"]).plain()[0] for x in names[1:])
+    assert re.search(r", which is 10% less for “Women”\. This difference is unlikely", pay) and "%" not in score and "%" not in bonus

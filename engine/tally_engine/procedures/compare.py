@@ -299,6 +299,19 @@ def ttest_one(ctx, slots, o):
     return res
 
 
+_MONEY = re.compile(r"[£$€¥]|(?<![a-z])(pay|salar(y|ies)|incomes?|wages?|earnings?|prices?|costs?|spend(ing)?|spent|revenue|sales|donations?|gifts?|fees?|rents?|bills?|bonus)(?![a-z])", re.I)
+
+
+def less_by(label: str, least: float, one: tuple[float, str], other: tuple[float, str]) -> str:
+    """How much less one average is than the other as a percentage, which is
+    how a gap in pay or prices is talked about. Only of money that never
+    falls below nothing, as 13% less of a loss, or of a rating, means nothing."""
+    (low, who), (high, _) = sorted((one, other))
+    if not _MONEY.search(label.replace("_", " ")) or least < 0 or low <= 0 or (gap := round(100 * (1 - low / high))) < 1:
+        return ""
+    return f", which is {gap}% less for “{who}”"
+
+
 @procedure(
     "ttest_independent", "compare", "Independent-samples t-test", "Do two groups differ on a measure?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", measures=CAT, types=("number", "text"))],
@@ -357,7 +370,7 @@ def ttest_independent(ctx, slots, o):
         res.table("Effect size", [col("measure", "", "text"), col("value", "Value", "num3")], [{"measure": "Cohen's d", "value": d}, {"measure": "Hedges' g", "value": g}], ["About 0.2 is small, 0.5 medium, 0.8 large." + (" Unweighted group sizes are used." if ctx.weighted else "")])
         size = size_word(d, D_CUTS)
         fig = in_step([s1, s2], [m1, m2])
-        res.plain(f"On average, {ctx.short(name)} was {fig(m1)} for “{la}” and {fig(m2)} for “{lb}”. {chance(main_p, slight=abs(d) < D_CUTS[0])}")
+        res.plain(f"On average, {ctx.short(name)} was {fig(m1)} for “{la}” and {fig(m2)} for “{lb}”{less_by(f'{ctx.label(name)} {name}', min(x1.min(), x2.min()), (m1, la), (m2, lb)) if significant(main_p) else ''}. {chance(main_p, slight=abs(d) < D_CUTS[0])}")
         if significant(main_p):
             res.sentence(f"{ctx.short(name)} was significantly {direction(m1, m2).replace(' than', '')} for “{la}” (M = {fig(m1)}, SD = {fig(s1)}) than for “{lb}” (M = {fig(m2)}, SD = {fig(s2)}), "
                          f"{kind}({fmt_num(dfree, 1) if dfree % 1 else int(dfree)}) = {fmt_num(main_t)}, {fmt_p(main_p)}, d = {fmt_num(d)} (a {size} difference).")
