@@ -381,3 +381,41 @@ def test_a_number_to_weight_by_opens_its_bands(files):
     age, spent = chooser.cautions(files, s.meta, "population", {"vars": ["Age", "Spent"]})
     assert age["change"] == "bins" and age["values"] == {"var": ["Age"], "into": "Age_band2", "method": "cutpoints", "cuts": "24, 34, 44, 54, 64"} and age["fix_label"] == "Cut Age into bands"
     assert "cuts" not in spent["values"], "only the person knows where a census cuts an amount"
+
+
+def test_a_date_for_each_visit_is_added_up_by_month_with_none_skipped(files):
+    """Gifts come on any day, so a figure a day goes up and down by who came: a month's worth is what can be followed."""
+    rng = np.random.default_rng(15)
+    days = pd.Timestamp("2023-01-05") + pd.to_timedelta(np.sort(rng.integers(0, 700, 300)), unit="D")
+    df = pd.DataFrame({"Seen": days, "Given": rng.gamma(2, 20, 300).round(2)})
+    df = df[~df.Seen.between("2023-08-01", "2023-08-31")].reset_index(drop=True)            # shut in August
+    s = Study(files, df)
+    (c,) = chooser.cautions(files, s.meta, "series", {"series": ["Given"], "time": ["Seen"]})
+    assert c["fix"]["every"] == "month" and c["fix_label"] == "Add up Given for each month" and "different days" in c["text"]
+    got = files.read_frame(after(files, s.meta, c)).set_index("Seen")
+    assert len(got) == 24 and got.loc["2023-08-01", "Given_sum"] == 0 and got.loc["2023-08-01", "N_cases"] == 0, "a month with nobody in it is nought, and not left out"
+    assert got["Given_sum"].sum() == pytest.approx(df.Given.sum()) and got.loc["2023-02-01", "Given_sum"] == pytest.approx(df[df.Seen.dt.strftime("%Y-%m") == "2023-02"].Given.sum())
+    average = files.read_frame(after(files, s.meta, c, second=True)).set_index("Seen")
+    assert np.isnan(average.loc["2023-08-01", "Given_mean"]), "there is no average of nobody"
+    weeks = df[df.Seen < "2023-05-01"].reset_index(drop=True)
+    w = Study(files, weeks)
+    (c,) = chooser.cautions(files, w.meta, "series", {"series": ["Given"], "time": ["Seen"]})
+    assert c["fix"]["every"] == "week" and set(files.read_frame(after(files, w.meta, c))["Seen"].dt.weekday) == {0}
+
+
+def test_the_season_comes_from_the_dates(files):
+    """Twelve is right for months. A figure a day was fitted a season of 12 days."""
+    n = 60
+    y = np.arange(n) + 10 * np.sin(np.arange(n)) + np.random.default_rng(16).normal(0, 1, n)
+    for freq, season in (("D", 7), ("B", 7), ("W", 52), ("MS", 12), ("QS", 4), ("YS", 0)):
+        s = Study(files, pd.DataFrame({"when": pd.date_range("1960-01-01", periods=n, freq=freq), "y": y}))
+        found = {x["procedure"]: x for x in chooser.suggest_tried(files, s.meta, "series", {"series": ["y"], "time": ["when"]})}
+        assert found["smoothing"]["options"]["period"] == season and "refused" not in found["smoothing"], freq
+        assert not [b for b in s.run("smoothing", {"period": season}, series=["y"], time=["when"]).result["blocks"] if "no row in the file" in b.get("text", "")], freq
+    s = Study(files, pd.DataFrame({"when": [f"{2010 + i // 4} Q{i % 4 + 1}" for i in range(n)], "y": y}))
+    assert chooser.suggest_tried(files, s.meta, "series", {"series": ["y"], "time": ["when"]})[0]["options"]["period"] == 4
+    short = Study(files, pd.DataFrame({"when": pd.date_range("2024-01-01", periods=11, freq="MS"), "y": y[:11]}))
+    assert chooser.suggest_tried(files, short.meta, "series", {"series": ["y"], "time": ["when"]})[0]["options"]["horizon"] == 3, "eleven months say little of the next twelve"
+    left = pd.DataFrame({"when": pd.date_range("2020-01-01", periods=n, freq="MS"), "y": y}).drop([7, 8]).reset_index(drop=True)
+    said = [b["text"] for b in Study(files, left).run("smoothing", series=["y"], time=["when"]).result["blocks"] if "no row in the file" in b.get("text", "")]
+    assert len(said) == 1 and said[0].startswith("2 months between the first and the last have no row")

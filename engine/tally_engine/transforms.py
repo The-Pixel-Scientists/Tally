@@ -1374,13 +1374,21 @@ def aggregate_measure(meta, info, m, taken) -> tuple[str, str, str]:
     return n, fn, free_name(f"{n}_{fn}", taken)
 
 
+EVERY = {"week": "W-SUN", "month": "M", "quarter": "Q", "year": "Y"}
+
+
 def aggregate(meta, df, o):
     """One row per group, with summaries of other variables: a new file.
     The file is read as an analysis reads it: its marked codes set aside,
     only the cases its filter keeps, and its weight used. With a survey
     weight on, means, medians, sums, standard deviations and percentages
     are weighted (minimum, maximum, first, last and the counts of cases are
-    not); with a frequency weight, each case counts that many times."""
+    not); with a frequency weight, each case counts that many times.
+
+    every: "week", "month", "quarter" or "year" puts the dates grouped by in
+    that long a period, known by its first day. Grouped by one date alone,
+    a period with no case has a row too, with a sum of nought, so that a
+    series made this way skips no month."""
     by = _need(meta, o.get("by"))
     if not by:
         raise Problem("Choose at least one variable to group by.")
@@ -1388,6 +1396,12 @@ def aggregate(meta, df, o):
     info = _vars(meta)
     clean = apply_missing(df, meta)
     said = []
+    every = o.get("every") or None
+    if every and every not in EVERY:
+        raise Problem("Dates go by week, month, quarter or year.")
+    dated = [n for n in by if info[n]["type"] == "date"] if every else []
+    if every and not dated:
+        raise Problem("Choose a date to group by.")
     expr = (meta.get("filter") or {}).get("expr")
     if expr:
         try:
@@ -1415,6 +1429,8 @@ def aggregate(meta, df, o):
             clean = clean.assign(**{wcol: w.astype("float64")})
     if not len(clean):
         raise Problem("No cases are left to aggregate.")
+    for n in dated:                 # after the filter, which goes by the days themselves
+        clean = clean.assign(**{n: pd.to_datetime(clean[n], errors="coerce").dt.to_period(EVERY[every]).dt.start_time})
     left = int(clean.index[clean[by].isna().any(axis=1)].nunique())         # a frequency weight repeats a case
     grouped = clean.groupby(by, sort=True, dropna=True)
     sizes = grouped.size()
@@ -1445,6 +1461,13 @@ def aggregate(meta, df, o):
             col = col.reindex(sizes.index).to_numpy()
             known[name] = {"label": f"{AGG[fn][0]} of {info[n].get('label') or n}", "measure": "scale"}
         out[name] = col
+    if dated and len(by) == 1:
+        whole = pd.period_range(out[by[0]].min(), out[by[0]].max(), freq=EVERY[every])
+        if len(out) < len(whole) <= MOST_PERIODS:
+            said.append(f"{len(whole) - len(out):,} {every}{'s' if len(whole) - len(out) != 1 else ''} had no case, and {'have rows' if len(whole) - len(out) != 1 else 'has a row'} of {'their' if len(whole) - len(out) != 1 else 'its'} own.")
+            out = out.set_index(by[0]).reindex(whole.start_time).rename_axis(by[0]).reset_index()
+            nought = [c for c in out.columns if c == count or wcol and c == total] + [aggregate_measure(meta, info, m, set())[2] for m in measures if m.get("fn") in ("sum", "n")]
+            out[nought] = out[nought].fillna(0.0)
     if wcol:
         said.append((f"Means, medians, sums, standard deviations and percentages are weighted by {weight}; " if weighted_any else f"The file is weighted by {weight}: {total} is the weighted number of cases; ")
                     + "minimums, maximums and counts of cases are not weighted.")

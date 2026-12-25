@@ -235,6 +235,8 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         trial = _trials.get(key)
     if trial is None:
         found = fitting(meta, goal, slots, counter(files, meta) if meta else None)
+        if goal == "series":
+            in_seasons(found, files, meta, slots)
         if not found or cases_worked_on(files, meta) > TRY_CASES:
             return ranked(found)
         enough = threading.Event()
@@ -877,9 +879,40 @@ def banded(v: dict, variables: dict[str, dict]) -> dict:
     return {"change": "bins", "values": {"var": [v["name"]], "into": into, "method": "cutpoints", **({"cuts": ", ".join(map(str, cuts))} if cuts else {})}, "fix_label": f"Cut {v.get('label') or v['name']} into bands"}
 
 
+def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """A season is 12 periods until someone says otherwise, which is right for
+    months and wrong for days: the dates say what the periods are. And a short
+    series is not carried on for as long again as it has lasted: a forecast
+    goes a third as far as the file looks back, up to the usual 12."""
+    from .procedures import series
+
+    procs = load_all()
+    name = next(iter(as_list(slots.get("series"))), None)
+    known = next((v for v in (meta or {}).get("variables", []) if v["name"] == name), None)
+    periods = ((known or {}).get("stats") or {}).get("valid") or 0
+    for s in found:
+        if 8 <= periods < 36 and any(o.id == "horizon" for o in procs[s["procedure"]].options):
+            s["options"]["horizon"] = periods // 3
+
+    time = next(iter(as_list(slots.get("time"))), None)
+    var = next((v for v in (meta or {}).get("variables", []) if v["name"] == time), None)
+    if var is None or not found:
+        return
+    try:
+        col = files.read_frame(meta, [time])[time].dropna()
+        unit = (series.spacing(col) or ("",))[0] if var["type"] == "date" else "quarter" if var["type"] == "text" and col.map(lambda x: bool(series.QUARTER.match(str(x).strip()))).mean() > 0.9 else ""
+    except Exception:       # noqa: BLE001 — a season not worked out is one the person can set
+        return
+    for s in found:
+        if unit and any(o.id == "period" for o in procs[s["procedure"]].options):
+            s["options"]["period"] = series.SPACING[unit][2]
+
+
 def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
     """A series with more than one row for a period, such as a line for each
     branch each month: one press adds them up, or averages them."""
+    import pandas as pd
+
     from . import repeats
 
     name, time = (next(iter(as_list(slots.get(r))), None) for r in ("series", "time"))
@@ -893,10 +926,17 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
     if periods == len(d) or periods < FEW_PERIODS:
         return None
     what, when = (variables[n].get("label") or n for n in (name, time))
-    one = lambda fn: {"fix": {"op": "aggregate", "by": [time], "measures": [{"var": name, "fn": fn}]}, "fills": {"series": f"{name}_{fn}", "time": time}}
-    return {"kind": "several_a_period", "variable": time, "text": f"There are {len(d):,} rows for {periods:,} different values of {when}, and a series has one figure for each. Add them up where they are parts of a whole, such as sales in each shop. "
-                                                                  "Average them where they are not, such as a score or a price. Either makes a new file, and leaves this one as it is.",
-            **one("sum"), "fix_label": f"Add up {what}", "or": {**one("mean"), "fix_label": f"Average {what}"}}
+    every = ""
+    if variables[time]["type"] == "date":           # visits and sales come on any day, so what goes up and down is a week or a month of them
+        span = (pd.to_datetime(d[time]).max() - pd.to_datetime(d[time]).min()).days
+        every = "month" if span >= 8 * 30 else "week" if span >= 8 * 7 else ""
+    one = lambda fn: {"fix": {"op": "aggregate", "by": [time], "measures": [{"var": name, "fn": fn}], **({"every": every} if every else {})}, "fills": {"series": f"{name}_{fn}", "time": time}}
+    rows = f"There are {len(d):,} rows on {periods:,} different days, and a series has one figure for each {every}" if every else f"There are {len(d):,} rows for {periods:,} different values of {when}, and a series has one figure for each"
+    of = f" for each {every}" if every else ""
+    return {"kind": "several_a_period", "variable": time, "text": f"{rows}. Add them up where they are parts of a whole, such as sales in each shop. "
+                                                                  "Average them where they are not, such as a score or a price. Either makes a new file, and leaves this one as it is."
+                                                                  + (f" The first {every} and the last may be cut short by where the dates begin and end." if every else ""),
+            **one("sum"), "fix_label": f"Add up {what}{of}", "or": {**one("mean"), "fix_label": f"Average {what}{of}"}}
 
 
 FEW_PERIODS = 4                 # fewer, and there is no series to speak of

@@ -79,6 +79,8 @@ def takes(op: str, meta: dict, o: dict, other: dict | None = None) -> bool:
         return False
     from .procedures import design_of_file
 
+    if o.get("every"):                               # periods are cut from dates by pandas
+        return False
     if (meta.get("filter") or {}).get("expr"):       # filters are written in Tally's own formula language
         return False
     if design_of_file(meta).get("weight"):           # weighted summaries are survey.py's

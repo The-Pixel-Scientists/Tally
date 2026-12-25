@@ -65,6 +65,7 @@ def file_order(res, ctx, slots) -> None:
     as periods in the order they stand in the file (#193), which on a
     survey of people is no time order at all."""
     by_the_file(res, ctx, slots)
+    gaps_in_time(res, ctx, slots)
     if not slots["time"]:
         res.notice(f"Taken in the order of the cases in the file, as no variable gave the time order: case 1 is period 1, and so on. "
                    f"If {ctx.short(slots['series'][0])} is not one value a period in that order, choose the variable that dates each case under Time order.", "warn")
@@ -77,6 +78,42 @@ def by_the_file(res, ctx, slots) -> None:
         if words and in_turn(tuple(words)) is None and not all(re.match(r"\s*\d{4}\b", w) for w in words):
             res.notice(f"{ctx.short(name)} is words that do not say which comes first, so its periods were taken in the order of the alphabet. "
                        "If that is not the order they came in, choose a date or a period number under Time order.", "warn")
+
+
+# How far apart the periods of a dated series are, in days, and how many make a season.
+SPACING = {"day": (1, 1, 7, "D"), "week": (7, 7, 52, "W"), "month": (28, 31, 12, "M"), "quarter": (89, 92, 4, "Q"), "year": (365, 366, 0, "Y")}
+
+
+def spacing(when: pd.Series) -> tuple[str, int] | None:
+    """What the periods of these dates are, by the commonest gap from one to
+    the next, and how many of them have no row between the first and the last."""
+    days = pd.Series(pd.to_datetime(when).dt.normalize().dropna().unique()).sort_values()
+    if len(days) < 8:
+        return None
+    gap = days.diff().dt.days.dropna()
+    unit = next((u for u, (low, high, _, _) in SPACING.items() if low <= gap.median() <= high), None)
+    if unit is None:
+        return None
+    if unit == "week":              # one date a week, whichever day it falls on
+        return unit, max(0, round((days.iloc[-1] - days.iloc[0]).days / 7) + 1 - len(days))
+    periods = days.dt.to_period(SPACING[unit][3])
+    whole = pd.period_range(periods.iloc[0], periods.iloc[-1], freq=SPACING[unit][3])
+    if unit == "day" and (days.dt.weekday < 5).all():           # a working week leaves out its weekends
+        whole = whole[whole.weekday < 5]
+    return unit, max(0, len(whole) - periods.nunique())
+
+
+def gaps_in_time(res, ctx, slots) -> None:
+    """Say so when periods are left out: the ones either side are read as
+    next to one another, and every season after them slips."""
+    for name in slots["time"]:
+        if ctx.var(name)["type"] != "date":
+            continue
+        found = spacing(ctx.frame([name, slots["series"][0]])[name])
+        if found and found[1]:
+            unit, n = found
+            res.notice(f"{n:,} {unit}{'s' if n != 1 else ''} between the first and the last {'have' if n != 1 else 'has'} no row in the file. The {unit}s either side of a gap are taken as next to one another, so a season may slip. "
+                       f"If nothing happened in {'them' if n != 1 else 'it'}, add {'rows' if n != 1 else 'a row'} of 0.", "warn")
 
 
 PERIODS = ("%Y-%m-%d", "%b %Y", "%b-%y", "%b-%Y", "%b %y", "%B %Y", "%Y-%m", "%m/%Y", "%d/%m/%Y")
