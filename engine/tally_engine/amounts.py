@@ -109,6 +109,45 @@ def two_names(label: str) -> tuple[str, str]:
     return ("systolic", "diastolic") if _PRESSURE.search(label.replace("_", " ")) else ("first number", "second number")
 
 
+_IN_HOURS = re.compile(r"(?<![a-z])(hours?|hrs?|overtime|worked)(?![a-z])", re.I)
+_A_MOMENT = re.compile(r"(?<![a-z])(start|started|starts|begin|began|finish|finished|end|ended|open|opens|opened|opening|close|closes|closed|closing|from|until|till|arrived|left|in|out|at)(?![a-z])", re.I)
+
+
+def _worked(answers: list[str]):
+    """1:30 under Overtime or Hours worked, which is an hour and a half and no
+    time of day. Under Duration it may be a minute and a half, and is left."""
+    found = {a: int(m[1]) + float(m[2]) / 60 + (float(m[3]) / 3600 if m.re is _CLOCK else 0) for a in answers if (m := _CLOCK.match(a) or _MINUTES.match(a))}
+    return (found, "hours") if found else None
+
+
+_STARTS, _FINISHES = (re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for words in ("start(?:s|ed|ing)?|beg[ai]n|from|arriv(?:ed|al)|in|on|opens?|opening", "finish(?:es|ed|ing)?|end(?:s|ed|ing)?|until|till?|to|left|depart(?:ed|ure)|out|off|close[sd]?|closing"))
+
+
+def start_and_finish(labels: dict[str, str]) -> tuple[str, str] | None:
+    """Of the variables that hold times of day, in the order of the file, the
+    one that says when something began and the next that says when it ended."""
+    began = None
+    for name, label in labels.items():
+        starts, ends = (bool(p.search(label.replace("_", " "))) for p in (_STARTS, _FINISHES))
+        if starts and not ends:
+            began = name
+        elif ends and not starts and began:
+            return began, name
+    return None
+
+
+_FROM_TO = re.compile(r"^(.*\S)\s*(?:-|–|—|\bto\b|\buntil\b|\btill?\b)\s*(\S.*)$", re.I)
+
+
+def _from_to(answers: list[str]):
+    """09:00-17:00 and 10pm to 6am, as the hours between the two."""
+    found = {}
+    for a in answers:
+        if (m := _FROM_TO.match(a)) and (first := time_of_day(m[1])) is not None and (last := time_of_day(m[2])) is not None and first != last:
+            found[a] = (last - first) % 24
+    return (found, "hours") if found else None
+
+
 def _spans(answers: list[str]):
     """1h 20m, 27 mins, 2 years 3 months."""
     read: dict[str, list[tuple[float, str]]] = {}
@@ -235,7 +274,7 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() for a in plain[:50] for c in a):
         return None
-    ways = (_clock, _spans, _out_of, _money, _two_units, _one_unit)
+    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _from_to, _spans, _out_of, _money, _two_units, _one_unit)
     if len(plain) > 2 * LOOK:               # a long column is known by a few of its answers
         some = plain[:: len(plain) // LOOK]
         if (first := _read_by(ways, some, label)) is None or len(first[1]) < len(some) / 2:

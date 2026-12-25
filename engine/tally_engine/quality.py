@@ -526,7 +526,7 @@ def numbers_as_text(meta: dict, var: dict, series: pd.Series) -> dict | None:
 
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
-    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, paired = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, paired, clocks = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
@@ -607,6 +607,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             blank = sorted(spell[i] for i in blank_at)
             real = sum(cases[i] for i in real_at)
             comma = comma_is_decimal([spell[i] for i in real_at])
+            if real >= 3 and all(amounts.time_of_day(spell[i]) is not None for i in real_at):
+                clocks.append(name)
             nums = {i: 0.0 if keys[i] == "none" else _as_number(spell[i], comma) for i in real_at}
             ok = sum(cases[i] for i in real_at if nums[i] is not None)
             # "007" and "01234 567890" are codes that happen to be digits: read as numbers they would lose their zeros
@@ -616,9 +618,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 if clean_name(v.get("label") or name, 200) not in ticked:
                     most = max((x for x in spell), key=lambda x: (len(parts_of(x, between)) in (2, 3), counts[x]))
                     together.append({"name": name, "note": f"such as {_show(' '.join(most.split())[:80])}"})
-            elif real >= 3 and ok < real and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
-                if any(x["name"] == f"{name[:50]}_{amounts.two_names(about)[0].split()[0]}" for x in meta["variables"]):          # given one each already
-                    continue
+            elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about)[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
                 like = next(iter(halves))
                 paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g} {what}' for x, what in zip(halves[like], amounts.two_names(about)))}"})
             elif real and not coded and real / 4 <= ok < real and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * real:
@@ -728,6 +728,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "untidy_text", "fix", "The same answer spelt more than one way",
             f"{_n(len(untidy), 'variable')} {'has' if len(untidy) == 1 else 'have'} answers that differ only in capitals or spaces. Each spelling is counted as a separate group.",
             untidy, fix={"label": "Use one spelling for each answer", "op": "tidy_text", "args": {"vars": [i["name"] for i in untidy]}}))
+    if (shift := amounts.start_and_finish({n: f"{by_name[n].get('label') or ''} {n}" for n in clocks})) and f"hours_to_{shift[1]}"[:60] not in by_name:
+        start, end = shift
+        out.append(_finding(
+            "start_and_finish", "look", "A start and a finish time",
+            f"{start} and {end} are times of day. The time from one to the other can be a variable of its own, in hours, and a finish earlier on the clock than the start is taken to be the next day.",
+            [{"name": n, "note": "a time of day"} for n in shift], fix={"label": f"Work out the hours from {start} to {end}", "op": "time_between", "args": {"start": start, "end": end}}))
     if rated:
         one = len(rated) == 1
         out.append(_finding(

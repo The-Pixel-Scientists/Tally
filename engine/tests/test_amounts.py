@@ -219,3 +219,27 @@ def test_a_blood_pressure_is_two_readings(study):
     assert "two_readings" not in {f["id"] for f in quality.check(meta, after)["findings"]}
     with pytest.raises(datasets.Problem, match="not all two numbers"):
         transforms.split_pair(s.meta, df, {"vars": ["due"]})
+
+
+def test_hours_worked_and_shifts_are_lengths_of_time():
+    read = amounts.read(["1:30", "0:45", "2:06", "10:00"], "Overtime")
+    assert read[1] == "hours" and read[0] == pytest.approx({"1:30": 1.5, "0:45": 0.75, "2:06": 2.1, "10:00": 10})
+    assert amounts.read(["01:30:00", "00:45:00", "02:06:00"], "Hours_worked")[0]["01:30:00"] == 1.5
+    # A call of 3:45 is as likely to be minutes, and 8:30 under Start or Opening hours is a time of day.
+    for label in ("Duration", "Start", "Opening hours", "Hours from", "Appointment"):
+        assert amounts.read(["1:30", "0:45", "2:06", "10:00"], label) is None
+    shifts, unit = amounts.read(["09:00-17:00", "22:00 – 06:00", "9am to 12.30pm", "7:15 - noon", "off"], "Shift")
+    assert unit == "hours" and shifts == {"09:00-17:00": 8, "22:00 – 06:00": 8, "9am to 12.30pm": 3.5, "7:15 - noon": 4.75}
+    assert amounts.read(["9-5", "8-4", "10-3", "9-12"], "Shift") is None
+
+
+def test_a_start_and_a_finish_are_offered_as_hours(study):
+    s = study(pd.DataFrame({"Start time": ["09:05", "8:30 am", "22:00", "07:15"] * 3, "Finish time": ["17:35", "1.30pm", "06:00", "noon"] * 3, "Lunch": ["12:00", "13:00", "02:00", "11:00"] * 3}))
+    found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
+    assert [v["name"] for v in found["start_and_finish"]["vars"]] == ["Start_time", "Finish_time"]
+    fix = found["start_and_finish"]["fix"]
+    meta = transforms.apply(s.files, s.meta["id"], fix["op"], fix["args"])["meta"]
+    after = s.files.read_frame(meta)
+    assert after["hours_to_Finish_time"].tolist()[:4] == [8.5, 5, 8, 4.75]
+    assert "start_and_finish" not in {f["id"] for f in quality.check(meta, after)["findings"]}
+    assert amounts.start_and_finish({"a": "Lunch", "b": "Finish"}) is None and amounts.start_and_finish({"a": "Finish", "b": "Start"}) is None
