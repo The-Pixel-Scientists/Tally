@@ -35,6 +35,8 @@ _UNIT = re.compile(rf"^(-?){_N}\s*([^\W\d_°µ][^\d,;:]{{0,28}}|[°µ][a-z]{{1,2
 _NO_UNIT = re.compile(r"^(st|nd|rd|th|am|pm|a|b|c|d|e|x|or|to|and|plus|up|less|more|under|over|below|above|upwards|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b", re.I)
 _TIMES = {"k": 1e3, "thousand": 1e3, "m": 1e6, "mn": 1e6, "million": 1e6, "bn": 1e9, "billion": 1e9}
 _SECONDS = {"second": 1, "minute": 60, "hour": 3600, "day": 86_400, "week": 604_800}
+_LONG = {**{f"{unit}s": n for unit, n in _SECONDS.items()}, "months": 86_400 * 365.25 / 12, "years": 86_400 * 365.25}
+_EACH = re.compile(r"\b(?:per|an?|each|every|last|past|next|this|the|one|typical|average|usual|previous|first|\d+)\s+(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b", re.I)          # hours each week are hours
 
 
 def _number(text: str) -> float:
@@ -136,31 +138,45 @@ def _one_unit(answers: list[str]):
     return by[key], said[key]
 
 
+def _asked_in(label: str) -> str | None:
+    """The unit of time a heading asks for: Years at this address, Hours
+    worked each week, Age. None where it names none, or two."""
+    label = _EACH.sub(" ", label)
+    named = [u for u in _LONG if _SAID[u].search(label)]
+    if len(named) == 2 and "years" in named and not re.search(r"(?<![a-z])(?:years?|yrs?)(?![a-z])", label, re.I):          # Age in months
+        named.remove("years")
+    return named[0] if len(named) == 1 else None
+
+
 def _agrees(unit: str, label: str, with_it: int, without: int) -> bool:
     """Whether numbers with no unit may be taken to be in the one others are
     typed with. A heading that names units settles it: "6 months" beside 1, 2
     and 5 under Years at this address makes no month of those. Under one that
     names none, most answers have to be typed with it."""
     named = {u for u, said in _SAID.items() if said.search(label)}
-    return any(_SAID[u].fullmatch(unit) for u in named) if named else with_it >= max(3, without)
+    return any(_SAID[u].fullmatch(unit) for u in named) if len(named) == 1 else with_it >= max(3, without)
 
 
-def _with_bare(table: dict[str, float], unit: str, plain: list[str], label: str = "") -> dict[str, float]:
+def _with_bare(table: dict[str, float], unit: str, plain: list[str], label: str) -> tuple[dict[str, float], str]:
     """16 hrs beside 20, 37.5 and 40: the numbers with no unit are hours too
     where the ones with it are of their size. Beside 30 and 45, 1 hour says
-    that those are minutes, and nothing is made of them."""
+    that those are minutes, and nothing is made of them. Where the
+    heading asks for a unit of time the numbers are in that, and the rest are
+    turned into it: 6 months beside 1, 2 and 5 years is half a year."""
     if not unit or unit.startswith("out of") or unit.lower() not in _USUAL:        # “1068 again” is a slip, and no unit
-        return table
+        return table, unit
     bare = {a: _number(a) for a in plain if a not in table and _BARE.match(a)}
+    if len(bare) > 1 and unit in _LONG and (asked := _asked_in(label)):
+        return {**{a: n if unit == asked else n * _LONG[unit] / _LONG[asked] for a, n in table.items()}, **bare}, asked
     if len(bare) < 2 or not table or not _agrees(unit, label, len(table), len(bare)) or not all(min(bare.values()) / 2 <= v <= 2 * max(bare.values()) for v in table.values()):
-        return table
+        return table, unit
     as_typed = lambda a: (m := re.search(_N, a)) is not None and _number(m[0]) == abs(table[a])
-    return {**table, **bare} if all(as_typed(a) for a in table) else table          # 1h 20m is 80 minutes, and no guide to a bare 40
+    return {**table, **bare} if all(as_typed(a) for a in table) else table, unit          # 1h 20m is 80 minutes, and no guide to a bare 40
 
 
 def _read_by(ways, plain: list[str], label: str):
     """The way that reads most of them, with what it makes of them, or None."""
-    found = [(way, _with_bare(*f, plain, label), f[1]) for way in ways if (f := way(plain))]
+    found = [(way, *_with_bare(*f, plain, label)) for way in ways if (f := way(plain))]
     found = [f for f in found if len(set(f[1].values())) >= FEWEST]
     return max(found, key=lambda f: len(f[1])) if found else None
 
