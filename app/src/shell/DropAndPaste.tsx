@@ -24,7 +24,7 @@ export function looksLikeTable(text: string): boolean {
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
 export function DropAndPaste() {
-  const { engine, upload, openPath, pasteTable } = useStore();
+  const { engine, openSeveral, pasteTable } = useStore();
   const [over, setOver] = useState(false);
   const depth = useRef(0);
 
@@ -56,9 +56,7 @@ export function DropAndPaste() {
             else if (event.type === 'leave') setOver(false);
             else {
               setOver(false);
-              void (async () => {
-                for (const path of event.paths) await openPath(path);
-              })();
+              void openSeveral(event.paths);
             }
           })
           .then((unlisten) => (live ? (stop = unlisten) : unlisten())),
@@ -90,10 +88,7 @@ export function DropAndPaste() {
       e.preventDefault();
       depth.current = 0;
       setOver(false);
-      const files = Array.from(e.dataTransfer?.files ?? []);
-      void (async () => {
-        for (const f of files) await upload(f);
-      })();
+      void openSeveral(Array.from(e.dataTransfer?.files ?? []));
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragover', overIt);
@@ -105,7 +100,7 @@ export function DropAndPaste() {
       window.removeEventListener('dragleave', leave);
       window.removeEventListener('drop', drop);
     };
-  }, [engine, upload, openPath]);
+  }, [engine, openSeveral]);
 
   if (!over) return null;
   return (

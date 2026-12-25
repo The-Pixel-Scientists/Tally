@@ -1926,3 +1926,13 @@ def test_a_word_tables_columns_fit_what_is_in_them():
     assert abs(sum(narrow) - 432) < 1e-6 and narrow[0] > narrow[1] > 100, "a small table still fills the page"
     wide = column_widths([["Extraordinarily"] * 12] * 2, 432, 9)
     assert abs(sum(wide) - 432) < 1e-6 and max(wide) - min(wide) < 1e-6
+
+
+def test_files_opened_at_once_with_the_same_headings_can_be_one(client):
+    ids = [upload(client, pd.DataFrame({"Shop": ["Leeds", "York"], "Sales": [i, i + 1.5]}), f"till {m}.csv")["id"] for i, m in enumerate(["May", "June"])]
+    assert client.post("/files/together", json={"files": ids, "look": True}, headers=ME).json() == {"alike": True}
+    made = client.post("/files/together", json={"files": ids}, headers=ME).json()["file"]
+    assert (made["name"], made["rows"]) == ("till", 4)
+    other = upload(client, pd.DataFrame({"Name": ["A"], "Age": [3]}), "people.csv")["id"]
+    assert client.post("/files/together", json={"files": [ids[0], other], "look": True}, headers=ME).json() == {"alike": False}
+    assert client.post("/files/together", json={"files": [ids[0], other]}, headers=ME).status_code == 400

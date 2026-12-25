@@ -306,3 +306,12 @@ def test_headings_among_the_rows_become_a_variable(study):
 def test_people_who_said_nothing_are_no_headings(study, rows):
     s = study(pd.DataFrame(rows, columns=["who", "a", "b"]))
     assert "sections" not in {f["id"] for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
+
+
+def test_a_remark_written_across_the_foot_is_no_case():
+    rows = [["Ann", "actor", 69, 1.5], ["Bo", "singer", 60, 2.5], ["Cy", "actor", 71, 3.5], ["Di", "poet", 64, 4.5]]
+    foot = [["Some", None, None, None], [None, "like to write", None, None], [None, None, "at the", "bottom,"], [None, None, None, "too!"]]
+    totals, under, said = layout.not_cases(rows + foot)
+    assert (totals, under, said) == ([], [4, 5, 6, 7], ["Some like to write at the bottom, too!"])
+    assert layout.not_cases(rows + [["Dan", None, "absent", None]])[1] == [], "a case"
+    assert layout.not_cases(rows + [["Dan", None, None, None]])[1] == [], "somebody who said nothing"

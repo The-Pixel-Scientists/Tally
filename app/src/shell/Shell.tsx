@@ -39,7 +39,7 @@ const workspaces: {
 ];
 
 export function Shell({ children, onPalette, onOpenFile, onRemoved, onShortcuts, onPreferences }: { children: ReactNode; onPalette: () => void; onOpenFile: () => void; onRemoved: () => void; onShortcuts: () => void; onPreferences: () => void }) {
-  const { workspace, setWorkspace, files, file, upload, results, engine, engineState, opening, removedFiles } = useStore();
+  const { workspace, setWorkspace, files, file, openSeveral, results, engine, engineState, opening, removedFiles } = useStore();
   const picker = useRef<HTMLInputElement>(null);
   const narrow = useNarrow();
   const [folded, setFolded] = useState(false);
@@ -168,13 +168,13 @@ export function Shell({ children, onPalette, onOpenFile, onRemoved, onShortcuts,
       <input
         ref={picker}
         type="file"
+        multiple
         accept=".csv,.tsv,.txt,.xlsx,.xlsm,.xls,.xlsb,.ods,.sav,.zsav,.por,.omv,.dta,.sas7bdat,.xpt,.rds,.rdata,.rda,.parquet,.json,.jsonl,.ndjson,.sqlite,.sqlite3,.db,.db3,.sql,.zip,.tallyplugin"
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"
         onChange={(event) => {
-          const chosen = event.target.files?.[0];
-          if (chosen) void upload(chosen);
+          void openSeveral(Array.from(event.target.files ?? []));
           event.target.value = '';
         }}
       />

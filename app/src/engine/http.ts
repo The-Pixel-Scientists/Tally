@@ -199,6 +199,8 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
     saveProject: async (id, path, over, drawn) => (await call<{ file: DataFile }>('POST', `${f(id)}/save`, { ...(path ? { path } : {}), ...(over ? { over } : {}), ...drawn })).file,
     setReportTheme: async (id, theme) => (await call<{ file: DataFile }>('PUT', `${f(id)}/report`, { theme })).file,
     duplicateFile: async (id) => (await call<{ file: FileSummary }>('POST', `${f(id)}/duplicate`)).file,
+    filesAlike: async (files) => (await call<{ alike: boolean }>('POST', '/files/together', { files, look: true })).alike,
+    putTogether: async (files) => (await call<{ file: FileSummary }>('POST', '/files/together', { files })).file,
     deleteFile: async (id) => (await call<{ kept?: boolean }>('DELETE', f(id))).kept !== false,
     removedFiles: () => get<Removed>('/removed'),
     bringBack: async (id) => (await call<{ file: FileSummary }>('POST', `/removed/${encodeURIComponent(id)}`)).file,

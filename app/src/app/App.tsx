@@ -21,7 +21,7 @@ import { CommandPalette } from '../shell/CommandPalette.tsx';
 import { DropAndPaste } from '../shell/DropAndPaste.tsx';
 import { MAIN_ID, Shell } from '../shell/Shell.tsx';
 import { Toasts } from '../shell/Toasts.tsx';
-import { chooseMenuItem, closeWindow, inDesktop, listenToShell, pickDataFile, setWindowUnsaved, takePendingOpens } from '../shell/desktop.ts';
+import { chooseMenuItem, closeWindow, inDesktop, listenToShell, pickDataFiles, setWindowUnsaved, takePendingOpens } from '../shell/desktop.ts';
 import { menuItemFor, shortcutGroups } from '../shell/shortcuts.ts';
 import { StoreProvider, useStore } from './store.tsx';
 import type { Workspace } from './store.tsx';
@@ -47,7 +47,7 @@ function focusWorkspace() {
 }
 
 function Window() {
-  const { workspace, setWorkspace, loading, engineState, openPath, say, saveProject, keepWriting, undoLast, redoChange, startEmpty, setFinding, file, unsaved, files } = useStore();
+  const { workspace, setWorkspace, loading, engineState, openSeveral, say, saveProject, keepWriting, undoLast, redoChange, startEmpty, setFinding, file, unsaved, files } = useStore();
   const sortings = useUnsavedSortings().some((s) => files.some((f) => f.id === s.file));
   // Set while the shell holds a close or quit for the person's answer (#157).
   const [closing, setClosing] = useState<boolean | null>(null);
@@ -102,23 +102,21 @@ function Window() {
       document.querySelector<HTMLInputElement>('input[type="file"]')?.click();
       return;
     }
-    pickDataFile().then(
-      (path) => {
-        if (path) void openPath(path);
-      },
+    pickDataFiles().then(
+      (paths) => void openSeveral(paths),
       (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger'),
     );
-  }, [desktop, openPath, say]);
+  }, [desktop, openSeveral, say]);
 
   useEffect(() => {
     if (!desktop) return;
     let stop: (() => void) | undefined;
     let live = true;
     // Files the system asked to open (a double-clicked file, a second launch) wait in the shell.
-    const openPending = () => void takePendingOpens().then((paths) => paths.forEach((p) => void openPath(p)));
+    const openPending = () => void takePendingOpens().then(openSeveral);
     openPending();
     void listenToShell({
-      open: (path) => void openPath(path),
+      open: (paths) => void openSeveral(paths),
       pending: openPending,
       saveAs: (path) => void saveRef.current({ path }),
       closeRequested: (quitting) => void askRef.current(quitting),
@@ -151,7 +149,7 @@ function Window() {
       live = false;
       stop?.();
     };
-  }, [desktop, openPath, setWorkspace, say]);
+  }, [desktop, openSeveral, setWorkspace, say]);
 
   useEffect(() => (desktop ? ownWindow() : undefined), [desktop]);
 

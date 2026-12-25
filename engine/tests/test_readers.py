@@ -127,7 +127,8 @@ def test_a_spreadsheet_with_several_sheets_asks_which(tmp_path):
     path = ods(tmp_path / "s.ods", {"One": sheet, "Two": sheet, "Three": [EDGE]})
     with pytest.raises(Problem) as asked:
         read_upload(path, "s.ods")
-    assert [t["name"] for t in asked.value.extra["choose_table"]["tables"]] == ["One", "Two"]
+    assert [t["name"] for t in asked.value.extra["choose_table"]["tables"]] == ["*", "One", "Two"], "the two are alike, so they can be opened together"
+    assert read_upload(path, "s.ods", table="*")[0]["Sheet"].tolist() == ["One", "Two"]
     assert read_upload(path, "s.ods", table="Two")[2]["table"] == "Two"
 
 

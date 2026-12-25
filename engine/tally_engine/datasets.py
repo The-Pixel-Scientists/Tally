@@ -46,7 +46,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import amounts, layout, memory, readers, textfiles
+from . import amounts, layout, memory, readers, sheets, textfiles
 from .storage import Busy, now
 
 UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memory.py)
@@ -898,10 +898,16 @@ def _read_book(path: str, new: bool, merged, table: str | None, sheet: str | Non
             if merged is not None:
                 book.merged = merged
             book.path = path if new else None
-            use, asked = _which(table or sheet, _sheets(_tops(book)), "sheet") if table or not sheet else (sheet, False)
-            use = use if use in book.sheet_names else book.sheet_names[0]
-            more = {"sheets": list(book.sheet_names), "sheet": use, **({"table": use} if asked else {})}
-            df, known, more["notes"] = _read_sheet(book, use)
+            held = _sheets(_tops(book)) if table or not sheet else []
+            use, asked = _which(table or sheet, held, "sheet") if held else (sheet, False)
+            if use == sheets.TOGETHER:
+                held = held[0]["sheets"]
+                more = {"sheets": list(book.sheet_names), "sheet": None, "table": use}
+                df, known, more["notes"] = sheets.together([(n, *_read_sheet(book, n)) for n in held], [n for n in book.sheet_names if n not in held])
+            else:
+                use = use if use in book.sheet_names else book.sheet_names[0]
+                more = {"sheets": list(book.sheet_names), "sheet": use, **({"table": use} if asked else {})}
+                df, known, more["notes"] = _read_sheet(book, use)
             coded = [i for i in range(df.shape[1]) if not pd.api.types.is_numeric_dtype(df.dtypes.iloc[i]) and textfiles.typed_codes(df.iloc[:, i].dropna())]
             if coded:
                 more["notes"] = [*more["notes"], textfiles.codes_note([str(df.columns[i]) for i in coded], next(v for v in df.iloc[:, coded[0]].dropna() if v.startswith("0") and len(v) > 3))]
@@ -953,7 +959,7 @@ def _tops(book) -> list[tuple[str, bool, list[list]]]:
 
 
 def _sheets(tops: list[tuple[str, bool, list[list]]]) -> list[dict]:
-    """The sheets a person can choose from, each given as (name, whether it
+    """The sheets a person can choose from, all those alike first, each given as (name, whether it
     shows, its first rows with something in them). One with no row under its
     headings holds no data, as a "Read me" does, and a hidden one is only
     offered beside another. The list of variables in a workbook Tally made
@@ -961,7 +967,21 @@ def _sheets(tops: list[tuple[str, bool, list[list]]]) -> list[dict]:
     tops = [t for t in tops if not (t[0] == "Variables" and t[2] and [h for h in t[2][0] if h is not None] == ABOUT_VARIABLES and any(o[0] == "Data" for o in tops))]
     full = [t for t in tops if len(t[2]) > 1] or [t for t in tops if t[2]]
     seen, hidden = ([_offered(name, rows[textfiles.headings_at(rows)], about="" if shows else "Hidden in the workbook. ") for name, shows, rows in full if shows is want] for want in (True, False))
-    return seen if len(seen) == 1 else seen + hidden
+    if len(seen) == 1:
+        return seen
+    if same := sheets.alike([(name, rows[textfiles.headings_at(rows)]) for name, shows, rows in full if shows]):
+        every = len(same) == len(seen)
+        seen.insert(0, {**_offered(sheets.TOGETHER, []), "label": "Both sheets together" if every and len(same) == 2 else f"{'All ' if every else ''}{len(same):,} sheets together", "sheets": same,
+                        "about": f"{sheets._some(same)} have the same headings, so they can be one file, with a variable that says which sheet each row is from."})
+    return seen + hidden
+
+
+MOST_TOGETHER, MOST_ROWS_TOGETHER = 200, 3_000_000          # files with the same headings that are offered as one
+
+
+def as_written(s: pd.Series) -> pd.Series:
+    """A column's values as words, dates and whole numbers as a person writes them."""
+    return s.map(lambda x: None if pd.isna(x) else x.date().isoformat() if isinstance(x, dt.datetime) and x.time() == dt.time() else str(x) if isinstance(x, (str, dt.datetime)) else str(code_key(x))).astype(object)
 
 
 def _which(table: str | None, held: list[dict], kind: str) -> tuple[str | None, bool]:
@@ -2102,6 +2122,39 @@ class Files:
     def duplicate(self, file_id: str, name: str | None = None) -> dict:
         with self.changing(file_id):
             return self._duplicate(file_id, name)
+
+    def together(self, ids: list[str], look: bool = False) -> dict | None:
+        """Files with the same headings, such as an export for each month,
+        put one under another as a new file. look: only whether they can be,
+        and what to say; None where they cannot. Files whose answers are not
+        labelled alike are for Add cases (waves.py), which lines those up."""
+        metas = [self.read_meta(i) for i in dict.fromkeys(ids)]
+        if not 2 <= len(metas) <= MOST_TOGETHER or sum(int(m.get("rows") or 0) for m in metas) > MOST_ROWS_TOGETHER:
+            return None
+        coded = [(v["name"].casefold(), json.dumps([v.get(k) for k in ("values", "missing", "missing_range")], sort_keys=True)) for m in metas for v in m["variables"]]
+        if len(set(coded)) > len({name for name, _ in coded}):
+            return None
+        names = sheets.told_apart([m["name"] for m in metas])
+        if len(set(names)) < len(names) or len(sheets.alike(list(zip(names, ([v["name"] for v in m["variables"]] for m in metas))), files=True)) < len(metas):
+            return None
+        if look:
+            return {"files": [m["name"] for m in metas]}
+        order = sorted(range(len(metas)), key=lambda i: sheets.in_turn(names[i]))
+        kinds: dict[str, set[str]] = {}
+        for m in metas:
+            for v in m["variables"]:
+                kinds.setdefault(v["name"].casefold(), set()).add(v["type"])
+        parts = []
+        for i in order:
+            df = self.read_frame(metas[i])
+            for v in metas[i]["variables"]:
+                if len(kinds[v["name"].casefold()]) > 1:                # numbers here and words there: words, for the data check to speak of
+                    df[v["name"]] = as_written(df[v["name"]])
+            parts.append((names[i], df, {v["name"]: {k: v[k] for k in ("label", "either_way", "values", "missing", "missing_range") if v.get(k)} for v in metas[i]["variables"]}, []))
+        df, known, notes = sheets.together(parts, [], "File")
+        same = os.path.commonprefix([m["name"].casefold() for m in metas]).rstrip(" _-.(")
+        title = clean_name(metas[0]["name"][:len(same)]) if len(same) >= 3 else f"{len(metas):,} files together"
+        return self.adopt(title, df, known, {"kind": "together", "of": [metas[i]["name"] for i in order], "format": f"{len(metas):,} files", "notes": notes})
 
     def _duplicate(self, file_id: str, name: str | None) -> dict:
         meta = self.read_meta(file_id)

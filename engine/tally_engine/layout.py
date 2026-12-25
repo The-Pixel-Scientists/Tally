@@ -106,6 +106,15 @@ def not_cases(rows: list[list]) -> tuple[list[int], list[int], list[str]]:
             break
     under = sorted(under)
     said = [str(rows[i][0]).strip() for i in under if full[i]]
+    if not said and usual >= 4:             # a remark written across the foot, a few words to a row, some of them where a number or a date belongs
+        foot = list(itertools.takewhile(lambda i: full[i] <= 2 and all(blank(c) or isinstance(c, str) for c in rows[i]), range(len(rows) - 1, 0, -1)))[::-1]
+        alone = [i for i in foot if full[i] == 1]
+        while foot and full[foot[0]] == 2 and len(alone) < 2:               # Dan, absent: a case
+            foot = foot[1:]
+        at = [(i, j) for i in foot for j, c in enumerate(rows[i]) if not blank(c)]
+        body = rows[:foot[0]] if foot else []
+        if 0 < len(at) <= 12 and any(full[i] == 1 and _word(rows[i][j]) and len(held := [r[j] for r in body if not blank(r[j])]) >= 3 and not any(_word(c) for c in held) for i, j in at):
+            under, end, said = foot, foot[0], [" ".join(str(rows[i][j]).strip() for i, j in at)]
     if not said:                            # empty rows alone are the data check's to speak of
         under, end = [], len(rows)
 
@@ -239,7 +248,7 @@ def said_of(totals: list[int], notes: list[str], first: int) -> list[str]:
         out.append(f"Row {rows[0]:,} only sums up the rows above it, so it is not counted as a case." if len(rows) == 1 else f"Rows {_listed(rows)} only sum up others, so they are not counted as cases.")
     if notes:
         words = notes[0] if len(notes[0]) <= 120 else f"{notes[0][:117].rstrip()}…"
-        out.append(f"The line under the table is not counted as a case: “{words}”" if len(notes) == 1 else f"The {len(notes):,} lines under the table are not counted as cases. The first says “{words}”")
+        out.append(f"What is written under the table is not counted as a case: “{words}”" if len(notes) == 1 else f"The {len(notes):,} lines under the table are not counted as cases. The first says “{words}”")
     return out
 
 

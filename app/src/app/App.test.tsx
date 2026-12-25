@@ -384,7 +384,7 @@ describe('Tally', () => {
       shell.__TAURI_INTERNALS__ = {
         transformCallback: () => 1,
         metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
-        invoke: async (cmd: string, args: unknown) => (asked.push([cmd, args]), cmd === 'pick_data_file_command' ? '/home/me/Clinic.tally' : null),
+        invoke: async (cmd: string, args: unknown) => (asked.push([cmd, args]), cmd === 'pick_data_files_command' ? ['/home/me/Clinic.tally'] : null),
       };
       shell.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => undefined };
       localStorage.setItem('tally.mode', 'expert');
@@ -578,7 +578,7 @@ describe('Tally', () => {
     const book = new File(['PK'], 'Survey.xlsx');
     await user.upload(container.querySelector<HTMLInputElement>('input[type=file]')!, book);
     const dialog = await screen.findByRole('dialog', { name: 'Choose a sheet to open' });
-    expect(within(dialog).getByText('Survey.xlsx has more than one sheet of data. Each opens as a file of its own. Open the workbook again for another.')).toBeTruthy();
+    expect(within(dialog).getByText('Survey.xlsx has more than one sheet of data. A sheet opens as a file of its own. Open the workbook again for another.')).toBeTruthy();
     expect(within(dialog).getByRole('group', { name: 'Sheets' })).toBeTruthy();
     expect(within(dialog).queryByRole('checkbox')).toBeNull();
     expect(within(dialog).queryByText(/rows?$/)).toBeNull();
@@ -587,6 +587,26 @@ describe('Tally', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Open sheet' }));
     await waitFor(() => expect(upload).toHaveBeenLastCalledWith(book, { anyway: false, table: 'South' }));
     expect(await screen.findByRole('heading', { name: 'Survey (South)', level: 1 })).toBeTruthy();
+  });
+
+  it('opens the sheets with the same headings together, unless another is chosen', async () => {
+    const user = userEvent.setup();
+    const base = recordedEngine(recording as unknown as Recording);
+    const sheet = (name: string, label: string) => ({ name, group: '', label, about: 'Day, Sales', rows: null, current: null, history: false });
+    const upload = vi.fn(async (_file: File, options?: { anyway?: boolean; table?: string }) => {
+      if (!options?.table) throw new EngineError('Choose what to open.', 409, { choose_table: { kind: 'sheet', tables: [sheet('*', 'Both sheets together'), sheet('May', 'May'), sheet('June', 'June')] } });
+      return base.upload(new File(['a,b\n1,2\n'], 'Shop.csv', { type: 'text/csv' }));
+    });
+    const { container } = render(<App engine={{ ...base, upload }} />);
+    await screen.findByRole('grid');
+    const book = new File(['PK'], 'Shop.xlsx');
+    await user.upload(container.querySelector<HTMLInputElement>('input[type=file]')!, book);
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a sheet to open' });
+    await user.click(within(dialog).getByRole('radio', { name: /June/ }));
+    expect(within(dialog).getByRole('button', { name: 'Open sheet' })).toBeTruthy();
+    await user.click(within(dialog).getByRole('radio', { name: /Both sheets together/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Open them together' }));
+    await waitFor(() => expect(upload).toHaveBeenLastCalledWith(book, { anyway: false, table: '*' }));
   });
 
   it('walks from a question to the recommended test in Basic mode, and runs it', async () => {

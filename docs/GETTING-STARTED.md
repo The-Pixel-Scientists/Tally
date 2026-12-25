@@ -29,8 +29,17 @@ OpenDocument, SPSS, jamovi, Stata, SAS, R, Parquet, JSON and SQLite, and Fairfol
 across from SPSS, jamovi and Stata files, and missing-value codes from SPSS and
 jamovi.
 
-A workbook with several sheets of data asks which to open. Each sheet opens as a
+A workbook with several sheets of data asks which to open. Where sheets have the
+same headings, such as one for each month, the first choice is to open them
+together, with a variable that says which sheet each case is from. Each sheet opens as a
 file of its own, so open the workbook again for another.
+
+Several files can be opened at once, by choosing them all or dropping them on the
+window. Where they have the same headings, such as an export for each month,
+Tally offers to **put them together** as one new file, with a variable that says
+which file each case is from. Such files in one .zip can be opened together too. Files whose
+answers are labelled in different ways, such as two waves of a survey, are better joined with **Add cases or variables from another file**, which lines
+their answers up.
 
 An R file (.rds, or .RData with several data frames to choose from) brings its
 data frames. A factor's answers keep their order, and labels and missing codes

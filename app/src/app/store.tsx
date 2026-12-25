@@ -101,8 +101,10 @@ interface Store {
   /** A result to scroll to once the Report shows. */
   focusResult: string | null;
   openFile: (id: string) => Promise<void>;
-  upload: (file: File) => Promise<void>;
-  openPath: (path: string) => Promise<void>;
+  upload: (file: File) => Promise<string | void>;
+  openPath: (path: string) => Promise<string | void>;
+  /** Opens files chosen or dropped at once, and offers to put them together where they are one table in parts. */
+  openSeveral: (chosen: (File | string)[]) => Promise<void>;
   /** Makes a file from a table on the clipboard. */
   pasteTable: (text: string) => Promise<void>;
   /** Opens the sample survey that comes with the app: 600 made-up respondents, labelled. */
@@ -423,6 +425,21 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, fail, openFile, say, showFiles],
   );
 
+  const putTogether = useCallback(
+    async (ids: string[]) => {
+      if (!engine) return;
+      try {
+        const made = await engine.putTogether(ids);
+        await showFiles(engine);
+        await openFile(made.id);
+        say(t('Made {name}, with a variable that says which file each case is from.', { name: made.name }), 'success');
+      } catch (error) {
+        fail(error);
+      }
+    },
+    [engine, fail, openFile, say, showFiles],
+  );
+
   const removeFile = useCallback(
     (id: string) => {
       if (!engine) return;
@@ -649,7 +666,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const openBeside = useCallback((then: ((opened: { id: string; name: string }) => void) | null) => void (beside.current = then), []);
 
   const upload = useCallback(
-    async (chosen: File, anyway = false, pick?: TablePick) => {
+    async (chosen: File, anyway = false, pick?: TablePick): Promise<string | void> => {
       if (!engine) return;
       if (isPluginFile(chosen.name)) return openPlugin(chosen);
       setOpening(chosen.name);
@@ -663,6 +680,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setResults([]);
         setWorkspace('data');
         say(opened(pick ? next.name : chosen.name, next), 'success');
+        return next.id;
       } catch (error) {
         const big = tooBig(error);
         const choice = tablesToChoose(error);
@@ -677,7 +695,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   );
 
   const openPath = useCallback(
-    async (path: string, anyway = false, pick?: TablePick) => {
+    async (path: string, anyway = false, pick?: TablePick): Promise<string | void> => {
       if (!engine) return;
       if (isPluginFile(path)) return openPlugin({ path });
       setOpening(path.split(/[\\/]/).at(-1) ?? path);
@@ -697,6 +715,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setWorkspace('data');
         if (alreadyOpen) say(t('{name} is already open, so Tally has switched to it.', { name: next.name }), 'success');
         else say(opened(next.name, next), 'success');
+        return next.id;
       } catch (error) {
         const name = path.split(/[\\/]/).at(-1) ?? path;
         const big = tooBig(error);
@@ -709,6 +728,21 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       }
     },
     [engine, fail, say, openPlugin, showFiles, finishRemoving],
+  );
+
+  const openSeveral = useCallback(
+    async (chosen: (File | string)[]) => {
+      const ids: string[] = [];
+      for (const one of chosen) {
+        const id = await (typeof one === 'string' ? openPath(one) : upload(one));
+        if (id) ids.push(id);
+      }
+      if (!engine || ids.length < 2) return;
+      // An offer and no more: the files are open whatever becomes of it.
+      if (await engine.filesAlike(ids).catch(() => false))
+        say(plural(ids.length, 'These files have the same headings, so they can be one file.', 'These {n} files have the same headings, so they can be one file.'), 'neutral', { action: { label: t('Put them together'), run: () => void putTogether(ids) } });
+    },
+    [engine, openPath, putTogether, say, upload],
   );
 
   // Whether the open file has unsaved work (#157). The engine compares the
@@ -1347,8 +1381,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, [guided, fileId, file?.variables]);
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, startEmpty, wantedChange, setWantedChange, justStarted, setJustStarted, finding, setFinding, renameFile, duplicateFile, removeFile, removedFiles, bringBack, forgetRemoved, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, redoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, startEmpty, wantedChange, justStarted, finding, renameFile, duplicateFile, removeFile, removedFiles, bringBack, forgetRemoved, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, redoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, life, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, openSeveral, pasteTable, openSample, startEmpty, wantedChange, setWantedChange, justStarted, setJustStarted, finding, setFinding, renameFile, duplicateFile, removeFile, removedFiles, bringBack, forgetRemoved, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, redoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, openSeveral, pasteTable, openSample, startEmpty, wantedChange, justStarted, finding, renameFile, duplicateFile, removeFile, removedFiles, bringBack, forgetRemoved, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, redoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, life, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
