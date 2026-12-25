@@ -68,10 +68,13 @@ const NARROWEST = 7;
 const LEAN = 65;
 const LEANT = 20;
 
-/** A word in pieces of at most this many letters. */
+/** A word in pieces of at most this many letters, with a hyphen where it is broken, and never a last piece of one or two. */
 function pieces(word: string, most: number): string[] {
   const letters = [...word];
-  return Array.from({ length: Math.ceil(letters.length / most) }, (_, i) => letters.slice(i * most, (i + 1) * most).join(''));
+  if (letters.length <= most) return [word];
+  if (most < 5 || !/^\p{L}+$/u.test(word)) return Array.from({ length: Math.ceil(letters.length / most) }, (_, i) => letters.slice(i * most, (i + 1) * most).join(''));
+  const at = Math.min(most - 1, letters.length - 3);
+  return [`${letters.slice(0, at).join('')}-`, ...pieces(letters.slice(at).join(''), most)];
 }
 
 /** Words on lines of at most this many letters; a word too long for a line is broken. */
@@ -154,7 +157,9 @@ export function under(names: readonly string[], step: number, places?: readonly 
   const most = Math.floor((step - 8) / LETTER);
   const longest = Math.max(0, ...names.map((n) => n.length));
   if (longest <= most) return { tickFormat: (n) => n, tickRotate: 0, room: 0 };
-  if (most >= NARROWEST) {
+  // A word is broken only where leaning the names over would lose some of them.
+  const word = Math.max(0, ...names.flatMap((n) => n.split(' ').map((w) => w.length)));
+  if (most >= NARROWEST && (word <= most || longest > LEANT)) {
     const said = apart(names, (n, at) => onLines(n, most, 5, at));
     return { tickFormat: (n) => said.get(n) ?? n, tickRotate: 0, room: (Math.max(...[...said.values()].map((x) => x.split('\n').length)) - 1) * 11 };
   }

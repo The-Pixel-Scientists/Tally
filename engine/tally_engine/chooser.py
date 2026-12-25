@@ -1470,7 +1470,8 @@ def about_together(files, meta: dict, names: list[str], plain: bool = True, sets
                 found["constant"].append({"kind": "constant", "variable": n,
                                           "text": f"Among the {together:,} cases that answer {all_of}, {label(n)} is always “{said}”, so no test can show how it goes with the {'others' if len(these) > 2 or len(sets) == 1 else 'other'}. "
                                                   "A variable asked only of some people, such as one country's regions, often does this."})
-        if together < FEW_CASES:
+        a_list = any(variables[n]["type"] == "text" and df[n].is_unique for n in these)          # a budget or a league table: a row for each name, and no test to be had
+        if together < FEW_CASES and not a_list:
             found["few_cases"].append({"kind": "few_cases", "text": (f"Only {together:,} of the {rows:,} cases answer {all_of}, " if together < rows else f"There are only {together:,} cases, ") + ("so any test on them will be very uncertain." if together < VERY_FEW else "so only a large difference or a strong link would show.")})
     for said in found.values():
         out += said[:MOST_SAID]

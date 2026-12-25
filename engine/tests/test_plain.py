@@ -411,7 +411,15 @@ def test_groups_with_the_same_average_are_not_called_highest_and_lowest(study):
 
 def test_groups_of_one_case_are_not_averaged_in_words(study):
     said = study(pd.DataFrame({"shop": list("ABCD"), "sales": [5, 9, 2, 7]})).run("means", vars=["sales"], by=["shop"]).plain()[0]
-    assert said == "Each group is a single case, so there is nothing to average or test. sales runs from 2.00 for “C” to 9.00 for “B”."
+    assert said == "Each group is a single case, so there is nothing to average or test. sales runs from 2 for “C” to 9 for “B”."
+
+
+def test_one_figure_each_is_a_list_of_figures(study):
+    out = study(pd.DataFrame({"shop": list("ABCD"), "sales": [5.0, 9.0, 2.0, 7.0]})).run("means", vars=["sales"], by=["shop"])
+    table = next(b for b in out.result["blocks"] if b["type"] == "table")
+    assert [c["label"] for c in table["columns"]] == ["shop", "Value"] and table["rows"][-1]["g0"] == "Their average" and table["rows"][-1]["mean"] == 5.75
+    chart = next(b["chart"] for b in out.result["blocks"] if b["type"] == "chart")
+    assert not chart.get("errors") and chart["decimals"] == 0 and "Mean" not in chart["title"], "no average, so no interval round one"
 
 
 @pytest.mark.parametrize("unit, more", [(1, "Each one more of x goes with"), (10_000, "Each 100,000 more of x goes with"), (0.001, "Each 0.01 more of x goes with")])
