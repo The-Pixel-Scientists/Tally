@@ -4,6 +4,7 @@ got there yet (Kaplan-Meier, the log-rank test, Cox regression)."""
 from __future__ import annotations
 
 import math
+import re
 
 import numpy as np
 import pandas as pd
@@ -96,6 +97,17 @@ def nice_ticks(top: float, count: int = 7) -> list[float]:
     return [round(k * step, 10) for k in range(int(top // step) + 1)]
 
 
+def in_time(ctx, name: str):
+    """How a length of time is said: "43 days" and "After 43 days" where the
+    variable's name says what it counts, and by its name where it does not."""
+    unit = re.search(r"\b(hour|day|week|month|year)s?\b", f"{ctx.label(name)} {name}".replace("_", " "), re.IGNORECASE)
+    figure = lambda x: f"{x:,.0f}" if float(x).is_integer() else fmt_num(x)
+    if unit is None:
+        return (lambda x: f"until {figure(x)}"), (lambda x: f"By {figure(x)} on {ctx.short(name, 40)}")
+    long = lambda x: f"{figure(x)} {unit[1].lower()}{'' if x == 1 else 's'}"
+    return long, lambda x: f"After {long(x)}"
+
+
 @procedure(
     "kaplan_meier", "survival", "Kaplan-Meier survival", "How long until an event happens, and does that differ between groups?",
     slots=[TIME, EVENT, Slot("by", "Groups to compare", **CAT, min=0, most=12)],
@@ -122,6 +134,8 @@ def kaplan_meier_proc(ctx, slots, o):
         codes = df[by].map({l: i for i, l in enumerate(levels)}).to_numpy()
     else:
         levels, labels, codes = [None], ["All cases"], np.zeros(len(df), dtype=int)
+    long, After = in_time(ctx, t_name)
+    what = f"{ctx.short(e_name, 40)} is “{happened}”"
     kms = [kaplan_meier(time[codes == i], event[codes == i]) for i in range(len(levels))]
     rows = [{"group": labels[i], "n": km["n"], "events": km["events"], "censored": km["n"] - km["events"], "pct": 100 * (km["n"] - km["events"]) / km["n"], "median": km["median"], "lo": km["median_lo"], "hi": km["median_hi"], "rmean": km["rmean"]} for i, km in enumerate(kms)]
     res.table("Summary", [col("group", ctx.short(by, 30) if by else "", "text"), col("n", "N", "int"), col("events", "Events", "int"), col("censored", "Censored", "int"), col("pct", "% censored", "pct"), col("median", "Median survival time"), col("lo", "95% CI from"), col("hi", "to"), col("rmean", "Mean (restricted)")], rows,
@@ -143,7 +157,7 @@ def kaplan_meier_proc(ctx, slots, o):
         if len(half) > 1:
             soon, late = min(half, key=lambda x: x[1]), max(half, key=lambda x: x[1])
             never = [labels[i] for i, km in enumerate(kms) if km["median"] is None]
-            said = (f"By {fmt_num(soon[1])} on {ctx.short(t_name, 40)}, half of “{soon[0]}” had had the event" + (f"; for “{late[0]}” it took until {fmt_num(late[1])}" if late[1] > soon[1] else ", and so had half of the others")
+            said = (f"{After(soon[1])}, half of “{soon[0]}” had had the event ({what}){f'; for “{late[0]}” it took {long(late[1])}' if late[1] > soon[1] else ', and so had half of the others'}"
                     + (f". Fewer than half of {in_a_line(f'“{x}”' for x in never)} had it" if never else "") + ".")
         else:
             most, least = max(range(len(kms)), key=lambda i: kms[i]["events"] / kms[i]["n"]), min(range(len(kms)), key=lambda i: kms[i]["events"] / kms[i]["n"])
@@ -153,7 +167,7 @@ def kaplan_meier_proc(ctx, slots, o):
         res.sentence(f"Survival {'differed' if significant(lr['p']) else 'did not differ significantly'} between the groups of {ctx.short(by, 40)}, log-rank χ²({lr['df']}) = {fmt_num(lr['chi'])}, {fmt_p(lr['p'])}. Median survival times: {meds}.")
     else:
         km = kms[0]
-        res.plain((f"The only case {'had' if km['events'] else 'did not have'} the event. " if km["n"] == 1 else f"{fmt_n(km['events'])} of the {fmt_n(km['n'])} cases had the event. ") + (f"Allowing for those not followed to the end, half had had it by {fmt_num(km['median'])} on {ctx.short(t_name, 40)}." if km["median"] is not None else "Fewer than half had it in the time they were followed."))
+        res.plain((f"The only case {'had' if km['events'] else 'did not have'} the event. " if km["n"] == 1 else f"{fmt_n(km['events'])} of the {fmt_n(km['n'])} cases had the event ({what}). ") + (f"Allowing for those not followed to the end, half had had it {After(km['median'])[0].lower()}{After(km['median'])[1:]}." if km["median"] is not None else "Fewer than half had it in the time they were followed."))
         res.sentence(f"Of {km['n']:,} cases, {km['events']:,} had the event and {km['n'] - km['events']:,} were censored. " + (f"Median survival time was {fmt_num(km['median'])} (95% CI {fmt_num(km['median_lo']) if km['median_lo'] is not None else 'not reached'} to {fmt_num(km['median_hi']) if km['median_hi'] is not None else 'not reached'})." if km["median"] is not None else "Fewer than half had the event, so the median survival time was not reached."))
     if o["chart"]:
         ticks = nice_ticks(float(time.max()))

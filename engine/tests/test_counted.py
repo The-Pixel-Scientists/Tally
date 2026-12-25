@@ -1,0 +1,95 @@
+"""Tables that are already counted up: spotted, and laid out to be tested."""
+
+import pandas as pd
+import pytest
+from scipy import stats
+
+from tally_engine import counted, transforms
+from tally_engine.datasets import Problem
+from tally_engine.quality import check
+
+AB = {"Version": ["A", "B"], "Visitors": [1000, 1000], "Buyers": [120, 156]}
+CROSS = {"Satisfaction": ["Very satisfied", "Satisfied", "Neither", "Dissatisfied"], "North": [34, 56, 20, 12], "South": [45, 60, 18, 9]}
+
+
+def told(frame: dict, **meta):
+    df = pd.DataFrame(frame)
+    variables = [{"name": c, "label": "", "type": "number" if pd.api.types.is_numeric_dtype(df[c]) else "text", "measure": "nominal", "values": {}} for c in df]
+    return next((f for f in check({"id": "x", "name": "x", "variables": variables, "weight": None, "sets": [], **meta}, df)["findings"] if f["id"] == "counted_up"), None)
+
+
+def test_the_three_layouts_are_told_apart():
+    assert told({"Version": ["A", "A", "B", "B"], "Bought": ["Yes", "No"] * 2, "People": [120, 880, 156, 844]})["fix"]["args"] == {"var": "People", "kind": "frequency"}
+    assert told(AB)["fix"] == {"label": "Lay it out as Buyers, yes or no", "op": "count_table", "args": {"counts": ["Buyers"], "of": "Visitors"}}
+    assert "“A” has 120 of Buyers out of 1,000" in told(AB)["detail"]
+    assert told(CROSS)["fix"]["args"] == {"counts": ["North", "South"]}
+    assert told({"Region": ["North", "South", "East"], "Tea": [10, 20, 30], "Coffee": [5, 6, 7], "Total": [15, 26, 37]})["fix"]["args"] == {"counts": ["Tea", "Coffee"]}
+    assert "fix" not in told({"Email": ["A", "B"], "Sent": [100, 100], "Opened": [60, 50], "Clicked": [20, 30]})
+
+
+@pytest.mark.parametrize("frame", [
+    {"Country": ["Peru", "Chile", "Cuba"], "Population": [30, 19, 11], "Goals": [3, 9, 2]},                 # figures about places
+    {"Month": ["Jan 2025", "Feb 2025", "Mar 2025"], "Visitors": [100, 120, 90], "Sales": [9, 12, 10]},     # a series
+    {"Study": ["Lee 2001", "Roy 2004"], "N": [100, 120], "Events": [9, 12]},                              # one for the meta-analysis
+    {"Name": ["Ann", "Bob", "Cy"], "Score": [10, 20, 30], "Tests": [1, 2, 3]},
+    {"Version": ["A", "A", "B"], "Bought": ["Yes", "Yes", "No"], "People": [3, 4, 5]},                     # the same people twice: these are cases
+    {"Version": ["A", "B"], "People": [3.5, 4.0]},
+])
+def test_what_is_not_a_table_of_counts_is_left_alone(frame):
+    assert told(frame) is None
+
+
+def test_with_a_weight_on_nothing_is_said():
+    assert told({"Version": ["A", "B"], "People": [30, 40]}, weight="People") is None
+
+
+def test_an_a_b_result_can_be_tested_from_its_summary(study):
+    s = study(pd.DataFrame(AB))
+    made = transforms.apply(s.files, s.meta["id"], "count_table", {"counts": ["Buyers"], "of": "Visitors"})
+    assert made["say"] == "A new file with a row for each count was made. Each row stands for as many cases as its count, 2,000 in all."
+    new = s.files.read_meta(made["new_file"]["id"])
+    assert (new["weight"], new["design"]["kind"], new["rows"]) == ("count", "frequency", 4)
+    assert next(v for v in new["variables"] if v["name"] == "Buyers")["values"] == {"1": "Yes", "0": "No"}
+    frame = s.files.read_frame(new)
+    assert frame.to_dict("list") == {"Version": ["A", "A", "B", "B"], "Buyers": [1, 0, 1, 0], "count": [120, 880, 156, 844]}
+
+
+def test_answers_by_region_give_the_chi_square_of_the_table(study):
+    s = study(pd.DataFrame(CROSS))
+    made = transforms.apply(s.files, s.meta["id"], "count_table", {"counts": ["North", "South"], "what": "Region"})
+    s.meta = s.files.read_meta(made["new_file"]["id"])
+    out = s.run("crosstabs", rows=["Satisfaction"], cols=["Region"])
+    want = stats.chi2_contingency(pd.DataFrame(CROSS).iloc[:, 1:], correction=False)
+    found = [r for b in out.result["blocks"] if b["type"] == "table" for r in b["rows"] if "Pearson" in str(r)]
+    assert any(abs(v - want[0]) < 1e-9 for r in found for v in r.values() if isinstance(v, float))
+
+
+def test_what_cannot_be_laid_out_is_refused_in_words(study):
+    s = study(pd.DataFrame({"g": ["a", "b"], "n": [10, 5], "yes": [4, 6], "share": [0.5, 0.25]}))
+    go = lambda **o: transforms.apply(s.files, s.meta["id"], "count_table", o)
+    with pytest.raises(Problem, match="In row 2, n is less than the count beside it"):
+        go(counts=["yes"], of="n")
+    with pytest.raises(Problem, match="share has values that are not whole numbers"):
+        go(counts=["share"])
+    with pytest.raises(Problem, match="chosen both as"):
+        go(counts=["n"], of="n")
+    assert go(counts=["n"])["say"] == "Each case is counted n times (a frequency weight)."
+    assert counted.yes_and_no(["Yes", "no "])
+
+
+def test_the_guide_says_so_before_a_test_of_four_rows(study):
+    from tally_engine.chooser import cautions
+
+    rows = {"Version": ["A", "A", "B", "B"], "Bought": ["Yes", "No"] * 2, "People": [120, 880, 156, 844]}
+    s = study(pd.DataFrame(rows))
+    picked = {"outcomes": ["Bought"], "groups": ["Version"]}
+    (one,) = cautions(s.files, s.meta, "groups", picked)
+    assert (one["kind"], one["fix"]) == ("counted_up", {"op": "weight", "var": "People", "kind": "frequency"})
+    assert one["fix_label"] == "Count each row People times"
+    after = transforms.apply(s.files, s.meta["id"], "weight", {"var": "People", "kind": "frequency"})["meta"]
+    assert cautions(s.files, after, "groups", picked) == []
+
+
+def test_the_same_share_everywhere_is_not_said_to_differ_most(study):
+    s = study(pd.DataFrame({"v": ["A", "A", "B", "B"], "bought": ["Yes", "No"] * 2}))
+    assert s.run("crosstabs", rows=["bought"], cols=["v"]).plain()[0] == "For bought, every answer has the same share in each group."

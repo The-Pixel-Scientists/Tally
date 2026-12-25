@@ -1,0 +1,181 @@
+"""Tables that are already counted up: each row stands for many people.
+
+A results page says "Version A, 1,000 visitors, 120 buyers", and a report
+prints a table of answers by region. Read a row at a time, such a table is a
+handful of cases, and nothing worth having comes of testing them. Three
+layouts are told apart:
+
+- one count for each row ("A, Yes, 120"): the count is a weight, 120 of the
+  same case;
+- counts side by side ("North 34, South 45"): the columns are the answers to
+  a question of their own;
+- some out of so many ("1,000 visitors, 120 buyers"): the rest did not.
+
+The last two are laid out afresh as the first, in a new file."""
+from __future__ import annotations
+
+import re
+
+import numpy as np
+import pandas as pd
+
+from .datasets import Problem, clean_name
+from .ratings import calendar, in_order
+
+MOST_ROWS = 400             # a table somebody has counted up is short
+MOST_IN_NOTE = 40           # and shorter still where its column headings do not say that they count
+MOST_COLUMNS = 40
+COUNT_WORDS = r"counts?|n|freq|frequency|frequencies|tally|people|persons|respondents|responses|participants|patients|customers|clients|users|voters|votes|students|pupils|employees|staff|members|households"
+IS_COUNT = re.compile(rf"^\s*(?:(?:number|no\.?|num|nr|total|count)[ _]?(?:of)?[ _]?)?(?:{COUNT_WORDS})\s*(?:\(n\))?\s*$|^n[ _](?:{COUNT_WORDS}|cases)$|^(?:number|count)[ _]of[ _]\w+$", re.I)
+OUT_OF = re.compile(r"^\s*(?:(?:number|no\.?|total|count)[ _]?(?:of)?[ _]?)?(?:totals?|all|n|base|visitors|visits|sessions|sent|delivered|invited|asked|sample(?:[ _]size)?|trials|tested|screened|enrolled|randomi[sz]ed|exposed|impressions|"
+                    r"people|persons|respondents|participants|patients|customers|users|students|pupils|households|size)\s*$", re.I)
+NOT_COUNTS = re.compile(r"%|percent|per[ _]?cent|\bpct\b|average|\bmean\b|median|\bsd\b|rate|ratio|score|index|price|cost|revenue|income|salary|£|\$|€|\bage\b|year|height|weight|\bkg\b|\bcm\b|minutes|hours|days|rank|\bid\b|code|population", re.I)
+
+A_STUDY = re.compile(r"^\s*(study|studies|trial|authors?|paper|publication)\b", re.I)        # one row for each study is what a meta-analysis takes as it is
+
+
+def said_as(var: dict) -> str:
+    return str(var.get("label") or var["name"]).strip()
+
+
+def whole(s: pd.Series) -> bool:
+    """Numbers that could be counts: whole, none below nought, and none missing."""
+    x = pd.to_numeric(s, errors="coerce").to_numpy(dtype="float64")
+    return len(x) > 0 and bool(np.isfinite(x).all() and (x >= 0).all() and (x == np.round(x)).all() and x.max() > 1)
+
+
+def look(df, variables: list[dict], meta: dict) -> dict | None:
+    """How a file is counted up, or None: {"kind": "rows", "side" or
+    "out_of", "counts": names, "of": name or None}."""
+    if meta.get("weight") or not 2 <= len(df) <= MOST_ROWS or not 2 <= len(variables) <= MOST_COLUMNS:
+        return None
+    number = [v for v in variables if v["type"] == "number" and not v.get("values")]
+    beside = [v for v in variables if v not in number]
+    if not number or not beside or any(v["type"] == "date" for v in beside):
+        return None
+    keys = pd.DataFrame({v["name"]: df.one(v["name"]) for v in beside})
+    if keys.isna().any().any() or keys.duplicated().any():
+        return None                     # two rows for the same people are cases, and so is a row with no name to it
+    if any(NOT_COUNTS.search(said_as(v)) for v in number) or any(A_STUDY.search(said_as(v)) for v in beside):
+        return None
+    columns = {v["name"]: df.one(v["name"]) for v in number}
+    if not all(whole(s) for s in columns.values()):
+        return None
+    names = [v["name"] for v in number]
+    if len(number) == 1:
+        # every row a name of its own, and long: more likely a list of places than a count of answers
+        return {"kind": "rows", "counts": names, "of": None} if IS_COUNT.search(said_as(number[0])) and (len(beside) > 1 or len(df) <= MOST_IN_NOTE) else None
+    if any(v["type"] == "number" and len(beside) > 1 for v in beside) and len(df) > MOST_IN_NOTE:
+        return None
+    if any(calendar([str(x) for x in keys[k].unique()]) for k in keys if keys[k].nunique() > 1):
+        return None                     # a figure for each month or year is a series
+    for v in number:
+        rest = [n for n in names if n != v["name"]]
+        total, parts = columns[v["name"]].to_numpy(dtype="float64"), sum(columns[n].to_numpy(dtype="float64") for n in rest)
+        if len(rest) > 1 and (parts == total).all():
+            return {"kind": "side", "counts": rest, "of": None, "total": v["name"]}            # a column of totals: it says that the others are counts
+        if OUT_OF.search(said_as(v)) and all((columns[n].to_numpy(dtype="float64") <= total).all() for n in rest):
+            return {"kind": "out_of", "counts": rest, "of": v["name"]}
+    if len(df) > MOST_IN_NOTE or calendar([said_as(v) for v in number]) or any(re.fullmatch(r"\D{0,2}(19|20)\d\d\D{0,2}", said_as(v)) for v in number):
+        return None                     # a figure for each month or year is a series
+    words = [said_as(v) for v in number]
+    answers = [str(x) for x in keys.iloc[:, 0]] if len(beside) == 1 else []
+    if rated(words) or rated(answers) or yes_and_no(words) or yes_and_no(answers):
+        return {"kind": "side", "counts": names, "of": None}
+    return None
+
+
+def rated(words: list[str]) -> bool:
+    found = in_order(words) if len(words) > 1 else None
+    return bool(found and found.rating)
+
+
+def yes_and_no(words: list[str]) -> bool:
+    return {w.strip().lower() for w in words} == {"yes", "no"}
+
+
+def finding(df, variables: list[dict], meta: dict) -> dict | None:
+    """What the data check says of a table that is counted up, with the
+    change that puts it right."""
+    found = look(df, variables, meta)
+    if not found:
+        return None
+    by = {v["name"]: said_as(v) for v in variables}
+    counts, of = found["counts"], found["of"]
+    first = next(v["name"] for v in variables if v["name"] not in (*counts, of, found.get("total")))
+    row = str(df.one(first).iloc[0])
+    x = lambda n: f"{int(df.one(n).iloc[0]):,}"
+    note = "a count of people or things, not a measure of one"
+    if found["kind"] == "rows":
+        n = counts[0]
+        return {"title": "A table that is already counted up", "names": counts, "note": note,
+                "detail": f"Each row looks like many cases and not one: the first stands for {x(n)}. As it is, Tally sees {len(df):,} cases. Count each row as many times as {by[n]} says, and it can be tabled and tested like the answers it came from.",
+                "fix": {"label": f"Count each row {by[n]} times", "op": "weight", "args": {"var": n, "kind": "frequency"}}}
+    if of and len(counts) > 1:
+        return {"title": "A table that is already counted up", "names": [of, *counts], "note": note,
+                "detail": f"Each row looks like many cases and not one: “{row}” stands for {x(of)} by {by[of]}. To test one of the others out of those, choose Change, Lay out a table of counts.", "fix": None}
+    if of:
+        n = counts[0]
+        return {"title": "A table that is already counted up", "names": [of, n], "note": note,
+                "detail": f"Each row looks like many cases and not one: “{row}” has {x(n)} of {by[n]} out of {x(of)}. Laid out as those who did and those who did not, the rows can be compared and tested.",
+                "fix": {"label": f"Lay it out as {by[n]}, yes or no", "op": "count_table", "args": {"counts": counts, "of": of}}}
+    return {"title": "A table that is already counted up", "names": counts, "note": note,
+            "detail": f"Each number looks like a count, such as {x(counts[0])} for “{row}” under “{by[counts[0]]}”. Laid out with a row for each count, it can be tabled and tested like the answers it came from.",
+            "fix": {"label": "Lay out the table of counts", "op": "count_table", "args": {"counts": counts}}}
+
+
+def count_table(meta, df, o):
+    """Lay a table of counts out as cases can be: a new file with a row for
+    each count, weighted by it. {"counts": the variables that hold them, "of":
+    the variable with how many there were in all, "what": a name for what the
+    headings say}. One count and no "of" is a weight, and is set as one."""
+    from .transforms import _apart, _name, _need, _one, _vars, free_name, weight_cases
+
+    info = _vars(meta)
+    names = _need(meta, o.get("counts"))
+    of = _one(meta, o["of"]) if o.get("of") else None
+    if not names:
+        raise Problem("Choose the variables that hold the counts.")
+    if of:
+        _apart([of], names, "the variable with how many there were in all", "one that holds a count of some of them")
+    for n in [*names, *([of] if of else [])]:
+        x = df[n].dropna() if info[n]["type"] == "number" else None
+        if x is None or not len(x):
+            raise Problem(f"{said_as(info[n])} holds no numbers, so it cannot be a count.")
+        if (x < 0).any() or (x != np.round(x)).any():
+            raise Problem(f"{said_as(info[n])} has values that are not whole numbers from 0 up, so it cannot be a count.")
+    if len(names) == 1 and not of:
+        return weight_cases(meta, df, {"var": names[0], "kind": "frequency"})
+    counts = df[names].astype("float64").fillna(0)
+    ids = [v["name"] for v in meta["variables"] if v["name"] not in names and v["name"] != of]
+    if not of and len(names) > 1:          # a column that adds the others up says nothing that they do not
+        ids = [n for n in ids if info[n]["type"] != "number" or not (df[n].astype("float64") == counts.sum(axis=1)).all()]
+    if of:
+        rest = df[of].astype("float64") - counts.sum(axis=1)
+        if (rest < 0).any() or rest.isna().any():
+            row = int(np.flatnonzero((rest < 0) | rest.isna())[0]) + 1
+            raise Problem(f"In row {row}, {said_as(info[of])} is less than {'the count beside it' if len(names) == 1 else 'the counts beside it come to'}. It has to be how many there were in all.")
+        counts["__rest__"] = rest
+    if of and len(names) == 1:
+        heading, labels, codes = said_as(info[names[0]]), {"1": "Yes", "0": "No"}, [1.0, 0.0]
+        what = _name(o.get("what") or names[0], set(ids))
+    else:
+        heading, labels = "Answer", {str(i + 1): said_as(info[n]) for i, n in enumerate(names)}
+        codes = [float(i + 1) for i in range(len(names))]
+        if of:
+            labels[str(len(names) + 1)] = "None of these"
+            codes.append(float(len(names) + 1))
+        what = _name(o.get("what") or free_name("answer", ids), set(ids))
+        heading = clean_name(o.get("what") or "Answer", 200)
+    count = free_name("count", [*ids, what])
+    keep = [df[ids].assign(**{what: code, count: counts[c].to_numpy()}) for code, c in zip(codes, counts.columns)]
+    long = pd.concat(keep).sort_index(kind="mergesort")
+    long = long[long[count] > 0].reset_index(drop=True)
+    if not len(long):
+        raise Problem("Every count is 0, so there is nothing to lay out.")
+    known = {i: info[i] for i in ids}
+    known[what] = {"label": heading, "values": labels, "measure": "ordinal" if len(names) > 1 and rated([said_as(info[n]) for n in names]) else "nominal"}
+    known[count] = {"label": "How many", "measure": "scale", "decimals": 0}
+    total = int(long[count].sum())
+    return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (counts)"), "df": long, "known": known, "weight": count},
+            "say": f"A new file with a row for each count was made. Each row stands for as many cases as its {count}, {total:,} in all."}

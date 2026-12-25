@@ -105,6 +105,25 @@ month, week, day of the week or hour. The groups keep their order and have their
 names, such as Mar 2025, and a month with nobody in it stays on the list. In Basic,
 choose the date itself, and Tally offers to group it.
 
+### How long something took
+
+Two dates, such as when a case was opened and when it was closed, hold a length of
+time. Choose **Change**, **Variables**, **Time between two dates** to count it in
+hours, days, weeks, months or years. A case with no second date yet is counted as
+far as the last date in the file, and a second variable says that it is not over.
+In Basic, choose the dates themselves under **Time until something happens**, and
+Tally offers to work it out.
+
+### A table that is already counted up
+
+Sometimes there are only totals: 1,000 visitors and 120 buyers for each version of
+a page, or how many gave each answer in each region. Open the table as it is. The
+data check says that each row stands for many cases, and one press lays it out so
+that crosstabs and tests count the cases and not the rows. To do it yourself,
+choose **Change**, **Combine and reshape files**, **Lay out a table of counts**.
+
+### Months, waves and quarters in order
+
 Words that come one after another keep that order in every table, chart and
 series: Jan-25 and February 2025, 2025 Q1, Monday, Wave 10, Before and After.
 

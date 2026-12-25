@@ -17,7 +17,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import cells, duck, later, opentext, survey, syntax, textfiles, ticks, waves
+from . import cells, counted, duck, later, opentext, survey, syntax, textfiles, ticks, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -1672,6 +1672,86 @@ def date_groups(meta, df, o):
             "say": f"{name} made: {n} by {word}, in {_plural(made, 'group')}."}
 
 
+SPANS = {"hours": 1 / 24, "days": 1.0, "weeks": 7.0, "months": 365.25 / 12, "years": 365.25}
+
+
+def _day(d: pd.Timestamp) -> str:
+    return f"{d.day} {MONTHS[d.month - 1][:3]} {d.year}"
+
+
+def time_between(meta, df, o):
+    """How long from one date to another for each case, and whether the
+    second has come at all: what a question such as "how long until a case
+    is closed" is answered from. A case still open is counted as far as the
+    last date there is (or the date given), and a second variable says that
+    it is not over yet, so that an analysis of times can allow for it."""
+    info = _vars(meta)
+    start, end = _one(meta, o.get("start")), _one(meta, o.get("end"))
+    if any(info[n]["type"] != "date" for n in (start, end)):
+        raise Problem("Choose two dates, such as the day a case was opened and the day it was closed.")
+    if start == end:
+        raise Problem("Choose two different dates.")
+    unit, so_far = str(o.get("unit") or "days"), str(o.get("open") or "so_far") != "leave"
+    if unit not in SPANS:
+        raise Problem("The time can be in hours, days, weeks, months or years.")
+    a, b = (pd.to_datetime(df[n], errors="coerce") for n in (start, end))
+    timed = any((x.dropna() != x.dropna().dt.normalize()).any() for x in (a, b))
+    if unit == "hours" and not timed:
+        raise Problem(f"{start} and {end} hold days with no time of day, so count in days or longer.")
+    if unit != "hours":                     # days as a calendar counts them: Monday evening to Tuesday morning is one
+        a, b = a.dt.normalize(), b.dt.normalize()
+    if not (a.notna() & b.notna()).any():
+        raise Problem(f"No case has both {start} and {end}.")
+    now, dates = pd.Timestamp.now(), pd.concat([a, b]).dropna()
+    last = dates[dates <= now].max() if (dates <= now).any() else dates.max()          # a year typed as 2205 is not when the file was made
+    if o.get("until"):
+        given = pd.to_datetime(str(o["until"]), errors="coerce", format="ISO8601")
+        if pd.isna(given):
+            raise Problem("Give the date to count to as a day, such as 2025-06-30, or leave it empty.")
+        last = given
+    taken = {t.lower() for t in [*df.columns, *info]}
+
+    def named(asked, stem):
+        if asked:
+            return _name(asked, set(df.columns) | set(info))
+        return next(x for x in (stem, *(f"{stem}{i}" for i in range(2, 10_000))) if x.lower() not in taken)
+
+    long, over = named(o.get("into"), f"{unit}_to_{end}"[:60]), named(o.get("into_event"), f"{end[:50]}_yet") if so_far else None
+    if long == over:
+        raise Problem("Give the two new variables different names.")
+    came = b.notna() & ~(b > last) if o.get("until") and so_far else b.notna()
+    counted_to = b.where(came, last) if so_far else b
+    spent = (counted_to - a).dt.total_seconds() / 86400 / SPANS[unit]
+    back = spent < 0
+    spent = spent.mask(back)
+    if unit not in ("days", "hours") or timed and unit == "hours":
+        spent = spent.round(2)
+    label = lambda n: info[n].get("label") or n
+    out, known = df.copy(), {}
+    out[long] = spent.astype("float64")
+    known[long] = {"label": clean_name(f"{unit.capitalize()} from {label(start)} to {label(end)}", 400), "measure": "scale", "decimals": 0 if unit == "days" else 2}
+    if over:
+        out[over] = came.astype("float64").where(a.notna() | b.notna())
+        known[over] = {"label": clean_name(f"{label(end)}: has it come?", 400), "values": {"1": "Yes", "0": "Not yet"}, "measure": "nominal"}
+    if not spent.notna().any():
+        raise Problem(f"{end} is before {start} for every case. Swap the two dates round.")
+    waiting = int((~came & a.notna() & ~back).sum())
+    say = [f"{long} made: the {unit} from {start} to {end}, {_figure(spent.min())} to {_figure(spent.max())}."]
+    if waiting and over:
+        say.append(f"{_cases(waiting)} {'has' if waiting == 1 else 'have'} no {end}{f' by {_day(last)}' if o.get('until') else ''}, so {'it is' if waiting == 1 else 'they are'} counted as far as {_day(last)}{'' if o.get('until') else ', the last date there is'}, and {over} says that {'it is' if waiting == 1 else 'they are'} not over yet.")
+    elif waiting:
+        say.append(f"{_cases(waiting)} {'has' if waiting == 1 else 'have'} no {end}, and so no time.")
+    if wrong := int((back & came).sum()):
+        say.append(f"{_cases(wrong)} {'has' if wrong == 1 else 'have'} no time, because {end} comes before {start}: check those dates.")
+    if ahead := int((back & ~came).sum()):
+        say.append(f"{_cases(ahead)} {'has' if ahead == 1 else 'have'} no time, because {start} comes after {_day(last)}.")
+    return {"df": out, "known": known, "say": " ".join(say)}
+
+
+def _figure(x: float) -> str:
+    return f"{x:,.2f}".rstrip("0").rstrip(".")
+
+
 def tidy_text(meta, df, o):
     """Give each answer of a text variable one spelling: the commonest of
     those that differ only in capitals and spaces."""
@@ -1701,14 +1781,15 @@ OPS = {
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "swap_dates": swap_dates, "date_groups": date_groups,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "swap_dates": swap_dates, "date_groups": date_groups, "time_between": time_between,
+    "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 
 
-COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "tidy_text", "swap_dates", "date_groups"}
+COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "tidy_text", "swap_dates", "date_groups", "time_between"}
 
 
 def _named(value) -> list[str]:
@@ -1742,7 +1823,7 @@ def narrow_change(files, meta: dict, op: str, o: dict, by: str | None = None) ->
             return None
         wanted.append(str(o.get("target") or "").strip())
     else:
-        wanted = _named(o.get("vars")) + _named(o.get("var")) + _named(o.get("by")) + _named(o.get("into"))
+        wanted = _named(o.get("vars")) + _named(o.get("var")) + _named(o.get("by")) + _named(o.get("into")) + _named(o.get("start")) + _named(o.get("end")) + _named(o.get("into_event"))
         if op in ("bins", "standardise", "rank"):               # these go by the filter and the weight (_in_use)
             wanted += _safe_names((meta.get("filter") or {}).get("expr") or "") + _named(meta.get("weight"))
     cols = [n for n in dict.fromkeys(wanted) if n in have] or [meta["variables"][0]["name"]]
@@ -1806,6 +1887,9 @@ def _apply(files, file_id: str, op: str, o: dict, by: str | None) -> dict:
     if "new_file" in res:
         nf = res["new_file"]
         made = files.create(nf["name"], nf["df"], nf.get("known"), {"kind": "made", "from": meta["name"]})
+        if nf.get("weight"):            # each row stands for as many cases as this says
+            weight_cases(made, nf["df"], {"var": nf["weight"], "kind": "frequency"})
+            files.write_meta(made)
         out["new_file"] = {"id": made["id"], "name": made["name"]}
         out["meta"] = meta
         return out

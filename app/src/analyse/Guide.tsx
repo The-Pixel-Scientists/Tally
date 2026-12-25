@@ -375,7 +375,9 @@ const CAUTION_TITLES: Record<string, string> = {
   constant: msg('One of these does not vary here'),
   few_cases: msg('Not many cases answer all of these'),
   case_number: msg('Nearly every case has its own value'),
+  counted_up: msg('A table that is already counted up'),
   dates_apart: msg('A date, day by day'),
+  dates_to_time: msg('A date where a length of time is needed'),
   numbers_as_text: msg('Numbers stored as text'),
   needs_bands: msg('A number where categories are needed'),
   refused: msg('The usual test will not run on these'),
@@ -391,9 +393,11 @@ function Cautions({ goal, saidBelow }: { goal: Goal; saidBelow?: string }) {
   const now = useRef(guide);
   now.current = guide;
   const mend = async (c: Caution) => {
-    if (!(await transform(c.fix!)) || !c.becomes || now.current.goal !== goal.id) return;
+    if (!(await transform(c.fix!)) || !(c.becomes || c.fills) || now.current.goal !== goal.id) return;
     const { slots } = now.current;
-    setGuide({ ...now.current, slots: Object.fromEntries(Object.entries(slots).map(([role, names]) => [role, names.map((n) => (n === c.variable ? c.becomes! : n))])) });
+    const swapped = Object.entries(slots).map(([role, names]) => [role, names.map((n) => (c.becomes && n === c.variable ? c.becomes : n))]);
+    const filled = Object.entries(c.fills ?? {}).map(([role, name]) => [role, [name]]);
+    setGuide({ ...now.current, slots: Object.fromEntries([...swapped, ...filled]) });
   };
   // A test that will not run says so on its own card, and so does a variable held as the wrong thing.
   const cautions = useCautions(goal).filter((c) => c.kind !== saidBelow);

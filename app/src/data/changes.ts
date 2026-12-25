@@ -127,6 +127,42 @@ export const CHANGES: Change[] = [
     verb: msg('Compute'),
   },
   {
+    op: 'time_between',
+    title: msg('Time between two dates'),
+    group: 'Variables',
+    about: msg('Works out how long it was from one date to another, such as from when a case was opened to when it was closed, and which cases are not there yet.'),
+    start: { unit: 'days', open: 'so_far' },
+    fields: [
+      { kind: 'vars', id: 'start', label: msg('From'), min: 1, max: 1, types: ['date'] },
+      { kind: 'vars', id: 'end', label: msg('To'), min: 1, max: 1, types: ['date'] },
+      {
+        kind: 'choice',
+        id: 'unit',
+        label: msg('Count in'),
+        options: [
+          { value: 'days', label: msg('Days') },
+          { value: 'weeks', label: msg('Weeks') },
+          { value: 'months', label: msg('Months') },
+          { value: 'years', label: msg('Years') },
+          { value: 'hours', label: msg('Hours'), hint: msg('For dates that hold a time.') },
+        ],
+      },
+      {
+        kind: 'choice',
+        id: 'open',
+        label: msg('A case with no second date'),
+        options: [
+          { value: 'so_far', label: msg('Is not over yet'), hint: msg('Counted up to the last date there is. A second variable says whether it is over, for Time until something happens.') },
+          { value: 'leave', label: msg('Has no time'), hint: msg('Left empty.') },
+        ],
+      },
+      { kind: 'text', id: 'until', label: msg('Count up to'), hint: msg('The day the file was made, such as 2025-06-30. Left empty, it is the last date in either variable.'), when: (v) => one(v, 'open') !== 'leave' },
+      { kind: 'text', id: 'into', label: msg('New variable'), hint: msg('Left empty, it is named after the second date, such as days_to_closed.'), name: true },
+    ],
+    body: (v) => ({ start: one(v, 'start'), end: one(v, 'end'), unit: one(v, 'unit'), open: one(v, 'open'), ...(one(v, 'open') !== 'leave' && text(v, 'until') ? { until: text(v, 'until') } : {}), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) }),
+    verb: msg('Work it out'),
+  },
+  {
     op: 'recode',
     title: msg('Recode values'),
     group: 'Values',
@@ -437,6 +473,20 @@ export const CHANGES: Change[] = [
       one(v, 'to') === 'long'
         ? { to: 'long', id: many(v, 'id'), vars: many(v, 'vars'), ...(text(v, 'index_name') ? { index_name: text(v, 'index_name') } : {}), ...(text(v, 'value_name') ? { value_name: text(v, 'value_name') } : {}), ...(text(v, 'name') ? { name: text(v, 'name') } : {}) }
         : { to: 'wide', id: many(v, 'id'), index: one(v, 'index'), vars: many(v, 'vars'), ...(text(v, 'name') ? { name: text(v, 'name') } : {}) },
+    verb: msg('Make the file'),
+  },
+  {
+    op: 'count_table',
+    title: msg('Lay out a table of counts'),
+    group: 'Combine and reshape files',
+    about: msg('For figures that are already counted up, such as 1,000 visitors and 120 buyers, or answers down the side and regions along the top. Makes a new file with a row for each count, which can be tabled and tested like the answers it came from.'),
+    fields: [
+      { kind: 'vars', id: 'counts', label: msg('Counts'), hint: msg('The columns that say how many.'), min: 1, max: null, ...NUMBERS },
+      { kind: 'vars', id: 'of', label: msg('Out of how many'), hint: msg('Optional. The column with everybody in it, such as visitors. The rest are then those who did not.'), min: 0, max: 1, ...NUMBERS },
+      { kind: 'text', id: 'what', label: msg('Name for what the columns say'), placeholder: msg('Optional'), name: true },
+      { kind: 'text', id: 'name', label: msg('Name of the new file'), placeholder: msg('Optional') },
+    ],
+    body: (v) => ({ counts: many(v, 'counts'), ...(one(v, 'of') ? { of: one(v, 'of') } : {}), ...(text(v, 'what') ? { what: text(v, 'what') } : {}), ...(text(v, 'name') ? { name: text(v, 'name') } : {}) }),
     verb: msg('Make the file'),
   },
   {
