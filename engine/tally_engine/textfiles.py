@@ -48,6 +48,7 @@ NEVER = ["", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "
 # "None" is an answer: none of these.
 BLANKS = ["NA", "N/A", "n/a"]
 NONE = ["None"]
+TICKS = {"TRUE": 1.0, "True": 1.0, "true": 1.0, "FALSE": 0.0, "False": 0.0, "false": 0.0}
 _TWO = re.compile(r"^[A-Z]{2}$")
 _COUNTRY = re.compile(r"country|nation|\biso|iso2|(^|[^a-z])cc($|[^a-z])", re.I)
 
@@ -130,6 +131,8 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
                 out[words.index[none]] = 0.0
                 noughts.append(str(name))
             return out
+    if text and len(rest) and set(rest.unique()) <= TICKS.keys():                 # beside NA, as R writes a gap, the same as beside a blank one
+        return rest.map(TICKS).astype("float64").reindex(s.index)
     if not text and not typed:
         return None
     gone = empty
