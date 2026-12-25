@@ -403,7 +403,7 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
             "name": col,
             "label": clean_name(k.get("label") or "", 400),
             "type": kind,
-            "measure": k.get("measure") if k.get("measure") in MEASURES and not (kind == "text" and k.get("measure") == "scale") else guess_measure(without_codes(s, k) if coded else s, kind, answers_named({**k, "values": values}) if kind == "number" else 0, None if coded else stats["distinct"], f"{col} {k.get('label') or ''}"),
+            "measure": k.get("measure") if k.get("measure") in MEASURES and not (kind == "text" and k.get("measure") == "scale") else guess_measure(without_codes(s, k) if coded else s, kind, answers_named({**k, "values": values}) if kind == "number" else 0, None if coded else stats["distinct"], f"{col}\n{k.get('label') or ''}"),
             "values": values,
             "missing": list(k.get("missing") or []) if kind != "date" else [],
             "missing_range": k.get("missing_range") if kind == "number" else None,

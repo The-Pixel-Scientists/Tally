@@ -128,7 +128,7 @@ def _as_number(text, decimal_comma: bool = False):
     if text is None or text != text:
         return None
     if not _MAY_BE.match(str(text)):
-        return 0.0 if len(str(text)) < 6 and text_key(text) == "nil" else None
+        return None
     s = _bare(text)
     if not s:
         return None
@@ -183,6 +183,12 @@ def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tup
             low = bool(m[1]) and m[1].lower() in ("<", "<=", "≤", "less than", "under", "below")
             out[a] = (at / 2 if low and at > 0 and not OF_AGE.search(label) else at, low)
     return out if out and len({x for a in answers if (x := _as_number(a, comma)) is not None}) >= MANY else {}
+
+
+def nil_is_nought(answers) -> bool:
+    """Whether "nil" is nought, and not that nobody said: nearly all the other answers are numbers."""
+    others = [a for a in map(str, answers) if text_key(a) not in NO_ANSWER_TEXT]
+    return sum(_as_number(a) is not None for a in others) >= max(2, 0.9 * len(others))
 
 
 def none_is_nought(answers, label: str) -> bool:
@@ -565,7 +571,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             held[name] = {text_key(str(code_key(x) if kind == "number" else x)) for x in s.unique()}
         if distinct == 1:
             only[name] = json_value(s.iloc[0])
-        if distinct == 1 and n > 1 and 3 <= have < n and (kind == "text" and (text_key(s.iloc[0]) in TICKS or text_key(s.iloc[0]) in (text_key(name), text_key(v.get("label") or name))) or kind == "number" and s.iloc[0] == 1 and not v.get("values")):
+        if distinct == 1 and n > 1 and 3 <= have < n and not (v.get("missing") or v.get("missing_range")) and (kind == "text" and (text_key(s.iloc[0]) in TICKS or text_key(s.iloc[0]) in (text_key(name), text_key(v.get("label") or name))) or kind == "number" and s.iloc[0] == 1 and not v.get("values")):
             ticked_or_blank.append({"name": name, "note": f"{_show(json_value(s.iloc[0]))} for {_n(have, 'case')} and nothing for {n - have:,}", "_text": kind == "text", "_as": sorted(map(str, s.unique()))})
         elif distinct == 1 and n > 1:
             constant.append({"name": name, "note": f"always {_show(json_value(s.iloc[0]))}"})
@@ -613,7 +619,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             about = f"{v.get('label') or ''} {name}".replace("_", " ")
             if any(keys[i] == "none" for i in blank_at) and none_is_nought(spell, about):
                 blank_at = [i for i in blank_at if keys[i] != "none"]
-            if any(keys[i] == "nil" for i in blank_at) and sum(1 for i, x in enumerate(spell) if i not in blank_at and _as_number(x) is not None) >= max(2, 0.9 * (len(spell) - len(blank_at))):
+            if any(keys[i] == "nil" for i in blank_at) and nil_is_nought(spell):
                 blank_at = [i for i in blank_at if keys[i] != "nil"]                # nil beside 1, 2 and 5 is nought
             if NONE_IS_AN_ANSWER.search(about):
                 blank_at = [i for i in blank_at if keys[i] != "none"]
@@ -623,7 +629,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             comma = comma_is_decimal([spell[i] for i in real_at])
             if real >= 3 and all(amounts.time_of_day(spell[i]) is not None for i in real_at):
                 clocks.append(name)
-            nums = {i: 0.0 if keys[i] == "none" else _as_number(spell[i], comma) for i in real_at}
+            nums = {i: 0.0 if keys[i] in ("none", "nil") else _as_number(spell[i], comma) for i in real_at}
             ok = sum(cases[i] for i in real_at if nums[i] is not None)
             # "007" and "01234 567890" are codes that happen to be digits: read as numbers they would lose their zeros
             coded = _is_id(v) or any(_LEADING_ZERO.match(spell[i].strip()) for i in real_at)

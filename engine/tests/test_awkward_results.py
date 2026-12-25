@@ -290,3 +290,17 @@ def test_a_weight_that_is_not_used_does_not_stop_a_model(survey_of, files):
     st = survey_of(one_person, weight=True)
     out = result(st, files, "manova", {"dependents": ["sat", "inc"], "factors": ["g"]})
     assert "fewer than 10 cases" in said(out)
+
+
+@pytest.mark.parametrize("procedure, slots, said", [
+    ("regression_logistic", {"dependent": ["yes"], "covariates": ["x"]}, "yes has only one value among the cases used, “Yes”, so there is nothing to tell apart. Look at which cases are left out by having no wt, which is the weight."),
+    ("ttest_independent", {"vars": ["x"], "by": ["yes"]}, "yes has only one group among the cases used"),
+    ("binomial_test", {"vars": ["yes"]}, "yes has only one category among the cases used"),
+])
+def test_an_outcome_with_one_value_left_says_what_left_the_rest_out(study, procedure, slots, said):
+    """As after weighting for non-response, where those who did not reply have no weight."""
+    df = pd.DataFrame({"yes": [0.0, 1.0] * 20, "x": np.arange(40.0) % 7, "wt": [np.nan, 1.5] * 20})
+    s = study(df, known={"yes": {"values": {"0": "No", "1": "Yes"}}}, weight="wt")
+    with pytest.raises(Problem) as e:
+        s.run(procedure, **slots)
+    assert str(e.value).startswith(said)

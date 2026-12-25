@@ -543,3 +543,44 @@ def test_numbers_and_dates_can_be_headings(top, under):
 def test_a_first_row_of_answers_is_a_case(first):
     rows = [first, *[[f"B{i}", *["NA" if c == "NA" and i % 4 else str(float(c if c != "NA" else 3) + (i % 5) - 2).removesuffix(".0") for c in first[1:]]] for i in range(12)]]
     assert textfiles.no_headings(rows)
+
+
+# ---------------------------------------------------------------- where a guess would cost more than it gives
+
+def test_a_comma_is_between_thousands_only_where_commas_part_the_columns(opened):
+    weights = [f"{2 + i // 10},{(i * 37) % 900 + 100}" for i in range(60)]
+    df, meta = opened("id;weight\n" + "".join(f"b{i};{w}\n" for i, w in enumerate(weights)))
+    assert meta["variables"][1]["type"] == "text" and df["weight"][0] == weights[0], "3,250 kg may be three and a quarter"
+    df, meta = opened("id,members\n" + "".join(f'b{i},"{w}"\n' for i, w in enumerate(weights)))
+    assert df["members"][0] == float(weights[0].replace(",", ""))
+    assert any(f"so {weights[0]} is {weights[0].replace(',', '')}." in n and "divide by 1,000" in n for n in meta["source"]["notes"])
+    _, meta = opened("id,members\n" + "".join(f'b{i},"1,{w}"\n' for i, w in enumerate(weights)))
+    assert not meta["source"].get("notes"), "1,002,100 can only be one thing"
+
+
+@pytest.mark.parametrize("rows", [
+    [["", "A", "", "B", ""], ["x", "0", "2", "3", "4"], ["y", "1", "2", "3", "4"]],
+    [["", "A", "", "B", ""], ["x", "1", "2", "1", "4"], ["y", "1", "2", "3", "4"]],
+    [["", "A", "", "B", ""], ["0", "m", "f", "m", "f"], ["1", "1", "2", "3", "4"]],
+])
+def test_a_first_case_with_a_nought_or_a_repeat_is_no_heading(rows):
+    assert textfiles.two_rows(rows) is None
+
+
+def test_the_same_numbers_under_each_group_are_headings():
+    rows = [["", "Men", "", "Women", ""], ["Town", "2023", "2024", "2023", "2024"], ["Hull", "4", "5", "6", "7"]]
+    assert [n for n, _ in textfiles.two_rows(rows)] == ["Town", "Men 2023", "Men 2024", "Women 2023", "Women 2024"]
+
+
+@pytest.mark.parametrize("heading, is_count", [
+    ("Nights", True), ("nights_booked", True), ("Children under 5", True), ("Number of children", True), ("How many visits did you make?", True), ("Calls (weekly)", True),
+    ("Appointments are easy to get", False), ("People listen to me", False), ("Sessions were useful", False), ("Children band", False),
+])
+def test_a_count_is_told_from_a_statement(opened, heading, is_count):
+    _, meta = opened(f"id,{heading}\n" + "".join(f"p{i},{1 + i % 5}\n" for i in range(30)))
+    assert meta["variables"][1]["measure"] == ("scale" if is_count else "ordinal")
+
+
+def test_a_total_adds_up_only_when_it_is_money():
+    assert textfiles.amounts_to_add("total Total (£)") and textfiles.amounts_to_add("Total cost") and textfiles.amounts_to_add("total_raised")
+    assert not textfiles.amounts_to_add("Total cholesterol") and not textfiles.amounts_to_add("total_bilirubin")

@@ -52,6 +52,7 @@ def two_groups(ctx, df, by, g1, g2):
             raise Problem(f"Name both groups to compare, or neither: only “{ctx.vlabel(by, named)}” is named, and {ctx.short(by)} has {len(levels)} groups.")
         other = next(l for l in levels if l != named)       # there is only one it can be
         return (named, other) if str(g1).strip() else (other, named)
+    ctx.told_apart(by, levels, "group")
     if len(levels) != 2:
         raise Problem(f"{ctx.short(by)} has {len(levels)} groups, and this test compares two. Name the two to compare under Options, or use a one-way ANOVA to compare them all.")
     return levels[0], levels[1]
@@ -511,8 +512,7 @@ def anova_oneway(ctx, slots, o):
         levels = ctx.levels(by, df[by])
         labels = ctx.level_labels(by, levels)
         groups = [df.loc[df[by] == l, name].to_numpy(dtype="float64") for l in levels]
-        if len(levels) < 2:
-            raise Problem(f"{ctx.short(by)} has only one group among the cases used.")
+        ctx.told_apart(by, levels, "group")
         if len(levels) > 50:
             raise Problem(f"{ctx.short(by)} has {len(levels)} groups; a one-way ANOVA here takes up to 50.")
         if any(len(g) < 2 for g in groups):

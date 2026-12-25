@@ -193,6 +193,7 @@ def without_flat_groups(y: str, fixed: list[str], fam: str) -> str:
 def binary_outcome(ctx, df, name, event):
     """The 0/1 outcome and the labels of its two categories."""
     levels = ctx.levels(name, df[name])
+    ctx.told_apart(name, levels)
     if len(levels) != 2:
         raise Problem(f"{ctx.short(name)} has {len(levels)} different values among the cases used, and this needs an outcome with exactly two (yes or no). Recode it into two groups first, under Data, Change.")
     target = levels[1]

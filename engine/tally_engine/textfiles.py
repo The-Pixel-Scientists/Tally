@@ -93,14 +93,16 @@ HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(
 
 # Things that are added up across the rows of a list: what a fund-raiser, a shop or a payroll keeps. A rate or a price is not, and
 # neither is a person's pay or age, which is a fact about each.
-_ADDS_UP = re.compile(r"\b(amounts?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours|total)\b", re.I)
+_ADDS_UP = re.compile(r"\b(amounts?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours)\b|^\W*total\b.*[£$€]", re.I)
 _NOT_ADDED = re.compile(r"%|/|\b(rates?|price|per|average|mean|median|each|hourly|scores?|balance|share|percent\w*|salary|pay|wages?|income|age|index|ratio)\b", re.I)
 # Counts of things, by a heading that is no more than their name: Nights, Guests, Visits
-_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|beds|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity)\b(?! (id|no|number|type|group|band|rating|score))", re.I)
+_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|beds|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|in total|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$", re.I | re.M)
 
 
 def a_count(said: str) -> bool:
-    """Whether a heading asks how many: a small count is a number, though it has few different answers."""
+    """Whether a heading asks how many: a small count is a number, though
+    it has few different answers. said: the name and the label, a line each.
+    "People listen to me" is something to agree with, and no count."""
     said = said.replace("_", " ")
     return bool(_COUNTED.search(said)) and not re.search(r"\bbands?\b", said, re.I)
 
@@ -179,9 +181,9 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
     """A column of words that are all figures typed one way (£1,341.03, 24%
     or 12,500), as numbers, with the sign they had. None for any other, and
     where a comma could be a decimal one, which the data check asks about.
-    A column of many figures that all have three after the comma has none that
-    end in a nought left off, so the comma is between thousands; fewer will do
-    in a file whose own columns are parted by commas (commas_part)."""
+    In a file whose own columns are parted by commas (commas_part), eight
+    figures that all have three after the comma will do: decimals would have
+    some with fewer. That is a guess, and read_figures says so."""
     have = s.dropna()
     if len(have) < 3 or not isinstance(have.iloc[0], str):
         return None
@@ -197,7 +199,7 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
         signs.add(got.get("sign") or "")
         sure = sure or bool(_SURE.search(a))
         read[a] = float(got["n"].replace(",", "")) * (-1 if got["less"] or got.get("also") or got.get("out") else 1)
-    sure = sure or sum("," in a for a in read) >= (8 if commas_part else 40)
+    sure = sure or sum("," in a for a in read) >= 8 and commas_part
     if len(signs) > 1 or way is _THOUSANDS and not sure and not any("," not in a and v >= 1000 for a, v in read.items()):
         return None
     if "," not in "".join(read) and way is _THOUSANDS:
@@ -213,6 +215,7 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = F
     """Every such column of a file made numbers, its sign kept in its label.
     What to tell the person."""
     told: dict[str, list[str]] = {}
+    guessed = []
     for i, name in enumerate(df.columns):
         if not (pd.api.types.is_object_dtype(df.dtypes.iloc[i]) or pd.api.types.is_string_dtype(df.dtypes.iloc[i])):
             continue
@@ -220,6 +223,8 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = F
         if found is None:
             continue
         numbers, sign = found
+        if not sign and not any(_SURE.search(a) for a in df.iloc[:, i].dropna().unique()):
+            guessed.append((name, next(a.strip() for a in df.iloc[:, i].dropna() if "," in a)))
         df.isetitem(i, numbers)
         if sign:
             about = known.setdefault(name, {})
@@ -227,7 +232,11 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = F
             about["label"] = label if sign in label else f"{label} ({sign})"
             told.setdefault(sign, []).append(f"“{name}”")
     some = lambda names: ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
-    return [f"{some(names)} {'was' if len(names) == 1 else 'were'} read as numbers, with the {sign} kept in the label." for sign, names in told.items()]
+    out = [f"{some(names)} {'was' if len(names) == 1 else 'were'} read as numbers, with the {sign} kept in the label." for sign, names in told.items()]
+    if guessed:
+        such = guessed[0][1]
+        out.append(f"The commas in {some([f'“{n}”' for n, _ in guessed])} were taken to stand between thousands, so {such} is {float(such.replace(',', '')):.0f}. Where they stand before decimals, divide by 1,000 with Compute.")
+    return out
 
 
 # ---------------------------------------------------------------- the shape of a text file
@@ -452,12 +461,12 @@ def _grouped(top: list[str], under: list[str], rows: list[list]) -> bool:
     numbers under it, and nothing over the columns in front, which name the
     rows."""
     at = [j for j, c in enumerate(top) if c]
-    if len(at) < 2 or not all(under) or at[-1] - at[0] + 1 == len(at) and at[-1] == len(top) - 1 or any(_number(c) for c in under[:at[0]]):
+    if len(at) < 2 or not all(under) or at[-1] - at[0] + 1 == len(at) and at[-1] == len(top) - 1 or any(_number(c) is not None for c in under[:at[0]]):
         return False
     ends = [*at[1:], len(top)]
     return (all(len({c.casefold() for c in under[a:b]}) == b - a for a, b in zip(at, ends))
             and not any(_is_word(r[j]) and _said(r[j]) not in (*BLANKS, *NONE, "-") for r in rows for j in range(at[0], min(len(r), len(top))))
-            and (not all(_number(c) for c in under[at[0]:]) or len({c for c in under[at[0]:]}) < len(under) - at[0]))
+            and (all(_number(c) is None for c in under[at[0]:]) or len({tuple(under[a:b]) for a, b in zip(at, ends)}) == 1))         # 1, 2 and 3 under each: a case would seldom say the same twice
 
 
 def _joined(top: list[str], under: list[str]) -> list[tuple[str, str]]:

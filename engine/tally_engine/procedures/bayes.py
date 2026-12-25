@@ -581,6 +581,7 @@ def bayes_proportion(ctx, slots, o):
     for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name])
         levels, label = ctx.levels(name, df[name]), ctx.short(name)
+        ctx.told_apart(name, levels, "category")
         if len(levels) != 2:
             raise Problem(f"{label} has {len(levels)} categories among the cases used, and this test needs exactly two.")
         target, wanted = levels[0], o["category"].strip().lower()

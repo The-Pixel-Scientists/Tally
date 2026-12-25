@@ -482,3 +482,23 @@ def test_nil_beside_numbers_is_nought(study):
     assert [v["name"] for v in found["no_answer_text"]["vars"]] == ["town"] and [v["note"] for v in found["numbers_as_text"]["vars"]] == ["every value is a number"]
     meta = transforms.apply(s.files, s.meta["id"], "as_numbers", {"vars": ["sick_days"]})["meta"]
     assert s.files.read_frame(meta)["sick_days"].tolist()[:6] == [0, 1, 2, 5, 10, 0]
+
+
+def test_nil_somebody_marked_as_no_answer_stays_one(study):
+    s = study(pd.DataFrame({"sick_days": ["nil", "1", "0", "5", "10", "2"] * 4}), known={"sick_days": {"missing": ["nil"]}})
+    meta = transforms.apply(s.files, s.meta["id"], "as_numbers", {"vars": ["sick_days"]})["meta"]
+    after = s.files.read_frame(meta)["sick_days"]
+    assert after.isna().sum() == 4 and (after == 0).sum() == 4 and meta["variables"][0]["missing"] == [], "a real 0 is no missing code"
+
+
+def test_nil_among_words_is_not_made_nought(study):
+    s = study(pd.DataFrame({"reading": ["nil", "1.5", "2.5", "high", "low", "3.5"] * 4}))
+    meta = transforms.apply(s.files, s.meta["id"], "as_numbers", {"vars": ["reading"]})["meta"]
+    assert s.files.read_frame(meta)["reading"].isna().sum() == 12
+
+
+@pytest.mark.parametrize("answers, missing", [([1, None, 9, 1, None, 1], [9]), (["Yes", None, "Refused", "Yes", None, "Yes"], ["Refused"])])
+def test_gaps_are_not_counted_as_no_where_some_refused(study, answers, missing):
+    frame = pd.DataFrame({"q": answers * 5, "id": range(30)})
+    s = study(frame, known={"q": {"missing": missing}})
+    assert "ticked_or_blank" not in {f["id"] for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}, "the recode would make No of the refusals too"
