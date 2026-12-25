@@ -835,12 +835,12 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
                 details["notes"] = [readers.AS_EXCEL.format(kind="text"), *read.notes]
         elif ext in ("xlsx", "xlsm", "xls", "xlsb"):
             details["format"] = "Excel"
-            book = pd.ExcelFile(path, engine="openpyxl" if ext in ("xlsx", "xlsm") else "calamine")
-            details["sheets"] = list(book.sheet_names)
-            use, asked = _which(table or sheet, _sheets(_tops(book)), "sheet") if table or not sheet else (sheet, False)
-            use = use if use in book.sheet_names else book.sheet_names[0]
-            details.update({"sheet": use, **({"table": use} if asked else {})})
-            df, known, details["notes"] = _read_sheet(book, use)
+            with pd.ExcelFile(path, engine="openpyxl" if ext in ("xlsx", "xlsm") else "calamine") as book:          # held open, it could not be moved or deleted on Windows
+                details["sheets"] = list(book.sheet_names)
+                use, asked = _which(table or sheet, _sheets(_tops(book)), "sheet") if table or not sheet else (sheet, False)
+                use = use if use in book.sheet_names else book.sheet_names[0]
+                details.update({"sheet": use, **({"table": use} if asked else {})})
+                df, known, details["notes"] = _read_sheet(book, use)
         elif ext == "parquet":
             df = pd.read_parquet(path)
         elif ext == "ods":

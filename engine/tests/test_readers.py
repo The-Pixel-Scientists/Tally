@@ -2,8 +2,11 @@
 and JSON Lines, and a table pasted from the clipboard."""
 
 import csv
+import gc
 import io
 import json
+import os
+import shutil
 import zipfile
 
 import openpyxl
@@ -485,3 +488,28 @@ def test_the_data_file_in_a_zip_opens(tmp_path, old_workbook):
     assert "no data file" in opened({"Read me.pdf": "x"}).json()["error"]
     (tmp_path / "Survey_export.zip").write_bytes(b"PK\3\4 cut short")
     assert "damaged" in client.post("/files/open", json={"path": str(tmp_path / "Survey_export.zip")}).json()["error"]
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self/fd"), reason="only Linux says which files are open")
+@pytest.mark.parametrize("name", ["old.xls", "two.xlsx", "one.xlsx", "book.csv", "study50.ods", "answers.rds", "workspace.RData", "clinic.db", "study.csv"])
+def test_no_file_is_held_open_once_it_is_read(tmp_path, name, old_workbook):
+    """On Windows a file still open cannot be moved, deleted or saved over."""
+    path = tmp_path / name
+    if name in ("two.xlsx", "one.xlsx", "book.csv"):
+        book = openpyxl.Workbook()
+        for sheet in [book.active, *([book.create_sheet("More")] if name == "two.xlsx" else [])]:
+            for row_of in (["Age", "Town"], [31, "Hull"], [45, "Leeds"]):
+                sheet.append(row_of)
+        book.save(tmp_path / "made.xlsx")
+        (tmp_path / "made.xlsx").rename(path)
+    else:
+        shutil.copy(DATA / name, path)
+    gc.disable()                # which would close them sooner or later
+    try:
+        said = read_upload(str(path), name)
+    except Problem as e:
+        said = e
+    finally:
+        still = [f for f in os.listdir("/proc/self/fd") if os.path.exists(f"/proc/self/fd/{f}") and os.readlink(f"/proc/self/fd/{f}") == str(path)]
+        gc.enable()
+    assert not still and said is not None

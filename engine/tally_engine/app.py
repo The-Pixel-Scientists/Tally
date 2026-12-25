@@ -479,7 +479,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             inside = f"{name}/" if len(held) > 1 else ""
             name_in, size = check_upload({"fileName": name, "size": held[name].file_size})
             warn_if_too_big(name_in, size, data)
-            with tempfile.TemporaryDirectory() as place:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as place:
                 to = os.path.join(place, "file." + name.rpartition(".")[2].lower())
                 readers.unpack(path, held[name], to)
                 try:
