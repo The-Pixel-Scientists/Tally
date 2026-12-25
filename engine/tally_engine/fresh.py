@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
+from collections.abc import Iterator
 
 import numpy as np
 import pandas as pd
@@ -21,6 +22,7 @@ import pandas as pd
 from .datasets import Files, base_of_file
 
 SAID = 2                # what has changed, said in full; the rest are counted
+CELLS = 5_000_000       # values read at a time
 KEPT = 20_000           # marks held in memory: a few characters each
 
 _marks: dict[tuple, str] = {}
@@ -39,33 +41,46 @@ def _sum(hashes: np.ndarray) -> str:
     return f"{int(hashes.sum(dtype='uint64')):016x}{int(mixed.sum(dtype='uint64')):016x}"
 
 
-def _kept(key: tuple, tagged, work) -> str:
-    if tagged and key in _marks:
-        return _marks[key]
-    out = work()
-    if tagged:                                      # each save of the data has a tag of its own, so what is kept for one never goes out of date
+def _keep(meta: dict, new: dict[tuple, str]) -> None:
+    if meta.get("tag"):                             # each save of the data has a tag of its own, so what is kept for one never goes out of date
         with _turn:
-            if len(_marks) >= KEPT:
+            if len(_marks) + len(new) > KEPT:
                 _marks.clear()
-            _marks[key] = out
-    return out
+            _marks.update(new)
+
+
+def _each(files: Files, meta: dict, names: list[str]) -> Iterator[tuple[str, np.ndarray]]:
+    """Each variable's hashes, read some at a time: one by one, the file is opened for each."""
+    some = max(1, min(50, CELLS // max(1, int(meta.get("rows") or 0))))
+    for i in range(0, len(names), some):
+        for n, series in files.read_frame(meta, names[i:i + some]).items():
+            yield n, _hashes(series)
 
 
 def marks(files: Files, meta: dict, names: list[str]) -> dict[str, str]:
     """A mark for each variable's values, in whatever order the cases are."""
     where = files.data_key(meta)
-    return {n: _kept((where, n), meta.get("tag"), lambda n=n: _sum(_hashes(files.read_frame(meta, [n])[n]))) for n in names}
+    held = {n: _marks.get((where, n)) if meta.get("tag") else None for n in names}
+    held |= {n: _sum(h) for n, h in _each(files, meta, [n for n in names if held[n] is None])}
+    _keep(meta, {(where, n): mark for n, mark in held.items()})
+    return held
 
 
 def cases(files: Files, meta: dict, names: list[str], in_order: bool = False) -> str:
     """A mark for which values go together in a case. in_order: for a
-    result that goes by the order of the cases too."""
-    def work():
-        row = np.zeros(int(meta.get("rows") or 0), dtype="uint64")
-        for n in names:
-            row = row * np.uint64(1099511628211) + _hashes(files.read_frame(meta, [n])[n])
-        return hashlib.sha256(row.tobytes()).hexdigest()[:32] if in_order else _sum(row)
-    return _kept((files.data_key(meta), tuple(names), in_order), meta.get("tag"), work)
+    result that goes by the order of the cases too. The mark of each
+    variable is made from the same reading (marks)."""
+    where = files.data_key(meta)
+    key = (where, tuple(names), in_order)
+    if meta.get("tag") and key in _marks:
+        return _marks[key]
+    row, each = np.zeros(int(meta.get("rows") or 0), dtype="uint64"), {}
+    for n, hashes in _each(files, meta, names):
+        row = row * np.uint64(1099511628211) + hashes
+        each[where, n] = _sum(hashes)
+    out = hashlib.sha256(row.tobytes()).hexdigest()[:32] if in_order else _sum(row)
+    _keep(meta, {**each, key: out})
+    return out
 
 
 # Analyses whose figures go by the order of the cases: runs of them, random draws that fall on other cases, or
@@ -92,7 +107,8 @@ def note(files: Files, meta: dict, result: dict) -> None:
     names = sorted(((result.get("reading") or {}).get("variables") or {}))
     here = {v["name"] for v in meta["variables"]}
     if names and here.issuperset(names):
-        result["seen"] = {"rows": int(meta.get("rows") or 0), "marks": marks(files, meta, names), "cases": cases(files, meta, names, _by_order(result))}
+        together = cases(files, meta, names, _by_order(result))         # first, as it makes the marks too
+        result["seen"] = {"rows": int(meta.get("rows") or 0), "marks": marks(files, meta, names), "cases": together}
 
 
 def _called(meta: dict, name: str) -> str:

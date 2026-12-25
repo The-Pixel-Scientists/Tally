@@ -72,6 +72,7 @@ MODULES = ["describe", "overview", "chart", "grid", "net", "change", "careless",
 NUMERIC = ["scale", "ordinal", "nominal"]
 WEIGHT_COL = "__w__"
 STILL_MET = 1e-4                # how far a weight's shares may be from the figures it was matched to (raking stops within 5e-5)
+AHEAD = 1_000_000       # values read before they are asked for, at most
 MOST_COUNTED = 3_000_000        # cases a frequency weight may stand for
 
 
@@ -572,6 +573,20 @@ class Ctx:
         return note
 
     # -- data
+    def _read(self, names: list[str]) -> pd.DataFrame:
+        """These variables from the file. Many analyses take theirs one at a
+        time, so in all but a long file the next ones are read with them:
+        the file is opened once for hundreds, and not once for each."""
+        held, room = self.shared.get("read") or {}, AHEAD // max(1, self.n_total())
+        if not all(n in held for n in names):
+            if len(names) >= room:
+                return self.files.read_frame(self.meta, names)
+            first = next(n for n in names if n not in held)
+            rest = self.beside[self.beside.index(first):] if first in self.beside else self.beside
+            some = [n for n in dict.fromkeys([*names, *rest]) if n in self.vars][:room]
+            held = self.shared["read"] = dict(self.files.read_frame(self.meta, some).items())
+        return pd.DataFrame({n: held[n] for n in names})
+
     def _base(self, names: list[str], codes: tuple = ()) -> pd.DataFrame:
         for n in names:
             self.var(n)
@@ -593,7 +608,7 @@ class Ctx:
         if codes:
             self.shared.setdefault("codes_counted", set()).update(codes)
         if key not in self._cache:
-            raw = self.files.read_frame(self.meta, need + extra)
+            raw = self._read(need + extra)
             df = apply_missing(raw, self.meta)
             keep = pd.Series(True, index=df.index)
             if self.filter:

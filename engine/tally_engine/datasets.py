@@ -1130,6 +1130,34 @@ def add_step(meta: dict, step: dict | None) -> None:
     undoable(meta, UNDO_LEVELS)
 
 
+_abouts: dict[tuple, tuple] = {}         # what the last few data files say of themselves
+
+
+def _about(path: str) -> tuple:
+    """A data file's own account of its columns, and how pandas is to hold
+    each. Kept for the next read: with 3,000 variables this took most of the
+    time to read one of them, and a data file is never written over."""
+    import pyarrow.parquet as pq
+
+    at = os.stat(path)
+    key = (path, at.st_mtime_ns, at.st_size)
+    if (held := _abouts.get(key)) is None:
+        about = pq.read_metadata(path)
+        said = json.loads((about.metadata or {}).get(b"pandas") or b"null")
+        held = about, said and {**said, "columns": {c["name"]: c for c in said["columns"]}}
+        while len(_abouts) >= 8:
+            _abouts.pop(next(iter(_abouts)), None)
+        _abouts[key] = held
+    return held
+
+
+def _as_frame(table, types: dict | None) -> pd.DataFrame:
+    """An Arrow table in pandas, told only of the columns it has."""
+    if types and all(c in types["columns"] for c in table.column_names):
+        table = table.replace_schema_metadata({b"pandas": json.dumps({**types, "columns": [types["columns"][c] for c in table.column_names]}).encode()})
+    return table.to_pandas()
+
+
 def write_parquet(df: pd.DataFrame, path: str) -> None:
     """The data as the store keeps it, written straight to a file."""
     import pyarrow as pa
@@ -1366,11 +1394,17 @@ class Files:
     def read_frame(self, meta: dict, columns: list[str] | None = None) -> pd.DataFrame:
         import pyarrow.parquet as pq
 
-        names = [v["name"] for v in meta["variables"]]
+        names = {v["name"]: None for v in meta["variables"]}
         cols = [c for c in (columns or names) if c in names]
         with self._reading():
-            table = pq.read_table(self.local_parquet(meta), columns=cols)
-        return table.to_pandas()[cols]
+            path = self.local_parquet(meta)
+            about, types = _about(path)
+            if about.num_row_groups > 1:            # read side by side
+                table = pq.read_table(path, columns=cols)
+            else:
+                with pq.ParquetFile(path, metadata=about) as pf:
+                    table = pf.read(columns=cols)
+        return _as_frame(table, types)[cols]
 
     def batches(self, meta: dict, columns: list[str] | None = None, size: int = 100_000):
         """The data a batch of cases at a time, straight from the file, so
