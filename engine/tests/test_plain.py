@@ -426,3 +426,20 @@ def test_a_link_is_told_for_a_step_that_makes_sense(study, unit, more):
     step = {1: 1, 10_000: 10, 0.001: 10}[unit]
     assert much == pytest.approx(0.2 * step, rel=0.06)
     assert more in d.run("regression_logistic", dependent=["yes"], covariates=["x"]).plain()[0]
+
+
+def test_a_link_that_depends_on_another_is_told_for_the_same_step(study):
+    rng = np.random.default_rng(8)
+    x, w = rng.normal(40, 12, 400), rng.normal(0, 1, 400)
+    s = study(pd.DataFrame({"income": x * 1000, "w": w, "y": 0.2 * x * (1 + w) + rng.normal(0, 1, 400)}))
+    said = s.run("moderation", x=["income"], y=["y"], w=["w"])
+    assert "each 10,000 more of income goes with y " in said.plain()[0]
+    told = " ".join(said.sentences())
+    assert re.search(r"interaction B = 0\.0002\d", told), told
+
+
+def test_a_link_of_next_to_nothing_is_negligible(study):
+    rng = np.random.default_rng(2)
+    x = rng.normal(size=9000)
+    said = study(pd.DataFrame({"x": x, "y": 0.06 * x + rng.normal(size=9000)})).run("correlations", vars=["x", "y"])
+    assert "negligibly positively related" in " ".join(said.sentences())

@@ -15,6 +15,7 @@ from ..results import (
     Result,
     bar_chart,
     col,
+    fmt_effect,
     fmt_n,
     fmt_num,
     fmt_p,
@@ -256,7 +257,7 @@ def multiple_imputation(ctx, slots, o):
             rrows.append({"term": label, "b": r["est"], "se": r["se"], "stat": tval, "df": r["df"], "p": pv, "lo": r["est"] - h, "hi": r["est"] + h, "fmi": 100 * r["fmi"]})
             if t > 0 and significant(pv):
                 known.append(label)
-                sig.append(f"{label} (B = {fmt_num(r['est'])}, {fmt_p(pv)})")
+                sig.append(f"{label} (B = {fmt_effect(r['est'])}, {fmt_p(pv)})")
         res.table(f"Pooled regression: {ctx.short(dep, 40)}", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t"), col("df", "df", "num1"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to"), col("fmi", "Information lost", "pct")], rrows,
                   ["A linear regression run in each imputed data set and pooled by Rubin's rules."])
         plain += f" With the gaps filled, {in_a_line(known)} {'is' if len(known) == 1 else 'are'} linked with {ctx.short(dep, 40)} more clearly than chance would give." if known else f" With the gaps filled, nothing here is linked with {ctx.short(dep, 40)} more clearly than chance would give."

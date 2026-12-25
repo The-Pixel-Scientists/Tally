@@ -316,9 +316,11 @@ def told(chart: dict | None, headline: str | None = None, description: str | Non
     return chart
 
 
-def listed(pairs: list[tuple[str, float]], suffix: str = "%", most: int = 5, decimals: int = 1) -> str:
-    """“North” 31.0%, “South” 24.0% and 3 more: values for a chart's words."""
-    items = [f"“{k}” {fmt_num(v, decimals)}{suffix}" for k, v in pairs[:most] if v is not None and v == v]
+def listed(pairs: list[tuple[str, float]], suffix: str = "%", most: int = 5, decimals: int = 1, fig=None) -> str:
+    """“North” 31.0%, “South” 24.0% and 3 more: values for a chart's words.
+    fig: what writes a figure (in_step), in place of the decimal places."""
+    fig = fig or (lambda v: fmt_num(v, decimals))
+    items = [f"“{k}” {fig(v)}{suffix}" for k, v in pairs[:most] if v is not None and v == v]
     if len(pairs) > most:
         items.append(f"{len(pairs) - most} more")
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""

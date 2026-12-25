@@ -262,21 +262,23 @@ def effects_sentence(d, rows, key="b", outcome="", exp=False, limit=6) -> str:
     return "Significant predictors: " + "; ".join(said[:limit]) + (f"; and {more} more" if more > 0 else "") + "."
 
 
-def a_step(d, name: str) -> tuple[float, str]:
+def a_step(x) -> tuple[float, str]:
     """How much more of a predictor to speak of, and in words. One more, as
     a year of age, unless one is nothing beside how far the cases differ, as
     a pound of income (each 10,000 more), or more than all of it, as a share
-    from 0 to 0.2 (each 0.01 more)."""
-    names = list(getattr(d, "names", None) or [])
-    if name not in names:
-        return 1.0, "each one more"
-    x = np.asarray(d.X)[:, names.index(name)]
-    sd = float(x.std())
+    from 0 to 0.2 (each 0.01 more). x: the predictor, case by case."""
+    sd = float(np.asarray(x, dtype="float64").std()) if x is not None else 1.0
     if not np.isfinite(sd) or sd <= 0 or 0.1 <= sd < 100:
         return 1.0, "each one more"
     size = math.floor(math.log10(sd))
     step = 10.0 ** size
     return step, f"each {fmt_num(step, max(0, -size))} more"
+
+
+def taken(d, name: str):
+    """A predictor as the model took it, case by case, or None."""
+    names = list(getattr(d, "names", None) or [])
+    return np.asarray(d.X)[:, names.index(name)] if name in names else None
 
 
 def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bool = False, leans: tuple[str, str] | None = None) -> str:
@@ -307,17 +309,17 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bo
     if leans:
         said = f"“{group}” {leans[int(r['b'] < 0)]} than {against}" if group else f"cases higher on it {leans[int(r['b'] < 0)]}"
     elif times:
-        step, more = (1.0, "") if group else a_step(d, name)
+        step, more = (1.0, "") if group else a_step(taken(d, name))
         change = changed(r["exp"] if step == 1 else math.exp(min(700.0, math.log(r["exp"]) * step)))
         said = f"{outcome} was {change} for “{group}” {'as' if r['exp'] >= 10 else 'than'} for {against}" if group else f"{more} of it goes with {outcome} {change}"
     elif odds_of is not None:
-        step, more = (1.0, "") if group else a_step(d, name)
+        step, more = (1.0, "") if group else a_step(taken(d, name))
         ratio = r["exp"] if step == 1 else math.exp(min(700.0, math.log(r["exp"]) * step))
         change = changed(ratio)
         said = (f"the odds of “{odds_of}” were {change} for “{group}” {'as' if ratio >= 10 else 'than'} for {against}" if group
                 else f"{more} of it goes with {change.removesuffix(' as high') + ' the' if ratio >= 10 else change} odds of “{odds_of}”")
     else:
-        step, more = (1.0, "") if group else a_step(d, name)
+        step, more = (1.0, "") if group else a_step(taken(d, name))
         b = r["b"] * step
         said = (f"{outcome} was {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
                 else f"{more} of it goes with {outcome} {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'}")
@@ -1390,12 +1392,13 @@ def moderation(ctx, slots, o):
     res.table(f"Effect of {ctx.short(x, 30)} at levels of {ctx.short(mod, 30)}", [col("at", ctx.short(mod, 30), "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to")], [{k: v for k, v in s.items() if k != "_at"} for s in slopes])
     ti, pi = f.t_test(3)
     lows, highs = slopes[0], slopes[-1]
-    each = lambda s: f"{ctx.short(y, 40)} {fmt_effect(abs(s['b']))} {'higher' if s['b'] > 0 else 'lower'}"
+    step, more = a_step(xv)
+    each = lambda s: f"{ctx.short(y, 40)} {fmt_effect(abs(s['b'] * step))} {'higher' if s['b'] > 0 else 'lower'}"
     where = lambda s, word: f"for “{s['at']}”" if two else f"where {ctx.short(mod, 40)} is {word}"
-    res.plain(f"The link between {ctx.short(x, 40)} and {ctx.short(y, 40)} is not the same for everybody: {where(lows, 'low')}, each one more of {ctx.short(x, 40)} goes with {each(lows)}, and {where(highs, 'high')} with {each(highs)}. {chance(pi)}" if significant(pi)
+    res.plain(f"The link between {ctx.short(x, 40)} and {ctx.short(y, 40)} is not the same for everybody: {where(lows, 'low')}, {more} of {ctx.short(x, 40)} goes with {each(lows)}, and {where(highs, 'high')} with {each(highs)}. {chance(pi)}" if significant(pi)
               else f"Nothing shows that the link between {ctx.short(x, 40)} and {ctx.short(y, 40)} depends on {ctx.short(mod, 40)}. What difference there is could easily be chance.")
-    res.sentence(f"The effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} {'depended' if significant(pi) else 'did not depend significantly'} on {ctx.short(mod, 40)} (interaction B = {fmt_num(f.beta[3], 3)}, t({int(f.df_resid)}) = {fmt_num(ti)}, {fmt_p(pi)}). "
-                 + (f"It was {fmt_num(lows['b'], 3)} at “{lows['at']}” ({fmt_p(lows['p'])}) and {fmt_num(highs['b'], 3)} at “{highs['at']}” ({fmt_p(highs['p'])})." if significant(pi) else ""))
+    res.sentence(f"The effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} {'depended' if significant(pi) else 'did not depend significantly'} on {ctx.short(mod, 40)} (interaction B = {fmt_effect(f.beta[3], 3)}, t({int(f.df_resid)}) = {fmt_num(ti)}, {fmt_p(pi)})."
+                 + (f" It was {fmt_effect(lows['b'], 3)} at “{lows['at']}” ({fmt_p(lows['p'])}) and {fmt_effect(highs['b'], 3)} at “{highs['at']}” ({fmt_p(highs['p'])})." if significant(pi) else ""))
     if o["jn"] and not two:
         # The effect of x at each value of the moderator, with its interval from the model's own covariance (design-based with a weight on).
         grid = np.linspace(float(wv.min()), float(wv.max()), 401)

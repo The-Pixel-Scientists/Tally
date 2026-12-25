@@ -165,7 +165,7 @@ def means(ctx, slots, o):
                                      else f"The mean of {ctx.short(name)} was {fig(top['mean'])} for “{top['g0']}”" if top
                                      else f"No group had a mean of {ctx.short(name)}"),
                            description=f"A bar chart of the mean of {ctx.short(name)} for each group of {ctx.short(by[0])}, with 95% confidence intervals: "
-                                       + listed(sorted(((r["g0"], r["mean"]) for r in shown), key=lambda x: -x[1]), suffix="", decimals=2) + ".",
+                                       + listed(sorted(((r["g0"], r["mean"]) for r in shown), key=lambda x: -x[1]), suffix="", fig=fig) + ".",
                            n=sum(r.get("n") or 0 for r in rows[:-1])))
     res.code = ctx.code_intro(slots["vars"] + by) + f"print(df.groupby({by!r})[{slots['vars']!r}].agg(['count', {"'sum', " if o['total'] else ''}'mean', 'std']))\n" + (
         f"from scipy import stats\nprint(stats.f_oneway(*[g[{slots['vars'][0]!r}].dropna() for _, g in df.groupby({by[0]!r})]))\n" if o["anova"] else "")
@@ -576,8 +576,8 @@ def anova_oneway(ctx, slots, o):
             if unequal and robust:
                 F, p = robust[0]["F"], robust[0]["p"]
                 stat = f"Welch's F({a['dfb']}, {fmt_num(robust[0]['df2'], 1)}) = {fmt_num(F)}"
+        fig = in_step([r.get("sd") for r in rows], [hi["mean"], lo["mean"]])
         if pd.notna(p):
-            fig = in_step([r.get("sd") for r in rows], [hi["mean"], lo["mean"]])
             res.plain((f"On average, {ctx.short(name)} was {fig(hi['mean'])} in every group, " if fig(hi["mean"]) == fig(lo["mean"]) else
                        f"On average, {ctx.short(name)} was highest for “{hi['group']}” ({fig(hi['mean'])}) and lowest for “{lo['group']}” ({fig(lo['mean'])}), ")
                       + f"across the {len(levels)} groups of {ctx.short(by)}. {chance(p)}")
@@ -592,7 +592,7 @@ def anova_oneway(ctx, slots, o):
                            headline=(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}, highest for “{hi['group']}”" if significant(p)
                                      else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by)}"),
                            description=f"A bar chart of the mean of {ctx.short(name)} for each of {len(labels)} groups of {ctx.short(by)}, with 95% confidence intervals: "
-                                       + listed(sorted(((lab, r["mean"]) for lab, r in zip(labels, rows) if r.get("mean") is not None), key=lambda x: -x[1]), suffix="", decimals=2) + f" ({fmt_p(p)}).",
+                                       + listed(sorted(((lab, r["mean"]) for lab, r in zip(labels, rows) if r.get("mean") is not None), key=lambda x: -x[1]), suffix="", fig=fig) + f" ({fmt_p(p)}).",
                            n=sum(r.get("n") or 0 for r in rows)))
     n0 = slots["vars"][0]
     if compared == "bonferroni":
@@ -684,7 +684,7 @@ def anova_factorial(ctx, slots, o):
             res.chart(told(bar_chart(f"Estimated mean of {ctx.short(y_name)}", [d.labels[a][x["levels"][a]] for x in m], [{"name": "Mean", "values": [x["mean"] for x in m]}], y_label=f"Mean of {ctx.short(y_name, 40)}", decimals=2, errors=[[[x["lo"], x["hi"]] for x in m]]),
                            headline=f"Estimated mean of {ctx.short(y_name)} for each group of {ctx.short(a)}",
                            description=f"A bar chart of the estimated marginal mean of {ctx.short(y_name)} for each of {len(m)} groups of {ctx.short(a)}, with 95% confidence intervals: "
-                                       + listed([(d.labels[a][x["levels"][a]], x["mean"]) for x in m], suffix="", decimals=2) + ". The model's tests are in the table above.",
+                                       + listed([(d.labels[a][x["levels"][a]], x["mean"]) for x in m], suffix="", fig=fig) + ". The model's tests are in the table above.",
                            n=len(df)))
         else:
             b = factors[1]
