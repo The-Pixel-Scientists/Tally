@@ -681,3 +681,14 @@ def test_out_of_stock_is_none_in_stock():
 def test_mileage_in_kilometres_is_not_called_miles():
     assert amounts.read(["55k", "43210", "12k"], "Mileage (km)")[1] == "km"
     assert amounts.read(["55k", "43210", "12k"], "Mileage")[1] == "miles"
+
+
+def test_grams_and_their_share():
+    said = [f"{40 + i}g ({10 + i % 15}%)" for i in range(30)]
+    assert amounts.two_readings(said, "Protein")["40g (10%)"] == (40, 10)
+    assert amounts.two_names("Protein", (), said) == ("g", "percent")
+
+
+def test_how_late_a_train_was():
+    table, unit = amounts.read(["On time", "12 late", "+5", "3 early", "Cancelled"], "Delay")
+    assert unit == "minutes" and table == {"On time": 0, "12 late": 12, "+5": 5, "3 early": -3}

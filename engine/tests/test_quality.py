@@ -623,3 +623,10 @@ def test_words_that_say_why_there_is_no_figure_do_not_make_numbers_words():
 def test_a_number_that_names_a_patient_is_told_by_its_heading():
     said = [n for n in ("ptnum", "patid", "SUBJNO", "emp_id", "invoice_no", "resp_num", "row_id") if not quality.ID_NAME.search(n)]
     assert said == [] and not any(quality.ID_NAME.search(n) for n in ("pid", "ptsd", "staff_number", "respond", "recency", "number_of_rows"))
+
+
+def test_the_totals_of_a_few_teams_are_numbers():
+    from tally_engine.datasets import guess_measure
+
+    totals = pd.Series([31, 36, 43, 27, 31, 36, 29, 40, 31, 27, 43, 36, 29, 31.0])
+    assert guess_measure(totals, "number", 0, said="Total") == "scale" and guess_measure(totals, "number", 0, said="Group code") == "ordinal"

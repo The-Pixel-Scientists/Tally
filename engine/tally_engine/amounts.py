@@ -186,7 +186,7 @@ def _likely(way: re.Pattern, answers) -> bool:
     return len(some) < 300 or 2 * sum(bool(way.match(a)) for a in some) >= len(some)
 
 
-_WITH_A_UNIT = re.compile(rf"^({_N})\s?([a-zµμ]{{1,5}})(\s*\(\s*{_N}\s?%\s*\))$", re.I)
+_WITH_A_UNIT = re.compile(rf"^{_N}\s?([a-zµμ]{{1,5}})(\s*\(\s*{_N}\s?%\s*\))$", re.I)
 
 
 def _beside_brackets(answers) -> tuple[dict[str, tuple[float, float]], str, str] | None:
