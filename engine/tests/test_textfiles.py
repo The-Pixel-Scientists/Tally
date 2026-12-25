@@ -441,3 +441,10 @@ def test_reading_as_numbers_what_already_opened_so_changes_nothing(study):
     assert transforms.as_numbers(s.meta, df, {"vars": ["paid"]})["df"]["paid"].tolist() == [5, 6, 7]
     with pytest.raises(Problem, match="Choose the text variables"):
         transforms.as_numbers(s.meta, df, {"vars": ["when"]})
+
+
+def test_a_date_with_its_day_of_the_week_is_a_date():
+    for typed in (["Sun 05 Jul 2026", "Monday 6 July 2026", "Tues, 7 Jul 2026"], ["Sun 05/07/2026", "Mon 13/07/2026", "Tue 14/07/2026"], ["Friday, July 3, 2026", "Sat. July 4, 2026", "Sun July 5, 2026 09:30"]):
+        made, _, lost = textfiles.dates(pd.Series(typed))
+        assert made is not None and not lost and made.dt.month.eq(7).all() and made.dt.year.eq(2026).all(), typed
+    assert textfiles.dates(pd.Series(["Sunny 5 Jul 2026", "Monday", "Friday"] * 3))[0] is None

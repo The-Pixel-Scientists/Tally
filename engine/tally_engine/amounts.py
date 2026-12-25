@@ -205,6 +205,18 @@ def _out_of(answers: list[str]):
     return {a: n for a, (n, _) in found.items()}, f"out of {of:g}"
 
 
+_STARS = re.compile(r"^([★⭐🌟]{1,10})(☆{0,9})$")
+
+
+def _stars(answers: list[str]):
+    """★★★★ and ★★★☆☆, by how many are filled in."""
+    found = {a: (len(m[1]), len(m[1] + m[2])) for a in answers if (m := _STARS.match(a.replace("\ufe0f", "").replace(" ", "")))}
+    if not found:
+        return None
+    whole = {of for (_, of), a in zip(found.values(), found) if "☆" in a}
+    return {a: float(n) for a, (n, _) in found.items()}, f"out of {whole.pop()}" if len(whole) == 1 else "stars"
+
+
 def _money(answers: list[str]):
     """£1.2k and £2.5m, beside £900. Without a currency sign, m is as likely metres."""
     found = {a: m for a in answers if (m := _MONEY.match(a))}
@@ -296,9 +308,9 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     label = label.replace("_", " ")
     held = {a: " ".join(str(a).replace("\u2212", "-").split()) for a in answers}
     plain = list(dict.fromkeys(held.values()))
-    if not any(c.isdigit() for a in plain[:50] for c in a):
+    if not any(c.isdigit() or c in "★⭐🌟" for a in plain[:50] for c in a):
         return None
-    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _from_to, _spans, _out_of, _money, _two_units, _one_unit)
+    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit)
     if len(plain) > 2 * LOOK:               # a long column is known by a few of its answers
         some = plain[:: len(plain) // LOOK]
         if (first := _read_by(ways, some, label)) is None or len(first[1]) < len(some) / 2:

@@ -259,3 +259,9 @@ def test_a_start_and_finish_with_no_am_or_pm(study):
     s = study(pd.DataFrame({"start": ["9:00", "8:30", "10:00"], "finish": ["5:30", "12:30", "2:00"]}))
     said = transforms.time_between(s.meta, s.files.read_frame(s.meta), {"start": "start", "end": "finish"})
     assert said["df"]["hours_to_finish"].tolist() == [8.5, 4, 4] and "2 cases have no am or pm" in said["say"]
+
+
+def test_stars_are_counted():
+    assert amounts.read(["★★★★★", "★★★", "★★★★", ""], "Rating") == ({"★★★★★": 5, "★★★": 3, "★★★★": 4}, "stars")
+    assert amounts.read(["★★★☆☆", "★☆☆☆☆", "★★★★☆"], "Rating") == ({"★★★☆☆": 3, "★☆☆☆☆": 1, "★★★★☆": 4}, "out of 5")
+    assert amounts.read(["⭐️⭐️", "⭐️", "⭐️⭐️⭐️"], "Rating")[0]["⭐️⭐️⭐️"] == 3 and amounts.read(["*", "**", "***"], "p") is None

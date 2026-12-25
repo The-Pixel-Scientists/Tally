@@ -623,12 +623,14 @@ def look_at_text(text: str, laid_out: bool = True) -> Table:
 # ---------------------------------------------------------------- dates
 
 _TIME = r"(?:(?:\s+|T)(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}:?\d{2})?)?"
-_YEAR_FIRST = rf"^\s*(\d{{4}})([-/])(\d{{1,2}})\2(\d{{1,2}}){_TIME}\s*$"
-_YEAR_LAST = rf"^\s*(\d{{1,2}})([/.-])(\d{{1,2}})\2(\d{{4}}|\d{{2}}),?{_TIME}\s*$"
+# Sun 05 Jul 2026: the day of the week in front adds nothing
+_WEEKDAY = r"^\s*(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\.?,?\s+)?"
+_YEAR_FIRST = rf"{_WEEKDAY}(\d{{4}})([-/])(\d{{1,2}})\2(\d{{1,2}}){_TIME}\s*$"
+_YEAR_LAST = rf"{_WEEKDAY}(\d{{1,2}})([/.-])(\d{{1,2}})\2(\d{{4}}|\d{{2}}),?{_TIME}\s*$"
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
-_IN_WORDS = rf"^\s*(\d{{1,2}})(?:st|nd|rd|th)?[- ]{_MONTH}[-, ]+(\d{{4}}|\d{{2}}){_TIME}\s*$"
-_MONTH_FIRST = rf"^\s*{_MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}}),?{_TIME}\s*$"
+_IN_WORDS = rf"{_WEEKDAY}(\d{{1,2}})(?:st|nd|rd|th)?[- ]{_MONTH}[-, ]+(\d{{4}}|\d{{2}}){_TIME}\s*$"
+_MONTH_FIRST = rf"{_WEEKDAY}{_MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}}),?{_TIME}\s*$"
 DATE = re.compile(f"{_YEAR_FIRST.replace(chr(92) + '2', '[-/]')}|{_YEAR_LAST.replace(chr(92) + '2', '[/.-]')}|{_IN_WORDS}|{_MONTH_FIRST}", re.I)
 
 

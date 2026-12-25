@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, parts_of, separator_
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 12
+RULES = 13
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -52,6 +52,8 @@ NO_ANSWER_LOW = (-1, -2, -3, -7, -8, -9, -77, -88, -97, -98, -99, -777, -888, -9
 NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\bn/?a\b|no answer|no response|prefer not|missing|not stated|not asked", re.I)
 # What a spreadsheet leaves in a cell that has no answer.
 NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "null", "none", "nan", "nil", "-", "--", ".", "..", "?", "missing"}
+# Nobody left these out: they have no allergies, or need no help.
+NONE_IS_AN_ANSWER = re.compile(r"(^|[^a-z])(dietary|diet|allerg(y|ies)|requirements?|(access|support|special|additional|other) needs|needs|adjustments?|conditions?|disabilit(y|ies)|impairments?|medications?|medicines?|illness(es)?|symptoms?|side effects?|restrictions?|injur(y|ies)|complaints?|qualifications?|religion|faith|pets?|benefits?)($|[^a-z])", re.I)
 # A variable named like a survey weight, and not like a person's weight in kilograms.
 # Beside the plain names, those of large published surveys: WTMEC2YR (NHANES), WTSSPS (the General Social Survey),
 # pspwght and anweight (the European Social Survey), PERWT (IPUMS), _LLCPWT (BRFSS).
@@ -67,6 +69,7 @@ NOT_THE_SAMPLES = re.compile(r"k-means|hierarchical|cluster analysis|latent clas
 FEWEST_CLUSTERS = 5  # clusters beyond the first in each stratum: on fewer than this no margin of error could be worked out worth having
 ALL_NUMBERS = "every value is a number"
 RATED = 40           # different spellings of answers that may be a rating in words
+TICKS = {"y", "yes", "x", "✓", "✔", "✅", "☑", "√", "true", "tick", "ticked", "done", "paid", "attended", "present"}          # what is typed for yes where no is left blank
 FEW_ANSWERS = 12     # a variable with no more answers than this, each with a label, is a question and not a measurement
 # Short codes that are answers in their own right: Namibia's country code is NA.
 _SHORT_CODE = re.compile(r"^[A-Z]{2,3}$")
@@ -529,7 +532,7 @@ def numbers_as_text(meta: dict, var: dict, series: pd.Series) -> dict | None:
 
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
-    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, paired, clocks = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, paired, clocks, ticked_or_blank = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
@@ -560,9 +563,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             held[name] = {text_key(str(code_key(x) if kind == "number" else x)) for x in s.unique()}
         if distinct == 1:
             only[name] = json_value(s.iloc[0])
-        if distinct == 1 and n > 1:
+        if distinct == 1 and n > 1 and 3 <= have < n and (kind == "text" and text_key(s.iloc[0]) in TICKS or kind == "number" and s.iloc[0] == 1 and not v.get("values")):
+            ticked_or_blank.append({"name": name, "note": f"{_show(json_value(s.iloc[0]))} for {_n(have, 'case')} and nothing for {n - have:,}", "_text": kind == "text", "_as": sorted(map(str, s.unique()))})
+        elif distinct == 1 and n > 1:
             constant.append({"name": name, "note": f"always {_show(json_value(s.iloc[0]))}"})
-        if n and have / n < 1 - MOSTLY_MISSING:
+        if n and have / n < 1 - MOSTLY_MISSING and not (ticked_or_blank and ticked_or_blank[-1]["name"] == name):
             mostly.append({"name": name, "note": f"{100 * (1 - have / n):.0f}% missing", "_gap": 1 - have / n})
 
         if kind == "number":
@@ -605,6 +610,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 blank_at = [i for i in blank_at if not _SHORT_CODE.match(spell[i].strip())]
             about = f"{v.get('label') or ''} {name}".replace("_", " ")
             if any(keys[i] == "none" for i in blank_at) and none_is_nought(spell, about):
+                blank_at = [i for i in blank_at if keys[i] != "none"]
+            if NONE_IS_AN_ANSWER.search(about):
                 blank_at = [i for i in blank_at if keys[i] != "none"]
             real_at = [i for i in range(len(keys)) if i not in set(blank_at)]
             blank = sorted(spell[i] for i in blank_at)
@@ -785,6 +792,16 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "own_words", "note", "Answers in people’s own words",
             f"{_n(len(written), 'variable')} {'holds' if one else 'hold'} what people wrote, and almost every answer is different, so counting {'it' if one else 'them'} says little. Sort the answers into categories, and the categories can be counted, charted and compared.",
             written, fix={"label": "Sort the answers", "op": "sort_answers", "args": {"var": written[0]["name"]}}))
+    alone = [i for i in ticked_or_blank if i["name"] not in {x for _, g in boxes for x in g}]
+    for words in (True, False):
+        these = [i for i in alone if i["_text"] is words]
+        if these:
+            one = len(these) == 1
+            rules = [{"from": x, "to": "Yes" if words else 1} for x in (sorted({x for i in these for x in i["_as"]}) if words else [1])] + [{"from": "missing", "to": "No" if words else 0}]
+            out.append(_finding(
+                "ticked_or_blank", "look", "Ticked, or left empty",
+                f"{_n(len(these), 'variable')} {'holds' if one else 'hold'} one answer and gaps. Where a gap means no, it has to say so before a share of all the cases can be worked out. Where it means that nobody knows, leave {'it' if one else 'them'}.",
+                these, fix={"label": "Count the gaps as no", "op": "recode", "args": {"vars": [i["name"] for i in these], "rules": rules, **({} if words else {"value_labels": {"1": "Yes", "0": "No"}})}}))
     if constant:
         out.append(_finding(
             "constant", "note", "Variables that never vary",

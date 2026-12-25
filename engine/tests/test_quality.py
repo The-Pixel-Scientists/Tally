@@ -454,3 +454,23 @@ def test_a_letter_beside_its_word_is_put_right(study):
 def test_a_question_about_the_nhs_is_no_identifier(study):
     s = study(pd.DataFrame({"nhs_satisfaction": [1, 2, 3, 4, 5] * 3 + [1], "nhs_region": ["N", "S", "E", "W", "M"] * 3 + ["N"]}))
     assert not any(quality._is_id(v) for v in s.meta["variables"]) and quality._is_id({"name": "NHS_no"}) and quality._is_id({"name": "nhs_number"})
+
+
+def test_a_column_ticked_or_left_blank_can_be_counted(study):
+    """A list where Y means yes and nothing means no had no share of anything: every answer was the same."""
+    s = study(pd.DataFrame({"Reorder": ["Y", None, None] * 8, "Paid": [None, "✓"] * 12, "member": [1, None, None, 1] * 6, "Reference": ["Q"] * 24, "only two": ["Y"] * 2 + [None] * 22, "score": range(24)}))
+    found = [f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"] if f["id"] == "ticked_or_blank"]
+    assert [[v["name"] for v in f["vars"]] for f in found] == [["Reorder", "Paid"], ["member"]]
+    meta = s.meta
+    for f in found:
+        meta = transforms.apply(s.files, meta["id"], f["fix"]["op"], f["fix"]["args"])["meta"]
+    after = s.files.read_frame(meta)
+    assert after["Reorder"].value_counts().to_dict() == {"No": 16, "Yes": 8} and after["Paid"].tolist()[:2] == ["No", "Yes"] and after["member"].tolist()[:4] == [1, 0, 0, 1]
+    left = {f["id"]: f for f in quality.check(meta, after)["findings"]}
+    assert "ticked_or_blank" not in left and [v["name"] for v in left["constant"]["vars"]] == ["Reference", "only_two"]
+
+
+def test_none_is_an_answer_where_people_say_what_they_need(study):
+    s = study(pd.DataFrame({"Dietary requirements": ["None", "Vegan", "None", "Halal"] * 6, "town": ["None", "Hull", "York", "Leeds"] * 6}))
+    found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
+    assert [v["name"] for v in found["no_answer_text"]["vars"]] == ["town"]
