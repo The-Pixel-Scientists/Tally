@@ -814,7 +814,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         out_of = [one]
     else:
         out_of = []
-    if goal == "survival" and (one := two_dates(files, meta, variables, slots)):
+    if goal == "survival" and (one := two_dates(files, meta, variables, slots)) or goal in ("groups", "predict") and (one := how_long(files, meta, variables, slots)):
         return one                      # until there is a time, nothing else about these can be judged
     out = dates + bands + numbered + out_of + about_together(files, meta, names)
     if any(c["kind"] != "few_cases" for c in out):
@@ -962,6 +962,30 @@ def two_dates(files, meta: dict, variables: dict[str, dict], slots: dict) -> lis
              "text": f"{said(given[0])} is a date, and this needs how long it took. Tally can work out the days from {said(first)} to {said(last)}"
                      + (f". {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet, and {'counts' if open_ == 1 else 'count'} as not over." if open_ else ", which every case has." if not frame[last].isna().any() else "."),
              "fix": {"op": "time_between", "start": first, "end": last, "into": into, "into_event": over}, "fix_label": f"Work out the days from {said(first)} to {said(last)}"}]
+
+
+def how_long(files, meta: dict, variables: dict[str, dict], slots: dict) -> list[dict]:
+    """A date as what is compared or predicted, such as the day each case was
+    closed: how long it took is, where another date says when it began."""
+    import pandas as pd
+
+    given = [n for n in as_list(slots.get("outcome")) if n in variables and variables[n]["type"] == "date"]
+    if not given:
+        return []
+    if not (one := two_dates(files, meta, variables, {"time": given[0]})) or "fix" not in one[0]:
+        said = variables[given[0]].get("label") or given[0]
+        return [{"kind": "dates_to_time", "variable": given[0], "text": f"{said} is a date, and an average of dates says little. Compare something counted or measured, or choose {said} as the groups to compare by month or year."}]
+    first, last, into = (one[0]["fix"][k] for k in ("start", "end", "into"))
+    said = lambda n: variables[n].get("label") or n
+    frame = files.read_frame(meta, [first, last])
+    gap = (pd.to_datetime(frame[last]) - pd.to_datetime(frame[first])).dropna()
+    unit = "hours" if gap.abs().median() < pd.Timedelta(days=3) and any((frame[n].dropna() != frame[n].dropna().dt.normalize()).any() for n in (first, last)) else "days"
+    into = into.replace("days_to_", f"{unit}_to_", 1) if into.replace("days_to_", f"{unit}_to_", 1) not in variables else into
+    open_ = int((frame[first].notna() & frame[last].isna()).sum())
+    return [{"kind": "dates_to_time", "variable": given[0], "fills": {"outcome": [into if n == given[0] else n for n in as_list(slots["outcome"])]},
+             "text": f"{said(given[0])} is a date, and an average of dates says little. Tally can work out the {unit} from {said(first)} to {said(last)}, and use that."
+                     + (f" {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet and {'is' if open_ == 1 else 'are'} left out. “Time until something happens” can allow for {'it' if open_ == 1 else 'them'}." if open_ else ""),
+             "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": f"Work out the {unit} from {said(first)} to {said(last)}"}]
 
 
 DATED = ("vars", "groups", "by", "predictors", "cluster")          # places where a date is wanted by its month or its year, and not as so many days
