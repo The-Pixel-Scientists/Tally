@@ -11,7 +11,7 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem
-from ..models import build_design, emm, fit_ols, must_vary, pairwise
+from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
 from ..results import Result, bar_chart, chance, col, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, in_a_line, line_chart, listed, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
 from .describe import describe_numbers, small_base_notice, weights_note
@@ -584,6 +584,7 @@ def anova_factorial(ctx, slots, o):
     w = ctx.w(df) if ctx.weighted else None
     d = build_design(ctx, df, factors=factors, covariates=covs, coding="sum", full_factorial=o["interactions"])
     f = fit_ols(y, d.X, w)
+    must_leave_some(ctx, y_name, y, f.resid)
     cells = ctx.parts(df, factors)
     desc = []
     for key, part in cells:
@@ -742,16 +743,16 @@ def anova_repeated(ctx, slots, o):
     bname = slots["between"][0] if slots["between"] else None
     fac = (o["factor"] or "Time").strip()[:40] or "Time"
     df = ctx.frame(names + ([bname] if bname else []), numeric=names)
+    glev = ctx.levels(bname, df[bname]) if bname else []
+    if len(glev) > 1:
+        df, glev, _, _ = without_ones(ctx, res, df, bname, glev, ctx.level_labels(bname, glev), [df.loc[df[bname] == l, names[0]].to_numpy() for l in glev])
     Y = df[names].to_numpy(dtype="float64")
     n, k = Y.shape
     groups = df[bname].to_numpy() if bname else None
-    glev = ctx.levels(bname, df[bname]) if bname else []
     if n < k + (len(glev) or 1):
         raise Problem("There are too few complete cases for this many repeated measures.")
     if bname and len(glev) < 2:
         raise Problem(f"{ctx.short(bname)} has only one group among the cases used, so there are no groups to compare. Leave it out, or choose another.")
-    if bname and min((groups == l).sum() for l in glev) < 2:
-        raise Problem("Every group needs at least two complete cases.")
     if np.ptp(np.diff(Y, axis=1), axis=0).max() == 0:
         raise Problem("Everyone changed by exactly the same amount, or not at all, so there is no spread to judge the change by and nothing for a test to work with.")
     r = repeated_measures(Y, groups)
@@ -849,6 +850,8 @@ def manova(ctx, slots, o):
     xtx_inv = np.linalg.inv(X.T @ X)
     B = xtx_inv @ X.T @ Y
     resid = Y - X @ B
+    if (same := made_of_the_rest(resid)) is not None:
+        raise Problem(f"{ctx.short(deps[same])} follows exactly from the other measures, as a total does from the answers it adds up, so it cannot be tested beside them. Take it out, or take out what it is made of.")
     E = resid.T @ resid
     dfe = n - X.shape[1]
     if dfe < pdim:

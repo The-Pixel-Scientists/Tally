@@ -11,7 +11,7 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem
-from ..models import must_vary
+from ..models import must_leave_some, must_vary
 from ..results import ENOUGH, Result, chance, col, fmt_n, fmt_num, fmt_p, fit_band, heat_chart, in_a_line, resting, scatter_chart, significant, size_word, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 
@@ -209,6 +209,7 @@ def partial_correlation(ctx, slots, o):
         y = df[v].to_numpy(dtype="float64")
         beta, *_ = np.linalg.lstsq(Z, y, rcond=None)
         resid[v] = y - Z @ beta
+        must_leave_some(ctx, v, y, resid[v])
     dfree = n - 2 - k
     cells, plain = {}, {}
     for a, b in itertools.combinations(names, 2):

@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -167,8 +167,15 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
     d.names, d.terms, d._blocks = names, terms, blocks
     if d.X.shape[1] >= n:
         raise Problem("There are more things in the model than cases to estimate them from.")
-    size = np.sqrt((d.X ** 2).sum(axis=0))              # a column in a very small unit is still a column of its own
-    if np.linalg.matrix_rank(d.X / np.where(size > 0, size, 1.0)) < d.X.shape[1]:
+    whole = d.X if intercept else np.column_stack([np.ones(n), d.X])          # a model of categories in order has its thresholds for one
+    size = np.sqrt((whole ** 2).sum(axis=0))              # a column in a very small unit is still a column of its own
+    if np.linalg.matrix_rank(whole / np.where(size > 0, size, 1.0)) < whole.shape[1]:
+        of = {c: t.vars[0] for t in d.terms if len(t.vars) == 1 for c in t.cols}
+        rank = lambda M: np.linalg.matrix_rank(M / np.maximum(np.sqrt((M ** 2).sum(axis=0)), 1e-300))
+        spare = [v for v in dict.fromkeys(of.values()) if rank(np.column_stack([np.ones(n), d.X[:, [c for c in of if of[c] != v]]])) == rank(np.column_stack([np.ones(n), d.X[:, list(of)]]))]        # the continent of a country, not the country
+        if spare:
+            told = made_of_the_rest(d.X[:, list(of)])
+            raise the_repeat(ctx.short(next((v for v in spare if told is not None and v == of[list(of)[told]]), spare[-1]), 40))
         raise Problem("Some of the variables repeat one another exactly (or a combination of groups has no cases), so their effects cannot be told apart. Take one out.")
     return d
 
@@ -244,6 +251,42 @@ def must_vary(ctx, df: pd.DataFrame, names: list[str]) -> None:
     for n in names:
         if np.ptp(df[n].to_numpy(dtype="float64")) == 0:
             raise Problem(f"{ctx.short(n)} is the same for every case used, so there is nothing to explain or compare.")
+
+
+def must_leave_some(ctx, name: str, y: np.ndarray, resid: np.ndarray) -> None:
+    """Refuse an outcome its predictors give to the last decimal, as the
+    items do a total. What is left over is rounding, and every test would be
+    made of it: F came to 580,014,173,346,331,757,275,045,167,104."""
+    if np.max(np.abs(resid)) <= 1e-9 * np.ptp(y):
+        raise Problem(f"{ctx.short(name)} follows exactly from the variables beside it, as a total does from the answers it adds up, so there is nothing left to test. Take out what it is made of.")
+
+
+def the_repeat(name: str, others: str = "variables beside it") -> Problem:
+    """What to say of a variable that adds nothing to the others, by name: which one it is can be hard to see in a long list."""
+    return Problem(f"{name} follows exactly from the {others}, as a copy does, or a total from the answers it adds up, so what it does cannot be told apart from what they do. Take it out.")
+
+
+def left_by(X: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """What the columns of X leave of y."""
+    return y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
+
+
+def made_of_the_rest(X: np.ndarray) -> int | None:
+    """The column that follows exactly from the others: the total of them,
+    or their average, where one is. None where every column says something
+    of its own."""
+    D = X - X.mean(axis=0)
+    D = D / np.maximum(np.abs(D).max(axis=0), 1e-300)
+    if np.linalg.matrix_rank(D) == X.shape[1]:
+        return None
+    follows = []
+    for j in range(X.shape[1]):
+        rest = np.delete(D, j, axis=1)
+        b = np.linalg.lstsq(rest, D[:, j], rcond=None)[0]
+        if np.max(np.abs(D[:, j] - rest @ b)) <= 1e-9:
+            at = b * np.abs(X - X.mean(axis=0)).max(axis=0)[j] / np.delete(np.abs(X - X.mean(axis=0)).max(axis=0), j)
+            follows.append((float(np.ptp(at)) > 1e-6 * float(np.abs(at).max()), -j))
+    return -min(follows)[1] if follows else None
 
 
 def fit_ols(y: np.ndarray, X: np.ndarray, w: np.ndarray | None = None) -> Fit:
@@ -733,6 +776,12 @@ def fit_glm(y: np.ndarray, X: np.ndarray, family: str, w: np.ndarray | None = No
     if family == "negbin":
         if cluster is not None:
             raise Problem("The negative binomial model here does not take a cluster. Use the Poisson model with the cluster: its clustered standard errors already allow for counts that vary more than Poisson expects.")
+        steady = fit_glm(y, X, "poisson", offset=offset)                 # refuses what has no finite answer
+        even = lambda mu: float(np.sum((y - mu) ** 2 - y)) <= 0         # counts that vary no more than Poisson expects: the likelihood is highest with no spread at all
+        if even(steady.mu):
+            flat = even(np.asarray(sm.GLM(y, np.ones((n, 1)), family=sm.families.Poisson(), offset=offset).fit().fittedvalues))
+            null = steady.llnull if flat else float(sm.NegativeBinomial(y, np.ones((n, 1)), offset=offset).fit(method="bfgs", maxiter=500, disp=False).llf)
+            return replace(steady, family=family, llnull=null, aic=steady.aic + 2, bic=math.log(n) * (p + 1) - 2 * steady.llf, alpha=0.0)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             Z, back = evened(X)
@@ -742,7 +791,7 @@ def fit_glm(y: np.ndarray, X: np.ndarray, family: str, w: np.ndarray | None = No
             r = model.fit(start_params=r.params, method="newton", maxiter=100, disp=False)
         beta = back @ np.asarray(r.params[:p])
         cov = back @ np.asarray(r.cov_params())[:p, :p] @ back.T
-        check_settled(beta, cov, X, NOUGHT)
+        check_settled(beta, cov, X, NOUGHT, y)
         eta = X @ beta + (offset if offset is not None else 0.0)
         null = sm.NegativeBinomial(y, np.ones((n, 1)), offset=offset).fit(method="bfgs", maxiter=500, disp=False)
         return GlmFit(beta, cov, n, n - p, np.exp(eta), family, False, llf=float(r.llf), llnull=float(null.llf), aic=float(r.aic), bic=float(r.bic),

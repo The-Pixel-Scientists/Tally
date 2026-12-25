@@ -12,7 +12,7 @@ from scipy import stats
 
 from .. import memory
 from ..datasets import Problem
-from ..models import auc, roc_points
+from ..models import auc, made_of_the_rest, roc_points, the_repeat
 from ..results import Result, bar_chart, chance, col, confusion_chart, fmt_n, fmt_num, fmt_p, in_a_line, line_chart, listed, scatter_chart, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
 from .sketch import target
@@ -242,7 +242,8 @@ def discriminant(ctx, slots, o):
     Tm = (X - X.mean(axis=0)).T @ (X - X.mean(axis=0))
     Bm = Tm - Wm
     if np.linalg.matrix_rank(Wm) < p:
-        raise Problem("Some measures repeat one another exactly within the groups. Take one out.")
+        told = made_of_the_rest(X - means[codes])
+        raise the_repeat(ctx.short(names[told]), "other measures") if told is not None else Problem("Some measures repeat one another exactly within the groups. Take one out.")
     vals, vecs = np.linalg.eig(np.linalg.solve(Wm, Bm))
     idx = np.argsort(-vals.real)[: min(k - 1, p)]
     eig = np.clip(vals.real[idx], 0, None)
@@ -494,7 +495,7 @@ def roc(ctx, slots, o):
         res.plain(f"Take one “{yes}” case and one other: {ctx.short(name, 40)} is {'lower' if flipped else 'higher'} for the “{yes}” case {round(100 * a)} times in 100, where 50 would be no better than tossing a coin. "
                   + ("No dividing line picks them out any better than that." if none else
                      f"The dividing line that does best is {r['cut']:g} or {'below' if flipped else 'above'}: it finds {r['sens']:.0f}% of the “{yes}” cases, and wrongly picks {100 - r['spec']:.0f}% of the others."))
-        res.sentence(f"{ctx.short(name, 40)} picked out “{yes}” with {word} accuracy, AUC = {fmt_num(a, 3)}, 95% CI [{fmt_num(rows[-1]['lo'], 3)}, {fmt_num(rows[-1]['hi'], 3)}], {fmt_p(rows[-1]['p'])}. "
+        res.sentence(f"{ctx.short(name, 40)} picked out “{yes}” with {word} accuracy, AUC = {fmt_num(a, 3)}, 95% CI [{fmt_num(rows[-1]['lo'], 3)}, {fmt_num(rows[-1]['hi'], 3)}]" + (f", {fmt_p(rows[-1]['p'])}. " if se > 0 else ". ")
                      + ("No cut-off did better than chance." if none else f"The best cut-off was a score {r['dir']} {r['cut']:g} (sensitivity {r['sens']:.1f}%, specificity {r['spec']:.1f}%).") + (" Lower scores went with the outcome." if flipped else ""))
     first = next((i for i, b in enumerate(res.blocks) if not b.get("plain")), 0)             # the tables follow the plain words
     res.blocks.insert(first, Result("").table("Area under the curve", [col("test", "", "text"), col("auc", "AUC", "num4"), col("se", "Std. error", "num4"), col("lo", "95% CI from", "num4"), col("hi", "to", "num4"), col("p", "p (against 0.5)", "p"), col("n1", f"With the outcome", "int"), col("n0", "Without", "int")],

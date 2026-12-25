@@ -245,7 +245,7 @@ def test_what_cannot_be_run_says_why(s, study):
     st = study(d, known={v: {"measure": "scale"} for v in d})
     with pytest.raises(Problem, match="fit the outcome exactly"):
         st.run("bayes_regression", dependent=["y"], covariates=["twice"])
-    with pytest.raises(Problem, match="repeat one another"):
+    with pytest.raises(Problem, match="twice follows exactly from the other predictors"):
         st.run("bayes_regression", dependent=["x"], covariates=["y", "twice"])
     with pytest.raises(Problem, match="same value for every case"):
         st.run("bayes_regression", dependent=["x"], covariates=["y", "still"])

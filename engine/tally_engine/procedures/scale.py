@@ -11,6 +11,7 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem
+from ..models import made_of_the_rest, the_repeat
 from ..results import Result, chance, col, fmt_num, fmt_p, heat_chart, in_a_line, line_chart, scatter_chart, significant, told
 from . import Opt, Slot, procedure
 from .describe import weights_note
@@ -119,6 +120,8 @@ def reliability(ctx, slots, o):
         X[:, j] = X[:, j].max() + X[:, j].min() - X[:, j]
     if np.any(X.var(axis=0, ddof=1) == 0):
         raise Problem(f"{names[int(np.argmin(X.var(axis=0, ddof=1)))]} is the same for every case, so it cannot be part of a scale.")
+    if k > 2 and (total := made_of_the_rest(X)) is not None:
+        res.notice(f"{ctx.short(names[total])} follows exactly from the other items, as their total does. Take it out: it says nothing the rest do not, and makes them look as if they belong together more than they do.", "warn")
     w = ctx.w(df) if ctx.weighted else None
     means, S = spread(X, w)
     if not together(S):
@@ -290,7 +293,8 @@ def factor(ctx, slots, o):
         raise Problem(f"{names[int(np.argmin(sd))]} is the same for every case.")
     R = np.corrcoef(X, rowvar=False)
     if np.linalg.matrix_rank(R) < p:
-        raise Problem("Some variables repeat one another exactly, so their correlations cannot be factored. Take one out.")
+        told = made_of_the_rest(X)
+        raise the_repeat(ctx.short(names[told]), "other variables") if told is not None else Problem("Some variables repeat one another exactly, so their correlations cannot be factored. Take one out.")
     kb = kmo_bartlett(R, n)
     res.table("Do the variables suit factoring?", [col("kmo", "Kaiser-Meyer-Olkin measure"), col("chi", "Bartlett's chi-square"), col("df", "df", "int"), col("p", "p", "p")], [kb],
               [f"KMO is {kmo_word(kb['kmo'])} (above 0.6 is wanted). Bartlett's test should be significant: it asks whether the variables are related at all.", f"{n:,} cases with every variable."])

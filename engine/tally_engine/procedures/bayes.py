@@ -17,6 +17,7 @@ from scipy import stats
 
 from .. import bayes
 from ..datasets import Problem
+from ..models import made_of_the_rest, the_repeat
 from ..results import Result, bar_chart, col, dot_chart, fmt_n, fmt_num, line_chart, told
 from . import Opt, Slot, plain_code, procedure
 from .compare import without_ones
@@ -648,7 +649,8 @@ def bayes_regression(ctx, slots, o):
     try:
         models = {w: bayes.Regression(X, Y, width) for w, width in SLOPE_WIDTHS.items()}
     except np.linalg.LinAlgError as e:
-        raise Problem("The predictors fit the outcome exactly, so there is nothing left to weigh the evidence by." if "exactly" in str(e) else "Some predictors repeat one another exactly. Take one of them out.")
+        told = made_of_the_rest(X)
+        raise the_repeat(ctx.short(xs[told]), "other predictors") if told is not None else Problem("The predictors fit the outcome exactly, so there is nothing left to weigh the evidence by." if "exactly" in str(e) else "Some predictors repeat one another exactly. Take one of them out.")
     m = models[o["prior"]]
     without = {w: [models[w].log_bf - (bayes.Regression(np.delete(X, j, axis=1), Y, SLOPE_WIDTHS[w]).log_bf if k > 1 else 0.0) for j in range(k)] for w in (SLOPE_WIDTHS if o["robust"] else [o["prior"]])}
     ly = ctx.short(y)

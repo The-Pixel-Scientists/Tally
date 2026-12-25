@@ -14,6 +14,7 @@ from scipy import stats
 
 from .. import gaps, ordered
 from ..datasets import Problem
+from ..models import made_of_the_rest, the_repeat
 from ..factors import LEVELS, Cases, Shape, analyse, analyse_gaps, analyse_steps, apart, factor_scores, improvements, standardised, stricter
 from ..results import Result, col, fmt_num, fmt_p, heat_chart, told
 from . import Opt, Slot, procedure
@@ -94,7 +95,8 @@ def gather(ctx, names: list[str], by: str | None, use: bool, word: str = "item")
         raise Problem(f"{names[int(np.argmax(same))]} is the same for every case, so it cannot {'measure' if word == 'item' else 'say'} anything.")
     alike = pd.DataFrame(X).corr().to_numpy() if with_gaps else np.corrcoef(X, rowvar=False)
     if np.any(np.abs(alike[np.tril_indices(p, -1)]) > 1 - 1e-12) or (not with_gaps and np.linalg.matrix_rank(alike) < p):
-        raise Problem(f"Some {word}s repeat one another exactly, so a model cannot tell them apart. Take one out.")
+        told = None if with_gaps else made_of_the_rest(X)
+        raise the_repeat(names[told], f"other {word}s") if told is not None else Problem(f"Some {word}s repeat one another exactly, so a model cannot tell them apart. Take one out.")
     points = [len(np.unique(x[~np.isnan(x)])) for x in X.T]
     return Gathered(df, X, n, asked, partly, with_gaps, points)
 
