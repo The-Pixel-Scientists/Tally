@@ -17,7 +17,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import amounts, cells, counted, duck, later, opentext, published, survey, syntax, textfiles, ticks, waves
+from . import amounts, cells, counted, dated, duck, later, opentext, published, survey, syntax, textfiles, ticks, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -1824,6 +1824,26 @@ def split_pair(meta, df, o):
     return {"df": out, "known": known, "say": f"{' and '.join(made[:2])}{f' and {len(made) - 2} more' if len(made) > 2 else ''} made." + (f" {_plural(lost, 'answer')} without two numbers {'is' if lost == 1 else 'are'} missing in both." if lost else "")}
 
 
+def one_date(meta, df, o):
+    """The year in one column and the month in another, with the day if there
+    is one, as a single date: {"year", "month", "day": variables}."""
+    info = _vars(meta)
+    held = {k: _one(meta, o[k]) for k in ("year", "month", "day") if o.get(k)}
+    if "year" not in held or "month" not in held:
+        raise Problem("Choose the variable that holds the year, and the one that holds the month.")
+    if len(set(held.values())) < len(held):
+        raise Problem("The same variable is in two places. The year, the month and the day are in one each.")
+    made = dated.joined({k: df[n] for k, n in held.items()})
+    if not made.notna().any():
+        raise Problem("Those do not make a date in any case. The year needs four figures, such as 2025, and the month a number from 1 to 12 or a name.")
+    name = _name(o["into"], {*df.columns, *info}) if o.get("into") else free_name(dated.label(held), [*df.columns, *info])
+    out = df.copy()
+    out.insert(max(list(out.columns).index(n) for n in held.values()) + 1, name, made)
+    lost = int((made.isna() & df[list(held.values())].notna().all(axis=1)).sum())
+    return {"df": out, "known": {name: {"label": name.replace("_", " "), "measure": "scale"}},
+            "say": f"{name} made from {_listed(list(held.values()), 'and')}{'' if 'day' in held else ', as the first of each month'}." + (f" {_plural(lost, 'case')} had no such day in the calendar, and {'has' if lost == 1 else 'have'} no date." if lost else "")}
+
+
 def swap_dates(meta, df, o):
     """Give each date its day for its month and its month for its day: for
     dates typed one way round and read the other."""
@@ -2157,7 +2177,7 @@ OPS = {
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure, "fill_periods": fill_periods,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "date_groups": date_groups, "time_between": time_between, "age": age,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "date_groups": date_groups, "time_between": time_between, "age": age,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,

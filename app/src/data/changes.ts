@@ -657,6 +657,20 @@ export const CHANGES: Change[] = [
     verb: msg('Swap'),
   },
   {
+    op: 'one_date',
+    title: msg('Date from its parts'),
+    group: 'Variables',
+    about: msg('Makes one date of a year, a month and a day that are in variables of their own. Without a day, it is the first of the month.'),
+    fields: [
+      { kind: 'vars', id: 'year', label: msg('Year'), min: 1, max: 1, types: ['number'] },
+      { kind: 'vars', id: 'month', label: msg('Month'), hint: msg('A number from 1 to 12, or a name.'), min: 1, max: 1, types: ['number', 'text'] },
+      { kind: 'vars', id: 'day', label: msg('Day'), hint: msg('Optional.'), min: 0, max: 1, types: ['number'] },
+      { kind: 'text', id: 'into', label: msg('New variable'), placeholder: msg('Optional'), name: true },
+    ],
+    body: (v) => ({ year: one(v, 'year'), month: one(v, 'month'), ...(one(v, 'day') ? { day: one(v, 'day') } : {}), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) }),
+    verb: msg('Make the date'),
+  },
+  {
     op: 'split_pair',
     title: msg('Two readings in one answer'),
     group: 'Values',

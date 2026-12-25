@@ -832,6 +832,23 @@ _WHICH_YEAR = re.compile(r"\b(19|20)\d\d\b|\D['’ /-]\d\d\b")
 _COUNTED = re.compile(r"^(year|month|week|day|quarter|period|time)s?([_ ]?(no|num|number))?$", re.I)
 
 
+def _date_in_parts(files, meta: dict) -> dict | None:
+    from . import dated
+    from .transforms import free_name
+
+    try:
+        df = files.read_frame(meta)
+        parts = dated.parts(meta["variables"], lambda n: df[n])
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    if not parts:
+        return None
+    variables = {v["name"]: v for v in meta["variables"]}
+    said = [variables[n].get("label") or n for n in parts.values()]
+    return {"kind": "date_in_parts", "variable": parts["year"], "fills": {"time": free_name(dated.label(parts), variables)}, "fix": {"op": "one_date", **parts}, "fix_label": "Make one date of them",
+            "text": f"{' and '.join([', '.join(said[:-1]), said[-1]])} each hold a part of the date. As one date they give the series its order, and date its forecasts."}
+
+
 def time_order(files, meta: dict, slots: dict) -> dict | None:
     """The one variable that says when each case was, where a series has been
     chosen and nothing gives its order: a date, months in words, or a
@@ -857,6 +874,8 @@ def time_order(files, meta: dict, slots: dict) -> dict | None:
                 found.append(v)
         elif v["type"] == "number" and held["distinct"] == rows and _COUNTED.match(v["name"]):
             found.append(v)
+    if not found and (made := _date_in_parts(files, meta)):
+        return made
     if len(found) != 1:
         return None
     name, label = found[0]["name"], found[0].get("label") or found[0]["name"]
