@@ -66,3 +66,14 @@ def test_how_long_so_far_is_not_averaged_as_if_it_were_over(study):
 def test_which_group_the_rest_are_measured_against(answers, what):
     i = control_of(answers)
     assert (None if i is None else answers[i]) == what
+
+
+def test_a_risk_is_of_dying_in_the_drugs_group_against_the_placebo(study):
+    """20 of 100 died on the drug and 40 of 100 on the placebo: half the risk, whichever way the table is laid out."""
+    s = study(pd.DataFrame({"Arm": ["Drug"] * 100 + ["Placebo"] * 100, "Outcome": ["Died"] * 20 + ["Survived"] * 80 + ["Died"] * 40 + ["Survived"] * 60}))
+    for rows, cols, pct in (("Outcome", "Arm", ["col"]), ("Arm", "Outcome", ["row"]), ("Arm", "Outcome", [])):
+        rows_ = s.run("crosstabs", {"measures": ["risk"], "percentages": pct}, rows=[rows], cols=[cols]).table("risk estimates")["rows"]
+        assert [(r["measure"], round(r["value"], 4)) for r in rows_] == [("Odds ratio of Outcome = Died (Drug / Placebo)", 0.375), ("Relative risk of Outcome = Died (Drug / Placebo)", 0.5),
+                                                                         ("Relative risk of Outcome = Survived (Drug / Placebo)", 1.3333)]
+    for picked in (["Arm", "Outcome"], ["Outcome", "Arm"]):
+        assert chooser.suggest_tried(s.files, s.meta, "relate", {"vars": picked})[0]["slots"] == {"rows": ["Outcome"], "cols": ["Arm"]}

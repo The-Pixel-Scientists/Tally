@@ -11,7 +11,7 @@ import pandas as pd
 from scipy import stats
 
 from .. import survey
-from ..happened import yes_of
+from ..happened import control_of, happened_of, yes_of
 from ..datasets import Problem, code_key, missing_mask
 from ..ratings import ends_in_words
 from ..results import (Result, in_step, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, histogram, listed, rain_chart, scatter_chart, significant, size_word, told)
@@ -1066,20 +1066,28 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         res.table(f"{title}: strength of association", cols_m, m_rows, ["Cramér's V: about 0.1 is small, 0.3 moderate, 0.5 strong."] if "nominal" in o["measures"] else [])
     if "risk" in o["measures"]:
         if R == 2 and C == 2 and (table > 0).all():
-            a, b, c, d = table[0, 0], table[0, 1], table[1, 0], table[1, 1]
+            # The groups are those the percentages are within. What is asked of them comes first, and the control last.
+            by_rows = within_rows or "col" not in o["percentages"]
+            of, (gname, gl), (aname, al) = (table, (rname, rl), (cname, cl)) if by_rows else (table.T, (cname, cl), (rname, rl))
+            g, h = (1, 0) if control_of(gl) == 0 else (0, 1)
+            told_of = happened_of(ctx.label(aname), al)
+            asked = [told_of, 1 - told_of] if told_of is not None else [0, 1]
+            a, b, c, d = of[g, asked[0]], of[g, asked[1]], of[h, asked[0]], of[h, asked[1]]
             scale = len(df) / table.sum() if ctx.weighted else 1.0   # weighted: spread as if n cases (approximate)
             def ci(est, se):
                 return math.exp(math.log(est) - 1.96 * se), math.exp(math.log(est) + 1.96 * se)
             orr = a * d / (b * c)
             se_or = math.sqrt(sum(1 / (x * scale) for x in (a, b, c, d)))
-            rr_rows = [{"measure": f"Odds ratio for {ctx.short(rname, 24)} ({rl[0]} / {rl[1]})", "value": orr, "lo": ci(orr, se_or)[0], "hi": ci(orr, se_or)[1]}]
-            for j in (0, 1):
-                x1, x2 = table[0, j], table[1, j]
+            against = f"{gl[g]} / {gl[h]}"
+            rr_rows = [{"measure": f"Odds ratio of {ctx.short(aname, 24)} = {al[asked[0]]} ({against})", "value": orr, "lo": ci(orr, se_or)[0], "hi": ci(orr, se_or)[1]}]
+            for j in asked:
+                x1, x2 = of[g, j], of[h, j]
                 rr = (x1 / (a + b)) / (x2 / (c + d))
                 se = math.sqrt((1 / x1 - 1 / (a + b) + 1 / x2 - 1 / (c + d)) / scale)
-                rr_rows.append({"measure": f"Relative risk of {ctx.short(cname, 24)} = {cl[j]}", "value": rr, "lo": ci(rr, se)[0], "hi": ci(rr, se)[1]})
+                rr_rows.append({"measure": f"Relative risk of {ctx.short(aname, 24)} = {al[j]} ({against})", "value": rr, "lo": ci(rr, se)[0], "hi": ci(rr, se)[1]})
             res.table(f"{title}: risk estimates", [col("measure", "", "text"), col("value", "Value"), col("lo", "95% CI from"), col("hi", "to")], rr_rows,
-                      ["With a weight on, the intervals are approximate (they treat the weighted table as if it had the unweighted number of cases)."] if ctx.weighted else [])
+                      [f"The groups compared are those of {ctx.short(gname)}. 1 would mean no difference between them."]
+                      + (["With a weight on, the intervals are approximate (they treat the weighted table as if it had the unweighted number of cases)."] if ctx.weighted else []))
         else:
             res.notice("Odds ratios and relative risks need a 2 by 2 table with a case in every cell.")
     if "mcnemar" in o["measures"]:

@@ -10,7 +10,7 @@ _NOT = re.compile(r"(no|not|non|never|none|without|negative|absent|false|normal|
 _UN = re.compile(r"(un|non|not|no|in)\W?", re.I)
 _NONE = re.compile(r"(no|never|none|without|negative|normal|healthy)\b", re.I)
 _NO_ANSWER = re.compile(r"no (answer|reply|response|opinion|idea|data|comment|information|one)\b|non(e of|e given| binary)", re.I)
-_CONTROL = re.compile(r"\b(controls?|placebo|sham|usual (care|practice)|standard( care)?|wait(ing)? ?list|comparison|untreated|nothing|as usual)\b", re.I)
+GIVEN = re.compile(r"\b(controls?|placebo|sham|usual (care|practice)|standard( care)?|wait(ing)? ?list|comparison|untreated|nothing|as usual)\b", re.I)
 _UNANSWERED = re.compile(r"\b(refus\w*|declin\w*|no (reply|answer|response|contact)|non ?respon\w*|unanswered|bounced|unreturned|missing)\b", re.I)
 _NOT_YET = re.compile(r"\b(no|not|non|never|none|false|alive|surviv\w*|censor\w*|still|current(ly)?|active|open|ongoing|on going|pending|retain\w*|stay\w*|remain\w*|working|running|employed|"
                       r"in (progress|post|work|remission|use)|unsold|unresolved|(event|disease|relapse) free|healthy|well)\b", re.I)
@@ -47,14 +47,14 @@ def control_of(answers: list) -> int | None:
     if len(answers) == 2 and (yes := yes_of(answers)) is not None:
         return 1 - yes
     said = _said(answers)
-    plainly = [i for i, a in enumerate(said) if _CONTROL.search(a) or _NONE.match(a) and not _NO_ANSWER.match(a)]
+    plainly = [i for i, a in enumerate(said) if GIVEN.search(a) or _NONE.match(a) and not _NO_ANSWER.match(a)]
     return plainly[0] if len(plainly) == 1 else None
 
 
 def treated_of(answers: list) -> int | None:
     """The answer that is not the control, the placebo or the usual care."""
     by_words = yes_of(answers)
-    return by_words if by_words is not None else _the_other([bool(_CONTROL.search(a)) for a in _said(answers)])
+    return by_words if by_words is not None else _the_other([bool(GIVEN.search(a)) for a in _said(answers)])
 
 
 def answered_of(answers: list) -> int | None:

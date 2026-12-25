@@ -1386,7 +1386,9 @@ def number_as_groups(variables: dict[str, dict], name: str, goal: str, slots: di
 def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:
     """Of two things that go together, the one answered yes or no is told for
     each group of the other: 72% of High priority met the target, and not
-    21% of those that met it were High. Whichever was picked first."""
+    21% of those that met it were High. Whichever was picked first. And what
+    became of people is told for each sex or treatment, not the other way."""
+    from .happened import GIVEN, control_of
     from .ticks import YES_NO
 
     pair = list(dict.fromkeys(as_list(slots.get("vars"))))
@@ -1401,8 +1403,16 @@ def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:
         said = v.get("values") or {}
         words = said.values() if said else files.read_frame(meta, [n])[n].dropna().unique() if v["type"] == "text" else ()
         return {str(w).strip().casefold() for w in words} in [{y, no} for y, no in YES_NO.items() if len(y) > 1]
+    def says_who(n: str) -> bool:
+        v = variables.get(n) or {}
+        if any(_WHO_THEY_ARE.search(str(s).replace("_", " ").strip()) for s in (n, v.get("label") or "")):
+            return True
+        said = list((v.get("values") or {}).values()) or (files.read_frame(meta, [n])[n].dropna().unique().tolist() if v.get("type") == "text" and (v.get("stats") or {}).get("distinct", 0) <= FEW_GROUPS else [])
+        return any(GIVEN.search(str(w)) for w in said) and control_of(said) is not None
+
     try:
-        if not yes_or_no(pair[1]) or yes_or_no(pair[0]):
+        who = [says_who(n) for n in pair]
+        if not (who[0] and not who[1] or yes_or_no(pair[1]) and not yes_or_no(pair[0]) and not (who[1] and not who[0])):
             return
     except Exception:       # noqa: BLE001 — the other way round is as true
         return
