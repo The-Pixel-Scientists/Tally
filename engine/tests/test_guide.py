@@ -800,3 +800,13 @@ def test_a_scale_that_runs_back_to_front(files, words, told):
     plain = [b["text"] for b in s.run("kruskal_wallis", vars=["like"], by=["dept"]).result["blocks"] if b.get("plain")]
     assert plain[1:] == ([told] if told else [])
     assert not any("nearer" in b["text"] for b in s.run("frequencies", vars=["like"]).result["blocks"] if b.get("plain"))
+
+
+def test_the_number_of_a_school_is_only_a_name(files):
+    rng = np.random.default_rng(8)
+    s = Study(files, pd.DataFrame({"schoolNR": rng.integers(1, 40, 300).astype(float), "Visit number": rng.integers(1, 40, 300).astype(float), "score": rng.normal(20, 3, 300).round(1), "ID": np.arange(1.0, 301), "left": rng.integers(0, 2, 300).astype(float)}))
+    said = lambda goal, **slots: [c["text"] for c in chooser.cautions(s.files, s.meta, goal, slots) if c["kind"] == "case_number"]
+    (one,) = said("predict", outcome=["score"], predictors=["schoolNR"])
+    assert "only names" in one and "clusters of" in one
+    assert not said("predict", outcome=["score"], predictors=["Visit_number"]) and not said("predict", outcome=["score"], predictors=["left"], cluster=["schoolNR"])
+    assert said("survival", time=["ID"], event=["left"]) and not said("series", series=["score"], time=["ID"])

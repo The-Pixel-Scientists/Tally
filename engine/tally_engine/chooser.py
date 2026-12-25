@@ -833,7 +833,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             if n not in variables or n in names:
                 continue
             names.append(n)
-            said = "" if r["id"] == "time" or goal in ("population", "missing") or to_be_cut(variables[n], r["id"], goal) else case_number(variables[n], r["id"], goal, [variables[x] for x in given if x != n and x in variables])
+            said = "" if r["id"] == "time" and goal != "survival" or goal in ("population", "missing") or to_be_cut(variables[n], r["id"], goal) else case_number(variables[n], r["id"], goal, [variables[x] for x in given if x != n and x in variables])
             grouped = r["id"] in (*GROUP_ROLES, "allow") and (variables[n].get("stats") or {}).get("distinct", 0) <= 12          # 0, 100 and 200 kg to the hectare are the groups that were wanted
             words = said_in_words(files, meta, variables[n], r["id"] not in (*GROUP_ROLES, "time")) if goal not in ("population", "missing") and not grouped else None
             if words:
@@ -1717,6 +1717,8 @@ _KNOWN_BY = re.compile(r"(^|[^a-z])(id|no|num|number|ref|reference|code|sku|barc
 
 
 _AN_ID = re.compile(r"(^|[^a-zA-Z])([Ii][Dd]|uuid|guid|UUID|GUID)$|[a-z]ID$")              # PatientID, and not Covid
+# The number of a thing there are many cases of, which nobody has more or less of: School no, Store number, Ward code
+_NUMBER_OF_ONE = re.compile(r"(^|[^a-z])(school|store|shop|branch|site|ward|team|staff|employee|customer|client|account|patient|subject|participant|pupil|student|member|household|family|region|area|district|product|item|project|course|teacher|class|room|route|dept|department|cost cent(re|er)|supplier|practice|hospital|station) ?(no|nr|num|number|code|ref)$", re.I)
 MOST_IDS = 12           # up to so many, an ID in numbers may be groups
 
 
@@ -1734,8 +1736,10 @@ def case_number(v: dict, role_id: str, goal: str = "", beside: list[dict] = ()) 
     stats, name = v.get("stats") or {}, v.get("label") or v["name"]
     stats = stats.get("said") or stats
     valid, distinct = stats.get("valid", 0), stats.get("distinct", 0)
-    if v["type"] == "number" and _AN_ID.search(name.replace("_", " ").rstrip("?:. ")) and not v.get("decimals") and role_id not in (*GROUP_ROLES, "allow") and distinct > MOST_IDS:
-        return f"{name} says which one each case is of, and its numbers are only names. An average of it, or a link with it, would mean nothing."
+    known_by = next((x for x in (name, v["name"]) if _AN_ID.search(x.replace("_", " ").rstrip("?:. ")) or distinct < 0.9 * valid and _NUMBER_OF_ONE.search(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", x.replace("_", " ").rstrip("?:. ")))), None)
+    if v["type"] == "number" and known_by and not v.get("decimals") and role_id not in (*GROUP_ROLES, "allow") and distinct > MOST_IDS:
+        return f"{name} says which one each case is of, and its numbers are only names. An average of it, or a link with it, would mean nothing." + (
+            " To allow for which one each case is of, choose it under “Cases come in clusters of” instead." if role_id == "predictors" and distinct < 0.5 * valid else "")
     if valid < MOST_LIKE_NUMBERS or distinct < 0.9 * valid:
         return ""
     every = f"a different value for {'' if distinct == valid else 'nearly '}every case"
