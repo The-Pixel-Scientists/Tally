@@ -2424,7 +2424,7 @@ GROUP_ROLES = ("groups", "by", "cluster")
 MOST_LIKE_NUMBERS = 20          # with fewer cases than this, all different says little
 
 
-_KNOWN_BY = re.compile(r"(^|[^a-z])(id|no|num|number|ref|reference|code|sku|barcode|isbn|upn|uprn|urn)$", re.I)          # Staff no, Order number, Account ref
+_KNOWN_BY = re.compile(r"(^|[^a-z])(id|no|num|number|ref|reference|code|sku|barcode|accession|isbn|upn|uprn|urn)$", re.I)          # Staff no, Order number, Account ref
 
 
 _AN_ID = re.compile(r"(^|[^a-zA-Z])([Ii][Dd]|uuid|guid|UUID|GUID)$|[a-z]ID$")              # PatientID, and not Covid
