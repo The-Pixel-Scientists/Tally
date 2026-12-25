@@ -345,6 +345,7 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       find(id);
       return [];
     },
+    inUse: async () => null,
     shares: async (id) => {
       find(id);
       throw cannot('count the cases in each category');

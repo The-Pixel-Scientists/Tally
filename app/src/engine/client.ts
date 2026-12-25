@@ -5,7 +5,7 @@
 // (recorded.ts), which let the interface run in a plain browser and in tests.
 
 import type { ChartEdits, ChartTable } from '@tally/charts';
-import type { Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, LineUp, LaterOf, OpenAnswers, SyntaxLook, Removed, Assistant, AssistantCall, Plugin, Plugins } from './types.ts';
+import type { Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, InUse, SpecWarning, LineUp, LaterOf, OpenAnswers, SyntaxLook, Removed, Assistant, AssistantCall, Plugin, Plugins } from './types.ts';
 
 /** The engine's warning that a file may not fit in this computer's free memory. Nothing has been read yet. */
 export function tooBig(error: unknown): { message: string; neededBytes: number; availableBytes: number } | null {
@@ -191,6 +191,8 @@ export interface Engine {
   suggest(id: string, goal: string, slots: Record<string, string[]>): Promise<Suggestion[]>;
   /** What to know before testing these variables together: warnings only, nothing is refused. */
   cautions(id: string, goal: string, slots: Record<string, string[]>): Promise<Caution[]>;
+  /** With a filter on, the cases it leaves and what each of these variables holds among them; null with none. */
+  inUse(id: string, vars: string[]): Promise<InUse | null>;
   /** The categories of these variables, or of their combinations, with the cases and the share each has now. */
   shares(id: string, request: { vars: string[]; crossed: boolean; start: string | null }): Promise<Margin[]>;
   /** Warnings for one analysis on these variables, for Expert's dialog. */

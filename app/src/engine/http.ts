@@ -9,7 +9,7 @@ import { EngineError, isPlugin } from './client.ts';
 import { runInRoom } from '../plugins/room.ts';
 import type { RoomWork } from '../plugins/room.ts';
 import type { Engine, Found, PluginFile, ReportBlocks } from './client.ts';
-import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, LineUp, LaterOf, OpenAnswers, SyntaxLook, Removed, Plugin, Plugins } from './types.ts';
+import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, InUse, SpecWarning, LineUp, LaterOf, OpenAnswers, SyntaxLook, Removed, Plugin, Plugins } from './types.ts';
 
 import type { EngineState } from './client.ts';
 import { t } from '../i18n/index.ts';
@@ -183,6 +183,7 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
     },
     suggest: async (id, goal, slots) => (await ask<{ suggestions: Suggestion[] }>(`${f(id)}/suggest`, { goal, slots })).suggestions,
     cautions: async (id, goal, slots) => (await ask<{ cautions: Caution[] }>(`${f(id)}/cautions`, { goal, slots })).cautions,
+    inUse: async (id, vars) => (await ask<{ in_use: InUse | null }>(`${f(id)}/in-use`, { vars })).in_use,
     // The engine's warnings are about its own analyses; what a plugin needs, only its author knows.
     checkSpec: async (id, procedure, slots) => isPlugin(procedure) ? [] : (await call<{ warnings: SpecWarning[] }>('POST', `${f(id)}/check-spec`, { procedure, slots })).warnings,
     renameFile: async (id, name) => (await call<{ file: DataFile }>('PATCH', f(id), { name })).file,

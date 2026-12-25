@@ -983,6 +983,16 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         meta = files.read_meta(file_id)
         return {"cautions": await run_in_threadpool(chooser.cautions, files, meta, str(data.get("goal") or ""), data.get("slots") or {})}
 
+    @app.post("/files/{file_id}/in-use")
+    async def in_use(file_id: str, request: Request):
+        """With a filter on, how many cases it leaves, and how many of them
+        answered each of these variables, with how many different answers."""
+        files = files_for(request)
+        data = await body(request)
+        names = [n for n in data.get("vars") or [] if isinstance(n, str)]
+        meta = files.read_meta(file_id)
+        return {"in_use": await run_in_threadpool(chooser.counts_in_use, files, meta, names)}
+
     @app.post("/files/{file_id}/shares")
     async def category_shares(file_id: str, request: Request):
         """The categories of these variables, or of their combinations

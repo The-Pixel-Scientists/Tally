@@ -244,7 +244,17 @@ def as_in_use(files, meta: dict, slots: dict) -> dict:
             count_answers(v)
             says(v, frame[v["name"]])
         out.append(v)
-    return {**meta, "variables": out}
+    return {**meta, "variables": out, "rows": len(frame)}
+
+
+def counts_in_use(files, meta: dict, names: list[str]) -> dict | None:
+    """What the guide's look at the variables shows with a filter on: the
+    cases left, and each variable's answers among them. None with no filter."""
+    now = as_in_use(files, meta, {"vars": names})
+    if now is meta:
+        return None
+    said = {v["name"]: v["stats"].get("said") or v["stats"] for v in now["variables"] if v["name"] in names}
+    return {"rows": now["rows"], "variables": {n: {"valid": s["valid"], "distinct": s["distinct"]} for n, s in said.items()}}
 
 
 def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:

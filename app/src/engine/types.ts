@@ -431,6 +431,12 @@ export interface Step {
 }
 
 /** A warning about variables chosen together in Basic: a long ordered list, no or few shared cases, a constant. */
+/** What the guide shows of the chosen variables with a filter on. */
+export interface InUse {
+  rows: number;
+  variables: Record<string, { valid: number; distinct: number }>;
+}
+
 export interface Caution {
   kind: 'long_ordered' | 'no_overlap' | 'constant' | 'few_cases' | 'case_number' | 'needs_bands' | 'refused' | string;
   text: string;

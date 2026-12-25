@@ -810,3 +810,11 @@ def test_the_number_of_a_school_is_only_a_name(files):
     assert "only names" in one and "clusters of" in one
     assert not said("predict", outcome=["score"], predictors=["Visit_number"]) and not said("predict", outcome=["score"], predictors=["left"], cluster=["schoolNR"])
     assert said("survival", time=["ID"], event=["left"]) and not said("series", series=["score"], time=["ID"])
+
+
+def test_what_the_guide_shows_with_a_filter_on(files):
+    s = Study(files, pd.DataFrame({"arm": ["A", "B", "C", None] * 25, "score": [1.0, 2, 3, 99] * 25}), known={"score": {"missing": [99]}})
+    assert chooser.counts_in_use(s.files, s.meta, ["arm", "score"]) is None
+    meta = transforms.apply(s.files, s.meta["id"], "select", {"expr": 'arm <> "C" or missing(arm)'})["meta"]
+    got = chooser.counts_in_use(s.files, meta, ["arm", "score"])
+    assert got["variables"]["arm"]["distinct"] == 2 and got["variables"]["score"] == {"valid": 50, "distinct": 2} and got["rows"] in (50, 75)
