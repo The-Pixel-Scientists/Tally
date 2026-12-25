@@ -788,6 +788,15 @@ export const CHANGES: Change[] = [
     verb: msg('Make numbers'),
   },
   {
+    op: 'first_part',
+    title: msg('Groups from how a code begins'),
+    group: 'Variables',
+    about: msg('Makes groups from the start of each code: the area of a postcode, the provider of an email address, or the letters HR in HR0123.'),
+    fields: [{ kind: 'vars', id: 'vars', label: msg('Text variables'), min: 1, max: null, types: ['text'] }],
+    body: (v) => ({ vars: many(v, 'vars') }),
+    verb: msg('Make groups'),
+  },
+  {
     op: 'split_pair',
     title: msg('Two readings in one answer'),
     group: 'Values',

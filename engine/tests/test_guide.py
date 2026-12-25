@@ -921,3 +921,24 @@ def test_a_meter_only_goes_up(files):
         assert "refused" not in chooser.suggest_tried(s.files, s.meta, "series", {"series": [said["becomes"]], "time": [when]})[0]
     s = Study(files, pd.DataFrame({"mileage": np.arange(20) * 900 + 5000, "price": rng.normal(9, 1, 20)}))              # a list of cars, put in order
     assert not [c for c in chooser.cautions(s.files, s.meta, "describe", {"vars": ["mileage"]}) if c["kind"] == "only_climbs"]
+
+
+def test_a_postcode_is_grouped_by_its_area(files):
+    """Nobody shares a postcode, an email address or a reference, and how each begins or ends is a group."""
+    from tally_engine import beginnings
+
+    n = 60
+    s = Study(files, pd.DataFrame({"Postcode": [f"{['LS', 'M', 'SW'][i % 3]}{i % 9 + 1} {i % 7 + 1}A{'BDEFGH'[i % 6]}" for i in range(n)], "Email": [f"p{i}@{['nhs.net', 'gmail.com'][i % 2]}" for i in range(n)],
+                                   "Ref": [f"{['HR', 'IT'][i % 2]}{i:04d}" for i in range(n)], "Name": [f"Person {i}" for i in range(n)], "Score": np.random.default_rng(1).normal(50, 9, n).round(1)}))
+    told = lambda by: chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Score"], "groups": [by]})[0]
+    assert [told(x)["kind"] for x in ("Postcode", "Email", "Ref", "Name")] == ["first_part"] * 3 + ["case_number"]
+    assert told("Postcode")["fix_label"] == "Use the postcode area" and "By postcode area there are 3 groups, such as “LS” (20)" in told("Postcode")["text"]
+    for x in ("Postcode", "Email", "Ref"):
+        s.meta = transforms.apply(s.files, s.meta["id"], "first_part", told(x)["fix"])["meta"]
+    after = s.files.read_frame(s.meta)
+    assert after[["Postcode_area", "Email_domain", "Ref_letters"]].iloc[1].tolist() == ["M", "gmail.com", "IT"]
+    with pytest.raises(Problem, match="do not begin in a way"):
+        transforms.apply(s.files, s.meta["id"], "first_part", {"vars": ["Name"]})
+    leeds = [f"LS{i % 9 + 1} {i % 7 + 1}A{'BDEFGH'[i % 6]}" for i in range(n)] + ["M1 1AA"]
+    assert beginnings.of(leeds)[0] == "postcode district" and beginnings.of(leeds)[1]["M1 1AA"] == "M1"
+    assert beginnings.of(["Q1", "Q2", "Q3", "Q4", "Q5"]) is None is beginnings.of(["A1", "B2", "C3", "D4", "E5", "F6"])

@@ -18,7 +18,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import amounts, cells, counted, dated, duck, later, opentext, published, studies, survey, syntax, textfiles, ticks, waves
+from . import amounts, beginnings, cells, counted, dated, duck, later, opentext, published, studies, survey, syntax, textfiles, ticks, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -1969,6 +1969,25 @@ def clock_hours(meta, df, o):
     return {"df": out, "known": known, "say": " ".join(said)}
 
 
+def first_part(meta, df, o):
+    """Groups from how each code begins: the area of a postcode, the provider
+    of an email address, or HR in HR0123, in a variable beside each."""
+    out, known, said = df.copy(), {}, []
+    for n in _need(meta, o.get("vars")):
+        v = _vars(meta)[n]
+        label = v.get("label") or n
+        found = beginnings.of(df[n].dropna().unique(), f"{label} {n}") if v["type"] == "text" else None
+        if not found:
+            raise Problem(f"The answers to {n} do not begin in a way that puts them into groups, as postcodes, email addresses or codes such as HR0123 do.")
+        what, table = found
+        name = free_name(f"{n[:50]}_{'domain' if what == 'email provider' else what.split()[-1]}", list(out.columns))
+        out.insert(list(out.columns).index(n) + 1, name, df[n].map(table).astype(object))
+        known[name] = {"label": clean_name(f"{label} ({what})", 400), "measure": "nominal"}
+        many = out[name].value_counts()
+        said.append(f"{name} made, with {len(many)} groups: {_listed([f'{k} ({c:,})' for k, c in many.head(3).items()], 'and') if len(many) <= 3 else ', '.join(f'{k} ({c:,})' for k, c in many.head(3).items()) + ' and more'}." + (f" {_plural(lost, 'answer')} could not be placed." if (lost := int((out[name].isna() & df[n].notna()).sum())) else ""))
+    return {"df": out, "known": known, "say": " ".join(said)}
+
+
 def swap_dates(meta, df, o):
     """Give each date its day for its month and its month for its day: for
     dates typed one way round and read the other."""
@@ -2336,7 +2355,7 @@ OPS = {
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure, "fill_periods": fill_periods,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "clock_hours": clock_hours, "study_effects": study_effects, "date_groups": date_groups, "time_between": time_between, "age": age,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "clock_hours": clock_hours, "first_part": first_part, "study_effects": study_effects, "date_groups": date_groups, "time_between": time_between, "age": age,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,
@@ -2344,7 +2363,7 @@ OPS = {
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 
 
-COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "as_dates", "tidy_text", "fill_down", "swap_dates", "date_groups", "time_between", "age"}
+COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "as_dates", "tidy_text", "fill_down", "swap_dates", "date_groups", "time_between", "age", "first_part"}
 
 
 def _named(value) -> list[str]:

@@ -905,7 +905,9 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             if words:
                 numbered.append(words)
             elif said:
-                numbered.append({"kind": "case_number", "variable": n, "text": said})
+                numbered.append(begins_with(files, meta, variables[n], r["id"]) or {"kind": "case_number", "variable": n, "text": said})
+            elif r["id"] in GROUP_ROLES and _HAS_AN_AREA.search(f"{n} {variables[n].get('label') or ''}".replace("_", " ")) and (area := begins_with(files, meta, variables[n], r["id"])):
+                numbered.append(area)
     if goal == "describe" and one_a_time(meta, slots):
         return []
     if goal in ("series", "groups", "relate", "predict", "describe") and (one := over_time(files, meta, goal, names)):
@@ -981,6 +983,32 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
 _PERIOD = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\b|\bq[1-4]\b|\b(week|wk|month|day|year|quarter|period)\s*\d+\b|\b(19|20)\d\d\b", re.I)
 _WHICH_YEAR = re.compile(r"\b(19|20)\d\d\b|\D['’ /-]\d\d\b")
 _COUNTED = re.compile(r"^(year|month|week|day|quarter|period|time)s?([_ ]?(no|num|number))?$", re.I)
+
+
+_HAS_AN_AREA = re.compile(r"\b(post ?codes?|e-?mails?)\b", re.I)
+MANY_GROUPS = 12
+
+
+def begins_with(files, meta: dict, v: dict, role: str) -> dict | None:
+    """A postcode or a code as what to compare by: nobody shares one, and the
+    area, or the letters it begins with, is a group."""
+    from .transforms import first_part
+
+    distinct = (v.get("stats") or {}).get("distinct", 0)
+    if v["type"] != "text" or distinct <= MANY_GROUPS or role not in (*GROUP_ROLES, "predictors", "allow"):
+        return None
+    try:
+        made = first_part({**meta, "variables": [v]}, files.read_frame(meta, [v["name"]]), {"vars": [v["name"]]})
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    (into, about), = made["known"].items()
+    if into in {x["name"] for x in meta["variables"]}:
+        return None
+    label, many = v.get("label") or v["name"], made["df"][into].value_counts()
+    what = about["label"].rsplit("(", 1)[1].rstrip(")")
+    return {"kind": "first_part", "variable": v["name"], "becomes": into,
+            "text": f"{label} has {distinct:,} different answers, too many to compare. By {what} there are {len(many)} groups, such as {' and '.join(f'“{k}” ({n:,})' for k, n in many.head(2).items())}.",
+            "fix": {"op": "first_part", "vars": [v["name"]]}, "fix_label": f"Use the {what}"}
 
 
 def _since(files, meta: dict, v: dict) -> dict | None:
@@ -1225,6 +1253,8 @@ def how_long(files, meta: dict, variables: dict[str, dict], slots: dict) -> list
     given = [n for n in as_list(slots.get("outcome")) if n in variables and variables[n]["type"] == "date"]
     if not given:
         return []
+    if ages := born(variables, variables[given[0]]):
+        return [ages]
     if not (one := two_dates(files, meta, variables, {"time": given[0]})) or "fix" not in one[0]:
         said = variables[given[0]].get("label") or given[0]
         return [{"kind": "dates_to_time", "variable": given[0], "text": f"{said} is a date, and an average of dates says little. Compare something counted or measured, or choose {said} as the groups to compare by month or year."}]
