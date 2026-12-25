@@ -9,6 +9,7 @@ a chart with no picture is named in the file and left out.
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import html
 import io
 import math
@@ -498,8 +499,10 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     readable_docx(doc, title_of(meta))
     if theme:
         apply_docx(doc, theme)
+    doc.part.get_style_id = functools.cache(doc.part.get_style_id)          # looked for afresh in all of the styles for each paragraph otherwise
     doc.add_heading(title_of(meta), level=0)
     doc.add_paragraph(about_words(meta, items))
+    look = "Light List Accent 1" if "Light List Accent 1" in [s.name for s in doc.styles] else "Table Grid"
     under = 0                   # results go a level down under a heading of the person's own
     for result in items:
         if own(result) == "heading":
@@ -550,18 +553,15 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                 cap.paragraph_format.space_after = Pt(2)
                 cap.paragraph_format.keep_with_next = True        # a title never ends a page without what it names (#327)
                 top = 1 if over else 0
-                table = doc.add_table(rows=top + len(lines), cols=len(cols))
-                table.style = "Light List Accent 1" if "Light List Accent 1" in [s.name for s in doc.styles] else "Table Grid"
+                table = doc._body.add_table(top + len(lines), len(cols), Cm(17))           # doc.add_table looks for the page's width in the whole document, and fit_columns sets it
+                table.style = look
                 header_row(table, 1 + top)
-                for r_i, line in enumerate(lines):
+                starts = [at_start(cols, j) for j in range(len(cols))]
+                write = cells_docx(size)
+                for r_i, (line, row) in enumerate(zip(lines, table._tbl.tr_lst[top:])):         # table.rows[i] counts all of the rows to find one
                     bold = r_i == 0 or r_i - 1 in sections or bool(block["rows"][r_i - 1].get("_total"))
-                    for text, j, cell in zip(line, range(len(cols)), table.rows[r_i + top].cells):
-                        cell.text = text
-                        for par in cell.paragraphs:
-                            par.alignment = WD_ALIGN_PARAGRAPH.LEFT if at_start(cols, j) else WD_ALIGN_PARAGRAPH.RIGHT
-                            for r in par.runs:
-                                r.bold = bold
-                                r.font.size = Pt(size)
+                    for text, start, cell in zip(line, starts, row.tc_lst):
+                        write(cell, text, bold, WD_ALIGN_PARAGRAPH.LEFT if start else WD_ALIGN_PARAGRAPH.RIGHT)
                 fit_columns(doc, table, fitted, size, face)
                 name_sections(table, [r_i + top + 1 for r_i in sections])
                 if over:
@@ -742,6 +742,52 @@ def column_widths(lines: list[list[str]], room: float, size: float, face: str = 
     return [x + more + over / n for x, more in zip(least, wanted)]
 
 
+def last_page(doc):
+    """The section being written: doc.sections goes through the whole document to find it, and a codebook asks for every variable."""
+    from docx.section import Section
+
+    return Section(doc.element.body[-1], doc.part)          # Word keeps its settings as the last thing in the body
+
+
+def cells_docx(size: float):
+    """Writes the words of a table's cells in type of this size. A cell of
+    each kind is made once, and copied for the rest: made one by one they
+    took most of the time of a long codebook."""
+    import copy
+
+    from docx.shared import Pt
+    from docx.table import _Cell
+
+    made: dict = {}
+
+    def write(tc, text: str, bold: bool | None, align=None) -> None:
+        if not text.isprintable():              # a new line or a tab is a mark of its own in Word
+            _Cell(tc, None).text = text
+            fill(tc, bold, align)
+            return
+        kind = (bool(text), bold, align)
+        if kind not in made:
+            _Cell(tc, None).text = "x" if text else ""
+            fill(tc, bold, align)
+            made[kind] = copy.deepcopy(tc.p_lst[0])
+        words = copy.deepcopy(made[kind])
+        if text:
+            words.r_lst[0].t_lst[0].text = text
+        if text.strip() != text:
+            words.r_lst[0].t_lst[0].set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+        tc.replace(tc.p_lst[0], words)
+
+    def fill(tc, bold, align) -> None:
+        for par in _Cell(tc, None).paragraphs:
+            if align is not None:
+                par.alignment = align
+            for r in par.runs:
+                r.bold = bold
+                r.font.size = Pt(size)
+
+    return write
+
+
 def turn_docx(doc, sideways: bool) -> None:
     """Carry on, on a page on its side or an upright one. The break goes on
     the paragraph before it: one of its own would be an empty paragraph,
@@ -749,7 +795,7 @@ def turn_docx(doc, sideways: bool) -> None:
     from docx.enum.section import WD_ORIENT
     from docx.oxml.ns import qn
 
-    page = doc.sections[-1]
+    page = last_page(doc)
     if (page.orientation == WD_ORIENT.LANDSCAPE) == sideways:
         return
     across, down = page.page_height, page.page_width
@@ -799,7 +845,7 @@ def fit_columns(doc, table, lines: list[list[str]], size: float, face: str = "Ca
     """Set a table's columns to what is in them (column_widths)."""
     from docx.shared import Pt
 
-    page = doc.sections[-1]
+    page = last_page(doc)
     room = (page.page_width - page.left_margin - page.right_margin) / 12700
     widths = [Pt(w) for w in column_widths(lines, room, size, face)]
     table.autofit = False
@@ -834,9 +880,9 @@ def keep_rows(table) -> None:
     for row in rows:
         row._tr.get_or_add_trPr().insert(0, OxmlElement("w:cantSplit"))
     for row in rows[:-1] if len(rows) <= SHORT_TABLE + 1 else rows[:3]:
-        for cell in row.cells:
-            for para in cell.paragraphs:
-                para.paragraph_format.keep_with_next = True
+        for cell in row._tr.tc_lst:
+            for para in cell.p_lst:
+                para.get_or_add_pPr().keepNext_val = True
 
 
 def header_row(table, rows: int = 1) -> None:
@@ -864,14 +910,10 @@ def chart_table_docx(doc, table: dict, Pt, face: str = "Calibri") -> None:
         grid = doc.add_table(rows=1 + len(table["rows"]), cols=len(cols))
         grid.style = "Table Grid"
         header_row(grid)
-        for r, line in enumerate([cols] + table["rows"]):
-            for j in range(len(cols)):
-                cell = grid.rows[r].cells[j]
-                cell.text = line[j] if j < len(line) else ""
-                for par in cell.paragraphs:
-                    for run in par.runs:
-                        run.font.size = Pt(8)
-                        run.bold = r == 0
+        write = cells_docx(8)
+        for r, (line, row) in enumerate(zip([cols, *table["rows"]], grid._tbl.tr_lst)):
+            for j, cell in enumerate(row.tc_lst):
+                write(cell, line[j] if j < len(line) else "", r == 0)
         fit_columns(doc, grid, [cols, *table["rows"]], 8, face)
         keep_rows(grid)
     if table["note"]:
