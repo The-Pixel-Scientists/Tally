@@ -282,7 +282,7 @@ class Result:
         return self
 
     def chart(self, chart: dict) -> Result:
-        return self._add({"type": "chart", "chart": clean(chart)})
+        return self._add({"type": "chart", "chart": clean(drawn_in_step(chart))})
 
     def extend(self, other: Result) -> Result:
         self.blocks.extend(other.blocks)
@@ -383,6 +383,30 @@ def answer_first(blocks: list[dict]) -> list[dict]:
 
 
 # ---------------------------------------------------------------- charts
+
+def drawn_in_step(chart: dict) -> dict:
+    """A chart whose labels say something, as in_step does for a sentence:
+    bars of 0.0012 and 0.0024 are not both labelled 0.00, and sales of
+    35 million have no pence."""
+    kind, places = chart.get("kind"), chart.get("decimals")
+    if places is None or chart.get("suffix"):
+        return chart
+    if kind in ("bar", "line"):
+        shown = [v for s in chart["series"] for v in s["values"]]
+    elif kind == "dots":
+        shown = [r.get("est") for r in chart["rows"]]
+    elif kind in ("estimation", "slope"):
+        shown = [m["mean"] for m in chart["groups" if kind == "estimation" else "means"]]
+    else:
+        return chart
+    shown = [float(v) for v in shown if v is not None and math.isfinite(v)]
+    biggest = max(map(abs, shown), default=0.0)
+    if 0 < biggest < 0.1:
+        return chart | {"decimals": max(places, min(12, 1 - math.floor(math.log10(biggest))))}
+    if biggest >= 10_000 and max(shown) - min(shown) >= 100:
+        return chart | {"decimals": 0}
+    return chart
+
 
 def bar_chart(title, categories, series, *, x_label="", y_label="", stacked=False, horizontal=False, suffix="", decimals=1, errors=None, studio=True, percent_stack=False):
     """series: [{"name": ..., "values": [...]}]; errors: per series [[lo, hi], ...]."""

@@ -481,3 +481,11 @@ def test_groups_as_spread_out_as_one_another_are_not_ranked_by_it(study):
     s = study(df)
     assert "about as spread out in every group" in s.run("explore", vars=["score"], by=["team"]).plain()[0]
     assert "The answers of “North” are the most spread out." in s.run("explore", vars=["wide"], by=["team"]).plain()[0]
+
+
+def test_a_chart_labels_its_bars_with_figures_that_differ(study):
+    df = pd.DataFrame({"team": np.repeat(["North", "South"], 20), "share": np.repeat([0.0012, 0.0024], 20) + np.tile([-0.0001, 0.0001], 20)})
+    df["sales"], df["score"] = df["share"] * 1e10, df["share"] * 1000
+    s = study(df)
+    places = {v: next(b["chart"] for b in s.run("means", vars=[v], by=["team"]).result["blocks"] if b["type"] == "chart")["decimals"] for v in ("share", "sales", "score")}
+    assert places == {"share": 4, "sales": 0, "score": 2}

@@ -374,17 +374,30 @@ def column_stats(series: pd.Series, kind: str) -> dict:
     return out
 
 
+MOST_PLACES = 6         # as a map reference has them; past that, figures are cut to what tells them apart
+
+
 def guess_decimals(series: pd.Series) -> int:
+    """How many decimal places a number is shown with: all that it was
+    written with, so 5,000.25 is not shown as 5,000.2. One worked out to
+    sixteen places gets three, or what a small share needs (0.00231)."""
     valid = series.dropna()
     if not len(valid):
         return 0
     sample = valid.iloc[: 2000].to_numpy(dtype="float64")
+    sample = sample[np.isfinite(sample)]
     if np.all(np.mod(sample, 1) == 0):
         return 0
-    for d in (1, 2):
-        if np.allclose(sample, np.round(sample, d)):
+    size = np.abs(sample)
+    # A file that keeps numbers in single precision has 3.3 as 3.29999995.
+    with np.errstate(over="ignore"):
+        single = bool(np.all(sample.astype("float32") == sample))
+    near = size * (1e-7 if single else 1e-12) + 1e-12
+    for d in range(1, MOST_PLACES + 1):
+        if np.all(np.abs(sample - np.round(sample, d)) <= near):
             return d
-    return 3
+    usual = float(np.median(size[size > 0]))
+    return max(3, min(10, 2 - math.floor(math.log10(usual))))
 
 
 def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> list[dict]:
