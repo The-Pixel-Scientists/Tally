@@ -379,6 +379,9 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             add("careless", "Before you rely on the answers: did anyone give the same one all the way down, or leave most of them blank?", {"vars": rated, "time": []})
         if by and waves(variables[by[0]]):
             add("wave_change", f"{label(by[0])} looks like the waves of a survey, so this sets them side by side and tests what changed since the one before.", {"vars": vs, "by": by})
+        if len(vs) > 1 and (by or cat and num) and not one:
+            add("summary_table", ("Everything you picked in one table, with a column for each group of " + label(by[0]) + " and a test of whether they differ." if by else
+                                  "You picked both groups and numbers, so one table holds them all: percentages for the groups, averages for the numbers."), {"vars": vs, "by": by})
         if by:
             if cat:
                 add("crosstabs", f"A table of each answer by {label(by[0])}, with percentages and a chi-square test.", {"rows": cat, "cols": by})
@@ -812,7 +815,7 @@ ONE_AT_A_TIME = {
     "crosstabs": ("rows", "cols"), "bayes_crosstab": ("rows",), "roc": ("tests",),
 }
 IN_PAIRS = {"correlations": "vars", "bayes_correlation": "vars"}                                    # ... these two at a time ...
-KEEP_GAPS = {"careless", "latent_class", "frequencies", "tables", "multiple_response", "missing_analysis", "multiple_imputation", "rake"}      # ... and these keep a case that lacks some
+KEEP_GAPS = {"careless", "latent_class", "frequencies", "summary_table", "tables", "multiple_response", "missing_analysis", "multiple_imputation", "rake"}      # ... and these keep a case that lacks some
 MOST_SETS = 100
 
 

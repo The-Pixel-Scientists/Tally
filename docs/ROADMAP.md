@@ -115,7 +115,7 @@ Work with surveys needs more than a list of tests. These were built on 23 and
   [answers in people's own words](GETTING-STARTED.md#sorting-answers-given-in-peoples-own-words)
   sorted into categories by hand, and a data check that knows the weights,
   strata and clusters of large published surveys.
-- **New analyses:** Question grid, Net score, Change between waves, two
+- **New analyses:** Summary table, Question grid, Net score, Change between waves, two
   equivalence tests, latent class analysis and path models (structural equation
   models). Crosstabs, Tables and Multiple response can show
   letters for which groups are higher, and Tables sets several questions side

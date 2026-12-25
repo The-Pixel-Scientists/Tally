@@ -16,7 +16,7 @@ Tally asks how you would like to choose your analyses:
 
 - **Basic** walks you from your question to the right test, a step at a time,
   and explains its choice.
-- **Expert** lists all 76 analyses, with every setting in view.
+- **Expert** lists all 77 analyses, with every setting in view.
 
 You can change this at any time in Preferences (Ctrl+,).
 
@@ -322,8 +322,10 @@ a long analysis.
 Expert can keep an analysis's options as a **preset**, to use again on any file.
 Mark one as the starting point and the analysis opens with it.
 
-Five that survey work often asks for:
+Six that survey work often asks for:
 
+- [Summary table](guide/describe.md#summary-table) describes everyone in one
+  table, averages and percentages together, with a column for each group.
 - [Question grid](guide/describe.md#question-grid) puts questions that share the
   same answers in one table and one chart.
 - [Net score](guide/describe.md#net-score) gives the high answers less the low

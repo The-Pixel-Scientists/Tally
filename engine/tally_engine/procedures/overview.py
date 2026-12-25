@@ -1,0 +1,242 @@
+"""Summary table: everything about the cases in one table, averages for the
+numbers and percentages for the groups, for everyone and for each group side
+by side. A report, a paper and a trial all begin with one."""
+
+from __future__ import annotations
+
+import numpy as np
+from scipy import stats
+
+from .. import survey
+from ..datasets import Problem
+from ..models import holm
+from ..results import Result, col, fmt_n, fmt_num, fmt_p, in_a_line, significant
+from . import WEIGHT_COL as W, Opt, Slot, procedure
+from .describe import CAT, chi_square_table, describe_numbers, small_base_notice, weights_note
+from .grid import mean_test
+
+MOST_GROUPS = 12
+MOST_ANSWERS = 15       # to a question before the rarest are put together
+MANY_POINTS = 7         # points of a rating past which an average says more than a share for each
+SKEWED = 1.0            # skewness past which a few far-out cases pull the average
+
+
+def answers_test(ctx, codes: np.ndarray, group: np.ndarray, G: int, w) -> tuple[float, str]:
+    """Whether the answers differ between the groups, by the test Crosstabs
+    gives, and which test that was. NaN when there is none."""
+    seen, row = np.unique(codes, return_inverse=True)
+    here, column = np.unique(group, return_inverse=True)
+    if len(seen) < 2 or len(here) < 2:
+        return float("nan"), ""
+    if ctx.weighted:
+        return survey.rao_scott(None, row, column, w, len(seen), len(here))["p"], "answers"
+    counts = np.zeros((len(seen), len(here)))
+    np.add.at(counts, (row, column), 1.0)
+    chi = chi_square_table(counts)
+    if counts.shape == (2, 2) and (chi["expected"] < 5).any():
+        return float(stats.fisher_exact(counts)[1]), "fisher"
+    return chi["p"], "sparse" if (chi["expected"] < 5).mean() > 0.2 else "answers"
+
+
+def runs_on(x: np.ndarray) -> bool:
+    """Whether numbers only count the cases (1001, 1002, 1003 and so on), so
+    that an average of them says nothing."""
+    return len(x) >= 20 and len(np.unique(x)) == len(x) and bool((x % 1 == 0).all()) and x.max() - x.min() < 1.5 * len(x)
+
+
+def as_number(var: dict, points: int, ratings: str) -> bool:
+    """Whether a variable is told as an average, and not as a share for each answer."""
+    if var["type"] != "number" or var.get("measure") == "nominal":
+        return False
+    return var.get("measure") != "ordinal" or ratings == "average" or ratings == "fit" and points > MANY_POINTS
+
+
+def by_median(numbers: str, d: dict) -> bool:
+    """Whether a number is told by its median: when asked, or when a few cases far from the rest pull its mean."""
+    skew = d.get("skew", float("nan"))
+    return numbers == "median" or numbers == "fit" and skew == skew and abs(skew) > SKEWED
+
+
+def day(d) -> str:
+    return f"{d.day} {d:%b %Y}"
+
+
+def places(d: dict) -> int:
+    """How many decimals say something about figures that spread this far."""
+    spread = d.get("sd") or 0
+    return 0 if spread >= 100 else 1 if spread >= 1 else 2
+
+
+def number_words(d: dict, middle: bool, decimals: int) -> str:
+    if not d["n"]:
+        return "–"
+    if middle:
+        return f"{fmt_num(d['median'], decimals)} ({fmt_num(d['q1'], decimals)} to {fmt_num(d['q3'], decimals)})"
+    return f"{fmt_num(d['mean'], decimals)} ({fmt_num(d['sd'], decimals)})" if d["n"] > 1 else fmt_num(d["mean"], decimals)
+
+
+@procedure(
+    "summary_table", "describe", "Summary table", "Who or what is in the data, all in one table?",
+    slots=[Slot("vars", "What to describe", types=("number", "text", "date"), max=100, hint="Groups and numbers together"),
+           Slot("by", "Side by side for each", measures=CAT, types=("number", "text"), min=0, most=MOST_GROUPS)],
+    options=[
+        Opt("numbers", "Numbers as", "select", "fit", (("fit", "Mean, or median where a few cases are far from the rest"), ("mean", "Mean (standard deviation)"), ("median", "Median (middle half)"))),
+        Opt("ratings", "Answers in order as", "select", "fit", (("fit", "Percentages, or an average past 7 points"), ("share", "Percentages"), ("average", "An average"))),
+        Opt("everyone", "A column for everyone, beside the groups", "check", True),
+        Opt("test", "Compare the groups", "select", "holm", (("holm", "p, corrected for how many things are compared"), ("raw", "p for each on its own"), ("none", "No test"))),
+        Opt("missing", "Say how many are missing", "check", True),
+    ],
+    about="One table with averages for numbers and percentages for groups, the way a report or a paper describes the people in it. With groups, each has a column of its own and a test of whether they differ.",
+)
+def summary_table(ctx, slots, o):
+    names, by = [n for n in slots["vars"] if n not in slots["by"]], (slots["by"] or [None])[0]
+    if not names:
+        raise Problem("Choose something to describe besides the groups.")
+    res = Result("Summary table")
+    everyone = ctx.frame([*names, *([by] if by else [])], drop=False)
+    lost = int(everyone[by].isna().sum()) if by else 0
+    if by:
+        everyone = everyone.dropna(subset=[by])
+        levels = ctx.levels(by, everyone[by])
+        if len(levels) < 2:
+            raise Problem(f"{ctx.short(by)} has {'only one group' if levels else 'no group'} here, so there is nothing to set side by side.")
+        if len(levels) > MOST_GROUPS:
+            raise Problem(f"{ctx.short(by)} has {len(levels)} groups, and the table has room for {MOST_GROUPS}. Recode it into fewer, or select the cases of some.")
+        heads = ctx.level_labels(by, levels)
+        group = everyone[by].map({v: g for g, v in enumerate(levels)}).to_numpy(dtype=int)
+    else:
+        heads, group = [], np.zeros(len(everyone), dtype=int)
+    if not len(everyone):
+        raise Problem("No case has a value for these.")
+    w_all, G = everyone[W].to_numpy(dtype="float64"), len(heads)
+    sizes = [int((group == g).sum()) for g in range(G)]
+    parts = [(f"g{g}", group == g) for g in range(G)] + ([("all", np.ones(len(everyone), dtype=bool))] if o["everyone"] or not by else [])
+
+    counted = ctx.counted_codes(names)              # the file's base is everyone asked: marked codes stay in the percentages
+    codes = ctx.frame([*names, *([by] if by else [])], drop=False, codes=counted) if counted else everyone
+    codes = codes.dropna(subset=[by]) if by and counted else codes
+
+    rows, tested, used, averaged, shared, apart, untested = [], [], set(), [], [], [], False
+    for name in names:
+        var, label = ctx.var(name), ctx.label(name)
+        number = as_number(var, everyone[name].nunique(), o["ratings"])
+        frame = everyone if number or name not in counted else codes
+        have = frame[name].notna().to_numpy(dtype=bool)
+        mine: list[dict] = []
+        if not have.any():
+            res.notice(f"{ctx.short(name)} has no valid values, so it is not in the table.", "warn")
+            continue
+        p, how = float("nan"), ""
+        if var["type"] == "date":
+            days = {k: frame[name][have & at] for k, at in parts}
+            mine.append({"what": "First to last", **{k: f"{day(s.min())} to {day(s.max())}" if len(s) else "–" for k, s in days.items()}})
+        elif number:
+            x = frame[name].to_numpy(dtype="float64", na_value=np.nan)
+            if runs_on(x[have]):
+                apart.append(name)
+                continue
+            each = {k: describe_numbers(x[have & at], ctx.w(frame[have & at]) if ctx.weighted else None) for k, at in parts}
+            whole = each.get("all") or describe_numbers(x[have], ctx.w(frame[have]) if ctx.weighted else None)
+            middle = by_median(o["numbers"], whole)
+            decimals = places(whole)
+            mine.append({"what": "Median (middle half)" if middle else "Mean (SD)", **{k: number_words(d, middle, decimals) for k, d in each.items()}})
+            averaged.append((name, whole["median" if middle else "mean"], middle, decimals))
+            used.add("median" if middle else "mean")
+            if by and o["test"] != "none":
+                kept = frame[have]
+                if middle and ctx.weighted:
+                    untested = True
+                elif middle:
+                    pieces = [x[have & at] for k, at in parts if k != "all" and (have & at).any()]
+                    if len(pieces) > 1 and len(np.unique(x[have])) > 1:
+                        p, how = float(stats.kruskal(*pieces)[1]), "ranks"
+                else:
+                    p, how = mean_test(ctx, kept, name, by, len(np.unique(group[have]))), "means"
+        else:
+            seen = ctx.levels(name, frame[name][have], most=len(frame))
+            if var["type"] == "text" and len(seen) > MOST_ANSWERS and len(seen) >= 0.9 * have.sum():
+                apart.append(name)
+                continue
+            place = {v: i for i, v in enumerate(seen)}
+            code = np.full(len(frame), -1)
+            code[have] = frame[name][have].map(place).to_numpy(dtype=int)
+            weight = frame[W].to_numpy(dtype="float64")
+            words = ctx.level_labels(name, seen)
+            total = {k: weight[have & at].sum() for k, at in parts}
+            order = list(range(len(seen)))
+            if len(seen) > MOST_ANSWERS:
+                size = np.bincount(code[have], minlength=len(seen))
+                order = sorted(sorted(order, key=lambda i: -size[i])[:MOST_ANSWERS - 1])
+
+            def cell(at, which) -> str:
+                here = have & at & which
+                return f"{fmt_n(int(here.sum()))} ({fmt_num(100 * weight[here].sum() / weight[have & at].sum(), 1)}%)" if (have & at).any() else "–"
+            for i in order:
+                mine.append({"what": words[i], **{k: cell(at, code == i) for k, at in parts}})
+            if len(order) < len(seen):
+                rest = ~np.isin(code, order)
+                mine.append({"what": f"({len(seen) - len(order):,} other answers)", **{k: cell(at, rest) for k, at in parts}})
+            share = np.bincount(code[have], weights=weight[have], minlength=len(seen)) / max(sum(weight[have]), 1e-300)
+            shared.append((name, words[int(np.argmax(share))], 100 * float(share.max())))
+            used.add("share")
+            if by and o["test"] != "none" and total:
+                p, how = answers_test(ctx, code[have], group[have], G, ctx.w(frame[have]) if ctx.weighted else None)
+        gone = {k: int((~have & at).sum()) for k, at in parts}
+        if o["missing"] and any(gone.values()):
+            mine.append({"what": "Missing", **{k: fmt_n(n) for k, n in gone.items()}})
+        mine = [{"name": label, **r} for r in mine]
+        if p == p:
+            tested.append({"name": name, "p": p, "row": mine[0]})
+            used.add(how)
+        rows += mine
+    if apart:
+        res.notice(f"{in_a_line([ctx.short(n) for n in apart])} {'is' if len(apart) == 1 else 'are'} not in the table: nearly every case has one of its own there.")
+    if not rows:
+        raise Problem("None of these can be put in a summary table: each has a different answer for nearly every case.")
+    for t, p in zip(tested, holm([t["p"] for t in tested]) if o["test"] == "holm" else [t["p"] for t in tested]):
+        t["p"] = t["row"]["p"] = float(p)
+
+    top = [col(f"g{g}", f"{h} (n\u00a0=\u00a0{n:,})") for g, (h, n) in enumerate(zip(heads, sizes))]
+    if parts[-1][0] == "all":
+        top.append(col("all", f"Everyone (n\u00a0=\u00a0{len(everyone):,})"))
+    fixed = o["test"] == "holm" and len(tested) > 1
+    tests = {"means": "a Wald test on a weighted regression for means" if ctx.weighted else "a one-way analysis of variance for means", "ranks": "the Kruskal-Wallis test for medians",
+             "answers": "Rao and Scott's test for percentages" if ctx.weighted else "a chi-square test for percentages", "fisher": "Fisher's exact test for two small groups"}
+    if "sparse" in used:
+        used.add("answers")
+    res.table("Summary of the data" + (f" by {ctx.short(by)}" if by else ""), [col("name", "", "text", merge=True), col("what", "", "text"), *top, *([col("p", "p, corrected" if fixed else "p", "p")] if tested else [])], rows, [
+        "Percentages are of the cases with an answer to that question, so without the missing ones." if "share" in used and not counted else "",
+        "The middle half runs from the lower quartile to the upper one." + (" It stands where a few cases are far from the rest and would pull the mean." if o["numbers"] == "fit" else "") if "median" in used else "",
+        weights_note(ctx, len(everyone), what="percentages, means and medians are weighted, and the numbers of cases are not"), ctx.base_note(names),
+        ("Each p is from " + in_a_line([said for key, said in tests.items() if key in used]) + (f", corrected by Holm's method for the {len(tested)} things compared." if fixed else ".")) if tested else "",
+        "The medians are not tested: the test for them takes no account of a weight." if untested else "",
+        "Some answers are so rare that the chi-square test is a rough one: more than a fifth of the counts it expects are under 5." if "sparse" in used else "",
+        f"{lost:,} case{'' if lost == 1 else 's'} with no {ctx.short(by)} {'is' if lost == 1 else 'are'} left out." if lost else ""], **({"spanner": ctx.short(by)} if by else {}))
+    if by:
+        small_base_notice(res, ctx, by, heads, sizes)
+
+    sure = sorted((t for t in tested if significant(t["p"])), key=lambda t: t["p"])
+    if tested:
+        differ = in_a_line([ctx.short(t["name"], 40) for t in sure[:6]]) + (f" and {len(sure) - 6} more" if len(sure) > 6 else "")
+        res.plain(f"Of the {fmt_n(len(tested))} things compared, {fmt_n(len(sure))} differ{'s' if len(sure) == 1 else ''} between the groups of {ctx.short(by, 40)} by more than chance would give: {differ}." if sure else
+                  f"The groups of {ctx.short(by, 40)} differ on none of the {fmt_n(len(tested))} things compared by more than chance could give." if len(tested) > 1 else
+                  f"The groups of {ctx.short(by, 40)} do not differ on {ctx.short(tested[0]['name'], 40)} by more than chance could give.")
+        res.sentence(f"The groups of {ctx.short(by)} differed on {len(sure)} of the {len(tested)} compared" + (": " + "; ".join(f"{ctx.short(t['name'], 40)}, {fmt_p(t['p'])}" for t in sure[:6]) if sure else "") + ".")
+    else:
+        said = [f"“{word}” is the most common answer for {ctx.short(name, 40)} ({share:.0f}%)" for name, word, share in shared[:1]]
+        said += [f"{ctx.short(name, 40)} {'has its middle at' if middle else 'averages'} {fmt_num(value, d)}" for name, value, middle, d in averaged[:1]]
+        res.plain(f"This describes {fmt_n(len(everyone))} cases" + (f" in {G} groups of {ctx.short(by, 40)}" if by else "") + ("." if not said else ". " + in_a_line(said)[0].upper() + in_a_line(said)[1:] + "."))
+        res.sentence(f"{len(everyone):,} cases were described on {len({r['name'] for r in rows}):,} variable{'s' if len(names) > 1 else ''}" + (f", by {ctx.short(by)}" if by else "") + ".")
+    numbers, others = [n for n, *_ in averaged], [n for n, *_ in shared]
+    lines, grouped = [], f".groupby({by!r})" if by else ""
+    if numbers:
+        lines.append(f"print(df{grouped}[{numbers!r}].describe().T)")
+    if others:
+        lines += [f"for name in {others!r}:", f"    print(pd.crosstab(df[name], df[{by!r}], margins=True), pd.crosstab(df[name], df[{by!r}], normalize='columns').mul(100).round(1))" if by else
+                  "    print(pd.DataFrame({'n': df[name].value_counts(), '%': df[name].value_counts(normalize=True).mul(100).round(1)}))"]
+    if ctx.weighted:
+        res.unsaid.append("the weight")
+    if tested:
+        res.unsaid.append("the tests between the groups")
+    res.code = ctx.code_intro([*names, *([by] if by else [])], counted) + "\n".join(lines) + "\n"
+    return res
