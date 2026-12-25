@@ -647,3 +647,11 @@ def test_a_list_with_a_row_for_each_thing_is_set_side_by_side(files):
     cost = Study(files, pd.DataFrame({"Item": ["Rent", "Food", "Travel", "Phone"], "Cost": [6937.5, 6195, 7278, 634]}))
     assert [x["procedure"] for x in chooser.fitting(cost.meta, "describe", {"vars": ["Cost"], "by": ["Item"]})].count("means") == 1
     assert chooser.fitting(cost.meta, "describe", {"vars": ["Cost"], "by": ["Item"]})[0]["options"]["total"]
+
+
+def test_a_rating_is_averaged_by_period_first_and_sales_added_up(files):
+    rng = np.random.default_rng(3)
+    s = Study(files, pd.DataFrame({"When": pd.date_range("2025-01-01", periods=60, freq="D").repeat(3), "Rating": rng.integers(1, 6, 180), "Room temp": rng.normal(20, 2, 180), "Sales": rng.uniform(5, 90, 180), "Visits": rng.integers(0, 6, 180)}))
+    first = {n: next(c for c in chooser.cautions(s.files, s.meta, "series", {"series": [n], "time": ["When"]}) if c["kind"] == "several_a_period") for n in ("Rating", "Room_temp", "Sales", "Visits")}
+    assert {n: c["fix_label"].split()[0] for n, c in first.items()} == {"Rating": "Average", "Room_temp": "Average", "Sales": "Add", "Visits": "Add"}
+    assert first["Rating"]["or"]["fix_label"].startswith("Add up") and first["Rating"]["fills"]["series"] == "Rating_mean"

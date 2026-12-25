@@ -29,7 +29,7 @@ import threading
 from collections import OrderedDict
 
 from . import amounts, counted
-from .textfiles import amounts_to_add
+from .textfiles import a_count, amounts_to_add
 from .datasets import Problem
 from .procedures import NUMBER_THEM, design_of_file, load_all, run
 from .ratings import ends_in_words
@@ -1211,6 +1211,16 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
                 s["options"]["horizon"] = season            # tomorrow, and not only its morning
 
 
+_TO_AVERAGE = re.compile(r"%|°|\b(temp(erature)?s?|humidity|rh|pressure|speed|pace|price|unit cost|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|confidence|mood|quality|balance|salary|wage)\b", re.I)
+
+
+def to_average(v: dict) -> bool:
+    """Whether the numbers of a variable are plainly ones to average, not to
+    add up: a rating, a score, a temperature or a price."""
+    said = f"{v['name']}\n{v.get('label') or ''}".replace("_", " ")
+    return not adds_up(v) and not a_count(said) and bool(v.get("measure") == "ordinal" or _TO_AVERAGE.search(said) or _NO_PARTS.search(said))
+
+
 def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
     """A series with more than one row for a period, such as a line for each
     branch each month: one press adds them up, or averages them."""
@@ -1239,10 +1249,13 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
     one = lambda fn: {"fix": {"op": "aggregate", "by": [time], "measures": [{"var": name, "fn": fn}], **({"every": every} if every else {})}, "fills": {"series": f"{name}_{fn}", "time": time}}
     rows = f"There are {len(d):,} rows on {periods:,} different days, and a series has one figure for each {every}" if every else f"There are {len(d):,} rows for {periods:,} different values of {when}, and a series has one figure for each"
     of = f" for each {every}" if every else ""
+    ways = [{**one("sum"), "fix_label": f"Add up {what}{of}"}, {**one("mean"), "fix_label": f"Average {what}{of}"}]
+    if to_average(variables[name]):
+        ways.reverse()
     return {"kind": "several_a_period", "variable": time, "text": f"{rows}. Add them up where they are parts of a whole, such as sales in each shop. "
                                                                   "Average them where they are not, such as a score or a price. Either makes a new file, and leaves this one as it is."
                                                                   + (f" The first {every} and the last may be cut short by where the dates begin and end." if every else ""),
-            **one("sum"), "fix_label": f"Add up {what}{of}", "or": {**one("mean"), "fix_label": f"Average {what}{of}"}}
+            **ways[0], "or": ways[1]}
 
 
 def periods_left_out(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
