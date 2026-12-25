@@ -750,7 +750,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0])) >= AMOUNTS * (real - sum(cases[i] for i in real_at if spell[i] in (no_time := amounts.without_a_time(spell, read[1])))) and covered > ok:
                 as_read = [spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None]
                 like = max(as_read, key=lambda a: (not a.lstrip("£$€-").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
-                measured_in.append({"name": name, "note": f"such as {_show(like)}, read as {_show(round(read[0][like], 2))}{f' {read[1]}' if read[1] else ''}" + (f", with {_list([_show(x) for x in sorted(no_time)[:4]])} missing" if no_time else "")})
+                measured_in.append({"name": name, "_like": like, "_read": read[0][like], "_unit": (read[1], float(np.median(list(read[0].values())))), "_about": about,
+                                    "note": f", with {_list([_show(x) for x in sorted(no_time)[:4]])} missing" if no_time else ""})
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if a_count(f"{name}\n{v.get('label') or ''}") or amounts.in_units_of_time(about) else 10)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
@@ -831,6 +832,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             f"{_n(len(as_text), 'variable')} {'is' if len(as_text) == 1 else 'are'} stored as text though {'its' if len(as_text) == 1 else 'their'} values are numbers, usually because a few cells hold a word or a stray character. Text cannot be averaged or used as a measure.",
             as_text, fix={"label": "Read them as numbers" + ("" if all(i["note"] == ALL_NUMBERS for i in as_text) else " (anything that is not a number becomes missing)"), "op": "as_numbers", "args": {"vars": [i["name"] for i in as_text]}}))
     if measured_in:
+        units = amounts.in_one_unit({i["name"]: i["_unit"] for i in measured_in}, {i["name"]: i["_about"] for i in measured_in})
+        measured_in = [{"name": i["name"], "note": f"such as {_show(i['_like'])}, read as {_show(round(i['_read'] * units[i['name']][1], 2))}{' ' + units[i['name']][0] if units[i['name']][0] else ''}{i['note']}"} for i in measured_in]
         one = len(measured_in) == 1
         out.append(_finding(
             "amounts_as_text", "fix", "Amounts typed with their units",

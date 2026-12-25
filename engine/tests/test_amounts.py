@@ -383,3 +383,13 @@ def test_a_part_of_different_numbers_is_a_share():
     assert amounts.read(["5/7", "9/12", "3/4", "0/6"], "Attended") == ({"5/7": 71.43, "9/12": 75, "3/4": 75, "0/6": 0}, "%")
     assert amounts.read(["5/10", "9/10", "3/10"], "Score")[1] == "out of 10"
     assert amounts.read(["5/7", "9/12", "3/4"], "When") is None is amounts.read(["12/5", "9/12", "3/4"], "Attended")          # dates, or two numbers
+
+
+def test_lengths_of_time_in_a_file_are_all_in_one_unit(study):
+    s = study(pd.DataFrame({"Estimate": ["2d 4h", "30m", "3h", "1d"] * 5, "Spent": ["1h 20m", "4h", "2d", "3h 5m"] * 5, "Break (mins)": ["1h", "20m", "25 mins", "10m"] * 5, "Load": ["2 secs", "3 secs", "4s", "1 sec"] * 5}))
+    found = next(f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"] if f["id"] == "amounts_as_text")
+    assert "read as 1.33 hours" in next(v["note"] for v in found["vars"] if v["name"] == "Spent")
+    meta = transforms.apply(s.files, s.meta["id"], found["fix"]["op"], found["fix"]["args"])["meta"]
+    after = s.files.read_frame(meta)
+    assert [v["label"] for v in meta["variables"]] == ["Estimate (hours)", "Spent (hours)", "Break (mins)", "Load (seconds)"]
+    assert after["Spent"].tolist()[:4] == [1.3333, 4, 48, 3.0833] and after.iloc[:4, 2].tolist() == [60, 20, 25, 10] and after["Load"].tolist()[:4] == [2, 3, 4, 1]

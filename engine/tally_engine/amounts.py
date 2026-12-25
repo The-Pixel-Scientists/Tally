@@ -432,6 +432,19 @@ def in_units_of_time(label: str) -> bool:
     return _asked_in(label.replace("_", " ")) in ("minutes", "hours", "days", "weeks", "months")
 
 
+def in_one_unit(found: dict[str, tuple[str, float]], labels: dict[str, str]) -> dict[str, tuple[str, float]]:
+    """Several variables of a file that hold lengths of time, all in the
+    longest of their units, so that Estimate and Spent can be set side by
+    side. One that would then be next to nothing keeps its own, as does one
+    whose heading names a unit. found: by variable, the unit read gives and
+    the middle one of its lengths. Returns the units, and what to multiply by."""
+    size = {f"{unit}s": n for unit, n in _SECONDS.items() if unit != "week"}
+    times = {n for n, (unit, _) in found.items() if unit in size and not _asked_in(labels.get(n, "").replace("_", " "))}
+    into = max((found[n][0] for n in times), key=size.get, default="")
+    by = {n: size[found[n][0]] / size[into] for n in times}
+    return {n: (into, by[n]) if n in times and abs(middle) * by[n] >= 0.1 else (unit, 1.0) for n, (unit, middle) in found.items()}
+
+
 def _agrees(unit: str, label: str, with_it: int, without: int) -> bool:
     """Whether numbers with no unit may be taken to be in the one others are
     typed with. A heading that names units settles it: "6 months" beside 1, 2

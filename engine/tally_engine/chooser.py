@@ -965,6 +965,11 @@ def row_for_each_time(files, meta: dict, goal: str, variables: dict[str, dict], 
         return None
 
 
+_BEGAN = re.compile(r"(^|[^a-z])(created?|open(ed)?|start(ed)?|beg[au]n|begins?|reported|received|raised|booked|ordered|admi(tted|ssion)|joined|hired|diagnos(ed|is)|submitted|logged|registered|sent|issued|referr(ed|al)|enrol(led|ment)?|entry|baseline|randomi[sz]ed|moved in|from)($|[^a-z])", re.I)
+_ENDED = re.compile(r"(^|[^a-z])(closed?|end(ed)?|finish(ed)?|completed?|left|leaving|died|death|returned|resolved|delivered|dispatched|discharged?|paid|answered|fixed|cancelled|moved out|to)($|[^a-z])", re.I)
+_PLANNED = re.compile(r"(^|[^a-z])(due|deadline|target|planned|expected|estimated|scheduled|updated|modified|birth|dob|born)($|[^a-z])", re.I)
+
+
 def two_dates(files, meta: dict, variables: dict[str, dict], slots: dict) -> list[dict]:
     """A date given as a time, or as whether something happened, where what
     is needed is how long it took: with the change that works it out from the
@@ -982,7 +987,12 @@ def two_dates(files, meta: dict, variables: dict[str, dict], slots: dict) -> lis
     try:
         frame = files.read_frame(meta, given + others)
         near = lambda n: float(((frame[n] - frame[given[0]]).dt.total_seconds() / 86400).abs().median())
-        pair = given if len(given) == 2 else [given[0], min((n for n in others if frame[[given[0], n]].notna().all(axis=1).any()), key=near)]
+        begins = _BEGAN.search(said(given[0]).replace("_", " "))
+
+        def likely(n):                          # when it was opened before when it was due, and the nearest where the names do not say
+            name = said(n).replace("_", " ")
+            return bool(_PLANNED.search(name)), not (_ENDED if begins else _BEGAN).search(name), near(n)
+        pair = given if len(given) == 2 else [given[0], min((n for n in others if frame[[given[0], n]].notna().all(axis=1).any()), key=likely)]
         gap = (frame[pair[1]] - frame[pair[0]]).dropna()
         first, last = pair if (gap >= pd.Timedelta(0)).mean() >= 0.5 else pair[::-1]
     except Exception:       # noqa: BLE001 — a caution must never stop the guide

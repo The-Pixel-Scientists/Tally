@@ -1743,19 +1743,21 @@ def as_numbers(meta, df, o):
     if not names and not (asked and all(_vars(meta)[n]["type"] == "number" for n in asked)):          # numbers already, as the file opens now, are left so
         raise Problem("Choose the text variables to read as numbers.")
     out, known, lost, past, abroad, by_hand = df.copy(), {}, 0, collections.Counter(), "", collections.Counter()
+    about = {n: f"{_vars(meta)[n].get('label') or ''} {n}" for n in names}
+    plain = {n: to_numbers(df[n]) for n in names}
+    amount = {n: got for n in names if plain[n].notna().sum() < df[n].notna().sum() and (got := as_amounts(df[n], about[n])) is not None and got[0].notna().sum() > plain[n].notna().sum()}
+    alike = amounts.in_one_unit({n: (unit, float(got.drop_duplicates().median())) for n, (got, unit) in amount.items()}, about)
     for n in names:
-        nums = to_numbers(df[n])
+        nums = plain[n]
         var = dict(_vars(meta)[n])
         if signs := amounts.currencies(df[n].dropna().unique()):            # €20 and £20 would both be 20, so which is which is kept
             beside = free_name(f"{n[:55]}_currency", list(out.columns))
             out[beside] = df[n].map(signs).astype(object)
             known[beside] = {"label": clean_name(f"Currency of {var.get('label') or n}", 400), "measure": "nominal"}
             abroad += f" {var.get('label') or n} is in {' and '.join(sorted(set(signs.values())))}, and {beside} says which each one is. Nothing was exchanged, so add up or average one currency at a time."
-        units = as_amounts(df[n], f"{var.get('label') or ''} {n}") if nums.notna().sum() < df[n].notna().sum() else None
-        better = units is not None and units[0].notna().sum() > nums.notna().sum()
-        if better:
-            nums = units[0]
-        if (label := amounts.named(var.get("label") or n, units[1] if better else "", df[n].dropna().unique())) != (var.get("label") or n):
+        if n in amount:
+            nums = (amount[n][0] * alike[n][1]).round(4) if alike[n][1] != 1 else amount[n][0]
+        if (label := amounts.named(var.get("label") or n, alike[n][0] if n in amount else "", df[n].dropna().unique())) != (var.get("label") or n):
             var["label"] = label
         said = f"{var.get('label') or ''} {n}".replace("_", " ")
         answers = [a for a in df[n].dropna().unique() if isinstance(a, str)]

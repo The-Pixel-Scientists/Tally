@@ -726,3 +726,12 @@ def test_groups_nobody_is_in_at_once_are_tested_each_on_its_own(files):
     assert first["options"] == {"interactions": False} and "refused" not in first and first["why"].startswith("No case is both “Small” on size and “Square” on shape, so this tests each on its own")
     with pytest.raises(Problem, match="Untick “Interactions between factors”"):
         s.run("anova_factorial", dependent=["price"], factors=["size", "shape"])
+
+
+def test_how_long_it_took_starts_from_when_it_was_opened(files):
+    opened = pd.Series(pd.date_range("2026-01-05", periods=40, freq="D"))
+    s = Study(files, pd.DataFrame({"Created": opened, "Due": opened + pd.Timedelta(days=7), "Closed": opened + pd.to_timedelta(np.arange(40) % 9 + 3, unit="D"), "Priority": ["High", "Low"] * 20}))
+    (said,) = chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Closed"], "groups": ["Priority"]})
+    assert (said["fix"]["start"], said["fix"]["end"]) == ("Created", "Closed")
+    (said,) = chooser.cautions(s.files, s.meta, "survival", {"time": ["Created"]})
+    assert (said["fix"]["start"], said["fix"]["end"]) == ("Created", "Closed")
