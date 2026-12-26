@@ -60,6 +60,7 @@ def whole(s: pd.Series) -> bool:
 def look(df, variables: list[dict], meta: dict) -> dict | None:
     """How a file is counted up, or None: {"kind": "rows", "side" or
     "out_of", "counts": names, "of": name or None}."""
+    variables = [v for v in variables if v.get("label") != "Row number"]             # R writes one in front of any table
     if meta.get("weight") or not 2 <= len(df) <= MOST_ROWS or not 2 <= len(variables) <= MOST_COLUMNS:
         return None
     number = [v for v in variables if v["type"] == "number" and not v.get("values")]

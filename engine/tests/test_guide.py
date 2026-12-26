@@ -1211,3 +1211,22 @@ def test_how_many_of_so_many_is_never_all_of_them(study):
     found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
     meta = transforms.apply(s.files, s.meta["id"], found["two_readings"]["fix"]["op"], found["two_readings"]["fix"]["args"])["meta"]
     assert "amounts_as_text" not in {f["id"] for f in quality.check(meta, s.files.read_frame(meta))["findings"]}, "each has a variable of its own already"
+
+
+def test_a_table_of_counts_saved_from_r_is_told_past_its_row_numbers(files):
+    rows = [(i + 1, c, s, a, (i * 37) % 90) for i, (c, s, a) in enumerate((c, s, a) for c in ("1st", "2nd", "3rd", "Crew") for s in ("Male", "Female") for a in ("Child", "Adult"))]
+    titanic = pd.DataFrame(rows, columns=["Unnamed: 0", "Class", "Sex", "Age", "Freq"])
+    s = Study(files, titanic)
+    found = [f for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if f["id"] == "counted_up"]
+    assert found and [v["name"] for v in found[0]["vars"]] == ["Freq"] and found[0]["fix"]["op"] == "weight"
+
+
+def test_what_a_filter_left_of_the_row_numbers_is_no_measure(files):
+    left = [i for i in range(1, 60) if i % 4]
+    s = Study(files, pd.DataFrame({"Unnamed: 0": left, "seqno": left[::-1], "Rate": [i % 7 + 0.5 for i in left]}))
+    first = s.meta["variables"][0] if isinstance(s.meta["variables"], list) else next(iter(s.meta["variables"].values()))
+    assert first["label"] == "Row number"
+    for name in (first["name"], "seqno"):
+        assert "case_number" in [c["kind"] for c in chooser.cautions(files, s.meta, "relate", {"vars": [name, "Rate"]})], name
+    years = Study(files, pd.DataFrame({"Unnamed: 0": [y for y in range(1950, 2000) if y % 5], "Rate": [i % 7 + 0.5 for i in range(40)]}))
+    assert years.meta["variables"][0]["label"] != "Row number"
