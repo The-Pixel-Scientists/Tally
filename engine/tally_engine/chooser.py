@@ -1106,9 +1106,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [*dates, one]
     if goal == "predict" and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
         numbered.append(one)
-    together = about_together(files, meta, names)
-    if goal == "series":                                    # it asks what comes next, and not whether two things differ
-        together = [{**c, "kind": "few_periods", "text": f"There are only {len(files.read_frame(meta, names).dropna()):,} periods to go on, so a forecast can be a long way out."} if c["kind"] == "few_cases" else c for c in together]
+    together = about_together(files, meta, names, series=goal == "series")
     if goal == "describe" and (not (by := as_list(slots.get("by"))) or by[0] in variables and groups_in(variables[by[0]]) == int(meta.get("rows") or 0)):         # each is described by itself, and nothing is tested
         together = [c for c in together if c["kind"] == "long_ordered"]
     if set_against(files, meta, goal, slots):               # its rows are places and not people, and three of them are enough
@@ -2808,7 +2806,7 @@ def read_together(procedure: str, given: dict[str, list[str]]) -> list[list[str]
     return [list(dict.fromkeys(s)) for s in sets[:MOST_SETS]]
 
 
-def about_together(files, meta: dict, names: list[str], plain: bool = True, sets: list[list[str]] | None = None) -> list[dict]:
+def about_together(files, meta: dict, names: list[str], plain: bool = True, sets: list[list[str]] | None = None, series: bool = False) -> list[dict]:
     """The cautions on these variables (cautions, check_spec): a long
     "ordered" list, no case with all of them, one that never varies among
     those cases, and too few such cases.
@@ -2816,7 +2814,8 @@ def about_together(files, meta: dict, names: list[str], plain: bool = True, sets
     plain names the measurement levels as Basic does ("groups", "groups in
     order", "numbers"); Expert's check_spec keeps nominal, ordinal and scale
     (Aaron, 22 Dec 2026). sets: the ones that are read together
-    (read_together); all of them unless given."""
+    (read_together); all of them unless given. series: they are a series and
+    its times, which ask what comes next and not whether two things differ."""
     from .datasets import code_key
     from .procedures import Ctx
 
@@ -2869,7 +2868,9 @@ def about_together(files, meta: dict, names: list[str], plain: bool = True, sets
                                           "text": f"Among the {together:,} cases that answer {all_of}, {label(n)} is always “{said}”, so no test can show how it goes with the {'others' if len(these) > 2 or len(sets) == 1 else 'other'}. "
                                                   "A variable asked only of some people, such as one country's regions, often does this."})
         a_list = any(variables[n]["type"] == "text" and df[n].is_unique for n in these)          # a budget or a league table: a row for each name, and no test to be had
-        if together < FEW_CASES and not a_list:
+        if together < FEW_CASES and series:
+            found["few_cases"].append({"kind": "few_periods", "text": f"There are only {together:,} periods to go on, so a forecast can be a long way out."})
+        elif together < FEW_CASES and not a_list:
             found["few_cases"].append({"kind": "few_cases", "text": (f"Only {together:,} of the {rows:,} cases answer {all_of}, " if together < rows else f"There are only {together:,} cases, ") + ("so any test on them will be very uncertain." if together < VERY_FEW else "so only a large difference or a strong link would show.")})
     for said in found.values():
         out += said[:MOST_SAID]

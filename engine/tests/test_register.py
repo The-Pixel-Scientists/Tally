@@ -149,6 +149,10 @@ def test_a_short_series_is_told_as_one(files):
     new = files.read_meta(apply(files, s.meta["id"], "restructure", {"to": "days"})["new_file"]["id"])
     said, = chooser.cautions(files, new, "series", {"series": ["Attendance"], "time": ["Day"]})
     assert said["kind"] == "few_periods" and said["text"].startswith("There are only 10 periods") and "difference" not in said["text"]
+    weeks = Study(files, pd.DataFrame({"day": pd.date_range("2024-09-02", periods=14, freq="7D"), "sold": np.arange(14) + 0.5}))
+    apply(files, weeks.meta["id"], "select", {"expr": "sold > 3"})
+    said, = chooser.cautions(files, files.read_meta(weeks.meta["id"]), "series", {"series": ["sold"], "time": ["day"]})
+    assert said["text"].startswith("There are only 11 periods"), "the ones in use"
 
 
 def test_a_day_when_it_was_closed_has_nothing_to_count(files):
