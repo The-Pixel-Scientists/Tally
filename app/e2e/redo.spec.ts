@@ -85,15 +85,23 @@ test('the keyboard keeps its place when it is quicker than the engine', async ({
   await page.reload();
   await page.getByRole('button', { name: /^e2e quick keys \d/ }).click();
   await page.getByRole('tab', { name: /^Steps/ }).click();
-  // Both presses are made before the first is done.
+  // Both presses are made before the first is answered, which comes back late.
+  let late = 900;
+  let answered = 0;
   await page.route(`**/files/${id}/undo`, async (route) => {
-    await new Promise((done) => setTimeout(done, 700));
-    await route.continue();
+    const wait = late;
+    late = 0;
+    const answer = await route.fetch();
+    await new Promise((done) => setTimeout(done, wait));
+    await route.fulfill({ response: answer });
+    answered += 1;
   });
   const undo = page.getByRole('tabpanel').getByRole('button', { name: 'Undo', exact: true });
   await undo.press('Enter');
   await page.waitForTimeout(200);
   await page.keyboard.press('Enter');
+  await expect.poll(() => answered).toBe(2);
+  await page.waitForTimeout(150);
   await expect(page.getByRole('tab', { name: /^Steps/ })).toHaveText('Steps');
   await expect(page.getByRole('tabpanel').getByRole('button', { name: 'Redo' })).toBeFocused();
 });

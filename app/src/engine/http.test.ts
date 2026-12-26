@@ -49,6 +49,28 @@ describe('httpEngine', () => {
     expect(times).toBe(1);
   });
 
+  it('sends changes to one file one at a time, and goes on after one that is refused', async () => {
+    const waiting: { url: string; answer: (status: number) => void }[] = [];
+    vi.stubGlobal('fetch', (url: string) => new Promise((done) => {
+      waiting.push({ url, answer: (status) => done(new Response(JSON.stringify(status === 200 ? { say: url } : { error: 'No.' }), { status })) });
+    }));
+    const engine = httpEngine(() => ready);
+    const [first, second, other] = [engine.undo('a'), engine.redo('a'), engine.undo('b')];
+    const sent = () => waiting.map((w) => w.url.replace(ready.baseUrl, ''));
+    await vi.waitFor(() => expect(sent()).toEqual(['/files/a/undo', '/files/b/undo']));
+    waiting[0]!.answer(400);
+    await expect(first).rejects.toThrow('No.');
+    await vi.waitFor(() => expect(sent()).toEqual(['/files/a/undo', '/files/b/undo', '/files/a/redo']));
+    waiting[2]!.answer(200);
+    waiting[1]!.answer(200);
+    expect((await second).say).toContain('/files/a/redo');
+    expect((await other).say).toContain('/files/b/undo');
+    const third = engine.transform('a', { op: 'sort' });
+    await vi.waitFor(() => expect(waiting.length).toBe(4));
+    waiting[3]!.answer(200);
+    expect((await third).say).toContain('/files/a/transform');
+  });
+
   it('says the engine is starting rather than calling it', async () => {
     const engine = httpEngine(() => ({ ...ready, state: 'restarting' }));
     await expect(engine.files()).rejects.toThrow(/starting/);

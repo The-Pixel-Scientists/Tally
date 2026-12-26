@@ -85,6 +85,19 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
   const get = <T,>(path: string): Promise<T> => twice(() => call<T>('GET', path));
   const f = (id: string) => `/files/${encodeURIComponent(id)}`;
 
+  // Changes to one file go one at a time. Two at once (Undo pressed twice) are done in order, but may be answered
+  // the other way round, and the page would be left showing the file as it was after the first.
+  const underWay = new Map<string, Promise<unknown>>();
+  function change<T>(id: string, what: string, body?: unknown): Promise<T> {
+    const ask = () => call<T>('POST', `${f(id)}/${what}`, body);
+    const before = underWay.get(id);
+    const mine = before ? before.then(ask, ask) : ask();
+    underWay.set(id, mine);
+    const over = () => void (underWay.get(id) === mine && underWay.delete(id));
+    mine.then(over, over);
+    return mine;
+  }
+
   /** A route that answers with a file rather than JSON. */
   const download = async (path: string, body: unknown): Promise<Blob> => (await sent(path, { method: 'POST', body: JSON.stringify(body) })).blob();
 
@@ -207,13 +220,13 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
     bringBack: async (id) => (await call<{ file: FileSummary }>('POST', `/removed/${encodeURIComponent(id)}`)).file,
     forgetRemoved: (id) => call<Removed>('DELETE', `/removed/${encodeURIComponent(id)}`),
     shares: async (id, request) => (await call<{ margins: Margin[] }>('POST', `${f(id)}/shares`, request)).margins,
-    transform: (id, body) => call<{ file: DataFile; say: string; new_file?: { id: string; name: string }; suggest?: 'duckdb' }>('POST', `${f(id)}/transform`, body),
+    transform: (id, body) => change(id, 'transform', body),
     answers: (id, body) => call<OpenAnswers>('POST', `${f(id)}/answers`, body),
     lineUp: (id, body) => call<LineUp>('POST', `${f(id)}/line-up`, body),
     laterOf: async (id) => (await get<{ later: LaterOf | null }>(`${f(id)}/later`)).later,
     lookAtSyntax: (id, text) => call<SyntaxLook>('POST', `${f(id)}/syntax`, { text }),
-    redo: (id, times) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/redo`, times ? { times } : undefined),
-    undo: (id, to) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/undo`, to ? { to } : undefined),
+    redo: (id, times) => change(id, 'redo', times ? { times } : undefined),
+    undo: (id, to) => change(id, 'undo', to ? { to } : undefined),
     exportOutput: async (id, request) => {
       if (request.path) return (await call<{ saved: string }>('POST', `${f(id)}/output/export`, request)).saved;
       return download(`${f(id)}/output/export`, request);
