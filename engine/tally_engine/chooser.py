@@ -1119,7 +1119,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return dates + bands + numbered + [c for c in together if c["kind"] != "few_cases"] + ([mix] if mix else [])
     out = dates + bands + numbered + out_of + together
     empty = [c for n in (as_list(slots.get("groups")) if goal == "groups" else ()) if n in variables and (c := gaps_beside(variables[n], int(meta.get("rows") or 0)))]
-    if any(c["kind"] != "few_cases" for c in out):
+    if any(c["kind"] not in ("few_cases", "few_periods") for c in out):
         return out + empty              # what is wrong has been said, and in plainer words than a refusal
     told: list[dict] = []
     if goal == "repeated" and not as_list(slots.get("groups")) and not answers_in_columns(told, files, meta, list(dict.fromkeys(as_list(slots.get("measures"))))):
