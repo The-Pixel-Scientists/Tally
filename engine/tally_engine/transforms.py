@@ -1681,7 +1681,7 @@ def restructure(meta, df, o):
         if years:
             known[index_name] = {"label": index_name, "measure": "scale"} if in_years else {**known[index_name], "label": index_name, "measure": "ordinal"}
         known |= {n: {"label": label, "measure": "scale"} for n, label in whens.items()}
-        known[value_name] = {"label": clean_name(o.get("value_label") or "Value", 200), "measure": info[names[0]]["measure"], "values": labels, **(marks or {})}
+        known[value_name] = {"label": clean_name(o.get("value_label") or "Value", 200), "measure": "scale" if not labels and any(info[n]["measure"] == "scale" for n in names) else info[names[0]]["measure"], "values": labels, **(marks or {})}
         if o.get("measures_in"):
             long, known = _a_column_each(long, known, ids, _one(meta, o["measures_in"]), list(df[o["measures_in"]].dropna().unique()), index_name, value_name)
         return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known}, "say": made_with(len(long), 0, []) + said}

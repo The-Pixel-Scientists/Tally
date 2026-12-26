@@ -191,3 +191,21 @@ def test_the_marks_of_official_statistics_are_no_figure(files, marks):
     assert found["id"] == "numbers_as_text"
     meta = transforms.apply(files, meta["id"], found["fix"]["op"], found["fix"]["args"])["meta"]
     assert files.read_frame(meta)["Pct"].notna().sum() == 20
+
+
+@pytest.mark.parametrize("answers, measure", [
+    ([21, 24, 24, 25, 26, 29, 29, 32, 32, 32, 34, 38], "scale"),            # cars in each of twelve hours
+    ([10, 20, 30, 40, 50] * 2, "ordinal"), ([1, 2, 4, 8, 16, 32] * 2, "ordinal"),      # tens, and doses that double
+    ([1991, 1992, 1995, 1998, 2001, 2002] * 2, "ordinal"), ([11, 12, 13, 21, 22, 23] * 5, "ordinal"),        # years, and codes with many cases each
+])
+def test_few_numbers_that_differ_are_amounts_and_not_codes(answers, measure):
+    assert datasets.guess_measure(pd.Series(answers, dtype="float64"), "number", 0, said="Mon") == measure
+
+
+def test_money_beside_a_word_is_money(files):
+    from conftest import Study
+    from tally_engine import quality
+
+    of = lambda answers: (quality.numbers_as_text((s := Study(files, pd.DataFrame({"Jan": answers}))).meta, s.meta["variables"][0], s.files.read_frame(s.meta)["Jan"]) or {}).get("id")
+    assert of(["£10"] * 12 + ["£5"] * 6 + ["owed"] * 5) == "numbers_as_text"
+    assert of(["10"] * 12 + ["5"] * 6 + ["owed"] * 5) is None                # 5 and 10 may be codes
