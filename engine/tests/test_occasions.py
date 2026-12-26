@@ -63,3 +63,11 @@ def test_height_and_weight_twice_each_are_no_score(files):
     rng = np.random.default_rng(1)
     meta = files.adopt("clinic", pd.DataFrame({"height_pre": rng.normal(170, 9, 40), "weight_pre": rng.normal(80, 9, 40), "height_post": rng.normal(170, 9, 40), "weight_post": rng.normal(76, 9, 40)}), {}, {"kind": "upload"})
     assert not [c for c in chooser.cautions(files, meta, "repeated", {"measures": [v["name"] for v in meta["variables"]]}) if c["kind"] == "asked_each_time"]
+
+
+def test_every_question_from_the_start_alone_is_no_before_and_after(files):
+    meta = course(files)
+    names = [v["name"] for v in meta["variables"]]
+    one = chooser.cautions(files, meta, "repeated", {"measures": names[4:]})[0]
+    assert "4 different questions, all from one time: End" in one["text"] and one["fills"] == {"measures": names} and one["fix_label"] == "Add the answers from Start"
+    assert not [c for c in chooser.cautions(files, meta, "repeated", {"measures": [names[0], names[4]]}) if c["kind"] == "asked_each_time"]

@@ -35,7 +35,7 @@ from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
-from .occasions import a_score_each
+from .occasions import a_score_each, one_time_only
 from .ratings import as_asked, ends_in_words, grades, in_order
 from .ratings import months as ratings_months
 from .worded import names_for, number_and_word, yes_and_how_many
@@ -1066,6 +1066,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if goal in ("repeated", "groups", "relate") and all(c["kind"] == "case_number" for c in numbered) and (one := months_in_words(files, meta, goal, variables, slots)):
         return [*dates, one]
     if goal in ("repeated", "groups", "relate", "agree") and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
+        return [*dates, one]
+    if goal == "repeated" and (one := one_time_only(meta, variables, list(dict.fromkeys(as_list(slots.get("measures")))))):
         return [*dates, one]
     if goal in ("scale", "repeated"):
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")

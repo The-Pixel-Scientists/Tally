@@ -31,28 +31,58 @@ def _place(at: str) -> tuple[str, float]:
     return "", next(turn for word, turn in _WORDS if re.fullmatch(word, at, re.I))
 
 
+_SAID = (lambda v: str(v.get("label") or v["name"]), lambda v: v["name"])
+
+
+def _parts(v: dict, said, shape) -> tuple[str, str, str] | None:
+    """The time as a key and as it is written, and the question."""
+    m = shape.fullmatch(" ".join(said(v).replace("_", " ").split()))
+    return m and (text_key(m["at"]), m["at"][:1].upper() + m["at"][1:], text_key(m["of"]))
+
+
+def _ways(variables: list[dict]):
+    """Each way of reading all of them as a question and a time."""
+    for said in _SAID:
+        for shape in (_FIRST, _LAST):
+            if variables and all(found := [_parts(v, said, shape) for v in variables]):
+                yield said, shape, found
+
+
+def _in_full(names: list[str], found: list[tuple[str, str, str]]) -> dict | None:
+    turn, of = {key: _place(at) for key, at, _ in found}, {}
+    for n, (key, _, question) in zip(names, found):
+        if of.setdefault(question, {}).setdefault(key, n) != n:
+            return None
+    units = {u for u, _ in turn.values()} - {""}
+    if len(turn) < 2 or len(of) < 2 or len(units) > 1 or len({at for _, at in turn.values()}) < len(turn) or any(len(x) < len(turn) for x in of.values()):
+        return None
+    times, written = sorted(turn, key=lambda k: turn[k][1]), {key: at for key, at, _ in reversed(found)}
+    return {"times": [written[k] for k in times], "of": {q: [x[k] for k in times] for q, x in of.items()}}
+
+
 def apart(variables: list[dict]) -> dict | None:
     """{"times": [Start, End], "of": {I feel useful: [name, name]}} for two or
     more questions, each asked at every one of the times, and else None."""
-    for said in (lambda v: str(v.get("label") or v["name"]), lambda v: v["name"]):
-        words = [" ".join(said(v).replace("_", " ").split()) for v in variables]
-        for shape in (_FIRST, _LAST):
-            found = [shape.fullmatch(w) for w in words]
-            if not found or not all(found):
-                continue
-            as_written, turn, of = {}, {}, {}
-            for v, m in zip(variables, found):
-                key, question = text_key(m["at"]), text_key(m["of"])
-                as_written.setdefault(key, m["at"][:1].upper() + m["at"][1:])
-                turn[key] = _place(m["at"])
-                if key in of.setdefault(question, {}):
-                    break
-                of[question][key] = v["name"]
-            else:
-                units = {u for u, _ in turn.values()} - {""}
-                if len(turn) >= 2 and len(of) >= 2 and len(units) <= 1 and len({at for _, at in turn.values()}) == len(turn) and all(len(x) == len(turn) for x in of.values()):
-                    times = sorted(turn, key=lambda k: turn[k][1])
-                    return {"times": [as_written[k] for k in times], "of": {q: [x[k] for k in times] for q, x in of.items()}}
+    return next((whole for _, _, found in _ways(variables) if (whole := _in_full([v["name"] for v in variables], found))), None)
+
+
+def one_time_only(meta: dict, variables: dict, names: list[str]) -> dict | None:
+    """For the guide: every question of the start and none of the end, where a
+    change is what was asked."""
+    from .results import in_a_line
+
+    these = [variables[n] for n in names if n in variables]
+    if len(these) < 2:
+        return None
+    for said, shape, found in _ways(these):
+        asked = {q for _, _, q in found}
+        if len({key for key, _, _ in found}) != 1 or len(asked) != len(these):
+            continue
+        every = [(v["name"], p) for v in meta["variables"] if v["type"] == these[0]["type"] and (p := _parts(v, said, shape)) and p[2] in asked]
+        if whole := _in_full([n for n, _ in every], [p for _, p in every]):
+            now, others = found[0][1], [t for t in whole["times"] if text_key(t) != found[0][0]]
+            return {"kind": "asked_each_time", "text": f"These are {len(these)} different questions, all from one time: {now}. This compares the same question at different times, and the file has their answers from {in_a_line(others)} as well.",
+                    "fills": {"measures": [q[t] for t in range(len(whole["times"])) for q in whole["of"].values()]}, "fix_label": f"Add the answers from {in_a_line(others)}"}
     return None
 
 
@@ -94,7 +124,7 @@ def a_score_each(files, meta: dict, goal: str, variables: dict, names: list[str]
     for t, time in enumerate(times):
         into = safe_var_name(f"{time} score", taken)
         taken.add(into.lower())
-        each.append({"into": into, "label": f"{time}, average of {len(questions)} answers", "vars": [q[t] for q in questions], **({"reverse": [questions[i][t] for i in against]} if against else {})})
+        each.append({"into": into, "label": f"{time} score", "vars": [q[t] for q in questions], **({"reverse": [questions[i][t] for i in against]} if against else {})})
     return {"kind": "asked_each_time", "text": f"{asked} As they are, the test would take all {len(these)} for times of one thing. Averaging each person's answers gives one score for each time, and those can be compared."
             + (f" {in_a_line(called)} {'runs' if len(called) == 1 else 'run'} against the rest, and would be turned round for the score." if called else "")
             + " To compare one question by itself, choose just that one, at each time.",
