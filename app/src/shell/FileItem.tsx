@@ -40,7 +40,8 @@ export function distinguish(f: FileSummary, all: FileSummary[]): string | null {
 
 const item = 'flex cursor-default items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm outline-none select-none data-highlighted:bg-sunken';
 
-export function FileItem({ f, all }: { f: FileSummary; all: FileSummary[] }) {
+/** onOpen: the file was chosen, whether or not it is the one already open. */
+export function FileItem({ f, all, onOpen }: { f: FileSummary; all: FileSummary[]; onOpen: () => void }) {
   const { file, openFile, renameFile, duplicateFile, removeFile } = useStore();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(f.name);
@@ -97,7 +98,10 @@ export function FileItem({ f, all }: { f: FileSummary; all: FileSummary[] }) {
           type="button"
           aria-current={current ? 'true' : undefined}
           aria-keyshortcuts="F2 Delete"
-          onClick={() => void openFile(f.id)}
+          onClick={() => {
+            onOpen();
+            void openFile(f.id);
+          }}
           onDoubleClick={startRename}
           onKeyDown={(e) => {
             if (e.key === 'F2') {

@@ -50,11 +50,13 @@ function roleSlot(role: Goal['roles'][number]): Slot {
 export function Guide() {
   const { catalogue, guide, setGuide } = useStore();
   const heading = useRef<HTMLHeadingElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const goal = catalogue?.goals.find((g) => g.id === guide.goal) ?? null;
 
-  // Each step is a heading that takes focus, so a screen reader hears where it is.
+  // Each step is a heading that takes focus, so a screen reader hears where it is, and it begins at its top, however far down the one before was read.
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
+    if (scroller.current) scroller.current.scrollTop = 0;
   }, [guide.step]);
 
   if (!catalogue) return null;
@@ -69,7 +71,7 @@ export function Guide() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
         <WorkspaceHeader
           eyebrow={t('Analyse')}
           title={title}
