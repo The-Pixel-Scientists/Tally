@@ -68,7 +68,8 @@ Each gets a variable of its own.
 
 N/A, n/k, a dash, a question mark, `#DIV/0!` and the like are gaps, as is a cell with
 nothing in it. In a column of readings, so are the words that say why there is
-none: Refused, DNA, Pending, Sample lost.
+none: Refused, DNA, Pending, Sample lost. So are the marks official statistics put for a
+figure that is too small to show, such as `[c]`, `x` and `:`.
 
 `None` may be no answer, or none of something. Under Downtime or Overtime it is 0.
 

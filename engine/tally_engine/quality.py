@@ -55,6 +55,8 @@ NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "n/k", "n.k.", "n/r", "null", "no
 # Beside numbers, what says why there is none. As answers to a question they are answers, so they count for nothing elsewhere.
 _WHY_NO_FIGURE = re.compile(r"undetermined|indeterminate|errors?|err|invalid|void|insufficient( sample)?|qns|nss|lnr|wnl|rip|deceased|died|h[ae]+molysed|failed|lost|broken|spoil(t|ed)|not (done|tested|recorded|measured|taken|available|known|reported|collected|weighed|stated)|"
                             r"(unknown|unk)( ?\d{1,3})?|absent|refused|declined|dna|did not attend|pending|awaiting ?\w*|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|late|exc?|excused?|exempt|not (submitted|handed in|sat)|no show|abs|ill|sick|on leave|holiday|closed|shut|cancell?ed|postponed|abandoned|no (reading|sample|result|data|record)", re.I)
+# The marks official statistics put for a figure too small to show. Beside 0, 1 and 2, an x is one more answer.
+_KEPT_BACK = re.compile(r"\[[a-z]{1,4}\]|[cxzuks:~]|\*{1,2}|supp?(ressed)?|disclosive|confidential|not applicable", re.I)
 # In a count of birds or of plants: there, and nobody said how many.
 _NOT_COUNTED = re.compile(r"x|p|\+|present|seen|heard|recorded|some|several|many|lots|numerous|uncounted|not counted|too many", re.I)
 # Nobody left these out: they have no allergies, or need no help.
@@ -298,6 +300,8 @@ def _show(value) -> str:
         return f"{int(value):,}" if abs(value) >= 10000 else str(int(value))
     if isinstance(value, (int, np.integer)):
         return str(int(value))
+    if isinstance(value, float) and abs(value) < 0.1:                # 0.005, which is not 0.01
+        return f"{value:.3f}".rstrip("0").rstrip(".") if abs(value) >= 0.001 else f"{value:.2g}"
     if isinstance(value, float):
         return f"{value:,.2f}".rstrip("0").rstrip(".")
     return f"“{value}”"
@@ -830,7 +834,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             nums = {i: None if labels else 0.0 if keys[i] in ("none", "nil") or spell[i] in free else _as_number(spell[i], comma) for i in real_at}
             ok = sum(cases[i] for i in real_at if nums[i] is not None)
             how_many = a_count(f"{name}\n{v.get('label') or ''}")
-            no_figure = {i for i in real_at if nums[i] is None and (_WHY_NO_FIGURE.fullmatch(keys[i]) or how_many and _NOT_COUNTED.fullmatch(keys[i] or spell[i].strip()))}
+            kept_back = any(_KEPT_BACK.fullmatch(keys[i]) for i in real_at) and len({x for x in nums.values() if x is not None}) >= MANY
+            no_figure = {i for i in real_at if nums[i] is None and (_WHY_NO_FIGURE.fullmatch(keys[i]) or kept_back and _KEPT_BACK.fullmatch(keys[i]) or how_many and _NOT_COUNTED.fullmatch(keys[i] or spell[i].strip()))}
             stated = real - sum(cases[i] for i in no_figure)
             # "007" and "01234 567890" are codes that happen to be digits: read as numbers they would lose their zeros
             coded = _is_id(v) or any(_LEADING_ZERO.match(spell[i].strip()) for i in real_at)
@@ -864,7 +869,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     with_ends.append(name)
                     paired.append({"name": name, "note": f"such as {_show(like)}, {x:g} between {low:g} and {high:g}"})
                 else:
-                    paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g}' + ('' if what in ('figure', 'number', 'bracketed') else f' {what}') for x, what in zip(halves[like], amounts.two_names(about, by_name, list(halves))))}"})
+                    paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g}' + ('' if what in ('figure', 'number', 'bracketed') else {'1min': ' at 1 minute', '5min': ' at 5 minutes'}.get(what, f' {what}')) for x, what in zip(halves[like], amounts.two_names(about, by_name, list(halves))))}"})
             elif real and not coded and stated >= real / 2 and AMOUNTS * stated / 2 <= ok < real and (near := amounts.roughly([spell[i] for i in real_at], about)) and ok + (guessed := sum(cases[i] for i in real_at if nums[i] is None and spell[i] in near)) >= AMOUNTS * stated:
                 most = sorted((i for i in real_at if nums[i] is None and spell[i] in near), key=lambda i: -cases[i])
                 left = [spell[i] for i in real_at if nums[i] is None and spell[i] not in near]
