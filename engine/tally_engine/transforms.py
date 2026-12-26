@@ -19,7 +19,7 @@ import secrets
 import numpy as np
 import pandas as pd
 
-from . import amounts, beginnings, cells, counted, dated, duck, later, one_choice, opentext, personal, published, studies, survey, syntax, textfiles, ticks, waves
+from . import amounts, beginnings, cells, counted, dated, duck, later, one_choice, opentext, personal, published, same_words, studies, survey, syntax, textfiles, ticks, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -2408,22 +2408,28 @@ def _figure(x: float) -> str:
 
 def tidy_text(meta, df, o):
     """Give each answer of a text variable one spelling: the commonest of
-    those that differ only in how they are typed (datasets.one_answer)."""
+    those that differ only in how they are typed (datasets.one_answer). With
+    slips, an answer or two that are one letter from a common one become it
+    too (same_words.slips)."""
     names = [n for n in _need(meta, o.get("vars")) if _vars(meta)[n]["type"] == "text"]
     if not names:
         raise Problem("Choose the text variables to tidy.")
-    out, changed = df.copy(), 0
+    out, changed, corrected = df.copy(), 0, {}
     for n in names:
         col = df[n]
         # a value marked as missing is a code, and keeps its spelling
         have = col[~missing_mask(col, _vars(meta)[n])].dropna()
         new = col.copy()
         new.loc[have.index] = have.map(best_spelling(have.value_counts(sort=False).to_dict()))
+        if o.get("slips") and (slipped := same_words.slips(new.loc[have.index].value_counts(sort=False).to_dict())):
+            new.loc[have.index] = new.loc[have.index].replace(slipped)
+            corrected |= slipped
         changed += int((new.loc[have.index] != have).sum())
         out[n] = new
     if not changed:
         raise Problem("There is nothing to tidy.")
-    return {"df": out, "say": f"{changed:,} value{'s' if changed != 1 else ''} respelt in {len(names):,} variable{'s' if len(names) != 1 else ''}."}
+    return {"df": out, "say": f"{changed:,} value{'s' if changed != 1 else ''} respelt in {len(names):,} variable{'s' if len(names) != 1 else ''}."
+            + (f" {_listed([f'“{a}” is now “{b}”' for a, b in list(corrected.items())[:3]], 'and')}{f', and {len(corrected) - 3} more were corrected' if len(corrected) > 3 else ''}." if corrected else "")}
 
 
 def fill_down(meta, df, o):

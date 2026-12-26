@@ -46,7 +46,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import amounts, layout, legend, memory, parted, published, readers, sheets, textfiles
+from . import amounts, layout, legend, memory, parted, published, readers, same_words, sheets, textfiles
 from .storage import Busy, now
 
 UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memory.py)
@@ -245,7 +245,7 @@ def one_answer(answers) -> dict[str, str]:
     "Part time", "Yes." and "yes", "Health & Safety" and "Health and
     Safety", and M beside Male, where no other letter stands for a word.
     So are Acme and Acme Ltd, High St and High Street, or HR and Human
-    Resources (_same_in_short)."""
+    Resources (_same_in_short), and Tues and Tuesday (same_words.py)."""
     out = {}
     for a in answers:
         key = text_key(a)
@@ -259,6 +259,8 @@ def one_answer(answers) -> dict[str, str]:
         out[a] = plain or key
     same = _same_in_short(out)
     out = {a: same.get(same.get(k, k), same.get(k, k)) for a, k in out.items()} if same else out
+    if same := same_words.meant(set(out.values())):
+        out = {a: same.get(k, k) for a, k in out.items()}
     held = set(out.values())
     letters = {k for k in held if len(k) == 1 and k.isalpha()}
     for short in _IN_SHORT:
