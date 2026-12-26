@@ -95,6 +95,16 @@ def held(variables: list[dict]) -> dict | None:
     return None
 
 
+def added_up(read, variables: list[dict], groups: list[list[str]]) -> list[str]:
+    """The variables that are one of those groups added up, as Total beside
+    January to December is. On a row for each month it would be the year's
+    total twelve times over. read(name) gives a variable."""
+    held = {n for g in groups for n in g}
+    sums = [sum(read(n).fillna(0) for n in g) for g in groups]
+    return [v["name"] for v in variables if v["type"] == "number" and v["name"] not in held and (x := read(v["name"])).notna().all() and len(x) > 1 and x.nunique() > 1
+            and any((x - s).abs().le(0.006 * len(held) + 1e-9 * s.abs()).all() for s in sums)]
+
+
 def finding(df, variables: list[dict]) -> dict | None:
     """What the data check says, as published.finding does of columns that are headed by the time alone."""
     found = held(variables)
@@ -108,8 +118,12 @@ def finding(df, variables: list[dict]) -> dict | None:
     each = f"{of[0]} is" if len(of) == 1 else f"{', '.join(of[:-1])} and {of[-1]} are each" if len(of) <= 4 else f"{of[0]}, {of[1]} and {len(of) - 2} more are each"
     return {"title": f"A column for each {word}", "names": names, "each": {n: _said(by[n]) for n in names},
             "detail": f"{each} in {len(times)} columns, from {times[0]} to {times[-1]}. That is right for comparing one {word} with another. "
-                      f"To draw {'it' if len(of) == 1 else 'them'} over time it takes a row for each {word}{'' if len(of) == 1 else ', with a column for each measure'}. This file stays as it is, and the new one opens beside it.",
+                      f"To draw {'it' if len(of) == 1 else 'them'} over time it takes a row for each {word}{'' if len(of) == 1 else ', with a column for each measure'}. This file stays as it is, and the new one opens beside it.{left_out(added_up(df.one, variables, [list(at.values()) for at in found['of'].values()]))}",
             "fix": {"label": f"Make a row for each {word}", "op": "restructure", "args": {"to": "times"}}}
+
+
+def left_out(whole: list[str]) -> str:
+    return f" {' and '.join(whole)} {'is' if len(whole) == 1 else 'are'} not in it, as {'it is' if len(whole) == 1 else 'they are'} those added up." if whole else ""
 
 
 def laid_out(meta, df, o):
@@ -122,7 +136,8 @@ def laid_out(meta, df, o):
         raise Problem("This file has no measures with a column for each of three times or more, such as Sales 2022, Sales 2023 and Sales 2024.")
     info = {v["name"]: v for v in variables}
     names = {n for at in found["of"].values() for n in at.values()}
-    ids = [v["name"] for v in variables if v["name"] not in names]
+    whole = added_up(lambda n: df[n], variables, [list(at.values()) for at in found["of"].values()])
+    ids = [v["name"] for v in variables if v["name"] not in names and v["name"] not in whole]
     kind, times, turn = found["kind"], found["times"], found["at"]
     when = free_name(kind.capitalize(), ids)
     as_number = kind in _COUNTED or kind == "year" and all(len(t) == 4 for t in times)
@@ -149,4 +164,4 @@ def laid_out(meta, df, o):
         if not part[list(cols)].isna().all(axis=None):                       # a time still to come has columns and no figures
             parts.append(part)
     long = pd.concat(parts).sort_index(kind="mergesort").reset_index(drop=True)
-    return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known}, "say": made_with(len(long), 0, []) + told}
+    return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known}, "say": made_with(len(long), 0, []) + told + left_out(whole)}

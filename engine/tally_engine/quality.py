@@ -1435,7 +1435,9 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     added = [] if waiting else _counted(df, meta, variables)
     register = None if waiting or added else _a_register(df, variables)
     kept = register or []
-    timed = kept if register is not None else [] if waiting or added else _over_time(df, variables)         # a row for each mark of a register tells nobody anything
+    timed = kept if register is not None else [] if waiting else _over_time(df, variables)         # a row for each mark of a register tells nobody anything
+    if added and timed and not {v["name"] for f in timed for v in f["vars"]} <= {v["name"] for f in added for v in f["vars"]}:
+        timed = []                          # sales in each region and month can be counts to table and a series to draw
     named = [] if waiting else _on_a_plate(df, variables) or _in_pairs(df, variables) or _a_row_for_each_thing(df, variables) or _on_its_side(df, variables) or _named_once(df, variables)
     parts = [] if waiting or named else _sections(df, meta, variables)
     apart = {v["name"] for f in added + named + kept for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap

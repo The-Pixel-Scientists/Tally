@@ -81,3 +81,19 @@ def test_a_line_along_the_weeks_is_told_in_words(files):
     st = Study(files, pd.DataFrame({"Week": [1, 2, 4, 8] * 5, "Height": [h + k / 10 for k in range(5) for h in (5.0, 9.0, 15.0, 22.0)]}), {"Week": {"measure": "scale"}, "Height": {"measure": "scale"}})
     out = st.run("chart", {"kind": "line"}, show="Height", along="Week")
     assert "The average of Height rose from 5.20 in week 1 to 22.20 in week 8." in " ".join(out.plain())
+
+
+def test_a_total_of_the_months_is_not_given_to_each_of_them(files):
+    sales = pd.DataFrame({"Region": ["North", "South", "East", "West"], "Jan": [10.5, 20, 31, 5], "Feb": [12, 25.5, 30, 6], "Mar": [14, 21, 35, 9]})
+    st = Study(files, sales.assign(Total=sales[["Jan", "Feb", "Mar"]].sum(axis=1), Staff=[3, 5, 8, 2]))
+    found = next(f for f in quality.check(st.meta, files.read_frame(st.meta))["findings"] if f["id"] == "over_time")
+    assert found["fix"]["args"]["id"] == ["Region", "Staff"] and found["detail"].endswith("Total is not in it, as it is those added up.")
+    gas = pd.DataFrame({"House": list("abcd"), **{f"Gas Q{q}": [q * 10.5 + k for k in (1, 5, 2, 9)] for q in (1, 2, 3, 4)}})
+    st = Study(files, gas.assign(**{"Gas all year": gas.iloc[:, 1:].sum(axis=1)}))
+    done = transforms.apply(files, st.meta["id"], "restructure", {"to": "times"})
+    assert [v["name"] for v in files.read_meta(done["new_file"]["id"])["variables"]] == ["House", "Quarter", "Gas"] and "is not in it, as it is those added up" in done["say"]
+
+
+def test_counts_by_month_can_be_a_table_or_a_series(files):
+    st = Study(files, pd.DataFrame({"Region": ["North", "South", "East", "West"], "Jan": [33, 42, 20, 71], "Feb": [21, 14, 12, 52], "Mar": [80, 19, 67, 48], "Total": [134, 75, 99, 171]}))
+    assert [f["fix"]["op"] for f in quality.check(st.meta, files.read_frame(st.meta))["findings"] if f["fix"]] == ["count_table", "restructure"]

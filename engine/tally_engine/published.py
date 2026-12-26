@@ -346,9 +346,13 @@ def finding(df, variables: list[dict]) -> dict | None:
     found = periods(variables)
     if not found:
         return None
+    from .spans import added_up, left_out
+
     kind, names = found
     of = {v["name"]: v for v in variables}
     rest = [v["name"] for v in variables if v["name"] not in names and not df.one(v["name"]).isna().all()]
+    whole = added_up(df.one, variables, [names]) if len(rest) > 1 and all(of[n]["type"] == "number" for n in names) else []
+    rest = [n for n in rest if n not in whole]
     daily = kind in ("Day", "Time")             # one or nought under each day is a register, and under each year perhaps ticks in a survey
     if not any(of[n]["type"] == "text" or daily and of[n]["type"] == "date" for n in rest) and len(df) > 1 or not daily and all(df.one(n).nunique() < 3 and len(df) > 5 for n in names):
         return None
@@ -359,7 +363,7 @@ def finding(df, variables: list[dict]) -> dict | None:
     a, z = (said(of[n]) for n in (names[0], names[-1]))
     return {"title": f"A column for each {word}", "names": names, "each": {n: said(of[n]) for n in names},
             "detail": f"{a} to {z} are {len(names)} columns of {'one measure' if not several else 'the same measures'}, a {word} in each. That is right for comparing one {word} with another. "
-                      f"To {'compare the days as groups, or by anything else here,' if kind == 'Weekday' else 'chart it over time, or look for a trend,'} it takes a row for each {word}{f", and a column for each of the {df.one(several).nunique()} things under {of[several].get('label') or several}" if several else ""}. Tally can lay it out so in a new file, and leave this one as it is.",
+                      f"To {'compare the days as groups, or by anything else here,' if kind == 'Weekday' else 'chart it over time, or look for a trend,'} it takes a row for each {word}{f", and a column for each of the {df.one(several).nunique()} things under {of[several].get('label') or several}" if several else ""}. Tally can lay it out so in a new file, and leave this one as it is.{left_out(whole)}",
             "fix": {"label": f"Make a row for each {word}", "op": "restructure",
                     "args": {"to": "long", "id": rest, "vars": names, "index_name": index, "value_name": "Value", "value_label": label[:200], "periods": True, **({"measures_in": several} if several else {})}}}
 
