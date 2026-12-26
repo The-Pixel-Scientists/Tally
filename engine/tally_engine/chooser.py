@@ -181,14 +181,16 @@ def rest_together(meta: dict, v: dict, counts, few: int = 0, most: int = 0) -> d
 
     from . import ratings
     from .datasets import code_key, missing_mask
+    from .quality import ID_NAME
     from .transforms import free_name
 
     counts = counts[counts > 0].sort_values(ascending=False, kind="stable")
     values = v.get("values") or {}
     if v["type"] not in ("text", "number") or v.get("measure") != "nominal" or v["type"] == "number" and not values or len(counts) < 3:
         return {}
-    called = {g: str(values.get(code_key(g), g if isinstance(g, str) else code_key(g))) for g in counts.index}
-    if ratings.in_order(list(dict.fromkeys(called.values()))):
+    called = {g: str(values.get(code_key(g), g if isinstance(g, str) else code_key(g))).strip() for g in counts.index}
+    figures = sum(bool(re.match(r"[^\w(]*\d", name)) for name in called.values())          # scores of 4-0, 36,8 and £300 + rider are not groups
+    if ID_NAME.search(v["name"]) or figures > len(called) / 3 or ratings.in_order(list(dict.fromkeys(called.values()))):
         return {}
     rest = next((g for g in counts.index if _THE_REST.fullmatch(called[g])), None)
     named = [g for g in counts.index if g != rest]
@@ -214,7 +216,8 @@ def rest_together(meta: dict, v: dict, counts, few: int = 0, most: int = 0) -> d
            "rules": [*({"from": g if isinstance(g, str) else float(g), "to": to} for g in small), {"from": "else", "to": "copy"}]}
     if v["type"] == "number":
         fix["value_labels"] = {str(to): label}
-    each = f"the {len(small)} smaller ones" if most or len(small) > 2 else f"{called[small[0]]}" + (f" and {called[small[1]]}" if len(small) == 2 else "")
+    names = [called[g] for g in small]
+    each = f"the {len(small)} smaller ones" if len(names) > 3 or sum(map(len, names)) > 60 else " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
     return {"fix": fix, "becomes": name, "fix_label": f"Put {each} in with {label}" if rest is not None else f"Put {each} together as Other"}
 
 

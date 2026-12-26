@@ -48,7 +48,7 @@ def test_coded_groups_get_a_code_of_their_own_and_stay_groups(files: Files):
     df, known = groups({1: 90, 2: 80, 3: 60, 4: 3, 7: 2, 8: 2, 9: 5}, {"measure": "nominal", "label": "Job", "missing": [9, 10], "values": {"1": "Teacher", "2": "Nurse", "3": "Clerk", "4": "Potter", "7": "Diver", "8": "Baker", "9": "Refused"}})
     st = Study(files, df, known=known)
     c = warned(st, files, "few_in_group", "crosstabs", {"rows": ["g"], "cols": ["sex"]})
-    assert c["fix_label"] == "Put the 3 smaller ones together as Other"
+    assert c["fix_label"] == "Put Potter, Diver and Baker together as Other"
     v, made = done(st, files, c["fix"])
     assert v["measure"] == "nominal" and v["missing"] == [9]
     assert v["values"] == {"1": "Teacher", "2": "Nurse", "3": "Clerk", "9": "Refused", "11": "Other"}      # 10 is a missing code here
@@ -76,6 +76,7 @@ def test_enough_are_put_together_to_be_a_group(files: Files):
     {"Strongly agree": 90, "Agree": 80, "Disagree": 4, "Strongly disagree": 3},
     {"Yes": 90, "No": 3},                                                              # nothing would be left to compare
     {"South": 90, "North": 80, "Orkney": 3},                                           # one small group by itself is not "Other"
+    {"4-0": 30, "0-1": 25, "1-1": 20, "3-3": 2, "5-1": 4},                            # figures, held as words
     {"South": 9, **{f"Place {chr(65 + i)}x": 2 for i in range(12)}},                   # most of them would be Other
 ])
 def test_not_offered_where_other_would_say_nothing(files: Files, sizes):
