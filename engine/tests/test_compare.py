@@ -1,5 +1,6 @@
 """Comparing groups, checked against R (tests/reference/make_reference.R)."""
 
+import json
 import time
 
 import numpy as np
@@ -420,3 +421,12 @@ def test_a_field_trial_in_blocks_is_not_called_too_small(files):
 def test_gifts_are_added_up_in_words(files):
     s = Study(files, pd.DataFrame({"Amount": [5.0, 10, 20.5] * 10}))
     assert s.run("descriptives", {"stats": ["n", "sum", "mean", "sd"]}, vars=["Amount"]).plain()[0].endswith("Added together, that is 355.")
+
+
+def test_a_group_told_by_a_long_decimal_has_a_short_name(study):
+    price = [100.0, 105, 98, 110, 102, 104] + [180.0, 190, 175, 186, 181, 184]
+    said = json.dumps(study(pd.DataFrame({"cpi": [1.07599997520447] * 6 + [1.5239999294281] * 6, "price": price})).run("ttest_independent", vars=["price"], by=["cpi"]).result["blocks"])
+    assert "1.076" in said and "1.07599" not in said.replace('"_level": 1.07599997520447', "")
+    close = [1.00000000011] * 6 + [1.00000000022] * 6
+    said = json.dumps(study(pd.DataFrame({"cpi": close, "price": price})).run("ttest_independent", vars=["price"], by=["cpi"]).result["blocks"])
+    assert "1.00000000011" in said and "1.00000000022" in said, "two groups, two names"
