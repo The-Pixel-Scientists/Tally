@@ -50,3 +50,21 @@ def test_an_exam_not_sat_is_no_grade(files):
     name = meta["variables"][0]["name"]
     said = transforms.apply(files, meta["id"], "autorecode", {"vars": [name], "replace": True})["say"]
     assert "from 1 (E) to 5 (A)" in said and "“X” comes last and counts as no answer" in said
+
+
+@pytest.mark.parametrize("words, asked", [(["0", "1-2", "3-4", "5+"], "Number the bands, lowest first"), (["Would not buy", "Might buy", "Would buy"], "Number its answers, lowest first")])
+def test_bands_and_what_people_would_do_run_in_order_too(files, words, asked):
+    f = pd.DataFrame({"Often": [words[(i % 3 + i % 2) % len(words)] for i in range(60)], "Plan": ["Monthly", "Annual"] * 30})
+    meta = files.adopt("gym", f, {}, {"kind": "upload"})
+    slots = {"outcome": ["Often"], "groups": ["Plan"]}
+    one = next(c for c in chooser.cautions(files, meta, "groups", slots) if c["kind"] == "order_unused")
+    assert one["fix_label"] == asked
+    transforms.apply(files, meta["id"], "autorecode", {k: v for k, v in one["fix"].items() if k != "op"})
+    assert chooser.suggest_tried(files, files.read_meta(meta["id"]), "groups", slots)[0]["procedure"] == "mann_whitney"
+
+
+def test_months_and_bands_beside_brands_are_left(files):
+    f = pd.DataFrame({"Joined": ["Jan", "Feb", "Mar", "Apr"] * 15, "Often": ["0", "1-2", "3+"] * 20, "Shop": ["Leeds", "York", "Hull"] * 20})
+    meta = files.adopt("shops", f, {}, {"kind": "upload"})
+    kinds = lambda goal, **slots: [c["kind"] for c in chooser.cautions(files, meta, goal, slots)]
+    assert "order_unused" not in kinds("groups", outcome=["Joined"], groups=["Shop"]) + kinds("relate", vars=["Often", "Shop"])

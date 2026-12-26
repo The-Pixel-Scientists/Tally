@@ -98,6 +98,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "beginning|beginner|entering;emerging;developing;secure|expected;exceeding|mastery|mastered|advanced",
     "not important|not at all important|unimportant;slightly important|a little important;quite important|fairly important|somewhat important|moderately important;important;very important;extremely important;essential|critical|vital",
     "unsatisfactory;satisfactory;good;very good;excellent|outstanding",
+    "would not|wouldn't|will not|won't;might|may|might or might not|may or may not;would|will",
     "getting worse|got worse|worsening|declining;staying the same|stayed the same|stable|no change|unchanged|the same|same;getting better|got better|improving|improved",
     "critical;serious;fair|stable;good",
     "dead;dying|nearly dead;poor;fair;good;excellent",
@@ -612,6 +613,22 @@ def _in_turn(words: list[str]) -> dict[str, float] | None:
 _PLACE = re.compile(r"(\d{1,2})(?:st|nd|rd|th)(?: (?:choice|place|preference))?", re.I)
 
 
+def _before_the_same_end(words: list[str]) -> dict[str, str] | None:
+    """What each says before the words that all of them end in."""
+    said = {w: " ".join(w.split()).split(" ") for w in words}
+    n = 0
+    while all(len(x) > n + 1 for x in said.values()) and len({text_key(x[-1 - n]) for x in said.values()}) == 1:
+        n += 1
+    rest = {w: " ".join(x[:-n]) for w, x in said.items()} if n else {}
+    return rest if len(set(rest.values())) == len(words) else None
+
+
+def in_bands(words) -> bool:
+    """Whether they are bands of a number, three or more: 0, 1-2, 3-4 and 5+."""
+    steps = [w for w in words if not NO_ANSWER.search(_plain(w))]
+    return 3 <= len(steps) <= MOST and (_bands(steps) or _cut(steps)) is not None
+
+
 @lru_cache(maxsize=512)
 def _order(words: tuple[str, ...]) -> Order | None:
     beside = tuple(w for w in words if NO_ANSWER.search(_plain(w)))
@@ -630,6 +647,9 @@ def _order(words: tuple[str, ...]) -> Order | None:
         at = bands or _numbered(steps) or _named(steps) or how_often(steps)
         if at is None:
             at = bands = how_long_ago(steps)
+        if at is None and len(steps) > 2 and (rest := _before_the_same_end(steps)):          # Would buy, Might buy, Would not buy
+            at = _named([rest[w] for w in steps])
+            at = at and {w: at[rest[w]] for w in steps}
     if at is None:
         plain = {w: text_key(w) for w in steps}
         turn = _in_turn(steps)

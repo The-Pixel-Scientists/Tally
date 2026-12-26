@@ -36,7 +36,7 @@ from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
 from .occasions import a_score_each, one_time_only
-from .ratings import as_asked, ends_in_words, grades, in_order
+from .ratings import as_asked, ends_in_words, grades, in_bands, in_order
 from .ratings import months as ratings_months
 from .worded import names_for, number_and_word, yes_and_how_many
 from .results import in_a_line
@@ -2764,27 +2764,35 @@ def order_unused(files, meta: dict, goal: str, variables: dict, slots: dict) -> 
         return []
     found = ratings_in_words(files, meta, words, False)
     named = as_list(found[0]["fix"].get("vars")) if found else []
-    graded = [] if named else grades_in_letters(files, meta, words)
-    if graded and (goal != "relate" or len(graded) == len(words)):
-        called, one = in_a_line([variables[n].get("label") or n for n, _ in graded]), len(graded) == 1
-        ends = " ".join(graded[0][1][0].split()), " ".join(graded[0][1][-1].split())
-        return [{"kind": "order_unused", "text": f"{called} {'holds' if one else 'hold'} grades as text, so the test here would take no notice of which is higher. "
-                 + f"Number them from the lowest, {ends[0]}, to the highest, {ends[1]}, with the grades kept as labels, and a test that uses their order is recommended, which is likelier to find a real {'difference' if goal in ('groups', 'repeated') else 'link'}.",
-                 "fix": {"op": "autorecode", "vars": [n for n, _ in graded], "replace": True}, "fix_label": "Number the grades, lowest first"}]
-    if not named or goal == "relate" and len(named) < len(words):          # beside brands, a table of percentages is the test
+    others = grades_and_bands(files, meta, [v for v in words if v["name"] not in named])
+    if not named and not others or goal == "relate" and len(named) + len(others) < len(words):          # beside brands, a table of percentages is the test
         return []
+    likelier = f"a real {'difference' if goal in ('groups', 'repeated') else 'link'}"
+    if others and not named and len(what := {kind for _, _, kind in others}) == 1:
+        called, what, (_, steps, _) = in_a_line([variables[n].get("label") or n for n, _, _ in others]), what.pop(), others[0]
+        lowest, highest = (" ".join(x.split()) for x in (steps[0], steps[-1]))
+        return [{"kind": "order_unused", "text": f"{called} {'holds' if len(others) == 1 else 'hold'} {what} as text, so the test here would take no notice of which is higher. "
+                                                 f"Number them from the lowest, {lowest}, to the highest, {highest}, with the {what} kept as labels, and a test that uses their order is recommended, which is likelier to find {likelier}.",
+                 "fix": {"op": "autorecode", "vars": [n for n, _, _ in others], "replace": True}, "fix_label": f"Number the {what}, lowest first"}]
+    if others:
+        named = [*named, *(n for n, _, _ in others)]
+        found = [{"fix": {"op": "autorecode", "vars": named, "replace": True}, "fix_label": "Number their answers, lowest first"}]
     called = in_a_line([variables[n].get("label") or n for n in named])
     return [{**found[0], "kind": "order_unused", "text": f"The answers to {called} run from low to high, and are held as words, so the test here would take no notice of that order. "
-                                 f"Number them, with the words kept as labels, and a test that uses it is recommended, which is likelier to find a real {'difference' if goal == 'groups' else 'link'}."}]
+                                 f"Number them, with the words kept as labels, and a test that uses it is recommended, which is likelier to find {likelier}."}]
 
 
-def grades_in_letters(files, meta: dict, these: list[dict]) -> list[tuple[str, tuple[str, ...]]]:
-    """Those that hold school grades, each with its grades from the lowest up."""
+def grades_and_bands(files, meta: dict, these: list[dict]) -> list[tuple[str, tuple[str, ...], str]]:
+    """Those that hold school grades, or bands of a number such as 1-2 and
+    3-4: each with its steps from the lowest up, and which of the two it is."""
     found = []
     for v in these:
         asked = f"{v.get('label') or ''} {v['name']}"
-        if order := grades(tuple(str(a) for a in files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique()), asked):
-            found.append((v["name"], as_asked(order, asked).steps))
+        said = tuple(str(a) for a in files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique())
+        if order := grades(said, asked):
+            found.append((v["name"], as_asked(order, asked).steps, "grades"))
+        elif in_bands(said) and (order := in_order(said)):
+            found.append((v["name"], order.steps, "bands"))
     return found
 
 
