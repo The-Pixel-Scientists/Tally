@@ -81,3 +81,21 @@ def test_hours_in_a_week_after_a_stroke_are_hours():
 def test_right_and_left_in_logmar_are_no_march():
     from tally_engine.ratings import side_by_side
     assert side_by_side(["VA RE (logMAR)", "VA LE (logMAR)"]) and not side_by_side(["Score (Jan)", "Score (Mar)"])
+
+
+def test_yes_and_how_many_are_two_things(files):
+    from tally_engine.worded import number_and_word
+    said = ["Yes (20)", "No", "Yes (10)", "Ex (5)", "No", "Not known", "yes 15", "No"]
+    meta = files.adopt("t", pd.DataFrame({"Age": range(31, 39), "Smoker": said}), {})
+    finding, = [f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "number_and_word"]
+    assert "20 as the amount and Yes as the answer" in finding["vars"][0]["note"]
+    caution, = [c for c in chooser.cautions(files, meta, "groups", {"outcome": ["Age"], "groups": ["Smoker"]}) if c["kind"] == "number_and_word"]
+    assert caution["becomes"] == "Smoker_answer"
+    apply(files, meta["id"], finding["fix"]["op"], finding["fix"]["args"])
+    df = files.read_frame(files.read_meta(meta["id"]))
+    assert list(df.columns) == ["Age", "Smoker", "Smoker_answer", "Smoker_amount"]
+    assert df["Smoker_answer"].fillna("").tolist() == ["Yes", "No", "Yes", "Ex", "No", "", "Yes", "No"] and df["Smoker_amount"].dropna().tolist() == [20, 10, 5, 15]
+    assert number_and_word(["Yes - 14 units", "Yes - 6 units", "Yes 20 units", "No"], "Alcohol")[1] == ("amount (units)", "answer")
+    assert number_and_word(["Yes (2019)", "Yes (2020)", "Y 2017", "N"], "Had it before")[1][0] == "year"
+    for other in (["Yes (1)", "No (2)"], ["Y1", "Y2", "Y3", "No"], ["No 1", "No 2", "No 3", "No"], ["Yes 5 a day", "Yes 20 a week", "Yes 3 a day", "No"]):         # codes, years at school, numbers, two units
+        assert number_and_word(other, "Smoker") is None

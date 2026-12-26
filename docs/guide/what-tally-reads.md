@@ -75,6 +75,7 @@ Tally reads the day first, and Data check offers to swap.
 
 Each gets a variable of its own. So do a number and a word together: `41F` under
 Age/Sex is an age and a sex, and `SW 4` under Wind is a direction and a speed.
+Where some say `Yes (20)` and some `No`, the answer and the amount part too.
 
 One amount told twice, such as `10 miles (16 km)`, is one number, in the metric unit.
 

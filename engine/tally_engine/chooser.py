@@ -37,7 +37,7 @@ from .datasets import Problem
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
 from .ratings import ends_in_words, in_order
 from .ratings import months as ratings_months
-from .worded import names_for, number_and_word
+from .worded import names_for, number_and_word, yes_and_how_many
 from .results import in_a_line
 
 
@@ -1023,7 +1023,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 continue
             names.append(n)
             said = "" if r["id"] == "time" and goal != "survival" or goal in ("population", "missing") or to_be_cut(variables[n], r["id"], goal) else case_number(variables[n], r["id"], goal, [variables[x] for x in given if x != n and x in variables])
-            grouped = r["id"] in (*GROUP_ROLES, "allow") and (variables[n].get("stats") or {}).get("distinct", 0) <= 12          # 0, 100 and 200 kg to the hectare are the groups that were wanted
+            grouped = r["id"] in (*GROUP_ROLES, "allow") and (variables[n].get("stats") or {}).get("distinct", 0) <= 12 and not (variables[n]["type"] == "text" and yes_and_how_many(files.read_frame(meta, [n])[n].dropna().unique()))          # 0, 100 and 200 kg to the hectare are the groups that were wanted
             words = said_in_words(files, meta, variables[n], r["id"] not in (*GROUP_ROLES, "time")) if goal not in ("population", "missing") and not grouped else None
             if words:
                 numbered.append(words)

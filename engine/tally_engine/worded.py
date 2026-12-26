@@ -22,6 +22,27 @@ _SPEED = r"(?P<number>\d{1,3}(?:\.\d+)?)(?:\s?(?P<unit>mph|kts?|knots?|km/?h|kph
 _BLOWN = re.compile(rf"^(?:{_POINT}[\s,/@-]*(?:force\s?|f)?{_SPEED}|{_SPEED.replace('number', 'last').replace('unit', 'in')}[\s,/@-]*{_POINT.replace('word', 'first')})$", re.I)
 _CALM = re.compile(r"^(?:calm|still|none|no wind|0)$", re.I)
 
+_YES = r"yes|y|ex|former(?:ly)?|previous(?:ly)?|past|current(?:ly)?|stopped|quit|gave up|sometimes|occasional(?:ly)?|social(?:ly)?|daily|weekly|monthly|often|rarely|regular(?:ly)?"
+_AND_SO_MANY = re.compile(rf"^(?P<word>(?:{_YES})(?:[ -](?:smoker|drinker|user|vaper))?)(?P<apart>[\s,;:(/=–—-]*)(?P<number>\d+(?:\.\d+)?)\s?(?P<unit>[a-z/][a-z/ ]{{0,24}})?\)?$", re.I)
+_BY_ITSELF = re.compile(rf"^(?:{_YES}|no|n|non|none|never|not (?:now|any ?more|currently))(?:[ -]?(?:smoker|smoked|drinker|user|vaper))?$", re.I)
+_IN_FULL = {"y": "Yes", "n": "No"}
+
+
+def yes_and_how_many(answers) -> tuple[dict[str, tuple[float | None, str]], str] | None:
+    """Yes (20), Ex (5) and No: what was said, and the amount beside it.
+    Yes (1) and No (2) are the codes of the answers, and No 1 is a number."""
+    said = {a: " ".join(str(a).split()) for a in answers}
+    many = {a: m for a, x in said.items() if (m := _AND_SO_MANY.match(x)) and (m["apart"] or len(m["word"]) > 1)}
+    bare = [a for a, x in said.items() if a not in many and _BY_ITSELF.match(x)]
+    word = lambda x: _IN_FULL.get(x.lower(), x[0].upper() + x[1:].lower())
+    out = {a: (float(m["number"]), word(m["word"])) for a, m in many.items()}
+    unsaid = sum(a not in many and a not in bare and not any(c.isdigit() for c in x) for a, x in said.items())       # Not known
+    units = {re.sub(r"^(?:/|per |an? )\s*", "a ", (m["unit"] or "").strip().lower()) for m in many.values()} - {""}
+    if not bare or len(out) < FEWEST or len(out) + len(bare) < 0.9 * (len(said) - (unsaid if unsaid <= 2 else 0)) or len(units) > 1 or not any(len({n for n, w in out.values() if w == at}) > 1 for _, at in out.values()):
+        return None
+    years = all(1900 <= n <= 2100 for n, _ in out.values())
+    return out | {a: (None, word(said[a])) for a in bare}, "year" if years else f"amount ({units.pop()})" if units else "amount"
+
 
 def _point(said: str) -> str:
     said = said.lower()
@@ -33,15 +54,18 @@ def names_for(name: str, label: str, names: tuple[str, str]) -> list[tuple[str, 
     return [("Age", "Age"), ("Sex", "Sex")] if names == ("Age", "Sex") else [(f"{name[:50]}_{what.split()[0]}", f"{label} {what}") for what in names]
 
 
-def number_and_word(answers, label: str) -> tuple[dict[str, tuple[float, str | None]], tuple[str, str], bool] | None:
+def number_and_word(answers, label: str) -> tuple[dict[str, tuple[float | None, str | None]], tuple[str, str], bool] | None:
     """{answer: (the number, the word)}, what to call the two, and whether the
     word comes first. None unless the heading says what they are, as N1 is also
-    a part of London and 12M a size, and nearly every answer is one of them."""
+    a part of London and 12M a size, or the words do, as in Yes (20) and No,
+    and nearly every answer is one of them."""
     label = label.replace("_", " ")
     if _AGE_AND_SEX.search(label):
         way, names = _AGED, ("Age", "Sex")
     elif _WIND.search(label):
         way, names = _BLOWN, ("speed", "direction")
+    elif held := yes_and_how_many(answers):
+        return held[0], (held[1], "answer"), True
     else:
         return None
     found = {a: m for a in answers if (m := way.match(" ".join(str(a).split())))}
