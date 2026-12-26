@@ -1,0 +1,83 @@
+# What Tally reads in a column
+
+A file typed by people holds `1h 20m`, `£1.2k` and `Fri 3 Jan` where a test
+wants numbers and dates. Tally leaves the file as it came. **Data check** then
+lists the columns it can read, shows an example of each, and one press reads
+them. **Steps** takes any of it back.
+
+This page lists the ways of writing that Tally knows. The heading matters: `2-1`
+is a score under Result and a range elsewhere, so give a column the name of what
+it holds.
+
+## Amounts
+
+| Heading | Typed | Read as | In |
+| --- | --- | --- | --- |
+| Door to door | 1h 20m, 45 mins, 1/2 hr | 80, 45, 30 | minutes |
+| Original Estimate | 2d 4h, 3h, 1w | 20, 3, 40 | working hours |
+| Average handling time | 05:32, 06:04, 04:59 | 5.53, 6.07, 4.98 | minutes |
+| Price | £1.2k, £950, £2.5m | 1200, 950, 2500000 | £ |
+| Asking price | OIEO £250,000, £1.25m, Guide price £180,000 | 250000, 1250000, 180000 | £ |
+| Unleaded | 149.9p, 151.2p, 147.5p | 149.9, 151.2, 147.5 | pence |
+| Weight | 72 kg, 68.5kg, 80 kilos | 72, 68.5, 80 | kg |
+| Height | 5'11", 5'4", 6'0" | 71, 64, 72 | inches |
+| Site area | 0.4ha, 450 sqm, 1.2 ha | 0.4, 0.045, 1.2 | ha |
+| Download | 512MB, 1.2GB, 200MB | 512, 1200, 200 | MB |
+| Capacity | 500 kW, 1.2 MW, 3 MW | 0.5, 1.2, 3 | MW |
+| Engine | 1.6L, 1998cc, 1.4L | 1.6, 2, 1.4 | l |
+| Quality | 7, 8/10, 9, 6/10 | 7, 8, 9, 6 | out of 10 |
+| Attended | 42/69 (61%), 30/60 (50%), 12/48 (25%) | 60.87, 50, 25 | % |
+| Odds | 5/2, Evens, 4/6, 10/1 | 2.5, 1, 0.67, 10 | to 1 |
+| Shoe size | UK 7, UK 6.5, 9 | 7, 6.5, 9 | UK size |
+| Date | c. 200 BC, AD 43-410, 50 BC-AD 50 | -200, 226.5, 0 | AD, with BC below 0 |
+| Made | c.1860, 1780-1800, 19th C | 1860, 1790, 1850 | |
+
+Units of one kind are put into the one most of the answers are in, and the label
+says which. Where a heading names the unit, as `Yield (kg)` does, that is the one
+used.
+
+Some answers are read only as near as can be: `10-15` is 12.5, `about 20` is 20 and
+`20+` is 20. Data check says how many there were.
+
+## Dates
+
+| Typed | Read as |
+| --- | --- |
+| 03/01/2025, 28/02/2025, 14/03/2025 | 3 January 2025 |
+| 2025-01-03 09:30, 2025-02-28 14:00, 2025-03-14 10:15 | 3 January 2025 |
+| 3 Jan 2025, 28 Feb 2025, 14 March 2025 | 3 January 2025 |
+| w/c 06/01/2025, w/c 13/01/2025, w/c 20/01/2025 | 6 January 2025 |
+| 28/09/1971 (54), 03/02/1960 (65), 14/12/1983 (41) | 28 September 1971 |
+
+Where every day is 12 or less, nothing says whether 03/04 is in March or in April.
+Tally reads the day first, and Data check offers to swap.
+
+`Fri 3 Jan`, with no year, takes the year in which the third of January was a Friday.
+
+## Two things in one answer
+
+| Heading | Typed | Read as |
+| --- | --- | --- |
+| Blood pressure | 120/80, 135/85, 118/76 | systolic and diastolic |
+| Apgar | 8/10, 7/9, 9/10, 6/8 | 1min and 5min |
+| Size (L x W) | 30 x 40, 25 x 60, 32 x 41 | length and width |
+
+Each gets a variable of its own.
+
+## No answer
+
+N/A, n/k, a dash, a question mark, `#DIV/0!` and the like are gaps, as is a cell with
+nothing in it. In a column of readings, so are the words that say why there is
+none: Refused, DNA, Pending, Sample lost.
+
+`None` may be no answer, or none of something. Under Downtime or Overtime it is 0.
+
+`<0.5` and `>200` are readings past what could be measured. Tally offers half of the
+lower limit and the upper limit itself, and says how many there were.
+
+## What it does not do
+
+- Nothing is exchanged. Where some amounts are in pounds and some in euros, a
+  second variable says which, so that you can look at one currency at a time.
+- A column that is mostly words stays as words.
+- Numbers that begin with a nought, such as 007, are codes and are left alone.

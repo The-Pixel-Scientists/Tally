@@ -179,6 +179,9 @@ Some amounts are written in codes of their own, and the data check offers to rea
 | 9 to 1 and U at GCSE | the grade, with U as 0. X, for somebody who was not there, is missing |
 | 7-6 in combined science | 6.5, halfway between the two grades |
 
+[What Tally reads in a column](guide/what-tally-reads.md) lists the ways of writing amounts,
+dates and gaps that it knows.
+
 ### Before and after, with a row for each time
 
 To compare the same people at two times, a test wants one row for each person,
