@@ -134,3 +134,62 @@
   text-decoration-color: var(--color-accent);
   text-underline-offset: 3px;
 }
+
+/*
+ * A dialog longer than the window scrolls, and its buttons stay in sight at
+ * the foot: the writing fades out above them, which also says there is more.
+ * In a window with hardly any height they would take the room to read, so
+ * there they come after everything, as before.
+ */
+@media (height >= 26rem) {
+  :is([role='dialog'], [role='alertdialog']) > .justify-end:last-child {
+    --under: var(--spacing-gutter);
+    position: sticky;
+    /* Browsers hold a sticky thing inside the padding of what scrolls. */
+    bottom: calc(-1 * var(--under));
+    isolation: isolate;
+    margin: 0 calc(-1 * var(--under)) calc(-1 * var(--under));
+    padding: 0 var(--under) var(--under);
+    background: var(--color-surface);
+  }
+  :is([role='dialog'], [role='alertdialog']) > .justify-end:last-child::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: auto 0 100%;
+    height: 1rem;
+    background: linear-gradient(to top, var(--color-surface) 50%, transparent);
+    pointer-events: none;
+  }
+  /* And a line across, while there is more below, in browsers that can tell. */
+  @supports (animation-timeline: scroll()) {
+    :is([role='dialog'], [role='alertdialog']) > .justify-end:last-child::after {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      inset: -0.5rem 0 auto;
+      border-top: 1px solid var(--color-divider);
+      visibility: hidden;
+      animation: tally-more-below linear both;
+      animation-timeline: scroll(nearest);
+    }
+  }
+  /* What the keyboard goes to stops above the buttons, not under them, and with its label in sight on the way back up. */
+  :is([role='dialog'], [role='alertdialog']):has(> .justify-end:last-child) {
+    scroll-padding: 4rem 0 6rem;
+  }
+}
+@media (height >= 26rem) and (width >= 40rem) {
+  :is([role='dialog'], [role='alertdialog']) > .justify-end:last-child {
+    --under: 1.75rem;
+  }
+}
+@keyframes tally-more-below {
+  0%,
+  98% {
+    visibility: visible;
+  }
+  100% {
+    visibility: hidden;
+  }
+}
