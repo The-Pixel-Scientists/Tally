@@ -1678,6 +1678,9 @@ def restructure(meta, df, o):
         elif years and (at := published.clocks([info[n] for n in names])).keys() == set(names) and len(by := [n for n in ids if info[n]["type"] == "date"]) == 1:
             when = free_name("When", [*ids, index_name, value_name])          # the day and the time together, for a series
             long[when], whens = pd.to_datetime(long[by[0]]).dt.normalize() + pd.to_timedelta(long["__which"].map(at), unit="min"), {when: "When"}
+        elif years and len(by := [n for n in ids if info[n]["type"] == "date"]) == 1 and (at := published.in_its_week(meta["variables"], names, df[by[0]], published.said(info[by[0]]))):
+            when = free_name("Date", [*ids, index_name, value_name])          # Tuesday of the week commencing 6 January is the 7th
+            long[when], whens = pd.to_datetime(long[by[0]]).dt.normalize() + pd.to_timedelta(long["__which"].map(at), unit="D"), {when: "Date"}
         long = long[ids + [index_name, *(n for n in whens if n != index_name), value_name]]
         if ids:
             long = long.sort_values(ids + [index_name], kind="mergesort").reset_index(drop=True)

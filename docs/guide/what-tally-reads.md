@@ -131,7 +131,8 @@ time, which takes a row for each. Data check offers that as a new file and leave
 is. It reads headings that say what was measured as well as when, whichever comes first:
 `Reading 1 Jan`, `Height wk4 (cm)`, `sales_2024` or `Q1: Gas`. Where there are several
 measures, Gas and Electricity in each quarter, each keeps a column of its own. It takes at
-least three times, as two are a before and an after.
+least three times, as two are a before and an after. With `Week commencing` beside Mon to
+Sun, each row is given its own date as well.
 
 ## A register
 

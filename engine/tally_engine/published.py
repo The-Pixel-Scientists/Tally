@@ -306,6 +306,22 @@ def clocks(variables: list[dict]) -> dict[str, int]:
     return at if len(at) >= 6 and all(b > a for a, b in zip(turn, turn[1:-1])) and len(set(turn)) == len(turn) and max(turn) <= 24 * 60 else {}
 
 
+def in_its_week(variables: list[dict], names: list[str], weeks: pd.Series, called: str) -> dict[str, int]:
+    """How many days each of Mon to Sun is from the day its week is known by,
+    which is the first of it, or the last under Week ending. Nothing where
+    those are not all the same day of the week."""
+    from .ratings import DAYS
+
+    of = {v["name"]: said(v).lower().rstrip(".") for v in variables}
+    at = {n: next((i for i, day in enumerate(DAYS) if re.fullmatch(day, of[n])), None) for n in names}
+    have = weeks.dropna()
+    if None in at.values() or not len(have) or have.dt.weekday.nunique() > 1:
+        return {}
+    by = int(have.iloc[0].weekday())
+    ends = re.search(r"(?<![a-z])end", called, re.I)
+    return {n: -((by - i) % 7) if ends else (i - by) % 7 for n, i in at.items()}
+
+
 def through_a_day(v: dict) -> bool:
     """Whether a variable holds times of day, labelled 00:30 and so on."""
     said = list((v.get("values") or {}).values())
@@ -316,7 +332,7 @@ def periods(variables: list[dict]) -> tuple[str, list[str]] | None:
     """Columns that hold one measure at different times, headed 2019, 2020 and
     so on, or by months, quarters, days, days of the week or times of day: (what each is, their
     names in turn)."""
-    from .ratings import DAYS, calendar
+    from .ratings import _DAY_PART, DAYS, calendar, text_key
     from .sheets import called
 
     for kind, at in (("Day", days(variables)), ("Time", clocks(variables))):
@@ -326,6 +342,9 @@ def periods(variables: list[dict]) -> tuple[str, list[str]] | None:
     week = {v["name"]: i for v in number for i, day in enumerate(DAYS) if re.fullmatch(day, said(v).lower().rstrip("."))}
     if len(week) >= 5 and len(set(week.values())) == len(week) and 2 * len(week) > len(number):
         return "Weekday", sorted(week, key=week.get)
+    halves = {v["name"]: said(v) for v in number if _DAY_PART.match(text_key(said(v)))}                    # Mon am and Mon pm
+    if len(halves) >= 4 and 2 * len(halves) > len(number) and (turn := calendar(list(halves.values()))) and len(set(turn.values())) == len(halves):
+        return "Session", sorted(halves, key=lambda n: turn[halves[n]])
     shifts = {v["name"]: i for v in variables for i, day in enumerate(DAYS) if v["type"] == "text" and re.fullmatch(day, said(v).lower().rstrip("."))}      # a rota: E, L, N and Off
     if len(shifts) >= 5 and len(set(shifts.values())) == len(shifts) and 2 * len(shifts) > len(variables) - 2 and any((v.get("stats") or {}).get("distinct", 0) > 2 for v in variables if v["name"] in shifts):
         return "Weekday", sorted(shifts, key=shifts.get)
@@ -354,8 +373,10 @@ def finding(df, variables: list[dict]) -> dict | None:
     whole = added_up(df.one, variables, [names]) if len(rest) > 1 and all(of[n]["type"] == "number" for n in names) else []
     rest = [n for n in rest if n not in whole]
     daily = kind in ("Day", "Time")             # one or nought under each day is a register, and under each year perhaps ticks in a survey
-    if not any(of[n]["type"] == "text" or daily and of[n]["type"] == "date" for n in rest) and len(df) > 1 or not daily and all(df.one(n).nunique() < 3 and len(df) > 5 for n in names):
+    if not any(of[n]["type"] == "text" or (daily or kind in ("Weekday", "Session")) and of[n]["type"] == "date" for n in rest) and len(df) > 1 or not daily and all(df.one(n).nunique() < 3 and len(df) > 5 for n in names):
         return None
+    by = [n for n in rest if of[n]["type"] == "date"]
+    weekly = f" Each row has its own date in it too, worked out from {said(of[by[0]])}." if kind == "Weekday" and len(by) == 1 and in_its_week(variables, names, df.one(by[0]), said(of[by[0]])) else ""
     word, index = EACH.get(kind, kind.lower()), {"Day": "Date", "Weekday": "Day"}.get(kind, kind)
     several = next((n for n in rest if of[n]["type"] == "text" and MEASURE.search(str(of[n].get("label") or n)) and 2 <= df.one(n).nunique() <= MOST_MEASURES and not df.one(n).isna().any()
                     and not pd.DataFrame({m: df.one(m) for m in rest}).duplicated().any()), None)
@@ -363,7 +384,7 @@ def finding(df, variables: list[dict]) -> dict | None:
     a, z = (said(of[n]) for n in (names[0], names[-1]))
     return {"title": f"A column for each {word}", "names": names, "each": {n: said(of[n]) for n in names},
             "detail": f"{a} to {z} are {len(names)} columns of {'one measure' if not several else 'the same measures'}, a {word} in each. That is right for comparing one {word} with another. "
-                      f"To {'compare the days as groups, or by anything else here,' if kind == 'Weekday' else 'chart it over time, or look for a trend,'} it takes a row for each {word}{f", and a column for each of the {df.one(several).nunique()} things under {of[several].get('label') or several}" if several else ""}. Tally can lay it out so in a new file, and leave this one as it is.{left_out(whole)}",
+                      f"To {'compare the days as groups, or by anything else here,' if kind == 'Weekday' else 'chart it over time, or look for a trend,'} it takes a row for each {word}{f", and a column for each of the {df.one(several).nunique()} things under {of[several].get('label') or several}" if several else ""}. Tally can lay it out so in a new file, and leave this one as it is.{weekly}{left_out(whole)}",
             "fix": {"label": f"Make a row for each {word}", "op": "restructure",
                     "args": {"to": "long", "id": rest, "vars": names, "index_name": index, "value_name": "Value", "value_label": label[:200], "periods": True, **({"measures_in": several} if several else {})}}}
 
