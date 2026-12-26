@@ -136,3 +136,28 @@ def test_two_versions_of_a_page_as_they_are_exported(files, tmp_path):
 @pytest.mark.parametrize("said, is_one", [("Calls taken", True), ("Items_checked", True), ("Number of patients seen", True), ("Inspected", True), ("Parts produced", True), ("Tests failed", False), ("Patients readmitted", False), ("Orders late", False), ("Units", False)])
 def test_things_gone_through_are_what_the_faulty_ones_are_out_of(said, is_one):
     assert out_of(said) is is_one
+
+
+MISSED = pd.DataFrame([(r, m, n, k) for r, rows in {"North": [(43, 4), (212, 15), (120, 11)], "South": [(208, 31), (35, 3), (90, 14)], "East": [(150, 13), (61, 9), (244, 22)]}.items() for m, (n, k) in enumerate(rows, 1)],
+                      columns=["Region", "Month", "Appointments", "Missed"])
+
+
+def test_a_percentage_beside_its_two_counts_is_compared_by_them(study):
+    """The average of several percentages takes 4 of 43 for as good as 15 of 212."""
+    pct = 100 * MISSED.Missed / MISSED.Appointments
+    want = {"events": ["Missed"], "base": ["Appointments"], "by": ["Region"]}
+    for given in (pct.round(1), pct.round(), (pct / 100).round(2)):
+        s = study(MISSED.assign(Share=given))
+        assert first(s, "groups", outcome=["Share"], groups=["Region"]) == ("rates", want)
+    assert chooser.suggest_tried(s.files, s.meta, "groups", {"outcome": ["Share"], "groups": ["Region"]})[0]["options"] == {"kind": "once"}
+    assert first(s, "describe", vars=["Share"], by=["Region"]) == ("rates", want) and first(s, "describe", vars=["Share"], by=[])[0] != "rates"
+    for given in (pct.round(1) + 3, pct.round(1)[::-1].to_numpy()):         # a percentage of something else
+        assert first(study(MISSED.assign(Share=given)), "groups", outcome=["Share"], groups=["Region"])[0] != "rates"
+
+
+def test_so_is_one_along_time(study):
+    t = pd.DataFrame({"Period": range(1, 13), "Referrals": [40, 180, 33, 90, 210, 61, 45, 150, 72, 38, 199, 84], "Seen": [30, 151, 28, 70, 180, 47, 40, 120, 61, 29, 170, 66]})
+    s = study(t.assign(Share=(100 * t.Seen / t.Referrals).round(1)))
+    top = chooser.suggest_tried(s.files, s.meta, "series", {"series": ["Share"], "time": ["Period"]})[0]
+    assert (top["procedure"], top["slots"], top["options"]) == ("control_chart", {"series": ["Seen"], "time": ["Period"], "base": ["Referrals"]}, {"kind": "p"})
+    assert "Share is Seen out of Referrals" in top["why"]

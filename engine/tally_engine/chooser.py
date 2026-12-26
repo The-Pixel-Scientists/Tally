@@ -2136,6 +2136,8 @@ def set_against(files, meta: dict, goal: str, slots: dict) -> dict | None:
         picked = [n for n in picked if n not in by]
     else:
         picked, by = given.get("outcome" if goal == "groups" else "vars") or [], given.get("groups" if goal == "groups" else "by") or []
+    if goal in ("groups", "describe") and len(picked) == 1 == len(by) and by[0] in variables and variables[by[0]]["type"] != "date" and (parts := share_of(files, meta, picked[0], [*by, *steady])):
+        return {"events": [parts[0]], "base": [parts[1]], "by": by, **({"within": steady} if steady else {})}
     count = [n for n in picked if n in variables and not out_of(said(n))]
     if len(by) != 1 or by[0] not in variables or len(count) != 1 or len(picked) > 2 or not counts_of(said(count[0])):
         return None
@@ -2160,6 +2162,40 @@ def _some_of(files, meta: dict, count: str, of: str) -> bool:
     return not (len(df) < 2 or (n == e).all() or not whole(e) or (n < e).any() or not (n > 0).any() or n.nunique() < 2 and n.max() < 10 or e.sum() == 0 or n.sum() < 2 * e.sum() and not (n == n.round()).all())
 
 
+_A_SHARE = re.compile(r"%|percent|per ?cent|\b(?:pct|perc|share|rate|proportion|prop|turnout|uptake|coverage|compliance|occupancy|attendance)\b|^pe?rc", re.I)
+
+
+def share_of(files, meta: dict, share: str, but: list[str]) -> tuple[str, str] | None:
+    """The two counts a percentage was worked out from, where both are in the
+    file: 106 seen in time of 132 referrals, beside 80%. The headings must say
+    so as well as the figures, as iron in the blood is a part of what it could
+    hold and yet no count of anything."""
+    from .procedures.rate import out_of
+
+    said = {v["name"]: str(v.get("label") or v["name"]).replace("_", " ") for v in meta["variables"] if v["type"] == "number" and not v.get("values") and v["name"] not in but}
+    if share not in said or not 3 <= len(said) <= 40:
+        return None
+    try:
+        df = files.read_frame(meta, list(said))
+    except Exception:       # noqa: BLE001 — a suggestion must never stop the guide
+        return None
+    df = df[df[share].notna()]
+    given = df[share].to_numpy(float)
+    if len(given) < 3 or len(set(given)) < 3 or given.min() < 0 or given.max() > 100:
+        return None
+    held = [(times, 0.51 / 10 ** next((d for d in range(4) if (given == given.round(d)).all()), 4)) for times in ((100, 1) if given.max() <= 1 else (100,))]
+    held = [(times, near) for times, near in held if given.max() - given.min() > 6 * near]      # told apart by more than their rounding
+    counts = {n: x for n in said if n != share and (x := df[n].to_numpy(float, na_value=float("nan"))).min() >= 0 and (x == x.round()).all()}
+    for whole, n in counts.items():
+        if n.min() <= 0 or not (_A_SHARE.search(said[share]) or out_of(said[whole])):
+            continue
+        for some, e in counts.items():
+            for times, near in held if some != whole else ():
+                if all((e[:at] <= n[:at]).all() and (abs(times * e[:at] / n[:at] - given[:at]) <= near).all() for at in (3, None)):
+                    return some, whole
+    return None
+
+
 def out_of_so_many(found: list[dict], files, meta: dict, slots: dict) -> None:
     """Falls each month beside the bed days: a control chart of the rate comes
     first, as more patients have more falls whatever else is true."""
@@ -2168,7 +2204,16 @@ def out_of_so_many(found: list[dict], files, meta: dict, slots: dict) -> None:
     named = {v["name"]: str(v.get("label") or v["name"]).strip() for v in meta["variables"]}
     chart = next((s for s in found if s["procedure"] == "control_chart"), None)
     count, time = as_list(slots.get("series")), as_list(slots.get("time"))
-    if not chart or len(count) != 1 or count[0] not in named or not counts_of(named[count[0]]):
+    if not chart or len(count) != 1 or count[0] not in named:
+        return
+    if parts := share_of(files, meta, count[0], time):
+        some, whole = parts
+        chart["slots"], chart["options"] = {**chart["slots"], "series": [some], "base": [whole]}, {**chart["options"], "kind": "p"}
+        chart["why"] = f"{named[count[0]]} is {named[some]} out of {named[whole]}, and where those are few it moves further by chance alone. This allows for how many there were, and shows whether it has really changed. A control chart."
+        found.remove(chart)
+        found.insert(0, chart)
+        return
+    if not counts_of(named[count[0]]):
         return
     of = next((n for n in named if n not in (*count, *time) and out_of(named[n]) and _some_of(files, meta, count[0], n)), None)
     if of and files.read_frame(meta, [of])[of].nunique() > 1:
@@ -2216,9 +2261,11 @@ def as_rates(found: list[dict], files, meta: dict, goal: str, slots: dict) -> No
         return
     named = {v["name"]: v.get("label") or v["name"] for v in meta["variables"]}
     proc, (e, n, by) = load_all()["rates"], (named[given[r][0]] for r in ("events", "base", "by"))
-    found.insert(0, {"procedure": proc.id, "title": proc.title, "slots": given, "options": {}, "best": False, "_unweighted": False,
-                     "why": f"The groups of {by} differ in {n}, so the biggest would have the most {e} whatever the rate. This compares {e} for every so many of {n}, "
-                            + (f"with every group given the same mix of {named[given['within'][0]]}, " if given.get("within") else "") + "and checks whether the rates differ by more than chance would give."})
+    share = [x for x in as_list(slots.get("outcome" if goal == "groups" else "vars")) if goal in ("groups", "describe") and x not in (*given["events"], *given["base"])]
+    why = (f"{named[share[0]]} is {e} out of {n}, and the average of several percentages takes one of 5 for as good as one of 500. This compares {e} out of {n} between the groups of {by}, " if share
+           else f"The groups of {by} differ in {n}, so the biggest would have the most {e} whatever the rate. This compares {e} for every so many of {n}, ")
+    found.insert(0, {"procedure": proc.id, "title": proc.title, "slots": given, "options": {"kind": "once"} if share else {}, "best": False, "_unweighted": False,
+                     "why": why + (f"with every group given the same mix of {named[given['within'][0]]}, " if given.get("within") else "") + "and checks whether the rates differ by more than chance would give."})
 
 
 def same_choices(found: list[dict], files, meta: dict, slots: dict) -> None:
