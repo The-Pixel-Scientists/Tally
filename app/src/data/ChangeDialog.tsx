@@ -41,7 +41,7 @@ export function ChangeDialog({ change, file, onClose, goOn, onDone }: { change: 
   const [saving, setSaving] = useState(false);
   const [tried, setTried] = useState(false);
   const set = (key: string, value: string | string[]) => setValues((v) => ({ ...v, [key]: value }));
-  const fields = change.fields.filter((f) => !f.when || f.when(values));
+  const fields = change.fields.filter((f) => !f.when || f.when(values, file));
   const missing = fields.map((f) => needs(f, values)).filter(Boolean) as string[];
 
   async function submit(event: FormEvent) {
@@ -50,7 +50,7 @@ export function ChangeDialog({ change, file, onClose, goOn, onDone }: { change: 
     setTried(true);
     if (missing.length || saving) return;
     setSaving(true);
-    const body = change.body(values);
+    const body = change.body(values, file);
     const ok = await transform({ op: change.op, ...body }, { guide: goOn?.(body) });
     setSaving(false);
     if (ok) {

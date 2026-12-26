@@ -27,12 +27,12 @@ export interface Change {
   group: 'Variables' | 'Values' | 'Cases' | 'Weights and filters' | 'Combine and reshape files';
   /** One sentence on what it does. */
   about: string;
-  fields: (Field & { when?: (v: Values) => boolean })[];
+  fields: (Field & { when?: (v: Values, file?: DataFile) => boolean })[];
   /** Starting values. */
   start?: Values;
   /** What the file has already, so that a setting is changed rather than typed again. */
   now?: (file: DataFile) => Values;
-  body: (v: Values) => Record<string, unknown>;
+  body: (v: Values, file?: DataFile) => Record<string, unknown>;
   /** The button that makes the change. */
   verb: string;
   /** Changes that delete data say so in the button's colour. */
@@ -47,6 +47,8 @@ export interface Rule {
 
 const one = (v: Values, id: string) => (Array.isArray(v[id]) ? (v[id] as string[])[0] : (v[id] as string)) ?? '';
 const many = (v: Values, id: string) => (Array.isArray(v[id]) ? (v[id] as string[]) : v[id] ? [v[id] as string] : []);
+/** Whether the rows of a new file go by a date, which can be put together by the month and so on. */
+const byADate = (v: Values, file?: DataFile) => many(v, 'by').some((n) => file?.variables.some((x) => x.name === n && x.type === 'date'));
 const text = (v: Values, id: string) => (typeof v[id] === 'string' ? (v[id] as string).trim() : '');
 const list = (raw: string, numeric = false) =>
   raw
@@ -504,10 +506,25 @@ export const CHANGES: Change[] = [
     start: { measures: JSON.stringify([{ var: '', fn: 'mean' }]) },
     fields: [
       { kind: 'vars', id: 'by', label: msg('One row for each'), min: 1, max: 3 },
+      {
+        kind: 'choice',
+        id: 'every',
+        label: msg('Dates go by'),
+        options: [
+          { value: '', label: msg('Each date as it is') },
+          { value: 'hour', label: msg('Hour'), hint: msg('For dates that hold a time.') },
+          { value: 'day', label: msg('Day') },
+          { value: 'week', label: msg('Week'), hint: msg('Weeks start on a Monday.') },
+          { value: 'month', label: msg('Month') },
+          { value: 'quarter', label: msg('Quarter') },
+          { value: 'year', label: msg('Year') },
+        ],
+        when: byADate,
+      },
       { kind: 'measures', id: 'measures', label: msg('Summaries') },
       { kind: 'text', id: 'name', label: msg('Name of the new file'), placeholder: msg('Optional') },
     ],
-    body: (v) => ({ by: many(v, 'by'), measures: measuresOf(v).filter((m) => m.var && m.fn), ...(text(v, 'name') ? { name: text(v, 'name') } : {}) }),
+    body: (v, file) => ({ by: many(v, 'by'), ...(byADate(v, file) && one(v, 'every') ? { every: one(v, 'every') } : {}), measures: measuresOf(v).filter((m) => m.var && m.fn), ...(text(v, 'name') ? { name: text(v, 'name') } : {}) }),
     verb: msg('Make the file'),
   },
   {
