@@ -281,12 +281,14 @@ def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bo
             high, low = max(held, key=lambda h: h[1]), min(held, key=lambda h: h[1])
             res.plain(f"{ctx.short(show) if alone else f'The average of {ctx.short(show)}'} was highest at {high[0]} ({fig(high[1])}) and lowest at {low[0]} ({fig(low[1])}).")
         return
-    if not dated and not of_years(ctx.meta, [along]) and not across_two(ctx.var(along)) and not one_after_another([str(at) for _, at in places]):
+    counted = re.fullmatch(r"(minute|hour|day|week|month|year)s?(?: (?:number|no\.?))?", ctx.short(along).strip(), re.I) if ctx.var(along)["type"] == "number" and not ctx.var(along).get("values") else None
+    unit = counted[1].lower() if counted and all(re.fullmatch(r"\d{1,3}(\.0)?", str(at)) for _, at in places) else ""           # week 1 to week 8
+    if not dated and not unit and not of_years(ctx.meta, [along]) and not across_two(ctx.var(along)) and not one_after_another([str(at) for _, at in places]):
         return
-    at_ = "on" if dated and len(str(places[0][0])) > 7 or not dated and re.match(r"\d{1,2}\D", str(places[0][1])) else "in"
+    at_ = {"day": "on", "hour": "at", "minute": "at"}.get(unit, "in") if unit else "on" if dated and len(str(places[0][0])) > 7 or not dated and re.match(r"\d{1,2}\D", str(places[0][1])) else "in"
     ends = []
     for (_, name), row in zip(colours, cells):
-        held = [(pd.Timestamp(f"{at}-01").strftime("%B %Y") if dated and len(str(at)) == 7 else date_in_words(at) if dated else str(at), r["v"]) for (_, at), r in zip(places, row) if r["v"] is not None and r["v"] == r["v"]]
+        held = [(pd.Timestamp(f"{at}-01").strftime("%B %Y") if dated and len(str(at)) == 7 else date_in_words(at) if dated else f"{unit} {str(at).removesuffix('.0')}" if unit else str(at), r["v"]) for (_, at), r in zip(places, row) if r["v"] is not None and r["v"] == r["v"]]
         if len(held) > 1:
             ends.append((str(name), held[0], held[-1], held[-1][1] - held[0][1]))
         on_the_way = held[1:-1]

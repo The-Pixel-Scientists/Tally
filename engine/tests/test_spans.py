@@ -74,3 +74,9 @@ def test_a_file_without_such_columns_says_so(files):
     st = Study(files, pd.DataFrame({"a": [1.0, 2], "b": [2.0, 3]}))
     with pytest.raises(Problem, match="three times or more"):
         transforms.apply(files, st.meta["id"], "restructure", {"to": "times"})
+
+
+def test_a_line_along_the_weeks_is_told_in_words(files):
+    st = Study(files, pd.DataFrame({"Week": [1, 2, 4, 8] * 5, "Height": [h + k / 10 for k in range(5) for h in (5.0, 9.0, 15.0, 22.0)]}), {"Week": {"measure": "scale"}, "Height": {"measure": "scale"}})
+    out = st.run("chart", {"kind": "line"}, show="Height", along="Week")
+    assert "The average of Height rose from 5.20 in week 1 to 22.20 in week 8." in " ".join(out.plain())
