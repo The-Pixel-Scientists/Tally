@@ -23,6 +23,9 @@ it holds.
 | Weight | 72 kg, 68.5kg, 80 kilos | 72, 68.5, 80 | kg |
 | Birth weight | 7lb 3oz, 8lb, 6lb 12oz | 7.19, 8, 6.75 | pounds |
 | Blood loss | 300ml, 150ml, 500ml, EBL 450, EBL 200 | 300, 150, 500, 450, 200 | ml |
+| Guarantee | £400, £50 + rider, £1k, £150 | 400, 50, 1000, 150 | £ |
+| Temperature | 36.4, 37.2, 99.1F, 35.9, 36.8 | 36.4, 37.2, 37.28, 35.9, 36.8 | °C |
+| Days late | 27, on time, 12, 33 | 27, 0, 12, 33 | days |
 | Weight (st lb) | 11-4, 9-0, 12-10 | 158, 126, 178 | pounds |
 | Height | 5'11", 5'4", 6'0" | 71, 64, 72 | inches |
 | Site area | 0.4ha, 450 sqm, 1.2 ha | 0.4, 0.045, 1.2 | ha |

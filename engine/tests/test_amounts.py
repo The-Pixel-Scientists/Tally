@@ -904,3 +904,38 @@ def test_the_heading_said_again_in_front_of_the_number():
 def test_no_change_among_gains_and_losses_is_nought():
     assert quality.words_for_nought(["+1", "-1", "=", "0", "+2"], "+/-") == {"="} and quality.words_for_nought(["-2.5", "+1", "STS"], "This week") == {"STS"}
     assert quality.words_for_nought(["1", "2", "same"], "This week") == set()
+
+
+def test_a_remark_after_an_amount_is_left_out():
+    sold = ["247", "152", "275", "68", "165", "252 (SOLD OUT)", "238 (sold out)", "sold out"]
+    table, unit = amounts.read(sold, "Tickets")
+    assert unit == "" and table["252 (SOLD OUT)"] == 252 and table["247"] == 247 and "sold out" not in table
+    assert amounts.read(["£400", "£100", "£300", "£50 + rider", "£1k"], "Guarantee")[0]["£50 + rider"] == 50
+    table, unit = amounts.read(["20 mins", "35 mins", "1hr", "1 hr 40", "45 min each way", "25 minutes (bus)"], "Time door to door")
+    assert unit == "minutes" and (table["45 min each way"], table["25 minutes (bus)"]) == (45, 25)
+    for said in ("5 (million)", "5 (kg)", "15 (3 late)"):
+        assert amounts.read(["12", "14", "30", "22", said], "Size") is None or said not in amounts.read(["12", "14", "30", "22", said], "Size")[0], said
+    assert amounts.read(["1 (a)", "2 (b)", "3 (c)", "4 (d)"], "Item") is None, "every one has its remark"
+
+
+def test_the_data_check_says_what_became_of_a_remark(study):
+    s = study(pd.DataFrame({"Tickets": ["247", "152", "275", "68", "165", "252 (sold out)", "238 (sold out)", "90", "110", "131"] * 3}))
+    found = next(f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"] if any(v["name"] == "Tickets" for v in f["vars"]))
+    assert "“252 (sold out)” as “252”" in found["vars"][0]["note"]
+
+
+def test_late_is_in_what_the_heading_says():
+    typed = ["27", "46", "on time", "12", "33"]
+    assert [amounts.read(typed, h)[1] for h in ("Days late", "Late (days)", "Hours late", "Late", "Mins late")] == ["days", "days", "hours", "minutes", "minutes"]
+
+
+def test_a_fahrenheit_among_celsius():
+    table, unit = amounts.read(["36.4", "37.2", "35.9", "36.8", "99.1F"], "Temp")
+    assert unit == "°C" and table["99.1F"] == 37.28
+    assert amounts.read(["98.4", "99.4", "97.4", "36.5C"], "Temp")[1] == "°F"
+    assert amounts.read(["18", "20", "95", "99F"], "Oven") is None
+
+
+def test_euros_and_miles_in_words():
+    assert amounts.currencies(["£5", "25 euros", "€3"]) == {"£5": "£", "25 euros": "€", "€3": "€"}
+    assert amounts.read(["2 miles", "5 miles", "half a mile", "a mile and a half"], "Distance")[0] == {"2 miles": 2, "5 miles": 5, "half a mile": 0.5, "a mile and a half": 1.5}

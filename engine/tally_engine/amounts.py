@@ -524,13 +524,13 @@ _SIGN = re.compile(r"^[-+\u2212(\s]*([£$€])")
 _IN_CODES = re.compile(r"^[-+(]?\s*(?:GBP|EUR|USD|US\$)|(?:GBP|EUR|USD)\)?\s*$")
 
 
-_QUID = re.compile(rf"^{_N}\s?quid$", re.I)
+_QUID = re.compile(rf"^{_N}\s?(quid|euros?|dollars)$", re.I)
 
 
 def with_signs(text: str) -> str:
-    """GBP 18.00 as £18.00, 18.00 EUR as €18.00, and 12 quid as £12."""
+    """GBP 18.00 as £18.00, 18.00 EUR and 18 euros as €18.00, and 12 quid as £12."""
     if m := _QUID.match(text.strip()):
-        return f"£{m[1]}"
+        return f"{'£€$'['qed'.index(m[2][0].lower())]}{m[1]}"
     return f"{said[0]}{said[1]}" if _IN_CODES.search(text) and (said := currency_said(text)) else text
 
 
@@ -849,9 +849,15 @@ _DEGREES = re.compile(rf"^([-+]?{_N})\s?(°|º|deg(?:rees)?\.?)?\s?(c(?:elsius|e
 
 
 def _degrees(answers: list[str], label: str):
-    """65F beside 18C: all in the scale that more of them are in."""
+    """65F beside 18C: all in the scale that more of them are in. 99.1F beside
+    36.8 and 37.2 is 37.3, where those have no letter and it falls among them."""
     held = {a: (float(m[1].replace(",", "")), m[4][0].upper()) for a in answers if (m := _DEGREES.match(a)) and (m[3] or re.search(r"(?<![a-z])(temp|temperature|fever|heat)", label, re.I))}
     used = [scale for _, scale in held.values()]
+    if len(set(used)) == 1 and (bare := {a: _number(a) for a in answers if _BARE.match(a)}) and len(bare) >= max(FEWEST, 2 * len(held)):
+        into, wide = "CF"[used[0] == "C"], max(1.0, max(bare.values()) - min(bare.values()))
+        among = lambda x: min(bare.values()) - wide <= x <= max(bare.values()) + wide
+        made = {a: round((x - 32) / 1.8 if into == "C" else x * 1.8 + 32, 2) for a, (x, _) in held.items()}
+        return (bare | made, f"°{into}") if all(among(made[a]) and not among(x) for a, (x, _) in held.items()) else None
     if len(set(used)) < 2:
         return None
     into = max("CF", key=used.count)
@@ -962,7 +968,7 @@ def _agrees(unit: str, label: str, with_it: int, without: int) -> bool:
 
 
 _WORDS = {w: float(i) for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)} | {"a couple": 2.0, "couple": 2.0, "a dozen": 12.0, "a few": 3.0}
-_OF_TIME = r"(?:second|sec|minute|min|hour|hr|day|week|wk|month|year|yr)s?"
+_OF_TIME = r"(?:second|sec|minute|min|hour|hr|day|week|wk|month|year|yr|mile)s?"
 _IN_WORDS = re.compile(rf"\b(?:half|quarters?|couple|an?|{'|'.join(list(_WORDS)[:12])})\b.*\b{_OF_TIME}\b|\bhour and a|\d\s?h(?:ou)?rs?\.?\s?\d\d?$|\d\s?h\s?\d\d$|\d and a half", re.I)
 _AS_FIGURES = tuple((re.compile(rf"\b(?:{said})\b", re.I), now) for said, now in (
     (r"three[- ]quarters of an hour", "45 minutes"), (r"(?:a )?quarter of an hour", "15 minutes"), (r"(?:a )?half (?:an |a )?hour", "30 minutes"),
@@ -1110,13 +1116,14 @@ _SO_LATE = re.compile(r"^([+-]?)\s?(\d{1,3}(?:\.\d+)?)\s?(?:m|mins?|minutes?)?\s
 _ON_TIME = re.compile(r"(right |bang )?on ?time|no delay|rt|punctual", re.I)
 
 
-def _so_late(answers: list[str]):
-    """On time, 12 late, +5 and 3 early, of a train: minutes, below 0 for early."""
+def _so_late(answers: list[str], label: str):
+    """On time, 12 late, +5 and 3 early, of a train: minutes, below 0 for early.
+    Under Days late, days."""
     found = {a: (-1 if m[1] == "-" or (m[3] or "").lower() in ("early", "ahead") else 1) * float(m[2]) for a in answers if (m := _SO_LATE.match(a))}
     at_nought = [a for a in answers if _ON_TIME.fullmatch(a)]
     if len(found) < FEWEST or not (at_nought or any(a[-1] in "yYeEdD" for a in found)):
         return None
-    return found | dict.fromkeys(at_nought, 0.0), "minutes"
+    return found | dict.fromkeys(at_nought, 0.0), _asked_in(label) or "minutes"
 
 
 # How an estate agent or an auctioneer has it: OIEO £250,000, Guide price £180,000
@@ -1320,13 +1327,49 @@ _TWO_IN_THE_HEADING = tuple((re.compile(rf"(?<![a-z])({big})\W{{0,3}}(and )?({sm
     ("lbs?|pounds?", "ozs?|ounces?", ("lb", "oz", 16)), ("st|stones?", "lbs?|pounds?", ("st", "lb", 14)), ("ft|feet|foot", "ins?|inch(?:es)?", ("ft", "in", 12))))
 
 
+_REMARK = re.compile(r"^(.*\d.*?)\s*(?:\(([^()\d]{2,40})\)|(?<=[\d\w])\s?-?(?:approx(?:imately)?|est(?:imated?)?|or so|ish|each way|one way)\.?)$", re.I)
+_AND_ON_TOP = re.compile(r"^([£$€]\s?\d[\d,.]*k?)\s?\+\s?[a-z][a-z &]+$", re.I)          # £50 + rider
+_NO_REMARK = re.compile(r"\b(hundred|thousand|million|billion|dozen|each|per|of|k|bn|mn?)\b|%", re.I)            # 5 (million) is another number
+
+
+def less_the_remark(said: str) -> str:
+    """252 (sold out) as 252, 45 mins each way as 45 mins, and £50 + rider as
+    £50. What has no remark, or one that says how much it is, comes back as it was."""
+    if m := _AND_ON_TOP.match(said):
+        return m[1]
+    if (m := _REMARK.match(said)) and not (m[2] and (_NO_REMARK.search(m[2]) or a_unit(m[2]) or _spelt(m[2].strip()))):
+        return m[1]
+    return said
+
+
 def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
+    """The number each answer stands for, as as_written has it, and those
+    with a remark after them, where most have none."""
+    answers = list(answers)
+    first = as_written(answers, label)
+    if len(answers) > 20 * LOOK and first is None:
+        return None
+    table = first[0] if first else {}
+    short = {a: less for a in answers if a not in table and (less := less_the_remark(text := " ".join(str(a).split()))) != text}
+    if not short or len(short) > len(answers) / 2:
+        return first
+    as_said = {a: short.get(a, a) for a in answers}
+    again = as_written(list(dict.fromkeys(as_said.values())), label)
+    if again is None and first is None:                     # 252 (sold out) beside 247 and 152
+        bare = {t: _number(str(t)) for t in as_said.values() if _BARE.match(str(t))}
+        again = (bare, "") if len({n for t, n in bare.items()}) >= FEWEST and sum(bool(_BARE.match(str(a))) for a in answers) > len(short) else None
+    if again is None or len(more := {a: again[0][t] for a, t in as_said.items() if t in again[0]}) <= len(table):
+        return first
+    return more, again[1]
+
+
+def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out. label:
     the variable's name and label, which may say what a bare number is in."""
     label = label.replace("_", " ")
     answers = list(answers)
-    if len(answers) > 20 * LOOK and read(answers[:: len(answers) // (2 * LOOK)], label) is None:           # names and references, by the hundred thousand
+    if len(answers) > 20 * LOOK and as_written(answers[:: len(answers) // (2 * LOOK)], label) is None:           # names and references, by the hundred thousand
         return None
     held = {a: parts_as_decimals(" ".join(times_as_figures(_iso_time(with_signs(str(a)))).replace("\u2212", "-").split())) for a in answers}
     if any(t.startswith("+") for t in held.values()) and not re.search(r"\b(utc|gmt|(time ?)?zone|offset)\b", label, re.I):                 # +0:37 behind the winner is minutes and seconds
@@ -1389,7 +1432,7 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (*ways, lambda some: _in_the_headings(some, label), _flagged)
     for heading, way in ((_LATE, _so_late), (_CARRIED, _weeks_carried), (_A_MINUTE, _time_added), (_FULL_TIME, _full_time)):
         if heading.search(label):
-            ways = (way, *ways)
+            ways = ((lambda some: _so_late(some, label)) if way is _so_late else way, *ways)
     if _MILEAGE.search(label):
         ways = (lambda some: (far := _mileage(some)) and (far[0], "km") if re.search(r"\b(km|kms|kilomet\w+)\b", label, re.I) else _mileage(some), *ways)
     if _IN_MILLIONS.search(label):
