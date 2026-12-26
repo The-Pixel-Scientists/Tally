@@ -10,6 +10,7 @@ import * as Plot from '@observablehq/plot';
 
 import { describeChart } from './describe.ts';
 import { figure, withYears } from './number.ts';
+import { shared } from './places.ts';
 import type { ChartTheme } from './theme.ts';
 import { clearSpot, flowLayout, throughPoints } from './flow.ts';
 import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, FactorsChart, FlowChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, SurvivalChart, PanelsChart, MissingnessChart, TreeChart, TreeNode, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart, Words } from './types.ts';
@@ -658,36 +659,64 @@ export function arrowLabels(arrows: { name: string; x: number; y: number }[]): {
   });
 }
 
+/** Ticks at each whole number, where that is all there is and they are few, as on a scale of 1 to 5: none at 1.5. */
+function wholeTicks(values: number[]): number[] | undefined {
+  const [lo, hi] = [Math.min(...values), Math.max(...values)];
+  if (!(hi > lo) || hi - lo > 10 || !values.every(Number.isInteger)) return undefined;
+  return Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+}
+
+/** The least room between two values beside each other. */
+const leastGap = (values: number[]) => {
+  const each = [...new Set(values)].sort((a, b) => a - b);
+  return Math.min(...each.slice(1).map((v, i) => v - each[i]!));
+};
+
 function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
   const groups = (c.groups ?? []).slice(0, MAX_SERIES);
   const grouped = groups.length > 0;
-  const pts = c.points.map(([x, y, g], i) => ({ x, y, group: grouped ? (groups[g ?? 0] ?? 'Other') : '', label: c.labels?.[i] }));
+  const places = shared(c);
+  const pts = places
+    ? places.map((a) => ({ x: a.x, y: a.y, group: grouped ? (groups[a.g] ?? 'Other') : '', label: undefined, n: a.n }))
+    : c.points.map(([x, y, g], i) => ({ x, y, group: grouped ? (groups[g ?? 0] ?? 'Other') : '', label: c.labels?.[i], n: 1 }));
   const dense = pts.length > 400;
+  const [across, up] = [pts.map((d) => d.x!), pts.map((d) => d.y!)];
+  const wide = Math.min(width, 640);
+  const high = Math.min(420, Math.max(280, wide * 0.66));
+  // The biggest dot just clears its neighbours, and the smallest can still be seen.
+  const room = (values: number[], pixels: number) => (new Set(values).size > 1 ? (leastGap(values) / (Math.max(...values) - Math.min(...values))) * pixels * 0.46 : 16);
+  const biggest = places ? Math.max(4, Math.min(16, room(across, wide - 120), room(up, high - 90))) : 0;
+  const most = places?.[0]?.n ?? 1;
+  const size = (d: { n: number }) => Math.max(2, biggest * Math.sqrt(d.n / most));
+  const inset = places ? Math.ceil(biggest) : 0;
+  const [wholeX, wholeY] = [wholeTicks(across), wholeTicks(up)];
   const colour = (name: string) => (grouped ? (p.series[groups.indexOf(name)] ?? p.muted) : p.mark);
   const lines = (c.lines ?? []).flatMap((l) => l.points.map(([x, y]) => ({ x, y, name: l.name })));
   const channels: Record<string, string | { value: string; label: string }> = { Across: calledBy('x', c.x_label || 'Across'), Up: calledBy('y', c.y_label || 'Up') };
   if (grouped) channels.Group = 'group';
   if (c.labels) channels.Case = 'label';
+  if (places) channels['Points here'] = 'n';
   const plot = render({
-    width: Math.min(width, 640),
-    height: Math.min(420, Math.max(280, Math.min(width, 640) * 0.66)),
+    width: wide,
+    height: high,
     marginLeft: 56,
     style: { color: p.muted, background: 'transparent' },
-    x: { label: axisLabel(c.x_label), nice: true },
-    y: { label: axisLabel(c.y_label), nice: true, reverse: c.flip_y ?? false },
+    x: { label: axisLabel(c.x_label), nice: true, inset: Math.max(inset, wholeX ? 6 : 0), ticks: wholeX, ...(wholeX ? { tickFormat: 'd' } : {}) },
+    y: { label: axisLabel(c.y_label), nice: true, reverse: c.flip_y ?? false, inset, ticks: wholeY, ...(wholeY ? { tickFormat: 'd' } : {}) },
     marks: [
-      Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
-      Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }),
+      Plot.gridX({ stroke: p.grid, strokeOpacity: 1, ticks: wholeX }),
+      Plot.gridY({ stroke: p.grid, strokeOpacity: 1, ticks: wholeY }),
       Plot.dot(pts, {
         x: 'x',
         y: 'y',
-        r: dense ? 2.5 : 4,
+        // Already in pixels, not to be put to a scale of Plot's own.
+        r: places ? { value: size, scale: null } : dense ? 2.5 : 4,
         fill: (d: (typeof pts)[number]) => colour(d.group),
-        fillOpacity: dense ? 0.55 : 0.85,
-        stroke: dense ? 'none' : p.surface,
+        fillOpacity: dense && !places ? 0.55 : 0.85,
+        stroke: dense && !places ? 'none' : p.surface,
         strokeWidth: 1,
         channels,
-        tip: { format: { x: false, y: false, Across: true, Up: true } },
+        tip: { format: { x: false, y: false, r: false, Across: true, Up: true } },
       }),
       // A confidence band sits over the cases, light enough to see them through it.
       ...(c.band ? [Plot.areaY(c.band.points, { x: '0', y1: '1', y2: '2', fill: p.series[0], fillOpacity: BAND_OPACITY })] : []),
@@ -712,6 +741,7 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
   });
   const legend = [
     ...groups.map((g) => ({ name: g, colour: colour(g) })),
+    ...(places ? [{ name: 'A larger dot is more points', colour: grouped ? p.muted : p.mark }] : []),
     ...(c.lines ?? []).map((l, i) => ({ name: l.name, colour: p.ink, line: i === 0 ? ('solid' as const) : ('dashed' as const) })),
     ...(c.band ? [{ name: c.band.name, colour: p.series[0]!, opacity: BAND_OPACITY }] : []),
   ];

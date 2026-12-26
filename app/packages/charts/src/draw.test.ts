@@ -487,6 +487,25 @@ describe('charts', () => {
     expect(Number(build({ ...long, rows: rows.slice(0, 5) } as Chart, palette, 600).plot!.getAttribute('height'))).toBeGreaterThan(320);
   });
 
+  it('draws points that share a place as one dot, larger for more, with ticks at whole numbers', () => {
+    // Two ratings from 1 to 5: 60 people at 6 places.
+    const at = [[1, 1, 25], [2, 2, 15], [3, 3, 10], [4, 4, 5], [5, 5, 4], [5, 1, 1]] as const;
+    const c = { kind: 'scatter', title: 'Two ratings', x_label: 'Calm', y_label: 'Content', points: at.flatMap(([x, y, n]) => Array.from({ length: n }, () => [x, y])) } as Chart;
+    const { plot, legend } = build(c, palette, 600);
+    const dots = [...plot!.querySelectorAll('g[aria-label="dot"] circle')].map((d) => Number(d.getAttribute('r')));
+    expect(dots).toHaveLength(6);
+    expect(dots[0]! / dots[3]!).toBeCloseTo(Math.sqrt(5), 1);
+    expect(Math.max(...dots)).toBeLessThanOrEqual(16);
+    expect(legend.map((l) => l.name)).toContain('A larger dot is more points');
+    expect([...plot!.querySelectorAll('g[aria-label="x-axis tick label"] text')].map((t) => t.textContent)).toEqual(['1', '2', '3', '4', '5']);
+    expect(chartTable(c)!.rows[0]).toEqual(['1', '1', '25']);
+    expect(describeChart(c)).toMatch(/60 points.*the larger the dot, the more there are/);
+    // Hardly any share a place, or each has a name: a dot each, as before.
+    const apart = { ...c, points: Array.from({ length: 60 }, (_, i) => [i / 7, (i * i) % 41]) } as Chart;
+    expect(build(apart, palette, 600).plot!.querySelectorAll('g[aria-label="dot"] circle')).toHaveLength(60);
+    expect(build({ ...c, labels: Array.from({ length: 60 }, (_, i) => `Case ${i}`) } as Chart, palette, 600).plot!.querySelectorAll('g[aria-label="dot"] circle')).toHaveLength(60);
+  });
+
   it('colours scatter groups in the fixed series order', () => {
     const legend = build(charts[7]!, palette, 600).legend;
     expect(legend.map((l) => l.colour)).toEqual([palette.series[0], palette.series[1]]);

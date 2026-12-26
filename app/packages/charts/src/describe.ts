@@ -8,6 +8,7 @@
 // version 2), that is used instead.
 
 import { figure, withYears } from './number.ts';
+import { shared } from './places.ts';
 import type { Chart, SurvivalChart, TreeNode } from './types.ts';
 
 export interface ChartTable {
@@ -103,6 +104,11 @@ function tableOf(chart: Chart): ChartTable | null {
       const grouped = Boolean(chart.groups?.length);
       const fx = column(chart.points.map((p) => p[0]));
       const fy = column(chart.points.map((p) => p[1]));
+      const places = shared(chart);
+      if (places) {
+        const rows = places.map((a) => [fx(a.x), fy(a.y), ...(grouped ? [chart.groups![a.g] ?? ''] : []), String(a.n)]);
+        return { caption: chart.title, columns: [chart.x_label || 'x', chart.y_label || 'y', ...(grouped ? ['Group'] : []), 'Points'], ...cap(rows, 'places') };
+      }
       const all = chart.points.map(([x, y, g], i) => [
         ...(chart.labels ? [chart.labels[i] ?? ''] : []),
         fx(x!),
@@ -309,7 +315,7 @@ function sayChart(chart: Chart): string {
     case 'line':
       return `Line chart of ${chart.y_label || 'values'} against ${chart.x_label || 'x'}, ${chart.series.length === 1 ? 'one line' : `${chart.series.length} lines: ${list(chart.series.map((s) => (s.dashed ? `${s.name} (dashed)` : s.name)))}`}.${chart.points?.length ? ` Marked: ${list(chart.points.map((m) => `${m.series}, ${m.label}`))}.` : ''}`;
     case 'scatter':
-      return `Scatter plot of ${chart.y_label || 'y'} against ${chart.x_label || 'x'}, ${plural(chart.points.length, 'point')}${chart.groups?.length ? ` in ${plural(chart.groups.length, 'group')}` : ''}${chart.lines?.length ? `, with ${list([...chart.lines.map((l) => l.name.toLowerCase()), ...(chart.band ? [`a shaded ${chart.band.name.replace(/^\d+% /, (m) => m).toLowerCase()}`] : [])])} drawn over them` : ''}.${chart.arrows?.length ? ` Arrows from the centre: ${list(chart.arrows.map((a) => a.name))}.` : ''}${chart.note ? ` ${chart.note}` : ''}`;
+      return `Scatter plot of ${chart.y_label || 'y'} against ${chart.x_label || 'x'}, ${plural(chart.points.length, 'point')}${chart.groups?.length ? ` in ${plural(chart.groups.length, 'group')}` : ''}${chart.lines?.length ? `, with ${list([...chart.lines.map((l) => l.name.toLowerCase()), ...(chart.band ? [`a shaded ${chart.band.name.replace(/^\d+% /, (m) => m).toLowerCase()}`] : [])])} drawn over them` : ''}.${shared(chart) ? ' Many points share a place: the larger the dot, the more there are.' : ''}${chart.arrows?.length ? ` Arrows from the centre: ${list(chart.arrows.map((a) => a.name))}.` : ''}${chart.note ? ` ${chart.note}` : ''}`;
     case 'segments':
       return `Dendrogram of ${plural(chart.leaves.length, 'branch', 'branches')}, joined from the bottom up; the height of each join is the ${(chart.y_label || 'distance').toLowerCase()} at which the two joined.${chart.cut != null ? ` The dashed line at ${auto(chart.cut)} marks where the clusters are cut.` : ''}`;
     case 'forest': {
