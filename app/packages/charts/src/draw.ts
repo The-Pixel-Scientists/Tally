@@ -156,6 +156,11 @@ const onAxis = (v: number, suffix: string) => `${Math.abs(v) >= 1000 ? v.toLocal
  * chart they reach.
  */
 export function under(names: readonly string[], step: number, places?: readonly { x: number; size: number }[], short = false): { tickFormat: (name: string) => string; tickRotate: number; room: number } {
+  const days = short ? null : asDays(names);
+  if (days) {
+    const below = under([...days.values()], step, places, true);
+    return { ...below, tickFormat: (n) => below.tickFormat(days.get(n) ?? n) };
+  }
   const most = Math.floor((step - 8) / LETTER);
   const longest = Math.max(0, ...names.map((n) => n.length));
   if (longest <= most) return { tickFormat: (n) => n, tickRotate: 0, room: 0 };
@@ -179,6 +184,8 @@ export function under(names: readonly string[], step: number, places?: readonly 
 
 /** Labels beside the rows of a chart: the margin they need, and each on as many lines as a row has room for. */
 export function beside(names: readonly string[], lines = 2): { margin: number; label: (name: string) => string } {
+  const days = asDays(names);
+  if (days) return { margin: 16 + Math.max(...[...days.values()].map((n) => n.length)) * 6.5, label: (n) => days.get(n) ?? n };
   const most = Math.min(Math.max(4, ...names.map((n) => n.length)), 31);
   const said = apart(names, (n, at) => onLines(n, most, lines, at));
   return { margin: 16 + most * 6.5, label: (n) => said.get(n) ?? n };
@@ -481,10 +488,11 @@ const DAY = /^(\d{4})-(\d\d)-(\d\d)( \d\d:\d\d)?$/;
 /** 2024-09-02 as 2 Sep 2024, and anything but a day as it is. */
 const longDay = (label: string): string => label.replace(DAY, (_, y: string, m: string, d: string, at = '') => `${+d} ${MONTHS[+m - 1]} ${y}${at}`);
 
-/** Days along an axis as people write them, 2 Sep, with the year on the first of each. Null where they are not all days. */
+/** Days along an axis as people write them, 2 Sep, with the year on the first of each, or on every one where they are not in order. Null where they are not all days. */
 export function asDays(labels: readonly string[]): Map<string, string> | null {
   if (labels.length < 2 || !labels.every((label) => DAY.test(label))) return null;
-  return new Map(labels.map((label, i) => [label, i && labels[i - 1]!.slice(0, 4) === label.slice(0, 4) ? longDay(label).replace(/ \d{4}(?= |$)/, '') : longDay(label)]));
+  const inOrder = labels.every((label, i) => !i || labels[i - 1]! < label);
+  return new Map(labels.map((label, i) => [label, inOrder && i && labels[i - 1]!.slice(0, 4) === label.slice(0, 4) ? longDay(label).replace(/ \d{4}(?= |$)/, '') : longDay(label)]));
 }
 
 /** The labels an axis of many periods has room for, and how each is written: a day without its clock where no two are of one day. */

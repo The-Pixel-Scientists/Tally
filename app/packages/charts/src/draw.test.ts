@@ -374,6 +374,9 @@ describe('charts', () => {
     expect([...asDays(['2024-09-02', '2024-12-30', '2025-01-06', '2025-01-13'])!.values()]).toEqual(['2 Sep 2024', '30 Dec', '6 Jan 2025', '13 Jan']);
     expect([...asDays(['2024-09-02 09:00', '2024-09-02 17:30'])!.values()]).toEqual(['2 Sep 2024 09:00', '2 Sep 17:30']);
     expect(asDays(['2024-09-02', 'Week 2'])).toBeNull();
+    expect([...asDays(['2024-12-30', '2024-09-02'])!.values()]).toEqual(['30 Dec 2024', '2 Sep 2024']);
+    expect(beside(['2024-12-30', '2025-01-06']).label('2025-01-06')).toBe('6 Jan 2025');
+    expect(under(['2024-09-02', '2024-09-09'], 100).tickFormat('2024-09-09')).toBe('9 Sep');
     const below = under(['2 Sep 2024', '16 Sep'], 38, undefined, true);
     expect([below.tickRotate, below.tickFormat('16 Sep')]).toEqual([0, '16\nSep']);
   });
