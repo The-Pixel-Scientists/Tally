@@ -294,6 +294,7 @@ def significant(p, alpha: float = 0.05) -> bool:
 # What is known of the weight of the analysis under way (procedures.run): {"worth": effective sample size, ...}.
 # Read by chance(), so that no analysis calls a finding real when a case or two carry the weight.
 resting: ContextVar[dict | None] = ContextVar("resting", default=None)
+NOT_SETTLED = 0.1       # up to here a finding is neither shown nor easily put down to chance
 ENOUGH = 30             # an effective sample smaller than this carries no claim about chance, whatever p is
 
 
@@ -308,7 +309,11 @@ def chance(p, what: str = "difference", slight: bool = False) -> str:
     worth = (resting.get() or {}).get("worth")
     if worth is not None and worth < ENOUGH:
         return f"So few cases carry the weight that nobody can say whether this {what} is chance."
-    return f"This {what} is unlikely to be chance alone{', but it is very small beside how far apart single cases are' if slight else ''}." if significant(p) else f"This {what} could easily be chance."
+    if significant(p):
+        return f"This {what} is unlikely to be chance alone{', but it is very small beside how far apart single cases are' if slight else ''}."
+    if p < NOT_SETTLED:
+        return f"This {what} could be chance: with no real one, about {100 * p:.0f} samples in 100 would show one as large. More cases would help to tell."
+    return f"This {what} could easily be chance."
 
 
 def date_in_words(said) -> str:
