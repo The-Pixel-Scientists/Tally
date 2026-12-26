@@ -493,7 +493,7 @@ def test_none_is_an_answer_where_people_say_what_they_need(study):
 def test_nil_beside_numbers_is_nought(study):
     s = study(pd.DataFrame({"sick_days": ["nil", "1", "2", "5", "10", "nil"] * 4, "town": ["nil", "Hull", "York"] * 8}))
     found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
-    assert [v["name"] for v in found["no_answer_text"]["vars"]] == ["town"] and [v["note"] for v in found["numbers_as_text"]["vars"]] == ["every value is a number"]
+    assert [v["name"] for v in found["no_answer_text"]["vars"]] == ["town"] and [v["note"] for v in found["numbers_as_text"]["vars"]] == ["with “nil” read as 0"]
     meta = transforms.apply(s.files, s.meta["id"], "as_numbers", {"vars": ["sick_days"]})["meta"]
     assert s.files.read_frame(meta)["sick_days"].tolist()[:6] == [0, 1, 2, 5, 10, 0]
 
@@ -641,3 +641,22 @@ def test_when_a_lease_ends_may_be_years_ahead():
 def test_a_hygiene_rating_with_some_not_rated_yet():
     df = pd.DataFrame({"Rating": ["5", "5", "4", "3", "1", "Exempt", "AwaitingInspection", "5"] * 6})
     assert run(df)["numbers_as_text"]["vars"][0]["name"] == "Rating"
+
+
+def test_words_that_will_be_missing_are_named_before_the_button_is_pressed(study):
+    s = study(pd.DataFrame({"Au ppm": [["<0.01", "NSS"][i % 2] if i % 4 > 1 else f"{0.4 + i / 10:.1f}" for i in range(40)], "HbA1c": ["51 mmol/mol", "58 mmol/mol", "missed", *[f"{n} mmol/mol" for n in range(60, 65)]] * 5,
+                            "Alcohol units a week": (["14+", "<1", "none", "0", *map(str, range(1, 14))] * 3)[:40]}))
+    said = {v["name"]: v["note"] for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"] if (f.get("fix") or {}).get("op") == "as_numbers" for v in f["vars"]}
+    assert said["Au_ppm"].endswith("with “NSS” missing") and said["HbA1c"].endswith("with “missed” missing") and "missing" not in said["Alcohol_units_a_week"]
+    meta = transforms.apply(s.files, s.meta["id"], "as_numbers", {"vars": list(said)})["meta"]
+    assert s.files.read_frame(meta)["Alcohol_units_a_week"].tolist()[:4] == [14, 0.5, 0, 0], "none beside 0 is none"
+
+
+def test_none_beside_some_is_an_answer_and_is_read_as_nought(study):
+    s = study(pd.DataFrame({"Experience asked for": ["none"] * 20 + ["some"] * 8 + [str(i) for i in range(1, 13)] * 2, "state_fips": [1, 4, 6, 8] * 13}))
+    found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
+    assert "no_answer_text" not in found
+    assert found["numbers_as_text"]["vars"][0]["note"] == "every value but “some” (8 cases), with “none” read as 0"
+    meta = transforms.apply(s.files, s.meta["id"], "as_numbers", {"vars": ["Experience_asked_for"]})["meta"]
+    assert s.files.read_frame(meta)["Experience_asked_for"].eq(0).sum() == 20, "what is said is what is done"
+    assert next(v for v in s.meta["variables"] if v["name"] == "state_fips")["measure"] == "nominal"

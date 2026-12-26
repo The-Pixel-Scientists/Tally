@@ -37,10 +37,11 @@ from .ratings import in_letters, in_order
 from .survey import kish_n
 from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes, days_of_no_year, span_of, two_dates, years_typed
 from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, so_many, split_cells
+from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 33
+RULES = 34
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -275,8 +276,10 @@ def none_is_nought(answers, label: str) -> bool:
     numbers = [_as_number(a) for a in plain]
     if HOW_MANY.search(label) and amounts.roughly(answers, label):
         return True                         # typed by hand, beside "about 6" and maybe 0
-    if _CAN_BE_NONE.search(label.replace("_", " ")) and (len(plain) > 2 and len([x for x in numbers if x is not None]) >= 0.9 * len(plain) or as_amounts(pd.Series(sorted(plain)), label)):
+    if _CAN_BE_NONE.search(label.replace("_", " ")) and (len(plain) > 2 and sum(x is not None or _LIMIT.match(a) is not None for a, x in zip(plain, numbers)) >= 0.9 * len(plain) or as_amounts(pd.Series(sorted(plain)), label)):
         return True                         # no downtime beside 20m and 1h 5m
+    if "some" in plain and len([x for x in numbers if x is not None and x > 0]) >= 3:
+        return True                         # years of experience asked for: none, some, 2 or 5
     if "0" in plain or not (whole := [x for x in numbers if x is not None]) or min(whole) < 0 or any(x % 1 for x in whole):
         return False
     rest = [a for a, x in zip(plain, numbers) if x is None]
@@ -718,7 +721,7 @@ def beside_words(name: str, s: pd.Series):
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
     with_ends: list[str] = []
-    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, by_hand, spans, paired, clocks, ticked_or_blank, so_many_of = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, by_hand, spans, paired, clocks, ticked_or_blank, so_many_of, worded = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     part_dates: list[dict] = []
     no_year: list[dict] = []
     any_way: list[dict] = []
@@ -817,7 +820,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 blank_at = [i for i in blank_at if keys[i] != "none"]
             if any(keys[i] == "nil" for i in blank_at) and nil_is_nought(spell):
                 blank_at = [i for i in blank_at if keys[i] != "nil"]                # nil beside 1, 2 and 5 is nought
-            if NONE_IS_AN_ANSWER.search(about) or any(keys[i] == "none" for i in blank_at) and len(spell) <= 12 and (
+            if NONE_IS_AN_ANSWER.search(about) or "some" in keys or any(keys[i] == "none" for i in blank_at) and len(spell) <= 12 and (
                     (turn := in_order(spell)) and any(text_key(x) == "none" for x in turn.steps)          # None, Mild, Moderate, Severe
                     or not EVERYONE_HAS.search(about) and not all(k in NO_ANSWER_TEXT or _as_number(x) is not None for k, x in zip(keys, spell))):
                 blank_at = [i for i in blank_at if keys[i] != "none"]
@@ -831,7 +834,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 clocks.append(name)
             free = words_for_nought([spell[i] for i in real_at], about)
             labels = all(_NUMBERED.fullmatch(spell[i]) for i in real_at)
-            nums = {i: None if labels else 0.0 if keys[i] in ("none", "nil") or spell[i] in free else _as_number(spell[i], comma) for i in real_at}
+            none, nil = none_is_nought(spell, about), nil_is_nought(spell)
+            nums = {i: None if labels else 0.0 if keys[i] == "none" and none or keys[i] == "nil" and nil or spell[i] in free else _as_number(spell[i], comma) for i in real_at}
             ok = sum(cases[i] for i in real_at if nums[i] is not None)
             how_many = a_count(f"{name}\n{v.get('label') or ''}")
             kept_back = any(_KEPT_BACK.fullmatch(keys[i]) for i in real_at) and len({x for x in nums.values() if x is not None}) >= MANY
@@ -870,25 +874,32 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     paired.append({"name": name, "note": f"such as {_show(like)}, {x:g} between {low:g} and {high:g}"})
                 else:
                     paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g}' + ('' if what in ('figure', 'number', 'bracketed') else {'1min': ' at 1 minute', '5min': ' at 5 minutes'}.get(what, f' {what}')) for x, what in zip(halves[like], amounts.two_names(about, by_name, list(halves))))}"})
+            elif real >= 3 and not ok and (halves := number_and_word([spell[i] for i in real_at], about)):
+                like = next(iter(halves[0]))
+                if not all(n in by_name for n, _ in names_for(name, "", halves[1])):
+                    worded.append({"name": name, "note": f"such as {_show(like)}, {halves[0][like][0]:g} as the {halves[1][0].split()[0].lower()} and {halves[0][like][1]} as the {halves[1][1].lower()}"})
             elif real and not coded and stated >= real / 2 and AMOUNTS * stated / 2 <= ok < real and (near := amounts.roughly([spell[i] for i in real_at], about)) and ok + (guessed := sum(cases[i] for i in real_at if nums[i] is None and spell[i] in near)) >= AMOUNTS * stated:
                 most = sorted((i for i in real_at if nums[i] is None and spell[i] in near), key=lambda i: -cases[i])
                 left = [spell[i] for i in real_at if nums[i] is None and spell[i] not in near]
                 by_hand.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(near[spell[i]])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(guessed, 'case')}, {100 * guessed / real:.0f}%)" + (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")})
             elif real and not coded and stated >= real / 2 and stated / 4 <= ok < real and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * stated:
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
-                limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)"})
+                left = [spell[i] for i in real_at if nums[i] is None and spell[i] not in limit]
+                limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)" + (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")})
             elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0] or keys[i] in ("nil", "none"))) >= AMOUNTS * (real - sum(cases[i] for i in real_at if spell[i] in (no_time := amounts.without_a_time(spell, read[1]) | _said_instead(spell, cases, real_at, read[0], covered / real)))) and covered > ok:
                 as_read = [spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None]
+                left = [spell[i] for i in real_at if spell[i] not in read[0] and nums[i] is None]
                 like = max(as_read, key=lambda a: (not amounts.a_guess(a), not a.lstrip("£$€-").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
                 measured_in.append({"name": name, "_like": like, "_read": read[0][like], "_unit": (read[1], float(np.median(list(read[0].values())))), "_about": about,
-                                    "note": (f", with {_list([_show(x) for x in sorted(no_time)[:4]])} missing" if no_time else "")
+                                    "note": (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")
                                     + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x)]) else "")
                                     + (f", and {_show(bare[0])} with no unit as {_show(round(read[0][bare[0]], 2))}" if (bare := [spell[i] for i in real_at if nums[i] and spell[i] in read[0] and abs(read[0][spell[i]] - nums[i]) > 1e-9]) else "")})
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if how_many or amounts.in_units_of_time(about) or "U" in free else 10)
                                                 or ok / real >= 0.5 and all(i in no_figure for i in real_at if nums[i] is None)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
-                zero = f"with {', '.join(_show(x) for x in sorted(free))} read as 0" if free else ""
+                nought = sorted(set(free) | {spell[i] for i in real_at if keys[i] in ("none", "nil") and nums[i] == 0})
+                zero = f"with {', '.join(_show(x) for x in nought)} read as 0" if nought else ""
                 money = sorted(set(amounts.currencies(spell).values()))
                 as_text.append({"name": name, "note": f"in {' and '.join(money)}, so a second variable will say which" if money else zero or ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''} ({_n(sum(cases[i] for i in range(len(spell)) if spell[i] in odd), 'case')}){', ' + zero if zero else ''}"})
             else:
@@ -997,6 +1008,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "two_readings", "fix", "Two readings in one answer" if not with_ends else "A figure and its interval in one answer" if len(with_ends) == len(paired) else "Several readings in one answer",
             f"{_n(len(paired), 'variable')} {'holds' if one else 'hold'} {'a figure and the two it lies between' if with_ends and len(with_ends) == len(paired) else 'two or three numbers' if with_ends or any(i.get('_three') for i in paired) else 'two numbers'} in each answer. {'None of them' if with_ends or any(i.get('_three') for i in paired) else 'Neither'} can be averaged until each has a variable of its own. The answers as typed are kept too.",
             paired, fix={"label": "Give each reading its own variable", "op": "split_pair", "args": {"vars": [i["name"] for i in paired]}}))
+    if worded:
+        one = len(worded) == 1
+        out.append(_finding(
+            "number_and_word", "fix", "A number and a word in one answer",
+            f"{_n(len(worded), 'variable')} {'holds' if one else 'hold'} two things in each answer, a number and a word. Together they cannot be averaged, and make far too many groups to compare. The answers as typed are kept too.",
+            worded, fix={"label": "Give each its own variable", "op": "split_pair", "args": {"vars": [i["name"] for i in worded]}}))
     if limited:
         one = len(limited) == 1
         out.append(_finding(
@@ -1202,6 +1219,27 @@ def _over_time(df: Columns, variables: list[dict]) -> list[dict]:
     return [_finding("over_time", "look", found["title"], found["detail"], [{"name": n, "note": note} for n, note in found["each"].items()], fix=found["fix"])]
 
 
+def _on_a_plate(df: Columns, variables: list[dict]) -> list[dict]:
+    from . import plates
+
+    found = plates.finding(df.read, len(df), variables)
+    return [_finding(
+        "on_a_plate", "fix", f"This is a plate of {found['wells']} wells, and not a row for each case", f"{plates.said(found)} {plates.WHAT_FOR}",
+        [{"name": found["of"], "note": "the rows of the plate"}], fix={"label": "Make a row for each well", "op": "restructure", "args": {"to": "wells", "id": [found["of"]]}})] if found else []
+
+
+def _in_pairs(df: Columns, variables: list[dict]) -> list[dict]:
+    from . import pairs
+
+    found = pairs.finding(df.read, len(df), variables)
+    if not found:
+        return []
+    return [_finding(
+        "in_pairs", "fix", "This is a table of correlations, and not of cases" if found["what"] == "Correlation" else "This is a table of distances, and not of cases", f"{pairs.said(found)} {pairs.WHAT_FOR}",
+        [{"name": n, "note": "what it goes with" if found["what"] == "Correlation" else "how far it is"} for n in found["names"]],
+        fix={"label": "Make a row for each pair", "op": "restructure", "args": {"to": "pairs", "id": [found["of"]]}})]
+
+
 def _on_its_side(df: Columns, variables: list[dict]) -> list[dict]:
     from . import sideways
 
@@ -1294,7 +1332,7 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     waiting = (meta.get("source") or {}).get("kind") == "blank" and all((v.get("stats") or {}).get("distinct") == 0 for v in variables)        # started empty, and nothing typed in it yet
     added = [] if waiting else _counted(df, meta, variables)
     timed = [] if waiting or added else _over_time(df, variables)
-    named = [] if waiting else _on_its_side(df, variables) or _named_once(df, variables)
+    named = [] if waiting else _on_a_plate(df, variables) or _in_pairs(df, variables) or _on_its_side(df, variables) or _named_once(df, variables)
     parts = [] if waiting or named else _sections(df, meta, variables)
     apart = {v["name"] for f in added + named for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
     findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting or added else _studies(meta, variables)) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))

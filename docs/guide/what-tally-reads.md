@@ -62,7 +62,20 @@ Tally reads the day first, and Data check offers to swap.
 | Apgar | 8/10, 7/9, 9/10, 6/8 | 1min and 5min |
 | Size (L x W) | 30 x 40, 25 x 60, 32 x 41 | length and width |
 
-Each gets a variable of its own.
+Each gets a variable of its own. So do a number and a word together: `41F` under
+Age/Sex is an age and a sex, and `SW 4` under Wind is a direction and a speed.
+
+## Tables that are not cases
+
+A table of correlations from a paper, or of the miles between towns, has the same names
+down the side and along the top. Tally says so, and offers a new file with a row for each
+pair, highest first. Stars, a dash on the diagonal, and `1. Trust` beside columns headed
+1, 2 and 3 are all fine. A table that is not the same both ways, such as journeys from
+one place to another, is left alone.
+
+A plate reader's page, with rows A to H down the side and columns 1 to 12 along the top,
+gets a row for each well: which it is, its row, its column and its reading. Plates of 24
+and 384 wells are read too.
 
 ## No answer
 

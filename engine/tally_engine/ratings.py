@@ -700,9 +700,14 @@ _WHEN = re.compile(r"before|after|\bpre|\bpost|baseline|follow|start|begin|\bend
 _FIGURE_AND_TIME = re.compile(r"\b\d+ ?(h|hrs?|d|w|wks?|m|mths?|mos?|yrs?|y|mins?|s|secs?)\b|\b(t|w|wk|d|v|m|q|y|p|s|r|h|yr|fu)\d+\b|\b(19|20)\d\d\b|\d$", re.I)
 
 
+_IN_UNITS = re.compile(r"\s*\([^()]*\)$")
+
+
 def side_by_side(words: list[str]) -> bool:
     """Red and Blue, or Labour, Conservative and Green: things set beside one
     another for the same cases, where nothing in the names says when."""
+    if len({m[0] if (m := _IN_UNITS.search(w)) else "" for w in words}) == 1:                  # Right (logMAR) and Left (logMAR), which is no March
+        words = [_IN_UNITS.sub("", w) for w in words]
     said = [re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w).replace("_", " ") for w in words]
     if found := taken_again(words):                             # WT 1 to WT 3 beside KO 1 to KO 3
         return side_by_side(list(found))

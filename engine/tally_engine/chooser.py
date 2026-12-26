@@ -37,6 +37,7 @@ from .datasets import Problem
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
 from .ratings import ends_in_words, in_order
 from .ratings import months as ratings_months
+from .worded import names_for, number_and_word
 from .results import in_a_line
 
 
@@ -136,7 +137,7 @@ def row_for_each(meta: dict, variables: dict[str, dict], names: list[str], slots
     of = [v for v in variables.values() if v["type"] == "text" and (v.get("stats") or {}).get("distinct") == rows]
     if len(of) != 1 or any(p.search(f"{of[0]['name']} {of[0].get('label') or ''}".replace("_", " ")) for p in (_SOMEBODY, WHO)) or ID_NAME.search(of[0]["name"]):
         return None
-    if not all(a_count(h) or re.fullmatch(rf"\W*(?:{counted.COUNT_WORDS})\W*", h, re.I) for n in names for h in [(variables[n].get("label") or n).replace("_", " ")]):
+    if of[0]["name"] != "Pair" and not all(a_count(h) or re.fullmatch(rf"\W*(?:{counted.COUNT_WORDS})\W*", h, re.I) for n in names for h in [(variables[n].get("label") or n).replace("_", " ")]):
         return None                             # an average price of eight things is worth having
     said = of[0].get("label") or of[0]["name"]
     return {"kind": "row_for_each", "variable": of[0]["name"], "fills": {"by": [of[0]["name"]]}, "fix_label": f"Show each {said} by itself",
@@ -957,6 +958,10 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append(begins_with(files, meta, variables[n], r["id"]) or {"kind": "case_number", "variable": n, "text": said})
             elif r["id"] in GROUP_ROLES and _HAS_AN_AREA.search(f"{n} {variables[n].get('label') or ''}".replace("_", " ")) and (area := begins_with(files, meta, variables[n], r["id"])):
                 numbered.append(area)
+    if goal not in ("missing", "population") and (one := a_row_for_each_pair(files, meta, variables)):
+        return [one]
+    if one := same_twice(variables, roles, slots):
+        return [one]                    # whatever else is true of it, the answer is known before it is asked
     if goal == "describe" and one_a_time(meta, slots):
         return []
     if goal == "describe" and not numbered and (one := row_for_each(meta, variables, names, slots)):
@@ -1062,6 +1067,24 @@ _COUNTED = re.compile(r"^(year|month|week|day|quarter|period|time)s?([_ ]?(no|nu
 
 _HAS_AN_AREA = re.compile(r"\b(post ?codes?|e-?mails?)\b", re.I)
 MANY_GROUPS = 12
+
+
+def same_twice(variables: dict[str, dict], roles: list[dict], slots: dict) -> dict | None:
+    """One variable in two places, such as age compared between groups of age.
+    A list to describe may hold what it is split by, as long as it holds more."""
+    for i, first in enumerate(roles):
+        for second in roles[i + 1:]:
+            here, there = as_list(slots.get(first["id"])), as_list(slots.get(second["id"]))
+            name = next((n for n in here if n in there and n in variables), None)
+            if name is None or second["id"] == "by" and first["id"] == "vars" and set(here) - set(there):
+                continue
+            said = variables[name].get("label") or name
+            rest = [n for n in there if n != name]
+            out = {"kind": "same_twice", "variable": name, "text": f"{said} is under “{first['label']}” and under “{second['label']}” as well. A variable always goes with itself, so the answer would say nothing about these cases."}
+            if rest or not second["min"]:
+                return {**out, "fills": {second["id"]: rest}, "fix_label": f"Take it out of “{second['label']}”"}
+            return {**out, "text": f"{out['text']} Choose something else for one of the two."}
+    return None
 
 
 def begins_with(files, meta: dict, v: dict, role: str) -> dict | None:
@@ -1310,6 +1333,21 @@ def for_everybody(files, meta: dict, goal: str, names: list[str], grouped: list[
     expr = " and ".join(x for x in (published.only(kept, True) if kept else "", published.only(out, False) if out else "") if x)
     return {"kind": "for_everybody", "variable": next(iter(found)), "text": f"{said} The rows left out stay in the file, and Select cases brings them back.",
             "fix": {"op": "select", "expr": expr}, "fix_label": f"Keep only “{min(next(iter(kept.values())))}”" if len(kept) == 1 and not out else f"Leave out “{min(next(iter(out.values())))}”" if len(out) == 1 and not kept else "Keep only the rows wanted here"}
+
+
+def a_row_for_each_pair(files, meta: dict, variables: dict[str, dict]) -> dict | None:
+    """The correlations of a paper, or a plate reader's page, opened as if each row were a person."""
+    from . import pairs, plates
+
+    try:
+        if plate := plates.finding(lambda names: files.read_frame(meta, names), int(meta.get("rows") or 0), list(variables.values())):
+            return {"kind": "on_a_plate", "variable": plate["of"], "goal": "describe", "fills": {"vars": ["Reading"]}, "text": f"{plates.said(plate)} {plates.WHAT_FOR}",
+                    "fix": {"op": "restructure", "to": "wells", "id": [plate["of"]]}, "fix_label": "Make a row for each well"}
+        found = pairs.finding(lambda names: files.read_frame(meta, names), int(meta.get("rows") or 0), list(variables.values()))
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    return {"kind": "in_pairs", "variable": found["of"], "goal": "describe", "fills": {"vars": [found["what"]]}, "text": f"{pairs.said(found)} {pairs.WHAT_FOR}",
+            "fix": {"op": "restructure", "to": "pairs", "id": [found["of"]]}, "fix_label": "Make a row for each pair"} if found else None
 
 
 def two_currencies(files, meta: dict, variables: dict[str, dict], names: list[str]) -> dict | None:
@@ -1696,6 +1734,15 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
         return {"kind": "dates_as_text", "variable": v["name"],
                 "text": f"{label} holds dates, with {' or '.join(f'“{w}”' for w in dated[2][:3])} where some would be, so it is stored as text and each date is a group of its own. Read as dates, they can be grouped by month or counted between.",
                 "fix": {"op": "as_dates", "vars": [v["name"]]}, "fix_label": f"Read {label} as dates"}
+    if not found and distinct <= A_FEW_OF_THEM and (two := number_and_word(answers.dropna().unique().tolist(), f"{label} {v['name']}")):
+        (stem, _), (word, _) = pair = names_for(v["name"], label, two[1])
+        have, use = {x["name"] for x in meta["variables"]}, 0 if measured else 1
+        there = stem in have and word in have
+        into = pair[use][0] if there else free_name(pair[use][0], list(have))
+        like = next(iter(two[0]))
+        return {"kind": "number_and_word", "variable": v["name"], "becomes": into, "fix_label": f"Use {into}" if there else "Give each its own variable",
+                "text": f"{label} holds two things in each answer, such as {like}. " + (f"Each has a variable of its own already, and {into} is the one to use here." if there else f"Give each a variable of its own. {into} is used here, and the other is beside it in the file."),
+                **({} if there else {"fix": {"op": "split_pair", "vars": [v["name"]]}})}
     if not found:
         return None
     return {"kind": "numbers_as_text", "variable": v["name"], "text": f"{label} is stored as text, though its values are numbers. As it is, each different number is a group of its own, and there is no average."

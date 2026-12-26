@@ -25,6 +25,7 @@ from .expressions import FormulaError, evaluate, functions_used, mask as formula
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, past_limits, text_key, to_numbers, words_for_nought
 from .ratings import in_order, months
+from .worded import names_for, number_and_word
 
 
 def _name(raw, taken: set[str] | None = None, what: str = "name") -> str:
@@ -1637,6 +1638,12 @@ def restructure(meta, df, o):
     if o.get("to") == "flip":
         from .sideways import flip
         return flip(meta, df, o)
+    if o.get("to") == "wells":
+        from .plates import laid_out
+        return laid_out(meta, df, o)
+    if o.get("to") == "pairs":
+        from .pairs import laid_out
+        return laid_out(meta, df, o)
     if (o.get("to") or "long") == "long":
         ids = _need(meta, o.get("id") or [])
         names = _need(meta, o.get("vars"))
@@ -1892,6 +1899,16 @@ def split_pair(meta, df, o):
         typed = df[n].dropna().unique().tolist()
         dated = textfiles.two_dates(typed)
         halves = dated or amounts.two_readings(typed, f"{label} {n}")
+        if halves is None and (worded := number_and_word(typed, f"{label} {n}")):
+            said, names_of, word_first = worded
+            held = names_for(n, label, names_of)
+            for i, (which, (stem, what)) in enumerate(sorted(enumerate(held), reverse=word_first)):
+                new = free_name(stem, list(out.columns))
+                out.insert(list(out.columns).index(n) + 1 + i, new, df[n].map({a: pair[which] for a, pair in said.items()}).astype("str" if which else "float64"))
+                known[new] = {"label": what, "measure": "nominal" if which else "scale"}
+                made.append(new)
+            lost += int((~df[n].isin(list(said)) & df[n].notna()).sum())
+            continue
         if halves is None:
             raise Problem(f"The answers to {n} are not all two numbers with a stroke or a dash between them, or the second in brackets, such as 120/80, 2-1 or 4.5 (120).")
         taken = {c.lower() for c in out.columns}

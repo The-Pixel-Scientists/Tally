@@ -868,10 +868,13 @@ def _one_unit(answers: list[str]):
     return {**by[key], **by.get(short, {})}, said[key]
 
 
+_TIME_IN_EACH = re.compile(r"\b(hours?|hrs?|mins?|minutes?|days?)\s?/\s?(?:days?|wks?|weeks?|mths?|months?|yrs?|years?)\b|(?<=\bhours) (?:wk|week)\b", re.I)          # Hours/wk, and not Age/years
+
+
 def _asked_in(label: str) -> str | None:
     """The unit of time a heading asks for: Years at this address, Hours
     worked each week, Age. None where it names none, or two."""
-    label = re.sub(r"\bsecond\b", " ", _EACH.sub(" ", label), flags=re.I)            # the second child
+    label = re.sub(r"\bsecond\b", " ", _EACH.sub(" ", _TIME_IN_EACH.sub(r"\1", label)), flags=re.I)            # the second child
     named = [u for u in _LONG if _SAID[u].search(label)]
     if len(named) == 2 and "years" in named and not re.search(r"(?<![a-z])(?:years?|yrs?)(?![a-z])", label, re.I):          # Age in months
         named.remove("years")

@@ -1192,3 +1192,15 @@ def test_months_in_words_as_start_and_end_become_dates_and_then_days(files):
     assert c["fix"]["op"] == "time_between" and c["goal"] == "describe"
     (c,) = chooser.cautions(files, s.meta, "groups", {"outcome": ["Start"], "groups": ["SME"]})
     assert c["fix"]["vars"] == ["Start"]
+
+
+def test_the_same_variable_in_two_places_is_said_and_taken_out(forms):
+    say = lambda goal, slots: chooser.cautions(forms.files, forms.meta, goal, slots)
+    (one,) = say("groups", {"outcome": ["income"], "groups": ["income"]})
+    assert one["kind"] == "same_twice" and "“What you measured” and under “The groups” as well" in one["text"] and "fills" not in one
+    (one,) = say("predict", {"outcome": ["income"], "predictors": ["income", "site"]})
+    assert one["fills"] == {"predictors": ["site"]} and one["fix_label"] == "Take it out of “What might predict it”"
+    (one,) = say("describe", {"vars": ["site"], "by": ["site"]})
+    assert one["fills"] == {"by": []}
+    assert "same_twice" not in kinds(forms, "describe", {"vars": ["income", "site"], "by": ["site"]})           # a whole list, split by one of them
+    assert "same_twice" not in kinds(forms, "groups", {"outcome": ["income"], "groups": ["site"], "allow": ["rating"]})
