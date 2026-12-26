@@ -1060,7 +1060,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     if untidy:
         out.append(_finding(
             "untidy_text", "fix", "The same answer spelt more than one way",
-            f"{_n(len(untidy), 'variable')} {'has' if len(untidy) == 1 else 'have'} answers that differ only in how they were typed: capitals, spaces, a full stop or a hyphen, or M for Male. Each spelling is counted as a separate group.",
+            f"{_n(len(untidy), 'variable')} {'has' if len(untidy) == 1 else 'have'} answers that differ only in how they were typed: capitals, spaces, a full stop or a hyphen, M for Male or Tues for Tuesday. Each spelling is counted as a separate group.",
             untidy, fix={"label": "Use one spelling for each answer", "op": "tidy_text", "args": {"vars": [i["name"] for i in untidy]}}))
     if a_slip:
         out.append(_finding(

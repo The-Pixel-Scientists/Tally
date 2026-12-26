@@ -690,7 +690,7 @@ export const CHANGES: Change[] = [
     op: 'tidy_text',
     title: msg('Tidy spellings'),
     group: 'Values',
-    about: msg('Gives each answer one spelling, where answers differ only in how they were typed, such as “london” and “London ”, “part-time” and “Part time”, or “M” and “Male”.'),
+    about: msg('Gives each answer one spelling, where answers differ only in how they were typed, such as “london” and “London ”, “part-time” and “Part time”, “M” and “Male”, or “Tues” and “Tuesday”.'),
     start: { slips: 'no' },
     fields: [
       { kind: 'vars', id: 'vars', label: msg('Text variables'), min: 1, max: null, types: ['text'] },

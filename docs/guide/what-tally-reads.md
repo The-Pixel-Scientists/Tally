@@ -86,6 +86,16 @@ A plate reader's page, with rows A to H down the side and columns 1 to 12 along 
 gets a row for each well: which it is, its row, its column and its reading. Plates of 24
 and 384 wells are read too.
 
+## One answer, typed several ways
+
+`Tues` and `Tuesday`, `US` and `USA`, `M` and `Male`, `part-time` and `Part time`, or `1-2 yrs`
+and `1 - 2 years` are one answer each, and Data check offers one spelling for them. Only where
+both are in the column. England and the United Kingdom are left apart, and so are a boy and
+a man.
+
+`Leds`, once, beside sixty of `Leeds` is likely to be a slip of the keyboard. Tally points it
+out and asks, as only you can say whether it was.
+
 ## A question spread over several columns
 
 A paper form where people tick one box is often typed up with a column for each box, and a
