@@ -326,6 +326,9 @@ def periods(variables: list[dict]) -> tuple[str, list[str]] | None:
     week = {v["name"]: i for v in number for i, day in enumerate(DAYS) if re.fullmatch(day, said(v).lower().rstrip("."))}
     if len(week) >= 5 and len(set(week.values())) == len(week) and 2 * len(week) > len(number):
         return "Weekday", sorted(week, key=week.get)
+    shifts = {v["name"]: i for v in variables for i, day in enumerate(DAYS) if v["type"] == "text" and re.fullmatch(day, said(v).lower().rstrip("."))}      # a rota: E, L, N and Off
+    if len(shifts) >= 5 and len(set(shifts.values())) == len(shifts) and 2 * len(shifts) > len(variables) - 2 and any((v.get("stats") or {}).get("distinct", 0) > 2 for v in variables if v["name"] in shifts):
+        return "Weekday", sorted(shifts, key=shifts.get)
     dated = {said(v): v["name"] for v in number if not v.get("values") and re.search(r"(19|20)\d\d|^[a-z]{3,9}$", said(v), re.I)}
     kind = called([n for n in dated if (called([n], ()) in ("Year", "Month", "Quarter"))], ()) if dated else None
     if kind not in ("Year", "Month", "Quarter"):

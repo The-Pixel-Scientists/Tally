@@ -1476,13 +1476,15 @@ def counted_up(files, meta: dict) -> dict | None:
 def over_time(files, meta: dict, goal: str, names: list[str]) -> dict | None:
     """A column for each year, where a trend was asked for or several of them
     were chosen as if each were a measure of its own."""
-    from . import published, quality
+    from . import published, quality, spans
 
     try:
         found = published.periods(meta["variables"])
-        if not found or len(set(names) & set(found[1])) < (1 if goal == "series" else 3):
+        apart = None if found else spans.held(meta["variables"])
+        held = found[1] if found else [n for at in apart["of"].values() for n in at.values()] if apart else []
+        if not held or len(set(names) & set(held)) < (1 if goal == "series" else 3):
             return None
-        found = published.finding(quality.Columns.of(files.read_frame(meta)), meta["variables"])
+        found = (published if found else spans).finding(quality.Columns.of(files.read_frame(meta)), meta["variables"])
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None
     return found and {"kind": "over_time", "text": found["detail"], "fix": {"op": found["fix"]["op"], **found["fix"]["args"]}, "fix_label": found["fix"]["label"]}

@@ -1279,7 +1279,9 @@ def _for_everybody(df: Columns, meta: dict, variables: list[dict]) -> list[dict]
 
 
 def _over_time(df: Columns, variables: list[dict]) -> list[dict]:
-    found = published.finding(df, variables)
+    from . import spans
+
+    found = published.finding(df, variables) or spans.finding(df, variables)
     if not found:
         return []
     return [_finding("over_time", "look", found["title"], found["detail"], [{"name": n, "note": note} for n, note in found["each"].items()], fix=found["fix"])]

@@ -112,6 +112,16 @@ A database or a laboratory may send a row for each thing it measured: `Patient`,
 row for each patient and a variable for each test. A unit in a column beside them goes into
 the label.
 
+## A column for each month, quarter or week
+
+Figures are often kept with a column for each time they were taken: `2022`, `2023`, `2024`, or
+Mon to Sun in a rota. That is right for comparing one with another, and wrong for a chart over
+time, which takes a row for each. Data check offers that as a new file and leaves yours as it
+is. It reads headings that say what was measured as well as when, whichever comes first:
+`Reading 1 Jan`, `Height wk4 (cm)`, `sales_2024` or `Q1: Gas`. Where there are several
+measures, Gas and Electricity in each quarter, each keeps a column of its own. It takes at
+least three times, as two are a before and an after.
+
 ## A register
 
 A register has a row for each person and a column for each day or session, with P and A, a

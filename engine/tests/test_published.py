@@ -254,3 +254,11 @@ def test_a_column_for_each_day_of_the_week(opened):
     long = files.read_meta(done["new_file"]["id"])
     day, value = (next(v for v in long["variables"] if v["name"] == n) for n in ("Day", "Value"))
     assert list(day["values"].values()) == ["Mon", "Tue", "Wed", "Thu", "Fri"] and day["measure"] == "ordinal" and value["measure"] == "scale" and long["rows"] == 40
+
+
+def test_a_rota_of_shifts_by_the_day_of_the_week(opened):
+    files, meta, _ = opened("Name,Mon,Tue,Wed,Thu,Fri,Sat,Sun\n" + "".join(f"N{i},{','.join(('E', 'L', 'N', 'OFF', 'OFF')[(i + d) % 5] for d in range(7))}\n" for i in range(9)), "shifts.csv")
+    kind, names = published.periods(meta["variables"])
+    assert kind == "Weekday" and names == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    ticked = [{"name": d, "label": d, "type": "text", "stats": {"distinct": 1}} for d in names]          # which days do you work?
+    assert published.periods([{"name": "Name", "label": "", "type": "text"}, *ticked]) is None
