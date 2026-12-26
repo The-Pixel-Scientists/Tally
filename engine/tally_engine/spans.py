@@ -72,6 +72,8 @@ def held(variables: list[dict]) -> dict | None:
             if not m or kind == "quarter" and (v.get("measure") != "scale" or v.get("values")):          # Q1 to Q4 are questions as often as quarters
                 continue
             of = " ".join((m["of"].strip(" .:,;-") + (m["unit"] or "")).split())
+            if not m.start("at") and of[:2].islower():              # Jan-25 fuel: a heading of its own begins with a capital
+                of = of[:1].upper() + of[1:]
             at = " ".join(m["at"].split())
             at = at.upper() if kind == "quarter" else at
             key = called.setdefault(of.casefold(), of)
