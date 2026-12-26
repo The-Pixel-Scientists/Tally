@@ -33,6 +33,17 @@ def test_each_unit_gets_a_variable_with_a_plain_name(files):
     assert {v["name"]: v["label"] for v in meta["variables"]} == {"Food": "", "Energy": "", "Energy_kJ": "Energy (kJ)", "Energy_kcal": "Energy (kcal)", "Price": "", "Price_pounds": "Price (£)", "Price_dollars": "Price ($)"}
 
 
+def test_a_heading_that_names_the_two(files):
+    st = Study(files, pd.DataFrame({"HW": [f"{150 + 3 * k}cm/{90 - 7 * k}kg" for k in range(6)], "E": [f"{k * 100 + 84}kJ / {k * k * 24}kcal" for k in range(1, 7)]}), {"HW": {"label": "Height/Weight"}, "E": {"label": "Energy kJ/kcal"}})
+    meta = transforms.apply(files, st.meta["id"], "split_pair", {"vars": ["HW", "E"]})["meta"]
+    assert [(v["name"], v["label"]) for v in meta["variables"] if v["type"] == "number"] == [("Height", "Height in cm"), ("Weight", "Weight in kg"), ("Energy_kJ", "Energy kJ"), ("Energy_kcal", "Energy kcal")]
+
+
+def test_one_distance_told_twice_is_one_number_whether_mile_or_miles():
+    held, unit = amounts.read(["10 miles (16 km)", "5 miles (8 km)", "3 miles (4.8 km)", "1 mile (1.6 km)"], "Distance")
+    assert unit == "km" and list(held.values()) == [16, 8, 4.8, 1.6]
+
+
 @pytest.mark.parametrize("typed, inches", [("5 ft, 10 in", 70), ("5ft and 2in", 62)])
 def test_feet_and_inches_with_a_comma_are_one_height(files, typed, inches):
     st = Study(files, pd.DataFrame({"Height": [typed, "6 ft, 1 in", "5 ft, 4 in", "5 ft, 8 in", "5 ft, 6 in", "6 ft"]}))

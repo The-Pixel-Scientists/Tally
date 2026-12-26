@@ -370,8 +370,13 @@ def two_names(label: str, others=(), answers=()) -> tuple[str, str]:
     they were typed, for what is said of the second."""
     if with_ends(answers):
         return "estimate", "low", "high"
-    if times := multiplied(answers, label) or in_two_units(answers):
+    if times := multiplied(answers, label):
         return times[1]
+    if each := in_two_units(answers):
+        both = _headed(label)                           # 170cm/72kg under Height/Weight, and 900kJ / 215kcal under Energy kJ/kcal
+        if both and both[1] and {both[1].lower(), both[2].lower()} != {u.lower() for u in each[1]}:
+            return tuple(f"{w if w.isupper() else w.lower()} in {u}" for w, u in zip(both.groups(), each[1]))
+        return each[1]
     if _APGAR.search(label):
         return "1min", "5min"
     if beside := _beside_brackets(answers):
@@ -396,6 +401,7 @@ def half_named(name: str, label: str, what: str) -> str:
     """What the variable of one half is called: Score_home for the home half
     of Score, and SBP and Temp_max where the heading, SBP/DBP or Temp
     max/min, names the two itself."""
+    what = what.split(" in ")[0]                    # height in cm
     alone = re.sub(r"\W+", "_", one_of_the_two(label, what)).strip("_")
     named = _headed(label) and alone.lower().endswith(what.lower()) and not alone.lower().startswith(re.sub(r"\W+", "_", label.lower()).strip("_"))
     what = {"£": "pounds", "$": "dollars", "€": "euros", "%": "percent"}.get(what, re.sub(r"[^\w\s]", "", what))         # Temp_C and Price_pounds, for °C and £
@@ -765,7 +771,7 @@ def _both_ways(answers: list[str]):
     """1046kJ / 250kcal and 5 miles (8 km): one amount said in two units, as
     the second goes up in step with the first. In the metric one, or kcal."""
     found = {a: m for a in answers if (m := _BOTH_WAYS.match(a))}
-    units = {(m[3].lower().strip(), m[6].lower().strip()) for m in found.values()}
+    units = {tuple(re.sub(r"(?<=[a-z]{3})s$", "", m[i].lower().strip()) for i in (3, 6)) for m in found.values()}               # 1 mile and 5 miles
     if len(found) < FEWEST or len(units) != 1 or len({*next(iter(units))}) < 2:
         return None
     first, second = ({a: (-1 if m[at] else 1) * _number(m[at + 1]) for a, m in found.items()} for at in (1, 4))

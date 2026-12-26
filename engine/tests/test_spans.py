@@ -18,6 +18,7 @@ def kept(headings, measure="scale"):
     ([f"Q{q}: {of} (kWh)" for of in ("Gas", "Electricity") for q in (1, 2, 3, 4)], "quarter", ["Q1", "Q2", "Q3", "Q4"], ["Gas (kWh)", "Electricity (kWh)"]),
     ([f"{of}_{y}" for y in (2022, 2023, 2024) for of in ("sales", "costs")], "year", ["2022", "2023", "2024"], ["sales", "costs"]),
     (["gdp2019", "gdp2020", "gdp2021"], "year", ["2019", "2020", "2021"], ["gdp"]),
+    ([f"{m}-25 {of}" for of in ("miles", "fuel (£)") for m in ("Feb", "Jan", "Mar")], "month", ["Jan-25", "Feb-25", "Mar-25"], ["miles", "fuel (£)"]),
     (["Visitors (Feb)", "Visitors (Jan)", "Visitors (Mar)"], "month", ["Jan", "Feb", "Mar"], ["Visitors"]),
     (["Pain score 6 weeks", "Pain score 12 weeks", "Pain score 2 weeks"], "Week", ["2 weeks", "6 weeks", "12 weeks"], ["Pain score"]),
 ])

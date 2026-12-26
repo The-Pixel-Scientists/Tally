@@ -18,7 +18,7 @@ _COUNTED = {"Minute": "min(?:ute)?s?", "Hour": "h(?:ou)?rs?", "Day": "days?", "W
 # What the times are, and how one is written. The first that fits every heading is what they are.
 _KINDS = [("year", rf"{_YEAR}(?:[/-]\d\d)?"), ("quarter", rf"(?:q|quarter )[1-4](?:[ -]?{_YEAR})?|{_YEAR}[ -]?q[1-4]"),
           ("date", rf"\d{{1,2}}(?:st|nd|rd|th)?[ -]{_MONTH}(?:[ -]{_YEAR})?|\d{{4}}-\d\d-\d\d|\d\d?/\d\d?/\d{{4}}"),
-          ("month", rf"{_MONTH}(?:[ -']{{1,2}}(?:{_YEAR}|\d\d))?|{_YEAR}-(?:0[1-9]|1[0-2])"),
+          ("month", rf"{_MONTH}(?:[ '-]{{1,2}}(?:{_YEAR}|\d\d))?|{_YEAR}-(?:0[1-9]|1[0-2])"),
           *((kind, rf"(?:{word})[ .]?\d{{1,3}}|\d{{1,3}} ?(?:{word})") for kind, word in _COUNTED.items())]              # Year in 2024 is not Year 3, so those that are counted have a capital
 _SHAPES = {kind: [re.compile(x, re.I) for x in (
     rf"(?P<of>.*?[^\W\d])[\s.:,;-]*\((?P<at>{at})\)(?P<unit>)",                                              # Sales (2023)
