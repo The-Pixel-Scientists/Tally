@@ -13,7 +13,7 @@ from scipy import stats
 from ..datasets import Problem
 from ..happened import told_of
 from ..ratings import side_by_side
-from ..results import Result, bar_chart, chance, box_chart, col, diverging_chart, dot_chart, fmt_n, fmt_num, in_a_line, in_step, fmt_p, higher_or_lower, histogram, line_chart, listed, significant, size_word, slope_chart, told
+from ..results import Result, as_named, bar_chart, chance, box_chart, col, diverging_chart, dot_chart, fmt_n, fmt_num, in_a_line, in_step, fmt_p, higher_or_lower, histogram, line_chart, listed, significant, size_word, slope_chart, told
 from . import Opt, Slot, plain_code, procedure
 from .compare import two_groups
 from .describe import proportion_ci, shape
@@ -497,7 +497,7 @@ def median_test(ctx, slots, o):
             raise Problem("Every value is on one side of the overall median.")
         chi, p, dfree, _ = stats.chi2_contingency(np.vstack([above, below]), correction=False)
         res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("median", "Median"), col("above", "Above the overall median", "int"), col("below", "At or below it", "int")],
-                  [{"group": labels[i], "n": len(g), "median": float(np.median(g)), "above": above[i], "below": below[i]} for i, g in enumerate(groups)], [f"Overall median = {grand:g}."])
+                  [{"group": labels[i], "n": len(g), "median": float(np.median(g)), "above": above[i], "below": below[i]} for i, g in enumerate(groups)], [f"Overall median = {as_named(grand)}."])
         res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p")], [{"chi": float(chi), "df": int(dfree), "p": float(p)}])
         middles = sorted(((float(np.median(g)), labels[i]) for i, g in enumerate(groups)), key=lambda m: m[0])
         res.plain(f"The middle value of {ctx.short(name)} is {fmt_num(grand)} in every group." if middles[0][0] == middles[-1][0] else
@@ -507,11 +507,11 @@ def median_test(ctx, slots, o):
             over = [100 * float(a / (a + b)) for a, b in zip(above, below)]
             top, low = int(np.argmax(over)), int(np.argmin(over))
             res.chart(told(bar_chart(f"{ctx.short(name)}: share of each group above the overall median", labels,
-                                     [{"name": f"Above {grand:g}", "values": over}],
-                                     x_label="" if len(labels) > 6 else ctx.short(by), y_label=f"% above {grand:g}", suffix="%", horizontal=len(labels) > 6),
+                                     [{"name": f"Above {as_named(grand)}", "values": over}],
+                                     x_label="" if len(labels) > 6 else ctx.short(by), y_label=f"% above {as_named(grand)}", suffix="%", horizontal=len(labels) > 6),
                            headline=(f"“{labels[top]}” had the largest share of cases above the overall median of {ctx.short(name)}" if significant(float(p))
                                      else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by)}"),
-                           description=f"A bar for each group of {ctx.short(by)}: the share of its cases above the overall median of {ctx.short(name)}, {grand:g}. "
+                           description=f"A bar for each group of {ctx.short(by)}: the share of its cases above the overall median of {ctx.short(name)}, {as_named(grand)}. "
                                        f"It runs from {over[low]:.1f}% (“{labels[low]}”) to {over[top]:.1f}% (“{labels[top]}”).",
                            n=int(above.sum() + below.sum())))
     n0 = slots["vars"][0]

@@ -13,7 +13,7 @@ from scipy import stats
 from .. import memory
 from ..datasets import Problem
 from ..models import auc, made_of_the_rest, roc_points, the_repeat
-from ..results import Result, bar_chart, chance, col, confusion_chart, fmt_n, fmt_num, fmt_p, in_a_line, line_chart, listed, scatter_chart, significant, told
+from ..results import Result, as_named, bar_chart, chance, col, confusion_chart, fmt_n, fmt_num, fmt_p, in_a_line, line_chart, listed, scatter_chart, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
 from .sketch import target
 from .compare import oneway_anova
@@ -370,7 +370,7 @@ def tree(ctx, slots, o):
             cols.append((df[f] == levels[1]).to_numpy(dtype="float64")); names.append(ctx.short(f, 40)); kinds.append(("two", f, levels))
         else:
             for l in levels:
-                cols.append((df[f] == l).to_numpy(dtype="float64")); names.append(f"{ctx.short(f, 30)} = {ctx.vlabel(f, l)}"); kinds.append(("is", f, l))
+                cols.append((df[f] == l).to_numpy(dtype="float64")); names.append(f"{ctx.short(f, 40)} = {ctx.vlabel(f, l)}"); kinds.append(("is", f, l))
     X = np.column_stack(cols)
     leaf = int(min(o["leaf"], max(1, n // 4)))
     if classify:
@@ -393,10 +393,10 @@ def tree(ctx, slots, o):
     def rule(j: int, right: bool) -> str:
         kind, var, extra = kinds[t.feature[j]]
         if kind == "num":
-            return f"{names[t.feature[j]]} {'>' if right else '≤'} {t.threshold[j]:.4g}"
+            return f"{names[t.feature[j]]} {'>' if right else '≤'} {as_named(float(f"{t.threshold[j]:.4g}"))}"
         if kind == "two":
             return f"{names[t.feature[j]]} = {ctx.vlabel(var, extra[1] if right else extra[0])}"
-        return f"{ctx.short(var, 30)} {'=' if right else '≠'} {ctx.vlabel(var, extra)}"
+        return f"{ctx.short(var, 40)} {'=' if right else '≠'} {ctx.vlabel(var, extra)}"
 
     rows = []
     shape = {}                                    # node -> its box in the diagram
@@ -513,9 +513,9 @@ def roc(ctx, slots, o):
         r = rows[-1]
         res.plain(f"Take one “{yes}” case and one other: {ctx.short(name, 40)} is {'lower' if flipped else 'higher'} for the “{yes}” case {round(100 * a)} times in 100, where 50 would be no better than tossing a coin. "
                   + ("No dividing line picks them out any better than that." if none else
-                     f"The dividing line that does best is {r['cut']:g} or {'below' if flipped else 'above'}: it finds {r['sens']:.0f}% of the “{yes}” cases, and wrongly picks {100 - r['spec']:.0f}% of the others."))
+                     f"The dividing line that does best is {as_named(r['cut'])} or {'below' if flipped else 'above'}: it finds {r['sens']:.0f}% of the “{yes}” cases, and wrongly picks {100 - r['spec']:.0f}% of the others."))
         res.sentence(f"{ctx.short(name, 40)} picked out “{yes}” with {word} accuracy, AUC = {fmt_num(a, 3)}, 95% CI [{fmt_num(rows[-1]['lo'], 3)}, {fmt_num(rows[-1]['hi'], 3)}]" + (f", {fmt_p(rows[-1]['p'])}. " if se > 0 else ". ")
-                     + ("No cut-off did better than chance." if none else f"The best cut-off was a score {r['dir']} {r['cut']:g} (sensitivity {r['sens']:.1f}%, specificity {r['spec']:.1f}%).") + (" Lower scores went with the outcome." if flipped else ""))
+                     + ("No cut-off did better than chance." if none else f"The best cut-off was a score {r['dir']} {as_named(r['cut'])} (sensitivity {r['sens']:.1f}%, specificity {r['spec']:.1f}%).") + (" Lower scores went with the outcome." if flipped else ""))
     first = next((i for i, b in enumerate(res.blocks) if not b.get("plain")), 0)             # the tables follow the plain words
     res.blocks.insert(first, Result("").table("Area under the curve", [col("test", "", "text"), col("auc", "AUC", "num4"), col("se", "Std. error", "num4"), col("lo", "95% CI from", "num4"), col("hi", "to", "num4"), col("p", "p (against 0.5)", "p"), col("n1", f"With the outcome", "int"), col("n0", "Without", "int")],
                                           [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows], [f"Picking out {ctx.short(state, 40)} = {rows[0]['_yes']}. Standard errors by DeLong's method."]).blocks[0])
@@ -526,14 +526,14 @@ def roc(ctx, slots, o):
         series = [{"name": c["name"], "values": [float(np.interp(g, [p[0] for p in c["points"]], [p[1] for p in c["points"]])) for g in grid]} for c in curves]
         series.append({"name": "Chance", "values": grid, "dashed": True})
         top = max(rows, key=lambda r: r["auc"])
-        marked = [{"series": c["name"], "x": float(c["best"][0]), "y": float(c["best"][1]), "label": f"Cut-off {c['cut']:g}"} for c in curves if c["cut"] is not None]
+        marked = [{"series": c["name"], "x": float(c["best"][0]), "y": float(c["best"][1]), "label": f"Cut-off {as_named(c['cut'])}"} for c in curves if c["cut"] is not None]
         lines = [r for r in rows if r["cut"] is not None]
         res.chart(told(line_chart("ROC curve", grid, series, x_label="1 − specificity", y_label="Sensitivity", numeric_x=True, studio=False, y_min=0, y_max=1, points=marked),
                        (f"{top['test']} picked out “{top['_yes']}” with {top['_word']} accuracy (AUC = {fmt_num(top['auc'], 3)})" if len(rows) == 1
                         else f"Of the {len(rows)} scores, {top['test']} had the largest area under the curve ({fmt_num(top['auc'], 3)})"),
                        f"The share of “{top['_yes']}” cases picked out (sensitivity) against the share of others wrongly picked out, at every cut-off"
                        + (f", for each of the {len(rows)} scores" if len(rows) > 1 else "") + ". The dashed line is chance; a curve nearer the top left picks out the cases better. "
-                       + ("The marked point" + ("s are" if len(lines) > 1 else " is") + " the best cut-off by Youden's index: " if lines else "No cut-off did better than chance") + "; ".join(f"{r['test']} {r['dir']} {r['cut']:g} (sensitivity {r['sens']:.1f}%, specificity {r['spec']:.1f}%)" for r in lines) + ".",
+                       + ("The marked point" + ("s are" if len(lines) > 1 else " is") + " the best cut-off by Youden's index: " if lines else "No cut-off did better than chance") + "; ".join(f"{r['test']} {r['dir']} {as_named(r['cut'])} (sensitivity {r['sens']:.1f}%, specificity {r['spec']:.1f}%)" for r in lines) + ".",
                        n=top["n1"] + top["n0"] if len(rows) == 1 else None))
     res.code = ctx.code_intro(tests + [state]) + "from sklearn.metrics import roc_auc_score\n" + "".join(
         f"d = df[[{t!r}, {state!r}]].dropna()\n{area}\n" for t, area in zip(tests, areas))

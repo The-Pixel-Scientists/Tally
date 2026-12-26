@@ -13,7 +13,7 @@ from openpyxl import load_workbook
 from tally_engine import chooser, export, results
 from tally_engine.datasets import Problem
 from tally_engine.procedures import classify
-from tally_engine.results import just_one
+from tally_engine.results import as_named, just_one
 
 KNOWN = {"region": {"values": {"1": "North", "2": "South", "3": "East", "4": "West"}, "measure": "nominal", "label": "Region"},
          "gender": {"values": {"1": "Women", "2": "Men"}, "measure": "nominal", "label": "Gender"}}
@@ -692,3 +692,8 @@ def test_a_register_counts_those_who_came(files):
     f = pd.DataFrame({m: ["✓"] * a + ["✗"] * (40 - a) for m, a in (("Sept", 36), ("Oct", 28), ("Nov", 15))})
     said = Study(files, f).run("cochran_q", measures=["Sept", "Oct", "Nov"])
     assert "highest for Sept (90% “✓”) and lowest for Nov" in said.plain()[0]
+
+
+@pytest.mark.parametrize("value, said", [(3.5, "3.5"), (0, "0"), (-12.25, "-12.25"), (2015, "2015"), (18677500.0, "18,677,500"), (123456.5, "123,456.5"), (1e-05, "1e-05")])
+def test_a_figure_somebody_named_is_written_as_they_would(value, said):
+    assert as_named(value) == said

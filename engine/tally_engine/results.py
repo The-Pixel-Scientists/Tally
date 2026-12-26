@@ -97,6 +97,16 @@ def fmt_num(v, d: int = 2) -> str:
     return "0" + out[2:] if out.startswith("-0") and float(out) == 0 else out
 
 
+def as_named(v) -> str:
+    """A figure somebody named, or the line between two groups, as they
+    would write it: 3.5, 0.25, 18,677,500, and not 1.86775e+07."""
+    if v is None or not math.isfinite(v):
+        return fmt_num(v)
+    if abs(v) < 10_000:
+        return f"{v:g}"
+    return f"{v:,.2f}".rstrip("0").rstrip(".")
+
+
 def in_step(spreads, values=()):
     """How a mean and its standard deviation are written in a sentence, by
     how much the measure varies: two places, more where two would leave

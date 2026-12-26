@@ -17,7 +17,7 @@ from ..datasets import Problem
 from ..happened import control_of, told_of
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, left_by, must_leave_some, must_vary, roc_points, vif
 from ..results import Result, a_step, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, few_pct, forest_chart, format_value, histogram, in_a_line, line_chart, residual_check, scatter_chart, significant, size_word, told
-from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
+from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, cut_short, procedure
 from .sketch import clustered, clustered_sketch, literal, target, terms
 from .describe import weights_note
 
@@ -1335,7 +1335,7 @@ def mediation(ctx, slots, o):
         pa, pb, pcc, pcp = path_rows
         edge = lambda name, r, frm, to: {"name": name, "from": frm, "to": to, "b": r["b"], "lo": r["lo"], "hi": r["hi"], "p": r["p"]}
         res.chart(told({"kind": "paths", "title": f"{ctx.short(x, 30)} → {ctx.short(m, 30)} → {ctx.short(y, 30)}",
-                        "nodes": {"x": ctx.short(x, 30), "m": ctx.short(m, 30), "y": ctx.short(y, 30)},
+                        "nodes": {"x": ctx.short(x), "m": ctx.short(m), "y": ctx.short(y)},
                         "paths": [edge("a", pa, "x", "m"), edge("b", pb, "m", "y"), edge("c′", pcp, "x", "y")],
                         "total": {"b": pcc["b"], "lo": pcc["lo"], "hi": pcc["hi"], "p": pcc["p"]},
                         "indirect": {"b": ind, "lo": float(lo), "hi": float(hi)}, "decimals": 3},
@@ -1477,7 +1477,7 @@ def coefficient_chart(rows: list[dict], outcome: str, n: int, *, beta: bool = Fa
     clear = [r for r in shown if r[lo] > 0 or r[hi] < 0]
     what = f"Beta, the change in {outcome} in standard deviations for one standard deviation more of it" if beta else f"B, the change in {unit or outcome} for one more unit of it"
     return told(forest_chart("Coefficients with 95% confidence intervals", [{"label": r["term"], "est": r[k], "lo": r[lo], "hi": r[hi]} for r in shown],
-                             x_label="Beta (standard deviations)" if beta else f"B (change in {unit or outcome[:30]})", ref=0.0),
+                             x_label="Beta (standard deviations)" if beta else f"B (change in {cut_short(unit or outcome, 40)})", ref=0.0),
                 headline=(f"The coefficient of {clear[0]['term']} was clear of zero" if len(clear) == len(shown) == 1 else f"{len(clear)} of the {len(shown)} coefficients {'was' if len(clear) == 1 else 'were'} clear of zero" if clear else "No coefficient was clearly away from zero"),
                 description=(f"Each predictor's {what}, with the others held steady, as a dot with its 95% confidence interval, against a line at zero. "
                              + (("Clear of zero: " + ", ".join(f"{r['term']} {fmt_num(r[k])} ({fmt_num(r[lo])} to {fmt_num(r[hi])})" for r in clear[:6]) + (" and more" if len(clear) > 6 else "") + ".") if clear else "Every interval crosses zero.")),

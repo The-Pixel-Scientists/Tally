@@ -45,15 +45,54 @@ const render = (options: Plot.PlotOptions) => {
   const named = options.marginBottom === undefined && options.x?.label && options.x.axis !== 'top';
   const o = named ? { ...options, marginBottom: BELOW, ...(options.height === undefined ? {} : { height: options.height + BELOW - 30 }) } : options;
   const drawn = (all: Plot.PlotOptions) => Plot.plot(target ? { ...all, document: target } : all);
-  const plot = drawn(o);
-  const room = besideFigures(plot);
-  return o.marginLeft !== undefined && room > o.marginLeft ? drawn({ ...o, marginLeft: room }) : plot;
+  // The name of an axis runs along the top or the bottom, and no further than the chart is wide.
+  const most = Math.floor((o.width ?? 640) / LETTER) - 2;
+  const fits = <T extends Plot.ScaleOptions | undefined>(axis: T): T => (typeof axis?.label === 'string' && axis.label.length > most ? { ...axis, label: middleOut(axis.label, most) } : axis);
+  let all = { ...o, ...(o.x ? { x: fits(o.x) } : {}), ...(o.y ? { y: fits(o.y) } : {}) };
+  let plot = drawn(all);
+  // Drawn again where figures in their millions need more than the usual room, a few times at the most.
+  for (let turn = 0; turn < 4; turn += 1) {
+    const more = roomForFigures(plot, all);
+    if (!more) break;
+    all = { ...all, ...more };
+    plot = drawn(all);
+  }
+  return plot;
 };
 
-/** How far the figures up the side reach, in pixels: 1,000,000 needs more than the margin that 800 does. Names have margins of their own. */
-function besideFigures(plot: Element): number {
-  const said = [...plot.querySelectorAll('[aria-label="y-axis tick label"] text')].map((t) => t.textContent ?? '').filter((t) => /^[-−]?[\d.,]+\D{0,3}$/.test(t));
-  return Math.max(0, ...said.map((t) => Math.ceil(12 + [...t].reduce((sum, letter) => sum + (/[.,]/.test(letter) ? 3.4 : 6.1), 0))));
+const A_FIGURE = /^[-−]?[\d.,]+\D{0,3}$/;
+/** About how wide a figure under or beside an axis is, in pixels, in the widest of the fonts it is drawn in. */
+const figureWidth = (said: string) => [...said].length * 6.6;
+
+/**
+ * What a drawing needs for the figures along its axes to be read whole: more
+ * room at the side where they are longer than the margin, or fewer of them
+ * where one would run into the next. Undefined when all is well. Names have
+ * margins of their own, and figures that lean are left as they are.
+ */
+function roomForFigures(plot: Element, o: Plot.PlotOptions): Plot.PlotOptions | undefined {
+  const more: Plot.PlotOptions = {};
+  const figures = (axis: 'x' | 'y') =>
+    [...plot.querySelectorAll(`[aria-label="${axis}-axis tick label"] text`)]
+      .map((t) => ({ said: t.textContent ?? '', at: /translate\(([-\d.]+)/.exec(t.getAttribute('transform') ?? ''), leans: /rotate/.test(t.getAttribute('transform') ?? ''), of: t.parentElement }))
+      .filter((t) => A_FIGURE.test(t.said) && t.at && !t.leans)
+      .map((t) => ({ said: t.said, at: Number(t.at![1]), of: t.of }));
+  const beside = Math.ceil(10 + Math.max(0, ...figures('y').map((t) => figureWidth(t.said))));
+  if (o.marginLeft !== undefined && beside > o.marginLeft) more.marginLeft = beside;
+
+  const under = figures('x');
+  if (under.length > 0 && o.fx === undefined) {
+    const last = under.reduce((a, b) => (b.at > a.at ? b : a));
+    const over = Math.ceil(last.at + figureWidth(last.said) / 2 - (o.width ?? 640));
+    if (over > 0) more.marginRight = (o.marginRight ?? 20) + over;
+  }
+  const given = o.x?.ticks;
+  if (under.length > 2 && (given === undefined || typeof given === 'number')) {
+    const row = under.filter((t) => t.of === under[0]!.of).sort((a, b) => a.at - b.at);
+    const close = row.some((t, i) => i > 0 && t.at - row[i - 1]!.at < (figureWidth(t.said) + figureWidth(row[i - 1]!.said)) / 2 + 4);
+    if (close) more.x = { ...o.x, ticks: Math.max(2, Math.ceil(Math.min(row.length, typeof given === 'number' ? given : row.length) / 2)) };
+  }
+  return Object.keys(more).length > 0 ? more : undefined;
 }
 
 type Built = { plot: (Element & { legend?: unknown }) | null; legend: LegendEntry[] };
@@ -99,11 +138,26 @@ function wrap(name: string, most: number): string[] {
   return lines;
 }
 
-/** A name without its middle, since names that begin alike tend to differ at the end. */
-function middleOut(name: string, most: number): string {
+/**
+ * A name without its middle, since names that begin alike tend to differ at
+ * the end. Cut between words where that costs little, and one that comes cut
+ * already is cut further in the same place: never with two dots in a row.
+ */
+export function middleOut(name: string, most: number): string {
   if (name.length <= most) return name;
-  const tail = Math.floor((most - 1) / 2);
-  return `${name.slice(0, most - 1 - tail).trimEnd()}…${name.slice(-tail).trimStart()}`;
+  const room = most - 1;
+  const cut = name.indexOf('…');
+  const first = cut < 0 ? name : name.slice(0, cut);
+  const last = cut < 0 ? name : name.slice(name.lastIndexOf('…') + 1);
+  // An answer after a question that was cut is worth more than the question's own words.
+  const kept = cut >= 0 && last.length <= (room * 2) / 3 ? last.length : Math.floor(room / 2);
+  let tail = last.slice(last.length - kept);
+  let head = first.slice(0, room - kept);
+  const next = tail.indexOf(' ');
+  if (kept < last.length && last[last.length - kept - 1] !== ' ' && next >= 0 && next <= kept * 0.4) tail = tail.slice(next);
+  const end = head.lastIndexOf(' ');
+  if (head.length < first.length && first[head.length] !== ' ' && end >= head.length * 0.6) head = head.slice(0, end);
+  return `${head.trimEnd()}…${tail.trimStart()}`;
 }
 
 /** A name cut so that the letter at `at` stays, with its word where that fits, after a little of the beginning. */
@@ -576,7 +630,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     // Near the right edge a name goes to the left of its point, where there is room for it.
     const late = (m: (typeof marked)[number]) => category && c.x.map(String).indexOf(String(m.x)) > (c.x.length - 1) * 0.75;
     for (const [some, side] of [[marked.filter((m) => !late(m)), 1], [marked.filter(late), -1]] as const)
-      marks.push(Plot.text(some, { x: 'x', y: 'y', text: 'label', dx: 9 * side, dy: 10, textAnchor: side > 0 ? 'start' : 'end', fill: p.ink, fontSize: 11 }));
+      marks.push(Plot.text(some, { x: 'x', y: 'y', text: 'label', dx: 9 * side, dy: 10, textAnchor: side > 0 ? 'start' : 'end', fill: p.ink, stroke: p.surface, strokeWidth: 4, fontSize: 11 }));
   }
   marks.push(
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
@@ -1245,10 +1299,19 @@ function paths(c: PathsChart, p: ChartTheme, width: number): Built {
   for (const key of ['x', 'm', 'y'] as const) {
     const n = L[key];
     g.append(el('rect', { x: n.cx - L.box.w / 2, y: n.cy - L.box.h / 2, width: L.box.w, height: L.box.h, rx: 6, fill: p.surface, stroke: p.ink, 'stroke-width': 1.5 }));
-    g.append(el('text', { x: n.cx, y: n.cy + 4, 'text-anchor': 'middle', fill: p.ink, 'font-size': 13 }, c.nodes[key]));
+    const lines = onLines(c.nodes[key], Math.floor((L.box.w - 10) / 6.6), 3).split('\n');
+    const size = lines.length > 2 ? 11.5 : 12.5;
+    lines.forEach((line, i) => g.append(el('text', { x: n.cx, y: n.cy + 4 + (i - (lines.length - 1) / 2) * (size + 1.5), 'text-anchor': 'middle', fill: p.ink, 'font-size': size }, line)));
   }
   g.append(el('text', { x: w / 2, y: h - 8, 'text-anchor': 'middle', fill: p.muted, 'font-size': 11 }, `Indirect effect a × b = ${fmt(c.indirect.b)} (95% CI ${fmt(c.indirect.lo)} to ${fmt(c.indirect.hi)}); total effect c = ${fmt(c.total.b)}`));
   return { plot: out, legend: [{ name: 'Interval clear of zero', colour: p.ink, line: 'solid' }, { name: 'Interval includes zero', colour: p.ink, line: 'dashed' }] };
+}
+
+/** What a branch of a tree is told by, on two lines where one is too short: the question, then its answer, which tells the branch from the one beside it. */
+export function branch(rule: string, most: number): string[] {
+  if (rule.length <= most) return [rule];
+  const at = Math.max(...[' = ', ' ≠ ', ' ≤ ', ' > '].map((s) => rule.lastIndexOf(s)));
+  return at < 0 ? [middleOut(rule, most)] : [middleOut(rule.slice(0, at), most), middleOut(rule.slice(at + 1), most)];
 }
 
 /** A name on at most two lines of about this many letters, cut short with an ellipsis if it needs more. */
@@ -1483,7 +1546,7 @@ export function treeLayout(root: TreeNode, slot: number, row: number): { boxes: 
 function tree(c: TreeChart, p: ChartTheme, width: number): Built {
   const doc = target ?? document;
   const NS = 'http://www.w3.org/2000/svg';
-  const row = 92;
+  const row = 104;
   const bw = 104;
   const bh = 40;
   const count = treeLayout(c.root, 1, row).leaves;
@@ -1508,7 +1571,9 @@ function tree(c: TreeChart, p: ChartTheme, width: number): Built {
     const mid = b.parent.y + bh + (b.y - b.parent.y - bh) / 2;
     g.append(el('path', { d: `M ${b.parent.x} ${b.parent.y + bh} V ${mid} H ${b.x} V ${b.y}`, fill: 'none', stroke: p.muted, 'stroke-width': 1.25 }));
     // A halo in the surface colour keeps the rule legible where it crosses its line.
-    const label = el('text', { x: b.x, y: b.y - 7, 'text-anchor': 'middle', 'font-size': 10.5, fill: p.ink, stroke: p.surface, 'stroke-width': 4, 'paint-order': 'stroke' }, fit(b.node.rule, slot - 8));
+    const said = branch(b.node.rule, Math.floor((slot - 6) / 5.6));
+    const label = el('text', { x: b.x, y: b.y - 7 - 12 * (said.length - 1), 'text-anchor': 'middle', 'font-size': 10.5, fill: p.ink, stroke: p.surface, 'stroke-width': 4, 'paint-order': 'stroke' });
+    said.forEach((line, i) => label.append(el('tspan', { x: b.x, dy: i ? 12 : 0 }, line)));
     label.append(el('title', {}, b.node.rule));
     g.append(label);
   }
