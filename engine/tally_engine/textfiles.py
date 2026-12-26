@@ -122,13 +122,22 @@ def amounts_to_add(said: str) -> bool:
     return bool(_ADDS_UP.search(said)) and not _NOT_ADDED.search(said)
 
 
+def in_quotes(names: list[str]) -> str:
+    return f"{', '.join(f'“{n}”' for n in names[:3])}{' and more' if len(names) > 3 else ''}"
+
+
 def is_nobody(name, numbers: pd.Series) -> bool:
     """Whether None beside these numbers is 0: under How many children?, where there is a 1 and no 0."""
     return bool(HOW_MANY.search(str(name).replace("_", " ")) and numbers.min() > 0 and (numbers == 1).any() and (numbers % 1 == 0).all())
 
 
-def none_note(names: list[str]) -> list[str]:
-    return [f"“None” in {', '.join(f'“{n}”' for n in names[:3])}{' and more' if len(names) > 3 else ''} was read as 0, as the question is how many."] if names else []
+def none_note(read: list) -> list[str]:
+    """What is said of the words and dashes settle() came upon: a name for
+    None read as 0, and a name with how many for dashes left as gaps."""
+    names, dashed = [x for x in read if isinstance(x, str)], [x for x in read if not isinstance(x, str)]
+    said = [f"The dashes in {in_quotes([n for n, _ in dashed])} ({sum(k for _, k in dashed):,} in all) were left as gaps, and no figure there is 0. If a dash means that there were none, turn the gaps into 0 under Change, "
+            "Recode values, or every average comes out too high."] if dashed else []
+    return said + ([f"“None” in {in_quotes(names)} was read as 0, as the question is how many."] if names else [])
 
 
 def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None) -> pd.Series | None:
@@ -138,7 +147,8 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
     and one it took for numbers in one piece and words in another holds both
     "4" and "4.0" for the same answer. typed: a sheet's column, whose cells
     each have a kind of their own, so none is read again. noughts: given the
-    name of a column in which None was read as 0, for none_note to say so."""
+    name of a column in which None was read as 0, or a name and how many for
+    dashes among counts that may say none, for none_note to say so."""
     if not (pd.api.types.is_object_dtype(s.dtype) or pd.api.types.is_string_dtype(s.dtype)):
         return s
     have = s.dropna()
@@ -159,6 +169,8 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
         numbers = pd.to_numeric(rest, errors="coerce")
         if numbers.notna().all() and not (text and (padded(rest) or typed and typed_codes(rest))):
             out = numbers.astype("float64").reindex(s.index)
+            if noughts is not None and 2 <= (dashes := int(dash.sum())) and dashes >= 0.05 * len(words) and a_count(str(name)) and numbers.min() == 1 and (numbers % 1 == 0).all():
+                noughts.append((str(name), dashes))
             if noughts is not None and none.any() and is_nobody(name, numbers):
                 out[words.index[none]] = 0.0
                 noughts.append(str(name))

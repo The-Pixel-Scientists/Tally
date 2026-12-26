@@ -59,10 +59,15 @@ def test_a_scale_is_of_one_time(files):
     assert one["fills"] == {"items": names[:4]} and one["fix_label"] == "Look at Start by itself"
 
 
-def test_height_and_weight_twice_each_are_no_score(files):
+@pytest.mark.parametrize("names, first, second", [
+    (["height_pre", "weight_pre", "height_post", "weight_post"], ["height_pre", "height_post"], ["weight_pre", "weight_post"]),
+    (["BP_baseline_systolic", "BP_baseline_diastolic", "BP_week_4_systolic", "BP_week_4_diastolic"], ["BP_baseline_systolic", "BP_week_4_systolic"], ["BP_baseline_diastolic", "BP_week_4_diastolic"]),
+])
+def test_two_measures_twice_each_are_looked_at_one_at_a_time(files, names, first, second):
     rng = np.random.default_rng(1)
-    meta = files.adopt("clinic", pd.DataFrame({"height_pre": rng.normal(170, 9, 40), "weight_pre": rng.normal(80, 9, 40), "height_post": rng.normal(170, 9, 40), "weight_post": rng.normal(76, 9, 40)}), {}, {"kind": "upload"})
-    assert not [c for c in chooser.cautions(files, meta, "repeated", {"measures": [v["name"] for v in meta["variables"]]}) if c["kind"] == "asked_each_time"]
+    meta = files.adopt("clinic", pd.DataFrame({n: rng.normal(170 if n in first else 80, 9, 40) for n in names}), {}, {"kind": "upload"})
+    one = next(c for c in chooser.cautions(files, meta, "repeated", {"measures": names}) if c["kind"] == "asked_each_time")
+    assert "2 measures, each taken twice" in one["text"] and "fix" not in one and one["fills"] == {"measures": first} and one["or"]["fills"] == {"measures": second}
 
 
 def test_every_question_from_the_start_alone_is_no_before_and_after(files):

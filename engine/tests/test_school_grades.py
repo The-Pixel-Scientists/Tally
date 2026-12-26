@@ -8,7 +8,7 @@ GRADES = ["A*", "A", "B", "C", "D", "E", "U"]
 
 
 @pytest.mark.parametrize("best_first, asked", [
-    ("A*;A;B;C;D;E;U", ""), ("A;B;C;D;F", "Final grade"), ("A;B;C;U", "gcse_maths"), ("D*;D;M;P;U", ""), ("D*D*;D*D;DD;DM;MM;MP;PP", ""), ("DDD;DDM;DMM;MMM;MMP;MPP;PPP", ""),
+    ("A*;A;B;C;D;E;U", ""), ("A;B;C;D;F", "Final grade"), ("A;B;C;U", "gcse_maths"), ("A;B;C;D;E;F;G", "EPC rating"), ("D*;D;M;P;U", ""), ("D*D*;D*D;DD;DM;MM;MP;PP", ""), ("DDD;DDM;DMM;MMM;MMP;MPP;PPP", ""),
     ("1st;2:1;2:2;3rd;Fail", ""), ("First;Upper second;Lower second;Third", ""), ("AAA;AA;A;BBB;BB", ""),
 ])
 def test_grades_are_known_and_run_from_the_best(best_first, asked):
