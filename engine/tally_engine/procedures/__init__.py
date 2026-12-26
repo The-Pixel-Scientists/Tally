@@ -1002,9 +1002,9 @@ _ASKED = re.compile(r"(?:.*[,:.]\s+)?(?:(?:how|what|which|who|where|when|why)\b(
 
 # "Please say how far you agree [The course was clear]", "I feel valued at work", "My manager listens to me", "The pace was right": what people were
 # asked to do, or a statement they were asked about. "The rest" and "My score" are names.
-_PUT_TO_THEM = re.compile(r"[Pp]lease\s+\w+\s+\S|[Tt]o what extent\b|(?:[Hh]ow|[Tt]hinking)\s+(?:satisfied|likely|often|much|far|important|easy|about)\b(?:\s+\S+){2}"
-                          r"|I(?:['’](?:m|ve|d|ll))?\s+[a-z]\S*\s+\S|(?:We|You|They)\s+[a-z]\S*\s+\S|(?:My|Our|Your|People)\s+(?:[a-z]\S*\s+){1,3}(?:[a-z]+[^s\W]s|have|are|can|do|will)\s+\S"
-                          r"|(?:The|This|It|There)\s+(?:[a-z]\S*\s+){0,4}(?:is|are|was|were|has|have|does|did|should|made|helped|met)\s+\S")
+_PUT_TO_THEM = re.compile(r"(?:(?:Overall|In general|Generally),?\s+)?(?:[Pp]lease\s+\w+\s+\S|[Tt]o what extent\b|(?:[Hh]ow|[Tt]hinking)\s+(?:satisfied|likely|often|much|far|important|easy|about)\b(?:\s+\S+){2}"
+                          r"|I(?:['’](?:m|ve|d|ll))?\s+[a-z]\S*\s+\S|(?:We|You|They)\s+[a-z]\S*\s+\S|(?:[Mm]y|[Oo]ur|Your|People)\s+(?:[a-z]\S*\s+){1,3}(?:[a-z]+[^s\W]s|have|are|can|do|will)\s+\S"
+                          r"|(?:[Tt]he|[Tt]his|[Ii]t|[Tt]here)\s+(?:[a-z]\S*\s+){0,4}(?:(?:is|are|was|were|has|have|does|did|should|made|helped|met)\s+\S|[a-z]+ed\s+(?:to\s+(?:me|us|my|our|what)|me|my|us|our|that|[a-z]+ly)\b))")
 
 
 def a_question(said: str) -> bool:

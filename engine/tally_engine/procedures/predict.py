@@ -1468,7 +1468,7 @@ def moderation(ctx, slots, o):
                   "; ".join(f"{along(eff[a_][0])} to {along(eff[b_][0])}" for a_, b_ in _runs(sig)))
         res.table("Johnson-Neyman", [col("what", "", "text"), col("value", ctx.short(mod, 30), "auto")],
                   [{"what": "The interval leaves zero at", "value": b} for b in bounds] or [{"what": "The interval never crosses zero in the range of the data", "value": None}],
-                  [f"The effect of {ctx.short(x, 30)} is clear of zero (p < .05) where {ctx.short(mod, 30)} is {region}."])
+                  [f"The effect of {ctx.short(x, 30)} is clear of zero (p < .05) {region if all(sig) or not any(sig) else f'where {ctx.short(mod, 30)} is {region}'}."])
         res.chart(told(line_chart(f"Effect of {ctx.short(x, 40)} across {ctx.short(mod, 40)}", [e[0] for e in eff[::4]],
                                   [{"name": f"Effect of {ctx.short(x, 30)}", "values": [e[1] for e in eff[::4]], "lo": [e[2] for e in eff[::4]], "hi": [e[3] for e in eff[::4]]},
                                    {"name": "No effect", "values": [0.0] * len(eff[::4]), "dashed": True}],

@@ -167,11 +167,12 @@ def chisquare_gof(ctx, slots, o):
         res.plain(f"For {ctx.short(name)}, each of the {len(levels)} answers came up equally often, {fmt_n(most['obs'])} times." if not share and most["obs"] == least["obs"] else
                   f"For {ctx.short(name)}, “{most['cat']}” came up most often ({100 * most['obs'] / obs.sum():.0f}%) and “{least['cat']}” least ({100 * least['obs'] / obs.sum():.0f}%), "
                   + (f"against the shares you gave. {chance(p)}" if share else f"where an even split would give each {100 / len(levels):.0f}%. {chance(p)}"))
-        res.sentence(f"The categories of {ctx.short(name)} {'did not occur' if significant(p) else 'occurred'} {'as expected' if share else 'equally often'}"
-                     + (f"{'' if significant(p) else ' (no significant departure)'}, χ²({dfree}, N = {int(obs.sum()):,}) = {fmt_num(chi)}, {fmt_p(p)}.")
+        res.sentence((f"The categories of {ctx.short(name)} did not occur {'as expected' if share else 'equally often'}" if significant(p) else
+                      f"The categories of {ctx.short(name)} showed no significant departure from {'the shares expected' if share else 'occurring equally often'}")
+                     + (f", χ²({dfree}, N = {int(obs.sum()):,}) = {fmt_num(chi)}, {fmt_p(p)}.")
                      + (f" “{big['cat']}” was the furthest from expected ({int(big['obs']):,} against {big['exp']:,.1f})." if significant(p) else ""))
         res.chart(told(bar_chart(f"{ctx.short(name)}: observed and expected", [r["cat"] for r in rows[:-1]], [{"name": "Observed", "values": [r["obs"] for r in rows[:-1]]}, {"name": "Expected", "values": [r["exp"] for r in rows[:-1]]}], y_label="Count", decimals=0),
-                       headline=(f"“{big['cat']}” was furthest from what was expected for {ctx.short(name)}" if significant(p) else f"{ctx.short(name)} occurred {'as expected' if share else 'about equally often'}"),
+                       headline=(f"“{big['cat']}” was furthest from what was expected for {ctx.short(name)}" if significant(p) else f"No clear sign that the answers to {ctx.short(name)} {'differ from the shares expected' if share else 'are not equally common'}"),
                        description=f"Pairs of bars for each of {len(rows) - 1} categories of {ctx.short(name)}: the count observed beside the count expected ({fmt_p(p)}).",
                        n=float(obs.sum())))
     n0 = slots["vars"][0]
