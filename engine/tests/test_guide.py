@@ -278,7 +278,8 @@ AFTER = BEFORE.replace("before", "after")
 
 def test_labels_are_cut_where_they_do_not_differ():
     assert cut_apart("Age", [BEFORE]) == "Age"
-    assert cut_apart(BEFORE, ["Age"], 40) == BEFORE[:39].rstrip() + "…"
+    assert cut_apart(BEFORE, ["Age"], 40) == "How confident do you feel about…", "after a whole word"
+    assert cut_apart("Unternehmensverantwortung heute", [], 20) == "Unternehmensverantw…"
     assert cut_apart(BEFORE, [AFTER], 40) == "How confident do… (before the workshop)" and cut_apart(AFTER, [BEFORE], 40) == "How confident do… (after the workshop)"
     assert cut_apart(AFTER, [BEFORE], 60).endswith("(after the workshop)"), "both are cut alike, though “after” alone would just fit"
     asked = [f"Thinking of the {w} workshop you came to, how satisfied were you with the {x} overall?" for w in ("first", "second") for x in ("room", "speaker")]
@@ -863,7 +864,7 @@ def test_the_guide_takes_the_year_from_dates_typed_any_way(files):
 
 
 @pytest.mark.parametrize("words, told", [
-    ({"1": "Strongly agree", "2": "Agree", "3": "Neither", "4": "Disagree", "5": "Strongly disagree", "9": "Don't know"}, "On I like it, 5 is “Strongly disagree” and 1 is “Strongly agree”, so a higher figure is nearer “Strongly disagree”."),
+    ({"1": "Strongly agree", "2": "Agree", "3": "Neither", "4": "Disagree", "5": "Strongly disagree", "9": "Don't know"}, "On “I like it”, 5 is “Strongly disagree” and 1 is “Strongly agree”, so a higher figure is nearer “Strongly disagree”."),
     ({"1": "Very poor", "5": "Very good"}, None),
     ({"1": "Tea", "2": "Milk", "3": "Beer"}, None),
 ])

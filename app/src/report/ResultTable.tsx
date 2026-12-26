@@ -62,9 +62,9 @@ export function ResultTable({ block }: { block: TableBlock }) {
   return (
     <figure className="flex flex-col gap-2">
       {/* The title sits outside the scroller, so it stays in view when the columns scroll. */}
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+      <div className="flex items-baseline justify-between gap-x-4">
         {block.title ? (
-          <p id={titleId} lang={ENGINE_LANGUAGE} className="text-sm font-semibold text-ink">
+          <p id={titleId} lang={ENGINE_LANGUAGE} className="min-w-0 text-sm font-semibold wrap-anywhere text-ink">
             {block.title}
           </p>
         ) : (
@@ -181,7 +181,7 @@ function CopyTable({ block }: { block: TableBlock }) {
       }}
       // The name starts with the words shown, as speech recognition users say them.
       aria-label={copied ? t('Copied table: {name}', { name: block.title || t('the table') }) : t('Copy table: {name}', { name: block.title || t('the table') })}
-      className="inline-flex min-h-target items-center gap-1.5 rounded-md px-1 text-xs text-muted hover:text-ink"
+      className="inline-flex min-h-target shrink-0 items-center gap-1.5 rounded-md px-1 text-xs text-muted hover:text-ink"
     >
       <Icon name={copied ? 'check' : 'copy'} className="size-3.5" />
       <span aria-live="polite">{copied ? t('Copied') : t('Copy table')}</span>

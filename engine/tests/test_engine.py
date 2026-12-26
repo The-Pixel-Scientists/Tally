@@ -1383,6 +1383,8 @@ def test_a_long_table_carries_on_at_the_start_of_a_group():
     assert [len(p) for p in slide_rows(grouped)] == [10, 10, 10]
     assert [len(p) for p in slide_rows([["", "x"]] * 30)] == [12, 12, 6], "one long group is cut where the slide ends"
     assert [len(p) for p in slide_rows([[str(i)] for i in range(25)])] == [12, 12, 1] and slide_rows([]) == [[]]
+    assert [len(p) for p in slide_rows([[str(i)] for i in range(26)], spare=2)] == [12, 14], "no slide of the last two rows alone"
+    assert [len(p) for p in slide_rows([[str(i)] for i in range(27)], spare=2)] == [12, 12, 3]
 
 
 def test_the_output_as_latex_source_compiles_with_any_engine_and_keeps_its_figures(client):

@@ -944,13 +944,15 @@ def rows_of_room(tables: list[dict]) -> float:
     return sum(len(t["rows"]) + bool(t.get("over")) + 7 / 3 for t in tables) - 4 / 3
 
 
-def slide_rows(rows: list[list[str]], sections=()) -> list[list[list[str]]]:
+def slide_rows(rows: list[list[str]], sections=(), spare: int = 0) -> list[list[list[str]]]:
     """A table's rows a slide at a time. A group of rows, named on its first
     one alone, starts the next slide rather than being cut in two, unless
-    that would leave a slide half empty."""
+    that would leave a slide half empty. spare: how many rows more a slide
+    may take, a little closer together, where they are the last: a slide of
+    the total alone tells nobody anything."""
     out, at = [], 0
     while at < len(rows):
-        end = at + SLIDE_ROWS
+        end = at + SLIDE_ROWS + (spare if len(rows) - at <= SLIDE_ROWS + spare else 0)
         if end < len(rows):
             end = next((i for i in range(end, at + SLIDE_ROWS // 2, -1) if rows[i][:1] != [""] and i - 1 not in sections), end)
         out.append(rows[at:end])
@@ -1166,7 +1168,7 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
         """One table over as many slides as it needs, or a few short ones on one."""
         b = tables[0]
         small = list(dict.fromkeys(x for x in (*(t["note"] for t in tables), *foot) if x))
-        pages = slide_rows(b["rows"], b.get("sections") or ())
+        pages = slide_rows(b["rows"], b.get("sections") or (), 2 if foot_lines(foot_of(small)[0]) < 2 else 0)
         if len(pages) > SLIDE_TABLE_SLIDES:            # nobody presents seven slides of one table: the rest is in the other downloads
             pages = pages[:SLIDE_TABLE_SLIDES]
             small = [f"The first {sum(map(len, pages))} of {len(b['rows'])} rows: the whole table is in the Word and Excel downloads.", *small]

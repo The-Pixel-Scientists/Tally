@@ -231,13 +231,26 @@ def short_decimal(value) -> str:
     return min(code_key(value), f"{value:.{max(7, whole + 3)}g}", key=len)
 
 
+def cut_short(text: str, limit: int) -> str:
+    """Words cut to `limit` characters, after a whole word: "How likely are
+    you to…", not "How likely are you to recomme…". One that is long itself
+    is cut inside, as leaving it out would leave little to know it by."""
+    if len(text) <= limit:
+        return text
+    kept = text[: limit - 1]
+    if text[limit - 1] != " ":
+        whole = kept.rfind(" ")
+        kept = kept[:whole] if whole >= limit * 0.6 else kept
+    return kept.rstrip(" ,;:([") + "…"
+
+
 def cut_apart(text: str, others: list[str], limit: int = 60) -> str:
     """A label cut to `limit` characters. Survey questions often differ only
     at the end, so where the plain cut would lose or break the word that
     tells this one from another, the middle goes instead: "How confident do
     you feel BEFORE the workshop?" and "...AFTER..." become "How confident…
     BEFORE the workshop?" and "How confident… AFTER the workshop?"."""
-    plain = text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+    plain = cut_short(text, limit)
     if plain == text:
         return text
 
@@ -271,7 +284,7 @@ def cut_apart(text: str, others: list[str], limit: int = 60) -> str:
     whole = f"{head}… {text[apart[0]:]}"
     if len(whole) > limit and len(apart) > 1:       # only the words that differ, and what follows the last of them
         whole = "… ".join([head, *(text[at:word_end(text, at)] for at in apart[:-1]), text[apart[-1]:]])
-    return whole if len(whole) <= limit else whole[: limit - 1].rstrip() + "…"
+    return cut_short(whole, limit)
 
 
 NUMBER_THEM = "If its answers run from low to high, give them numbers first (Data, Change, Number the categories)."
