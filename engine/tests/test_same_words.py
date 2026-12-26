@@ -7,7 +7,7 @@ import pytest
 
 from conftest import Study
 from tally_engine import quality
-from tally_engine.datasets import one_answer
+from tally_engine.datasets import best_spelling, one_answer
 from tally_engine.same_words import slips
 from tally_engine.transforms import apply
 
@@ -24,6 +24,22 @@ from tally_engine.transforms import apply
     (["Yes", "No", "1", "0", "Y"], [{"Yes", "1", "Y"}, {"No", "0"}]),
     (["Male", "Female", "Man", "Woman"], [{"Male", "Man"}, {"Female", "Woman"}]),
     (["High", "Med", "Medium", "Low"], [{"Med", "Medium"}]),
+    (["Year 7", "Yr 7", "Y7", "7", "Year 8", "8", "Y9"], [{"Year 7", "Yr 7", "Y7", "7"}, {"Year 8", "8"}]),
+    (["Stage 1", "Stage 2", "Stage II", "II", "3"], [{"Stage 2", "Stage II", "II"}]),
+    (["Class A", "A", "Class B", "C"], [{"Class A", "A"}]),
+    (["Y7", "W7", "7"], []), (["7", "8", "II"], []), (["Room 1", "Class 1"], []),
+    (["1st", "First", "2nd", "Third"], [{"1st", "First"}]),
+    (["1", "One", "2", "3+"], [{"1", "One"}]),
+    (["AM", "Morning", "PM", "Afternoon"], [{"AM", "Morning"}, {"PM", "Afternoon"}]),
+    (["Morning", "PM", "Afternoon", "Evening"], []),                    # where evenings have their own answer, PM may be one
+    (["Castle", "Castle ward", "Abbey", "Abbey Ward", "North"], [{"Castle", "Castle ward"}, {"Abbey", "Abbey Ward"}]),
+    (["Sales", "Sales team", "Sales department"], []),                  # which of the two is Sales?
+    (["Self employed", "Self-employed", "Selfemployed", "Retired"], [{"Self employed", "Self-employed", "Selfemployed"}]),
+    (["Phone", "Telephone", "Email", "E-mail"], [{"Phone", "Telephone"}, {"Email", "E-mail"}]),
+    (["Tomato", "Tomatoes", "Runner beans", "Runner Bean", "Beans", "Strawberry", "Strawberries"], [{"Tomato", "Tomatoes"}, {"Runner beans", "Runner Bean"}, {"Strawberry", "Strawberries"}]),
+    (["PAT", "PATS", "Glass", "Bus"], []), ([f"{a}{b}" for a in ("King", "Cole", "Wood", "Andrew") for b in ("", "s")] + [f"Place {chr(97 + i)}x" for i in range(26)], []),      # a long list of counties
+    (["Dbl", "Double", "Twin", "Sgl", "Single"], [{"Dbl", "Double"}, {"Sgl", "Single"}]),
+    (["NA-PA", "NA/PA", "CA-SA"], [{"NA-PA", "NA/PA"}]),
 ])
 def test_what_means_one_thing_is_one_answer(answers, together):
     said = {}
@@ -70,3 +86,9 @@ def test_slips_are_asked_about_and_corrected(files):
     done = apply(files, s.meta["id"], "tidy_text", found["slips"]["fix"]["args"])
     assert files.read_frame(done["meta"])["Town"].value_counts().to_dict() == {"Leeds": 66, "York": 40} and "“Leds” is now “Leeds”" in done["say"]
     assert not [f for f in quality.check(done["meta"], files.read_frame(done["meta"]))["findings"] if f["id"] in ("slips", "untidy_text")]
+
+
+def test_a_numbered_kind_is_written_one_way_for_all_of_them():
+    assert best_spelling({"Yr 7": 50, "Year 8": 3, "Y8": 9, "9b": 4, "YEAR 9": 1}) == {"Yr 7": "Year 7", "Year 8": "Year 8", "Y8": "Year 8", "9b": "Year 9B", "YEAR 9": "Year 9"}
+    assert set(best_spelling({"One": 9, "1": 2, "2": 4, "Two": 6}).values()) == {"1", "2"}
+    assert best_spelling({"Year 7": 3, "Year 8": 2}) == {"Year 7": "Year 7", "Year 8": "Year 8"}

@@ -952,3 +952,21 @@ def test_a_jump_in_metres_and_centimetres():
 def test_euros_and_miles_in_words():
     assert amounts.currencies(["£5", "25 euros", "€3"]) == {"£5": "£", "25 euros": "€", "€3": "€"}
     assert amounts.read(["2 miles", "5 miles", "half a mile", "a mile and a half"], "Distance")[0] == {"2 miles": 2, "5 miles": 5, "half a mile": 0.5, "a mile and a half": 1.5}
+
+
+@pytest.mark.parametrize("answers, first", [
+    (["1st", "=2nd", "4th"], [1, 2, 4]), (["1", "2=", "4", "5"], [1, 2, 4, 5]), (["1", "T2", "4", "T5"], [1, 2, 4, 5]), ([f"{i}th" for i in range(4, 14)], [4, 5, 6]),
+    (["1st", "2nd", "3rd", "4th"], None),                   # choices, which stay words in order
+    (["T1", "T2", "T3", "T4"], None), (["1", "2", "3"], None),          # treatments, and numbers already
+])
+def test_where_each_came(answers, first):
+    got = amounts.read(answers, "Pos")
+    assert (got and list(got[0].values())[: len(first)]) == first
+
+
+def test_pay_as_a_job_advert_has_it():
+    plain = ["£31,000", "£35,000", "£29,500", "£40,000", "£27,000"]
+    said = {"£28-32k": 30000, "£28k-£32k": 30000, "£30k pro rata": 30000, "£28,000 to £31,000": 29500, "£25k + bonus": 25000, "£22,000 p.a.": 22000, "£800-1k": 900}
+    assert amounts.roughly([*plain, *list(said)[:2], "Competitive"], "Salary") == dict(list(said.items())[:2])
+    for a, x in said.items():
+        assert amounts.roughly([*plain, a], "Salary") == {a: x}

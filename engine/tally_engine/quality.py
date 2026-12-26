@@ -41,7 +41,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 37
+RULES = 38
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -903,7 +903,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                                     + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x, about)]) else "")
                                     + (f", and {_show(remarked[0])} as {_show(amounts.less_the_remark(remarked[0]))}" if (remarked := [x for x in as_read if x not in some and amounts.less_the_remark(x) != x]) else "")
                                     + (f", and {_show(bare[0])} with no unit as {_show(round(read[0][bare[0]], 2))}" if (bare := [spell[i] for i in real_at if nums[i] and spell[i] in read[0] and abs(read[0][spell[i]] - nums[i]) > 1e-9]) else "")})
-            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if how_many or amounts.in_units_of_time(about) or "U" in free else 10)
+            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 2 if all(re.search(r"[£$€]", spell[i]) for i in real_at if nums[i]) else 3 if how_many or amounts.in_units_of_time(about) or "U" in free else 10)
                                                 or ok / real >= 0.5 and all(i in no_figure for i in real_at if nums[i] is None)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
@@ -1270,6 +1270,22 @@ def _over_time(df: Columns, variables: list[dict]) -> list[dict]:
     return [_finding("over_time", "look", found["title"], found["detail"], [{"name": n, "note": note} for n, note in found["each"].items()], fix=found["fix"])]
 
 
+def _a_register(df: Columns, variables: list[dict]) -> list[dict] | None:
+    """None where there is no register, and nothing to say of one whose
+    attendance has been worked out."""
+    from . import register
+
+    found = register.finding(df.one, len(df), variables)
+    if not found or found["done"]:
+        return [] if found else None
+    word = found["word"]
+    return [_finding(
+        "a_register", "look", "A register of who was there",
+        f"{_n(len(found['names']), 'column')} hold a mark for each {word}, which is as many variables as there were {word}s. How often each person came is a number for each of them, to compare between groups or set beside anything else here. "
+        f"{register.told(found, register.typed(df.one, found))}",
+        [{"name": n, "note": ""} for n in found["names"]], fix={"label": "Work out how often each came", "op": "attendance", "args": {}})]
+
+
 def _on_a_plate(df: Columns, variables: list[dict]) -> list[dict]:
     from . import plates
 
@@ -1395,10 +1411,12 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     variables = [v for v in meta["variables"] if v["name"] in df.columns]
     waiting = (meta.get("source") or {}).get("kind") == "blank" and all((v.get("stats") or {}).get("distinct") == 0 for v in variables)        # started empty, and nothing typed in it yet
     added = [] if waiting else _counted(df, meta, variables)
-    timed = [] if waiting or added else _over_time(df, variables)
+    register = None if waiting or added else _a_register(df, variables)
+    kept = register or []
+    timed = kept if register is not None else [] if waiting or added else _over_time(df, variables)         # a row for each mark of a register tells nobody anything
     named = [] if waiting else _on_a_plate(df, variables) or _in_pairs(df, variables) or _a_row_for_each_thing(df, variables) or _on_its_side(df, variables) or _named_once(df, variables)
     parts = [] if waiting or named else _sections(df, meta, variables)
-    apart = {v["name"] for f in added + named for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
+    apart = {v["name"] for f in added + named + kept for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
     findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting or added else _studies(meta, variables)) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))
     counts = {level: sum(1 for f in findings if f["level"] == level) for level in LEVELS}

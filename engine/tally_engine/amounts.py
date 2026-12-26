@@ -1404,6 +1404,22 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     return more, again[1]
 
 
+_PLACE = re.compile(r"^(=|t(?=\d)|joint\s|jt\.?\s|j(?=\d))?\s?(\d{1,4})(st|nd|rd|th)?\s?(=|\(?joint\)?|\(?tied\)?)?$", re.I)
+
+
+def places(answers) -> dict[str, float]:
+    """1st, =2nd, 2=, T2 and 10th: where each came. Fewer than eight with
+    none of them shared are left as words in order, 1st to 4th choice."""
+    said = {a: m for a in answers if (m := _PLACE.match(" ".join(str(a).split())))}
+    marked = [m for m in said.values() if m[3] or m[1] or m[4]]
+    shared = any(m[1] or m[4] for m in said.values())
+    if all((m[1] or "").lower() in ("t", "j") for m in said.values()):          # T1 to T4 are treatments, and T2 beside 1 and 4 is a tie
+        return {}
+    if len(said) < max(FEWEST, 0.9 * len(answers)) or not marked or not shared and (len(marked) < len(said) or len({int(m[2]) for m in marked}) < 8):
+        return {}
+    return {a: float(m[2]) for a, m in said.items()}
+
+
 def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out. label:
@@ -1412,6 +1428,8 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     answers = list(answers)
     if len(answers) > 20 * LOOK and as_written(answers[:: len(answers) // (2 * LOOK)], label) is None:           # names and references, by the hundred thousand
         return None
+    if at := places(answers):
+        return at, ""
     held = {a: parts_as_decimals(" ".join(times_as_figures(_iso_time(with_signs(str(a)))).replace("\u2212", "-").split())) for a in answers}
     if any(t.startswith("+") for t in held.values()) and not re.search(r"\b(utc|gmt|(time ?)?zone|offset)\b", label, re.I):                 # +0:37 behind the winner is minutes and seconds
         held = {a: f"{int(m[1] or 0)}:{int(m[2]):02}:{m[3]}" if (m := _AFTER_THE_FIRST.match(t)) else t for a, t in held.items()}
@@ -1516,6 +1534,16 @@ _DECADE = re.compile(r"^(?:(early|mid|late)[- ]?)?([1-9]0)'?s$", re.I)
 _AND_MORE = re.compile(r"^(\d{1,2}) ?(?:adults?)?(?: ?(?:\+|&|,|and) ?| )(\d{1,2}) ?(?:child(?:ren)?|kids?|infants?|bab(?:y|ies))?$")           # a party of 2+1, or 2 adults 1 child
 
 
+_THOUSANDS = re.compile(r"(\d+(?:\.\d+)?)(?:(\s?(?:-|\u2013|\u2014|to)\s?[£$€]?)(\d+(?:\.\d+)?))?\s?k\b", re.I)
+_OF_PAY = re.compile(r"[\s,]+(?:pro[- ]?rata|per annum|p\.?a\.?|(?:a|per) year|/\s?(?:year|yr)|gross|doe|ote|negotiable|neg\.?|(?:\+|plus|and) (?:bonus|benefits|commission|tips|ote))\s*$", re.I)
+
+
+def _in_full(t: str) -> str:
+    """£28-32k as £28000-32000, and without what else a job advert says."""
+    t = _OF_PAY.sub("", t)
+    return _THOUSANDS.sub(lambda m: f"{float(m[1]) * (1 if m[3] and float(m[1]) >= float(m[3]) else 1000):.0f}" + (f"{m[2]}{float(m[3]) * 1000:.0f}" if m[3] else ""), t) if re.search(r"\dk\b", t.replace(" ", ""), re.I) else t
+
+
 def roughly(answers, label: str) -> dict[str, float]:
     """What people typed in a box that asks for a number: "about 6", "10-15"
     (the middle), "2 or 3", "ten", "45 years", and "mid 30s" of an age, beside plain
@@ -1527,6 +1555,8 @@ def roughly(answers, label: str) -> dict[str, float]:
     counted = a_count(label) or a_count(label[: len(label) // 2].strip())            # the heading may be said twice, as label and name
     plain, out, ranges, over = set(), {}, set(), {}
     typed = {a: with_signs(str(a)) for a in answers}
+    if any(_SIGN.match(t) for t in typed.values()):
+        typed = {a: _in_full(t) for a, t in typed.items()}
     signs = {m[1] for t in typed.values() if (m := _SIGN.match(_ABOUT.sub("", t)))}
     signed = signs.pop() if len(signs) == 1 and all(_SIGN.match(_ABOUT.sub("", t)) for t in typed.values() if any(c.isdigit() for c in t)) else ""          # £25-30 beside £12, and about £15
     for a, t in typed.items():

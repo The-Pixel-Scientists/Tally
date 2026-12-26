@@ -9,6 +9,7 @@ import { DropdownMenu } from 'radix-ui';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
+import { TIMES, useReading } from '../app/reading.ts';
 import { useStore } from '../app/store.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { ChartEditor } from './ChartEditor.tsx';
@@ -61,16 +62,19 @@ export function ResultChart({ chart: described, editing }: { chart: Chart; editi
   }, [near]);
 
   const palette = usePalette(holder, near);
+  const times = TIMES[useReading().size];
 
   useEffect(() => {
     const el = holder.current;
     if (!el || !near || !palette || width < 80) return;
-    const drawn = drawChart(chart, { theme: palette, width: Math.min(width, 760) });
+    // Drawn for less room and shown larger, so that its words grow with the rest of the page and still have their places.
+    const drawn = drawChart(chart, { theme: palette, width: Math.min(Math.floor(width / times), 760) });
     setLegend(drawn.legend);
     if (!drawn.svg) return;
+    if (times > 1) for (const side of ['width', 'height']) drawn.svg.setAttribute(side, String(Number(drawn.svg.getAttribute(side)) * times));
     el.replaceChildren(drawn.svg);
     return () => drawn.svg?.remove();
-  }, [chart, palette, width, near]);
+  }, [chart, palette, width, near, times]);
 
   const footer = chartFooter(chart);
   return (

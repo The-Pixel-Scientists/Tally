@@ -93,6 +93,9 @@ and `1 - 2 years` are one answer each, and Data check offers one spelling for th
 both are in the column. England and the United Kingdom are left apart, and so are a boy and
 a man.
 
+`Year 7`, `Yr 7`, `Y7` and `7` in one column are one answer too, and so are `Castle` and
+`Castle ward`, or `Tomato` and `Tomatoes` in a short list.
+
 `Leds`, once, beside sixty of `Leeds` is likely to be a slip of the keyboard. Tally points it
 out and asks, as only you can say whether it was.
 
@@ -108,6 +111,13 @@ A database or a laboratory may send a row for each thing it measured: `Patient`,
 `Result`, with Height, Weight and Smoker one under another. Tally offers a new file with a
 row for each patient and a variable for each test. A unit in a column beside them goes into
 the label.
+
+## A register
+
+A register has a row for each person and a column for each day or session, with P and A, a
+tick and a cross, or a school's `/`, `L` and `N`. Data check offers how often each person came,
+as a number and as a percentage, and says which marks it counted as there. Those can then be
+compared between classes, or set beside anything else in the file.
 
 ## No answer
 

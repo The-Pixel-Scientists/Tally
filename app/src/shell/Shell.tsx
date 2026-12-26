@@ -44,7 +44,7 @@ export function Shell({ children, onPalette, onOpenFile, onRemoved, onShortcuts,
   const narrow = useNarrow();
   const [folded, setFolded] = useState(false);
   // In a narrow window the side column opens over the workspace; choosing a
-  // workspace or a file there closes it again.
+  // workspace or a file there closes it again, the one already open too.
   useEffect(() => setFolded(false), [workspace, file?.id, narrow]);
 
   const side = (
@@ -78,6 +78,7 @@ export function Shell({ children, onPalette, onOpenFile, onRemoved, onShortcuts,
                   aria-current={current ? 'page' : undefined}
                   onClick={(e) => {
                     setWorkspace(w.id);
+                    setFolded(false);
                     if (!current) hintAfterClick(w.id, e);
                   }}
                   className={cx(
@@ -129,7 +130,7 @@ export function Shell({ children, onPalette, onOpenFile, onRemoved, onShortcuts,
         )}
         <ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto" aria-busy={opening !== null || undefined}>
           {files.map((f) => (
-            <FileItem key={f.id} f={f} all={files} />
+            <FileItem key={f.id} f={f} all={files} onOpen={() => setFolded(false)} />
           ))}
         </ul>
         {removedFiles.files.length > 0 && (

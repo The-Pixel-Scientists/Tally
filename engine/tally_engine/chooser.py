@@ -1039,6 +1039,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return []
     if goal == "describe" and not numbered and (one := row_for_each(meta, variables, names, slots)):
         return [one]
+    if goal in ("groups", "relate", "predict", "describe") and (one := from_a_register(files, meta, roles, variables, slots)):
+        return [one]
     if goal in ("series", "groups", "relate", "predict", "describe") and (one := over_time(files, meta, goal, names)):
         return [one]
     if names and goal not in ("missing", "population", "plan") and not set_against(files, meta, goal, slots) and (one := counted_up(files, meta)):
@@ -2403,7 +2405,7 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
         return
     try:
         col = files.read_frame(meta, [time])[time].dropna()
-        unit, season = series.season_by(col, var["type"]) or ("", 0)
+        unit, season = series.season_by(col, var["type"], var.get("label") or var["name"]) or ("", 0)
     except Exception:       # noqa: BLE001 — a season not worked out is one the person can set
         return
     for s in found:
@@ -2574,6 +2576,33 @@ def ticks_of_one_answer(files, meta: dict, roles: list[dict], variables: dict[st
                 **({} if there else {"fix": {"op": "one_choice", "vars": names}}), "fix_label": f"Use {variables[there].get('label') or there}" if there else "Put them together as one variable",
                 "fills": {r["id"]: fills}}
     return None
+
+
+def from_a_register(files, meta: dict, roles: list[dict], variables: dict[str, dict], slots: dict) -> dict | None:
+    """A day of a register, chosen where how often each person came is
+    what can be compared or set beside anything else."""
+    from . import register
+    from .transforms import free_name
+
+    try:
+        marks = set(register.heads(list(variables.values())))
+        if not marks & {n for given in slots.values() for n in as_list(given)}:
+            return None
+        frame = files.read_frame(meta)
+        found = register.finding(lambda n: frame[n], len(frame), list(variables.values()))
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    if not found:
+        return None
+    there = next((n for n, v in variables.items() if v.get("label") == register.RATE), None)
+    if found["done"] and not there:
+        return None
+    use, days = there or free_name("Attendance", list(variables)), set(found["names"])
+    chosen = next(n for r in roles for n in as_list(slots.get(r["id"])) if n in days)
+    return {"kind": "a_register", "variable": chosen,
+            "text": f"{variables[chosen].get('label') or chosen} is one {found['word']} of a register. How often each person came, over all {len(found['names'])}, is a number that can be averaged, compared between groups and set beside anything else here.",
+            **({} if there else {"fix": {"op": "attendance"}}), "fix_label": "Use Attendance" if there else "Work out how often each came",
+            "fills": {r["id"]: list(dict.fromkeys(use if n in days else n for n in given)) for r in roles if set(given := as_list(slots.get(r["id"]))) & days}}
 
 
 def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str, dict], slots: dict) -> dict | None:

@@ -243,3 +243,14 @@ def test_readings_through_the_day_are_charted_and_run_in_order(opened):
     first = chooser.suggest_tried(files, made, "describe", {"vars": ["Value"], "by": ["Time"]})[0]
     out = run("chart", {"slots": first["slots"], "options": first["options"]}, files, made)
     assert first["options"] == {"kind": "line"} and any("was highest at 18:00 (0.91) and lowest at 06:00 (0.11)" in (b.get("text") or "") for b in out["blocks"])
+
+
+def test_a_column_for_each_day_of_the_week(opened):
+    files, meta, _ = opened("Hour,Mon,Tue,Wed,Thu,Fri\n" + "\n".join(f"{h:02d}:00-{h + 1:02d}:00,{a},{a + 3},{a + 1},{2 * a},{a + 30}" for h, a in enumerate([21, 24, 24, 25, 32, 32, 38, 29], 8)), "parking.csv")
+    assert {v["measure"] for v in meta["variables"][1:]} == {"scale"}                 # cars in each of eight hours, and no codes
+    found = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "over_time")
+    assert found["title"] == "A column for each day of the week"
+    done = transforms.apply(files, meta["id"], found["fix"]["op"], found["fix"]["args"])
+    long = files.read_meta(done["new_file"]["id"])
+    day, value = (next(v for v in long["variables"] if v["name"] == n) for n in ("Day", "Value"))
+    assert list(day["values"].values()) == ["Mon", "Tue", "Wed", "Thu", "Fri"] and day["measure"] == "ordinal" and value["measure"] == "scale" and long["rows"] == 40

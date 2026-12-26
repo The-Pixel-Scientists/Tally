@@ -1309,6 +1309,19 @@ describe('Tally in a narrow window', () => {
     expect(screen.getByRole('navigation', { name: 'Analyses' })).toBeTruthy();
   });
 
+  it('closes the side column when the file or the workspace chosen is the one already open', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    const choices: [string, RegExp][] = [['Files', /\d cases/], ['Workspaces', /^Data/]];
+    for (const [part, name] of choices) {
+      await user.click(screen.getByRole('button', { name: 'Workspaces and files' }));
+      const drawer = await screen.findByRole('dialog', { name: 'Workspaces and files' });
+      await user.click(within(within(drawer).getByRole(part === 'Files' ? 'region' : 'navigation', { name: part })).getByRole('button', { name }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+  });
+
   it('shows the list of analyses or one analysis, and goes back to the list with focus on it', async () => {
     const user = userEvent.setup();
     start();

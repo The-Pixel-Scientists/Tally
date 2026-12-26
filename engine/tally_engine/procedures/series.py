@@ -90,7 +90,7 @@ def by_the_file(res, ctx, slots) -> None:
 
 
 # How far apart the periods of a dated series are, in days, and how many make a season.
-SPACING = {"day": (1, 1, 7, "D"), "week": (7, 7, 52, "W"), "month": (28, 31, 12, "M"), "quarter": (89, 92, 4, "Q"), "year": (365, 366, 0, "Y")}
+SPACING = {"day": (1, 1, 7, "D"), "week": (7, 7, 52, "W"), "fortnight": (14, 14, 26, "2W"), "month": (28, 31, 12, "M"), "quarter": (89, 92, 4, "Q"), "year": (365, 366, 0, "Y")}
 # The same for readings taken through the day: how long apart in seconds, and how many make a day.
 THROUGH_THE_DAY = {"hour": (3600, 24), "half hour": (1800, 48), "quarter of an hour": (900, 96), "ten minutes": (600, 144), "five minutes": (300, 288)}
 
@@ -116,47 +116,61 @@ def season(unit: str, when: pd.Series) -> int:
     return 5 if unit == "day" and bool((pd.to_datetime(when).dt.day_of_week < 5).all()) else SPACING[unit][2]
 
 
-def season_by(col: pd.Series, kind: str) -> tuple[str, int] | None:
+# A count of weeks from 1 says what it is by its name alone.
+_NAMED = {"hour": 24, "day": 7, "week": 52, "fortnight": 26, "month": 12, "quarter": 4, "year": 0}
+
+
+def season_by(col: pd.Series, kind: str, called: str = "") -> tuple[str, int] | None:
     """What the periods of a time variable are and how many make a season:
-    ("hour", 24). None where neither its dates nor its words say."""
+    ("hour", 24), or ("uneven", 0) for dates that are not evenly apart. None
+    where neither its dates, its words nor its name say."""
     if kind == "date":
         unit = (spacing(col) or ("",))[0] or ("reading" if a_day(col) else "")
+        if not unit:
+            return "uneven", 0
     elif kind == "text" and len(col) and col.map(lambda x: bool(QUARTER.match(str(x).strip()))).mean() > 0.9:
         unit = "quarter"
     elif kind == "text" and len(col) and (read := written(col)):         # Jan-20, and the like
         return season_by(read[0], "date")
     else:
-        unit = ""
-    return (unit, season(unit, col)) if unit else None
+        by_name = re.fullmatch(rf"(?:{'|'.join(_NAMED)})(?=(?:s| ?(?:no|number|num|of study|of year)\.?)?$).*", called.replace("_", " ").strip(), re.I)
+        unit = next((u for u in _NAMED if by_name and called.lower().startswith(u)), "")
+        return (unit, _NAMED[unit]) if unit else None
+    return unit, season(unit, col)
 
 
-def in_a_season(res, ctx, slots, o) -> int:
+def in_a_season(ctx, slots, o) -> tuple[int, str]:
     """The number of periods in a season: the one asked for, or, with none,
-    what the time order says, and then the result says what was taken. The R
-    beside the result takes the same."""
-    ctx.season = _in_a_season(res, ctx, slots, o)
-    return ctx.season
+    what the time order says, and then what to say of it. The R beside the
+    result takes the same."""
+    ctx.season, why = _in_a_season(ctx, slots, o)
+    return ctx.season, why
 
 
-def _in_a_season(res, ctx, slots, o) -> int:
+def no_season(ctx, slots, o, wanted: str) -> Problem:
+    """What to say to somebody who asked for a season, of dates that have none."""
+    unit, _ = (o.get("period") is None and slots["time"] and season_by(ctx.frame(slots["time"])[slots["time"][0]].dropna(), ctx.var(slots["time"][0])["type"], ctx.short(slots["time"][0]))) or ("", 0)
+    why = {"uneven": "The dates are not evenly apart, so they do not say how long a season is. ", "year": "The periods are years, and a year has no season within it. "}.get(unit, "")
+    return Problem(f"{why}{wanted}")
+
+
+def _in_a_season(ctx, slots, o) -> tuple[int, str]:
     if o.get("period") is not None:
-        return int(o["period"])
+        return int(o["period"]), ""
     found = None
     if slots["time"]:
         time = slots["time"][0]
-        found = season_by(ctx.frame([time])[time].dropna(), ctx.var(time)["type"])
+        found = season_by(ctx.frame([time])[time].dropna(), ctx.var(time)["type"], ctx.short(time))
     if found is None:
-        res.notice(f"{f'{ctx.short(time)} does not say' if slots['time'] else 'There is no time order to say'} how many periods make a season, so it was taken as {USUAL_SEASON}, as for months. If that is not right, set it under Options.")
-        return USUAL_SEASON
+        return USUAL_SEASON, (f"{f'{ctx.short(time)} does not say' if slots['time'] else 'There is no time order to say'} how many periods make a season, so it was taken as {USUAL_SEASON}, as for months. If that is not right, set it under Options.")
     unit, periods = found
     if periods < 2:
-        return 0
+        return 0, ""
     if unit in ("month", "quarter"):            # what anybody would take it to be
-        return periods
+        return periods, ""
     whole = "a day" if unit in (*THROUGH_THE_DAY, "reading") else "a week" if unit == "day" and periods == 7 else "a working week" if unit == "day" else "a year"
     why = f"nearly every day has {periods} readings" if unit == "reading" else f"they are {APART.get(unit, f'a {unit}')} apart"
-    res.notice(f"A season was taken as {periods} periods, which is {whole}, as {why}. For another length, set it under Options.")
-    return periods
+    return periods, (f"A season was taken as {periods} periods, which is {whole}, as {why}. For another length, set it under Options.")
 
 
 def to_draw(n: int, lines, ahead: int = 0) -> list[int] | None:
@@ -225,8 +239,8 @@ def absent(when: pd.Series) -> tuple[str, list[pd.Timestamp]] | None:
     unit = next((u for u, (low, high, _, _) in SPACING.items() if low <= gap.median() <= high), None)
     if unit is None:
         return None
-    if unit == "week":              # one date a week, whichever day it falls on
-        return unit, _between(days, pd.Timedelta(days=7))
+    if unit in ("week", "fortnight"):              # one date a week, whichever day it falls on
+        return unit, _between(days, pd.Timedelta(days=SPACING[unit][0]))
     have = days.dt.to_period(SPACING[unit][3])
     whole = pd.period_range(have.iloc[0], have.iloc[-1], freq=SPACING[unit][3])
     if unit == "day" and (days.dt.day_of_week < 5).all():           # a working week leaves out its weekends
@@ -499,13 +513,15 @@ def decomposition(ctx, slots, o):
 
     name, y, labels = ordered(ctx, slots)
     res = Result("Seasonal decomposition")
-    period = in_a_season(res, ctx, slots, o)
+    period, why = in_a_season(ctx, slots, o)
     if period < 2:
-        raise Problem("Give the number of periods in a season (2 or more).")
+        raise no_season(ctx, slots, o, "Give the number of periods in a season (2 or more).")
     if len(y) < 2 * period:
         raise Problem(f"The series has {len(y)} periods, and this needs at least two full seasons ({2 * period}).")
     if o["model"] == "multiplicative" and np.any(y <= 0):
         raise Problem("A multiplying season needs every value to be above zero.")
+    if why:
+        res.notice(why)
     file_order(res, ctx, slots)
     d = seasonal_decompose(y, model=o["model"], period=period, two_sided=True)
     seas = d.seasonal[:period]
@@ -682,38 +698,22 @@ def settled(y: np.ndarray, spec: dict, fit) -> np.ndarray:
 
 
 def lowest(errors, slopes, x: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
-    """The very lowest place, from one next to it. A sum of squares no longer
-    changes in its sixteenth figure while the weights still have eight figures
-    to go, so a search that asks whether the sum went down stops there. These
-    steps (Newton's) ask only where its slope is nought, and go on while each
-    is shorter than the one before."""
+    """The last of the way by where the slope is nought (autoregress.bottom), with what is at the end of its range held there."""
+    from .. import autoregress
+
     inside = np.flatnonzero((x - low > 1e-6) & (high - x > 1e-6))
-    if not len(inside):
-        return x
 
-    def slope(x):
-        return slopes(x)[:, inside].T @ errors(x)
+    def among(some):
+        full = x.copy()
+        full[inside] = some
+        return full
 
-    x, last, here = x.copy(), 1e-3, slope(x)
-    bend = np.empty((len(inside), len(inside)))
-    for j, i in enumerate(inside):
-        near = x.copy()
-        near[i] += 1e-6 * (1 + abs(x[i]))
-        bend[:, j] = (slope(near) - here) / (near[i] - x[i])
-    bend = (bend + bend.T) / 2
-    if not np.isfinite(bend).all() or np.linalg.eigvalsh(bend)[0] <= 0:       # not the bottom of anything
-        return x
-    for _ in range(20):
-        step = -np.linalg.solve(bend, slope(x))
-        size = float(np.max(np.abs(step) / (1 + np.abs(x[inside]))))
-        there = x.copy()
-        there[inside] += step
-        if not size < 0.9 * last or np.any(there < low) or np.any(there > high):
-            break
-        x, last = there, size
-        if size < 1e-15:
-            break
-    return x
+    def slope(some):
+        full = among(some)
+        return slopes(full)[:, inside].T @ errors(full)
+
+    there = among(autoregress.bottom(slope, x[inside]))
+    return there if np.all(there >= low) and np.all(there <= high) else x
 
 
 @procedure(
@@ -728,13 +728,14 @@ def smoothing(ctx, slots, o):
 
     name, y, labels = ordered(ctx, slots)
     res = Result("Exponential smoothing")
-    period, h = in_a_season(res, ctx, slots, o) if o["kind"] in ("auto", "hw_add", "hw_mul") else 0, int(o["horizon"])
+    period, why = in_a_season(ctx, slots, o) if o["kind"] in ("auto", "hw_add", "hw_mul") else (0, "")
+    h = int(o["horizon"])
     seasonal_ok = period >= 2 and len(y) >= 2 * period + 2
     specs = {"simple": dict(trend=None), "holt": dict(trend="add"), "damped": dict(trend="add", damped_trend=True), "hw_add": dict(trend="add", seasonal="add", seasonal_periods=period), "hw_mul": dict(trend="add", seasonal="mul", seasonal_periods=period)}
     titles = {"simple": "Simple", "holt": "Holt's linear trend", "damped": "Damped trend", "hw_add": "Holt-Winters, adding season", "hw_mul": "Holt-Winters, multiplying season"}
     kinds = [o["kind"]] if o["kind"] != "auto" else ["simple", "holt", "damped"] + (["hw_add"] + (["hw_mul"] if np.all(y > 0) else []) if seasonal_ok else [])
     if o["kind"] in ("hw_add", "hw_mul") and not seasonal_ok:
-        raise Problem(f"A seasonal model needs a season of 2 or more periods and at least {2 * max(period, 2) + 2} periods of data.")
+        raise no_season(ctx, slots, o, f"A seasonal model needs a season of 2 or more periods and at least {2 * max(period, 2) + 2} periods of data.")
     if o["kind"] == "hw_mul" and np.any(y <= 0):
         raise Problem("A multiplying season needs every value to be above zero.")
     fits = {}
@@ -753,6 +754,8 @@ def smoothing(ctx, slots, o):
     left = lambda said: max(float(np.sum((y - said) ** 2)), least)
     aic = {k: float(f.aic + len(y) * math.log(left(smoothed(y, specs[k], ends[k], 0)) / left(f.fittedvalues))) for k, f in fits.items()}
     best = min(fits, key=lambda k: aic[k])
+    if why and seasonal_ok:             # with too few periods for a season, none was looked for
+        res.notice(why)
     file_order(res, ctx, slots)
     if len(fits) > 1:
         res.table("Models compared", [col("model", "", "text"), col("aic", "AIC"), col("rmse", "RMSE"), col("chosen", "", "text")], [{"model": titles[k], "aic": aic[k], "rmse": accuracy(y, smoothed(y, specs[k], ends[k], 0))["rmse"], "chosen": "Chosen" if k == best else ""} for k, f in fits.items()], ["The lowest AIC is chosen."])
@@ -822,9 +825,9 @@ def arima(ctx, slots, o):
     seas = (int(o["sp"]), int(o["sd"]), int(o["sq"]))
     res = Result("ARIMA")
     seasonal, h = any(seas), int(o["horizon"])
-    period = in_a_season(res, ctx, slots, o) if seasonal else 0
+    period, why = in_a_season(ctx, slots, o) if seasonal else (0, "")
     if seasonal and period < 2:
-        raise Problem("A seasonal part needs the number of periods in a season (2 or more).")
+        raise no_season(ctx, slots, o, "A seasonal part needs the number of periods in a season (2 or more).")
     if sum(order) + sum(seas) == 0:
         raise Problem("Ask for at least one term.")
     need = order[0] + order[1] + order[2] + (sum(seas) * period if seasonal else 0) + 8
@@ -832,6 +835,8 @@ def arima(ctx, slots, o):
         raise Problem(f"The series has {len(y)} periods, too few for this model (it needs about {need}).")
     if seasonal and seas[1] * period + max(seas[0], seas[2]) * period > LONGEST_SEASONS:
         raise Problem(f"A season of {period} periods is too long for a seasonal ARIMA model, which would take many minutes and most of the computer's memory. Add the series up to weeks or months first (Data, Change, Summarise by group into a new file), or use Exponential smoothing.")
+    if why:
+        res.notice(why)
     file_order(res, ctx, slots)
     flat = order[1] + seas[1] == 0
     try:

@@ -274,7 +274,10 @@ def across_two(v: dict) -> bool:
 
 
 _CLOCK = re.compile(r"(\d{1,2})[:.]([0-5]\d)(?::00)?\s*([ap]m)?", re.I)
-EACH = {"Time": "time of day"}                  # what a column is for, where that is not the name of the variable
+EACH = {"Time": "time of day", "Weekday": "day of the week"}                  # what a column is for, where that is not the name of the variable
+
+
+_BY_WEEKDAY = tuple(re.compile(rf"(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+{x}\s*$", re.I) for x in (r"\d{1,2}[/.]\d{1,2}",))       # Mon 02/09
 
 
 def days(variables: list[dict]) -> dict[str, pd.Timestamp]:
@@ -283,7 +286,7 @@ def days(variables: list[dict]) -> dict[str, pd.Timestamp]:
     from . import textfiles
 
     at = {v["name"]: said(v) for v in variables if len(said(v)) <= 30 and re.search(r"\d", said(v))}
-    for only in (lambda s: textfiles.DATE.match(s), lambda s: any(x.match(s) for x in textfiles._NO_YEAR)):
+    for only in (lambda s: textfiles.DATE.match(s), lambda s: any(x.match(s) for x in (*textfiles._NO_YEAR, *_BY_WEEKDAY))):
         some = {n: s for n, s in at.items() if only(s)}
         if len(some) < 3:
             continue
@@ -311,15 +314,18 @@ def through_a_day(v: dict) -> bool:
 
 def periods(variables: list[dict]) -> tuple[str, list[str]] | None:
     """Columns that hold one measure at different times, headed 2019, 2020 and
-    so on, or by months, quarters, days or times of day: (what each is, their
+    so on, or by months, quarters, days, days of the week or times of day: (what each is, their
     names in turn)."""
-    from .ratings import calendar
+    from .ratings import DAYS, calendar
     from .sheets import called
 
     for kind, at in (("Day", days(variables)), ("Time", clocks(variables))):
         if len(at) >= 3 and len({v["type"] for v in variables if v["name"] in at} - {"date"}) == 1 and 2 * len(at) > sum(v["type"] == "number" for v in variables):
             return kind, sorted(at, key=at.get)
     number = [v for v in variables if v["type"] == "number"]
+    week = {v["name"]: i for v in number for i, day in enumerate(DAYS) if re.fullmatch(day, said(v).lower().rstrip("."))}
+    if len(week) >= 5 and len(set(week.values())) == len(week) and 2 * len(week) > len(number):
+        return "Weekday", sorted(week, key=week.get)
     dated = {said(v): v["name"] for v in number if not v.get("values") and re.search(r"(19|20)\d\d|^[a-z]{3,9}$", said(v), re.I)}
     kind = called([n for n in dated if (called([n], ()) in ("Year", "Month", "Quarter"))], ()) if dated else None
     if kind not in ("Year", "Month", "Quarter"):
@@ -343,14 +349,14 @@ def finding(df, variables: list[dict]) -> dict | None:
     daily = kind in ("Day", "Time")             # one or nought under each day is a register, and under each year perhaps ticks in a survey
     if not any(of[n]["type"] == "text" or daily and of[n]["type"] == "date" for n in rest) and len(df) > 1 or not daily and all(df.one(n).nunique() < 3 and len(df) > 5 for n in names):
         return None
-    word, index = EACH.get(kind, kind.lower()), "Date" if kind == "Day" else kind
+    word, index = EACH.get(kind, kind.lower()), {"Day": "Date", "Weekday": "Day"}.get(kind, kind)
     several = next((n for n in rest if of[n]["type"] == "text" and MEASURE.search(str(of[n].get("label") or n)) and 2 <= df.one(n).nunique() <= MOST_MEASURES and not df.one(n).isna().any()
                     and not pd.DataFrame({m: df.one(m) for m in rest}).duplicated().any()), None)
     label = next((str(df.one(n).dropna().iloc[0]) for n in rest if of[n]["type"] == "text" and MEASURE.search(str(of[n].get("label") or n)) and df.one(n).nunique() == 1 and " " in str(df.one(n).dropna().iloc[0])), "Value")
     a, z = (said(of[n]) for n in (names[0], names[-1]))
     return {"title": f"A column for each {word}", "names": names, "each": {n: said(of[n]) for n in names},
             "detail": f"{a} to {z} are {len(names)} columns of {'one measure' if not several else 'the same measures'}, a {word} in each. That is right for comparing one {word} with another. "
-                      f"To chart it over time, or look for a trend, it takes a row for each {word}{f", and a column for each of the {df.one(several).nunique()} things under {of[several].get('label') or several}" if several else ""}. Tally can lay it out so in a new file, and leave this one as it is.",
+                      f"To {'compare the days as groups, or by anything else here,' if kind == 'Weekday' else 'chart it over time, or look for a trend,'} it takes a row for each {word}{f", and a column for each of the {df.one(several).nunique()} things under {of[several].get('label') or several}" if several else ""}. Tally can lay it out so in a new file, and leave this one as it is.",
             "fix": {"label": f"Make a row for each {word}", "op": "restructure",
                     "args": {"to": "long", "id": rest, "vars": names, "index_name": index, "value_name": "Value", "value_label": label[:200], "periods": True, **({"measures_in": several} if several else {})}}}
 
