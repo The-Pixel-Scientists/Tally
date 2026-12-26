@@ -987,10 +987,16 @@ def save_variables(files, meta: dict, items: list[dict]) -> dict:
 _ASKED = re.compile(r"(?:.*[,:.]\s+)?(?:(?:how|what|which|who|where|when|why)\b(?:\s+\S+){0,6}?\s+(?:is|are|was|were|do|does|did|have|has|would|will|can|could|should)\s+(?:you|your|the|this|there|they|it|we)\b"
                     r"|(?:is|are|was|were|do|does|did|have|has|would|will|can|could|should)\s+(?:you|your|there|they|we)\b)", re.I | re.S)
 
+# "Please say how far you agree [The course was clear]", "I feel valued at work", "My manager listens to me", "The pace was right": what people were
+# asked to do, or a statement they were asked about. "The rest" and "My score" are names.
+_PUT_TO_THEM = re.compile(r"[Pp]lease\s+\w+\s+\S|[Tt]o what extent\b|(?:[Hh]ow|[Tt]hinking)\s+(?:satisfied|likely|often|much|far|important|easy|about)\b(?:\s+\S+){2}"
+                          r"|I(?:['’](?:m|ve|d|ll))?\s+[a-z]\S*\s+\S|(?:We|You|They)\s+[a-z]\S*\s+\S|(?:My|Our|Your|People)\s+(?:[a-z]\S*\s+){1,3}(?:[a-z]+[^s\W]s|have|are|can|do|will)\s+\S"
+                          r"|(?:The|This|It|There)\s+(?:[a-z]\S*\s+){0,4}(?:is|are|was|were|has|have|does|did|should|made|helped|met)\s+\S")
+
 
 def a_question(said: str) -> bool:
-    """Whether a label is a question somebody was asked, which needs quotation marks in a sentence."""
-    return "?" in said or bool(_ASKED.match(said))
+    """Whether a label is a question somebody was asked, or a statement put to them, which needs quotation marks in a sentence."""
+    return "?" in said or bool(_ASKED.match(said)) or bool(_PUT_TO_THEM.match(said))
 
 
 def quoted(text: str, questions) -> str:
