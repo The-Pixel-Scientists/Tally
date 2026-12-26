@@ -37,3 +37,25 @@ def test_none_of_them_is_said_in_words(dozen):
                                           ("The share allocated to housing", False), ("The number completed", False), ("Overall satisfaction", False), ("The percentage treated within four hours", False)])
 def test_a_statement_is_told_from_a_name(label, asked):
     assert a_question(label) is asked
+
+
+def test_most_cases_lost_to_gaps_here_and_there_is_said(files):
+    """Each of the five is answered by six in ten, and all of them by one in twelve."""
+    rng = np.random.default_rng(3)
+    f = pd.DataFrame(rng.normal(50, 10, (600, 5)).round(1), columns=["y", "a", "b", "c", "d"])
+    study = Study(files, f.mask(rng.random(f.shape) < 0.4))
+    out = study.run("regression_linear", dependent=["y"], covariates=["a", "b", "c", "d"])
+    said = next(n for n in out.notices() if n.startswith("Only "))
+    n = len(study.frame.dropna()) if hasattr(study, "frame") else None
+    assert "cases have an answer to all 5 of the variables here, so the rest are left out." in said and (n is None or f"Only {n} of" in said)
+
+
+def test_the_variable_most_to_blame_is_named(files):
+    rng = np.random.default_rng(3)
+    f = pd.DataFrame(rng.normal(50, 10, (600, 4)).round(1), columns=["y", "a", "b", "second_visit"])
+    f.loc[f.index % 5 > 0, "second_visit"] = np.nan
+    study = Study(files, f)
+    out = study.run("regression_linear", dependent=["y"], covariates=["a", "b", "second_visit"])
+    assert "Only 120 of 600 cases have an answer to all 4 of the variables here, so the rest are left out. Without second_visit, 600 could be used." in out.notices()
+    assert not any(n.startswith("Only ") for n in study.run("regression_linear", dependent=["y"], covariates=["a", "b"]).notices())
+    assert not any(n.startswith("Only ") for n in study.run("correlations", vars=["y", "a", "b", "second_visit"]).notices())       # each pair by itself

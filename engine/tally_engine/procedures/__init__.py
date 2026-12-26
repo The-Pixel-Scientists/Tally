@@ -705,12 +705,25 @@ class Ctx:
             if self.var(n)["type"] != "number":
                 raise Problem(f"{n} is {'a date' if self.var(n)['type'] == 'date' else 'text'}, and this needs a number.")
         if drop:
-            df = df.dropna(subset=list(dict.fromkeys(names)))
+            whole, asked = df, list(dict.fromkeys(names))
+            df = df.dropna(subset=asked)
+            if len(asked) > max(2, len(self.shared.get("gaps", {}).get("names", ()))) and len(df) < 0.5 * len(whole):
+                self._gaps(whole, asked, len(df))
         if self.shared.get("weighs") and len(df) >= self.shared.get("rests", {}).get("cases", 1):
             w = df[WEIGHT_COL].to_numpy(dtype="float64")
             self.shared["rests"] = {"cases": len(df), "worth": survey.kish_n(w), "top": float(w.max() / w.sum())}
             resting.set(self.shared["rests"])
         return df
+
+    def _gaps(self, df: pd.DataFrame, names: list[str], kept: int) -> None:
+        """Notes that most cases lack an answer to one of several variables,
+        which one is the most to blame, and how many there would be without it."""
+        gone = df[names].isna()
+        some = int((~gone.all(axis=1)).sum())
+        if kept < 0.5 * some:
+            without = {n: int((gone[n] & (gone.sum(axis=1) == 1)).sum()) for n in names}
+            most = max(names, key=lambda n: (without[n], int(gone[n].sum())))
+            self.shared["gaps"] = {"names": names, "kept": kept, "of": some, "most": most, "gaps": int(gone[most].sum()), "without": kept + without[most]}
 
     def n_total(self) -> int:
         return int(self.meta.get("rows", 0))
@@ -1054,6 +1067,18 @@ def few_warning(ctx: Ctx, blocks: list[dict]) -> list[str]:
             for name, few in (ctx.shared.get("few") or {}).items() if not any(re.match(rf"\d+ groups? of {re.escape(ctx.short(name))} ha(s|ve) fewer than", t) for t in said)]
 
 
+def gaps_warning(ctx: Ctx, blocks: list[dict]) -> list[str]:
+    """Where an analysis of several variables uses fewer than half of the
+    cases, for want of an answer to one or another of them. Each may look
+    well answered by itself, so nothing else would show it."""
+    g = ctx.shared.get("gaps")
+    if not g or any("left out for lack" in b.get("text", "") for b in blocks):
+        return []
+    kept, of, without = g["kept"], g["of"], g["without"]
+    return [f"Only {kept:,} of {of:,} cases {'has' if kept == 1 else 'have'} an answer to all {len(g['names'])} of the variables here, so the rest are left out. "
+            + (f"Without {ctx.short(g['most'], 40)}, {without:,} could be used." if without >= max(1.25 * kept, kept + 5) else "They are missing here and there, so no single variable is to blame.")]
+
+
 def of_years(meta: dict, names: list[str]) -> tuple[float, float] | None:
     """The first and the last year among the variables an analysis is of,
     where any of them holds years: whole numbers, every one from 1600 to 2199."""
@@ -1119,13 +1144,13 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         dated = years.set(of_years(c.meta, shared["beside"]) if c is not None else None)
         # With strata, clusters or known population figures on, an estimate made without them stops the analysis (engine/survey.py).
         rests = resting.set(None)
-        for said in ("rests", "few"):               # what the last group of a split file had to say
+        for said in ("rests", "few", "gaps"):               # what the last group of a split file had to say
             shared.pop(said, None)
         shared["weighs"] = c is not None and c.weighted and proc.weights == "survey"
         guard = survey.expects_design.set(bool(c is not None and proc.weights == "survey" and (c.complex or (c.matched and c.sample().get("known")))))
         try:
             r = proc.fn(c, spec["slots"], spec["options"])
-            warned = [] if c is None else [*few_warning(c, r.blocks), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]
+            warned = [] if c is None else [*gaps_warning(c, r.blocks), *few_warning(c, r.blocks), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]
             try:
                 r.r = rsketch.write(proc, c, spec["slots"], spec["options"])
             except Exception:                       # a result is worth more than the lines beside it
