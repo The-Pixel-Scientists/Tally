@@ -676,3 +676,59 @@ def test_two_readings_made_already_are_used_again(files):
 
 def test_out_of_stock_is_none_in_stock():
     assert quality.words_for_nought(["12", "40", "OOS"], "In stock In_stock") == {"OOS"} and textfiles.a_count("Stock level") and not textfiles.a_count("Out of stock")
+
+
+def test_mileage_in_kilometres_is_not_called_miles():
+    assert amounts.read(["55k", "43210", "12k"], "Mileage (km)")[1] == "km"
+    assert amounts.read(["55k", "43210", "12k"], "Mileage")[1] == "miles"
+
+
+def test_grams_and_their_share():
+    said = [f"{40 + i}g ({10 + i % 15}%)" for i in range(30)]
+    assert amounts.two_readings(said, "Protein")["40g (10%)"] == (40, 10)
+    assert amounts.two_names("Protein", (), said) == ("g", "percent")
+
+
+def test_how_late_a_train_was():
+    table, unit = amounts.read(["On time", "12 late", "+5", "3 early", "Cancelled"], "Delay")
+    assert unit == "minutes" and table == {"On time": 0, "12 late": 12, "+5": 5, "3 early": -3}
+
+
+def test_weeks_and_days_as_midwives_write_them():
+    assert amounts.read(["37+6", "41+5", "38+0"], "Gestation") == ({"37+6": 37 + 6 / 7, "41+5": 41 + 5 / 7, "38+0": 38.0}, "weeks")
+    assert amounts.read(["37/40", "38+2/40", "41"], "GA at birth") == ({"37/40": 37.0, "38+2/40": 38 + 2 / 7, "41": 41.0}, "weeks")
+    assert amounts.read(["37w6d", "38w", "40w1d"], "Gestation")[1] == "weeks"
+    assert not amounts.a_guess("37+6") and amounts.a_guess("20+")
+    assert amounts.read(["1+1", "2+0", "0+3"], "Parity") is None
+
+
+def test_full_time_among_the_parts_of_one_and_time_added_on():
+    assert amounts.read(["1.0", "0.6", "FT", "0.8"], "FTE") == ({"1.0": 1.0, "0.6": 0.6, "FT": 1.0, "0.8": 0.8}, "")
+    assert amounts.read(["FT", "PT", "Bank"], "Contract") is None
+    assert amounts.read(["45+2'", "12'", "90+3'"], "Minute") == ({"45+2'": 47.0, "12'": 12.0, "90+3'": 93.0}, "minutes")
+
+
+def test_how_long_ago_as_a_web_page_tells_it():
+    said, unit = amounts.read(["Yesterday", "3 days ago", "2 weeks ago", "Today", "a week ago", "12 hours ago"], "Last visit")
+    assert unit == "days ago" and said == {"Yesterday": 1.0, "3 days ago": 3.0, "2 weeks ago": 14.0, "Today": 0.0, "a week ago": 7.0, "12 hours ago": 0.5}
+
+
+def test_a_waist_in_inches_with_the_mark_alone():
+    assert amounts.read(['34"', "36\u201d", '40"'], "Waist") == ({'34"': 34.0, "36\u201d": 36.0, '40"': 40.0}, "inches")
+    assert amounts.read(["5'11\"", "6'0\"", "5'4\""], "Height")[0]["6'0\""] == 72.0
+
+
+def test_when_a_thing_was_made_as_a_museum_has_it():
+    said, unit = amounts.read(["c.1850", "1780-1800", "19th C", "early 18th century", "1902", "Undated", "1860s"], "Made")
+    assert unit == "" and said == {"c.1850": 1850.0, "1780-1800": 1790.0, "19th C": 1850.0, "early 18th century": 1715.0, "1902": 1902.0, "1860s": 1865.0}
+    assert amounts.a_guess("19th C") and amounts.a_guess("c.1850") and not amounts.a_guess("1902")
+    assert amounts.read(["1901", "1902", "1903"], "Year") is None
+    assert amounts.multiplied(["H 13 x W 20 cm", "H 5 x W 30 cm", "H 40 x W 6 cm"], "Dimensions")[1] == ("height in cm", "width in cm")
+
+
+def test_an_hour_and_more_beside_minutes_and_a_price_for_what():
+    said, unit = amounts.read(["20", "45", "70", "15", "33", "1hr 15", "45-60"], "Door to door")
+    assert unit == "minutes" and said["1hr 15"] == 75.0 and said["45-60"] == 52.5 and said["20"] == 20.0
+    assert amounts.read(["1", "2", "3", "4", "5", "1hr 15"], "Door to door") is None              # hours, as likely as not
+    assert amounts.read(["£75.00 B&B", "£95.00 B&B", "£66.00 B&B"], "Rate") == ({"£75.00 B&B": 75.0, "£95.00 B&B": 95.0, "£66.00 B&B": 66.0}, "")
+    assert amounts.read(["£75 B&B", "£95 half board", "£66 B&B"], "Rate") is None

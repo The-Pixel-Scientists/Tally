@@ -125,7 +125,8 @@ def _save(files: Files, file_id: str, path: str | None, over: bool, charts=None,
     saved_at = iso()
     output = files.read_output(file_id)
     described = {k: meta.get(k) for k in KEPT if k in meta}
-    described["steps"] = [*(meta.get("earlier") or []), *(meta.get("steps") or [])]
+    # What the codes for people were made with stays here: with it, anybody could try a name and see whose code it gives.
+    described["steps"] = [s | {"o": {k: v for k, v in s["o"].items() if k != "key"}} if s.get("op") == "codes_for_people" and s.get("o") else s for s in [*(meta.get("earlier") or []), *(meta.get("steps") or [])]]
     results = json.dumps(output, ensure_ascii=False).encode("utf-8")
     if len(results) > MOST_JSON:        # it would save, and then not open
         raise Problem(f"This Report is too large to save in a project ({len(results) // 2 ** 20:,} MB of results; the most is {MOST_JSON // 2 ** 20:,} MB). Remove some results with large charts or tables first.")

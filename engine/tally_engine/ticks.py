@@ -158,6 +158,12 @@ def split_cells(cells: list[str], sep: str) -> list[list[str]]:
         rows = joined
 
 
+def _all_alone(rows: list[list[str]]) -> bool:
+    """Cost; Trust where Cost and Trust are answers too, though no other two were ever given together."""
+    alone = {text_key(r[0]) for r in rows if len(r) == 1}
+    return len(alone) > 1 and all(text_key(x) in alone for r in rows for x in r)
+
+
 def _on_their_own(rows: list[list[str]], times: list[int]) -> bool:
     """Driver/Cook where Driver and Cook are answers too: two roles, and not
     one thing with a stroke in its name, as Asian/Asian British is."""
@@ -196,7 +202,7 @@ def separator_in(cells: list[str], times: list[int]) -> str | None:
         common = [k for k in mixes if mixes[k] > 1]
         if not 2 <= len(common) <= MOST or sum(uses[k] for k in common) < 0.8 * sum(uses.values()):
             continue
-        if len({frozenset(text_key(x) for x in r) for r, _ in several}) < 3 or sum(len(words[k]) for k in common) > 80 * len(common):
+        if len({frozenset(text_key(x) for x in r) for r, _ in several}) < (1 if sep in ";|\n" and _all_alone(rows) else 3) or sum(len(words[k]) for k in common) > 80 * len(common):
             continue
         if sep == "/" and not _on_their_own(rows, times):
             continue

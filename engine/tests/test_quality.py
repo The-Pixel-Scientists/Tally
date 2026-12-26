@@ -623,3 +623,21 @@ def test_words_that_say_why_there_is_no_figure_do_not_make_numbers_words():
 def test_a_number_that_names_a_patient_is_told_by_its_heading():
     said = [n for n in ("ptnum", "patid", "SUBJNO", "emp_id", "invoice_no", "resp_num", "row_id") if not quality.ID_NAME.search(n)]
     assert said == [] and not any(quality.ID_NAME.search(n) for n in ("pid", "ptsd", "staff_number", "respond", "recency", "number_of_rows"))
+
+
+def test_the_totals_of_a_few_teams_are_numbers():
+    from tally_engine.datasets import guess_measure
+
+    totals = pd.Series([31, 36, 43, 27, 31, 36, 29, 40, 31, 27, 43, 36, 29, 31.0])
+    assert guess_measure(totals, "number", 0, said="Total") == "scale" and guess_measure(totals, "number", 0, said="Group code") == "ordinal"
+
+
+def test_when_a_lease_ends_may_be_years_ahead():
+    day = lambda y: pd.Timestamp(y, 3, 1)
+    df = pd.DataFrame({"Lease_end": [day(2031), day(2140), day(2026), day(2024)], "Visited": [day(2131), day(2025), day(2026), day(2024)]})
+    assert [(i["name"], i["note"]) for i in run(df)["odd_dates"]["vars"]] == [("Visited", "1 date more than a year ahead")]
+
+
+def test_a_hygiene_rating_with_some_not_rated_yet():
+    df = pd.DataFrame({"Rating": ["5", "5", "4", "3", "1", "Exempt", "AwaitingInspection", "5"] * 6})
+    assert run(df)["numbers_as_text"]["vars"][0]["name"] == "Rating"

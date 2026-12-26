@@ -84,6 +84,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "none|nil|absent;minimal|very mild;mild|slight|minor;mild to moderate;moderate;moderate to severe;severe|major|serious;very severe|critical|extreme;life threatening|life-threatening;fatal|death",
     "none|nil|no harm;negligible|insignificant|trivial;minor|slight;moderate|medium|significant;major|serious;severe|critical;catastrophic|extreme|fatal",
     "rare|remote|very unlikely|highly unlikely;unlikely;possible|occasional;likely|probable;almost certain|very likely|highly likely|certain|frequent",
+    "reject|rejected|decline;resubmit|revise and resubmit|reject and resubmit;major revisions|major revision|major corrections;minor revisions|minor revision|minor corrections;accept|accepted|accept as is|no corrections",
     "fail|failed|ungraded|unclassified|refer;pass|passed;merit|credit;distinction;distinction*|starred distinction|high distinction",
     "inadequate|special measures;requires improvement|satisfactory|ri;good;outstanding",
     "well below|well below expected|pre-key stage;below|below expected|working below|working towards|working towards expected|towards|emerging|developing;expected|at expected|as expected|at|met|meeting|secure|working at;"
@@ -679,9 +680,12 @@ def one_after_another(words: list[str]) -> bool:
     return len(words) > 1 and all(_PERIOD.fullmatch(w.strip()) for w in words) and in_order(tuple(words)) is not None
 
 
-_WHEN = re.compile(r"before|after|\bpre|\bpost|baseline|follow|start|begin|\bend|first|second|third|last|again|\bnow\b|\bthen\b|week|month|\bday|daily|year|hour|minute|morning|noon|evening|night|spring|summer|autumn|winter|visit|wave|round|time|trial|session|"
+_WHEN = re.compile(r"before|after|\bpre|\bpost|baseline|follow|start|begin|\bend|first|second|third|last|again|\bnow\b|\bthen\b|week|month|\bday|daily|year|hour|minute|morning|noon|evening|night|spring|summer|autumn|winter|visit(?!s\b|ors?\b)|wave|round|time|trial|session|"
                    r"occasion|stage|phase|final|\bmid|initial|earl(y|ier)|late(r|st)?\b|\bold\b|\bnew\b|current|previous|past|present|today|yesterday|\btest|\bre-?\w*test|term|quarter|entry|exit|admission|discharge|arriv|depart|intake|outcome|\bin(put)?\b|\bout(put)?\b|"
                    r"\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)[a-z]*\b", re.I)
+
+
+_FIGURE_AND_TIME = re.compile(r"\b\d+ ?(h|hrs?|d|w|wks?|m|mths?|mos?|yrs?|y|mins?|s|secs?)\b|\b(t|w|wk|d|v|m|q|y|p|s|r|h|yr|fu)\d+\b|\b(19|20)\d\d\b|\d$", re.I)
 
 
 def side_by_side(words: list[str]) -> bool:
@@ -690,7 +694,10 @@ def side_by_side(words: list[str]) -> bool:
     said = [re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w).replace("_", " ") for w in words]
     if found := taken_again(words):                             # WT 1 to WT 3 beside KO 1 to KO 3
         return side_by_side(list(found))
-    return len(set(said)) > 1 and not any(any(c.isdigit() for c in w) or _WHEN.search(w) for w in said) and not one_after_another(said) and in_order(tuple(said)) is None
+    # H4K12ac is a name with figures in it. T1 and T2, 3m and 6m, or Score 1 and Score 2 may be times.
+    apart = {re.sub(r"[\d\W_]+", "", w).casefold() for w in said}
+    numbered = any(any(c.isdigit() for c in w) for w in said) and (len(apart) < len(said) or "" in apart or any(_FIGURE_AND_TIME.search(w) for w in said))
+    return len(set(said)) > 1 and not numbered and not any(_WHEN.search(w) for w in said) and not one_after_another(said) and in_order(tuple(said)) is None
 
 
 _READING = re.compile(r"(.*?[^\W\d_])[\s_.\-]*(?:\b|_)(?:rep(?:licate|eat)?|reading|run|attempt|measurement)?[\s_.\-]*#?(\d{1,2})", re.I)

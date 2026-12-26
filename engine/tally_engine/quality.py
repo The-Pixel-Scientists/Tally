@@ -29,7 +29,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import amounts, counted, dated, published, studies
+from . import amounts, counted, dated, personal, published, studies
 from .datasets import TICK_BOX, apply_missing, clean_name, code_key, json_value, one_answer, text_key
 from .expressions import FormulaError, names_used
 from .opentext import made_from
@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, so_man
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 31
+RULES = 32
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -51,10 +51,10 @@ NO_ANSWER_HIGH = (77, 88, 96, 97, 98, 99, 777, 888, 996, 997, 998, 999, 9996, 99
 NO_ANSWER_LOW = (-1, -2, -3, -7, -8, -9, -77, -88, -97, -98, -99, -777, -888, -997, -998, -999, -9999)
 NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\bn/?a\b|no answer|no response|prefer not|missing|not stated|not asked", re.I)
 # What a spreadsheet leaves in a cell that has no answer.
-NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "null", "none", "nan", "nil", "-", "--", ".", "..", "?", "missing", "#div/0!", "#value!", "#ref!", "#name?", "#num!", "#null!"}
+NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "n/k", "n.k.", "n/r", "null", "none", "nan", "nil", "-", "--", ".", "..", "?", "missing", "#div/0!", "#value!", "#ref!", "#name?", "#num!", "#null!"}
 # Beside numbers, what says why there is none. As answers to a question they are answers, so they count for nothing elsewhere.
 _WHY_NO_FIGURE = re.compile(r"undetermined|indeterminate|errors?|err|invalid|void|insufficient( sample)?|qns|h[ae]+molysed|failed|lost|broken|spoil(t|ed)|not (done|tested|recorded|measured|taken|available|known|reported|collected|weighed|stated)|"
-                            r"(unknown|unk)( ?\d{1,3})?|absent|refused|declined|dna|did not attend|pending|awaiting( result)?|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|late|exc?|excused?|exempt|not (submitted|handed in|sat)|no show|abs|ill|sick|on leave|holiday|closed|shut|cancell?ed|postponed|abandoned|no (reading|sample|result|data|record)", re.I)
+                            r"(unknown|unk)( ?\d{1,3})?|absent|refused|declined|dna|did not attend|pending|awaiting ?\w*|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|late|exc?|excused?|exempt|not (submitted|handed in|sat)|no show|abs|ill|sick|on leave|holiday|closed|shut|cancell?ed|postponed|abandoned|no (reading|sample|result|data|record)", re.I)
 # In a count of birds or of plants: there, and nobody said how many.
 _NOT_COUNTED = re.compile(r"x|p|\+|present|seen|heard|recorded|some|several|many|lots|numerous|uncounted|not counted|too many", re.I)
 # Nobody left these out: they have no allergies, or need no help.
@@ -130,11 +130,13 @@ def comma_is_decimal(answers) -> bool:
     """Whether a column writes 3,5 for three and a half, as most of Europe
     does, judged on all of its answers: "2,125" beside "3,5" is just over
     two, and beside "12,500" it is two thousand."""
-    seen = [_bare(a) for a in map(str, answers) if "," in a or "." in a]
-    sure = sum(1 for s in seen if _ONLY_COMMA.match(s))
-    if any(_ONLY_POINT.match(s) for s in seen):
-        return False
-    return sure > 0 and sure >= sum(1 for s in seen if _EITHER.match(s)) or any(_EURO_THOUSANDS.match(a) for a in map(str, answers))
+    sure = either = 0
+    for a in map(str, answers):
+        if ("," in a or "." in a) and _MAY_BE.match(a):
+            if _ONLY_POINT.match(s := _bare(a)):
+                return False
+            sure, either = sure + bool(_ONLY_COMMA.match(s)), either + bool(_EITHER.match(s))
+    return sure > 0 and sure >= either or any(_EURO_THOUSANDS.match(a) for a in map(str, answers))
 
 
 def _as_number(text, decimal_comma: bool = False):
@@ -665,6 +667,8 @@ def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
     return sorted(found)
 
 
+# Dates that are meant to be years ahead: when a lease or a warranty ends, or a loan is paid off
+_STILL_TO_COME = re.compile(r"\b(ends?|ending|expir\w+|due|renewals?|matur\w+|until|valid (to|till)|best before|use by|target|retire\w*|review|break|warranty|deadline|planned|forecast|next|completion)\b", re.I)
 _HEIGHT = re.compile(r"(?<![a-z])(heights?|how tall|stature)(?![a-z])", re.I)
 
 
@@ -707,6 +711,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     no_year: list[dict] = []
     any_way: list[dict] = []
     tall: list[dict] = []
+    whose: list[dict] = []                      # what says who people are
     letters: set[str] = set()                   # the answers of the ratings cut to their first letters, SA and SD
     short_of: dict[str, list[str]] = {}
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
@@ -739,6 +744,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             held[name] = {text_key(str(code_key(x) if kind == "number" else x)) for x in s.unique()}
         if distinct == 1:
             only[name] = json_value(s.iloc[0])
+        some = s.iloc[:: max(1, have // 2000)].unique()
+        if kind == "text" or kind == "number" and abs(float(some[0])) >= 1e8 and float(some[0]).is_integer():
+            told = personal.kind(personal.said(v), [str(x) if kind == "text" else f"{float(x):.0f}" for x in some], have)
+            if told:
+                whose.append({"name": name, "note": told[0], "_alone": told[1]})
+        elif kind == "date" and personal.born(personal.said(v)):
+            whose.append({"name": name, "note": "dates of birth", "_alone": False})
         if distinct == 1 and n > 1 and 3 <= have < n and not (v.get("missing") or v.get("missing_range")) and (kind == "text" and (text_key(s.iloc[0]) in TICKS or text_key(s.iloc[0]) in (text_key(name), text_key(v.get("label") or name))) or kind == "number" and s.iloc[0] == 1 and (v.get("values") or TICK_BOX) == TICK_BOX):
             ticked_or_blank.append({"name": name, "note": f"{_show(json_value(s.iloc[0]))} for {_n(have, 'case')} and nothing for {n - have:,}", "_text": kind == "text", "_as": sorted(map(str, s.unique()))})
         elif distinct == 1 and n > 1:
@@ -894,9 +906,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 either.append({"name": name, "note": f"read as {_day(when.min())} to {_day(when.max())}"})
             if len(when):
                 early = int((when < pd.Timestamp(1900, 1, 1)).sum())
-                late = int((when > pd.Timestamp(today) + pd.Timedelta(days=366)).sum())
+                to_come = _STILL_TO_COME.search(f"{v.get('label') or ''} {name}".replace("_", " ")) is not None
+                late = int((when > pd.Timestamp(today) + pd.Timedelta(days=366 * (150 if to_come else 1))).sum())
                 if early or late:
-                    bits = ([f"{_n(early, 'date')} before 1900"] if early else []) + ([f"{_n(late, 'date')} more than a year ahead"] if late else [])
+                    ahead = "150 years" if to_come else "a year"
+                    bits = ([f"{_n(early, 'date')} before 1900"] if early else []) + ([f"{_n(late, 'date')} more than {ahead} ahead"] if late else [])
                     dates.append({"name": name, "note": " and ".join(bits)})
 
     out = []
@@ -1061,6 +1075,15 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             either, fix={"label": "Swap day and month", "op": "swap_dates", "args": {"vars": [i["name"] for i in either]}}))
     if dates:
         out.append(_finding("odd_dates", "look", "Dates that look wrong", f"{_n(len(dates), 'date variable')} {'holds' if len(dates) == 1 else 'hold'} dates before 1900 or more than a year from now.", dates))
+    if named := [i["name"] for i in whose if i["_alone"]]:
+        one, left = len(named) == 1, sorted({i["note"] for i in whose if not i["_alone"]})
+        written = [i for i in written if i["name"] not in named]
+        out.append(_finding(
+            "who_people_are", "note", "Details that say who people are",
+            f"{_n(len(named), 'variable')} {'says' if one else 'say'} who somebody is, and {'goes' if one else 'go'} along with any copy or project you send. A code can stand in place of each answer, the same code for the same answer. "
+            f"Join any other files to this one first, as they could not be matched by {'it' if one else 'them'} afterwards."
+            + (f" {_list(left)[0].upper()}{_list(left)[1:]} can tell who somebody is too, beside other answers: make ages or areas from them, and then delete them." if left else ""),
+            whose, fix={"label": "Put codes in their place", "op": "codes_for_people", "args": {"vars": named}}))
     if written:
         one = len(written) == 1
         out.append(_finding(

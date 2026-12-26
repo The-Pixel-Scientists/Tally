@@ -385,3 +385,13 @@ def test_a_question_nobody_felt_strongly_about_goes_with_the_rest(files):
     s = Study(files, pd.DataFrame({"Q1": ["SA", "A", "N", "D", "SD"] * 6, "Q2": ["A", "N", "D", "A", "N"] * 6, "Arm": ["A", "B", "C"] * 10}))
     (found,) = [f for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if f["id"] == "ratings_as_words"]
     assert [v["name"] for v in found["vars"]] == ["Q1", "Q2"]
+
+
+def test_what_a_reviewer_recommends_is_in_order():
+    assert in_order(("Accept", "Reject", "Major revisions", "Minor revisions")).steps == ("Reject", "Major revisions", "Minor revisions", "Accept")
+
+
+def test_visits_are_a_count_and_a_visit_is_a_time():
+    from tally_engine.ratings import side_by_side
+
+    assert side_by_side(["Loans", "Visits"]) and not side_by_side(["First visit", "Discharge"])

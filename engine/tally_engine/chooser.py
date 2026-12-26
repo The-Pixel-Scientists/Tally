@@ -995,6 +995,10 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]
     if goal in ("series", "describe", "groups", "relate", "predict") and not numbered and (one := only_climbs(files, meta, variables, slots)):
         return [*dates, one]
+    if goal in ("relate", "predict") and not numbered and (one := goes_up_in_multiples(files, meta, variables, slots)):
+        numbered.append(one)
+    if goal == "relate" and not numbered and (one := both_climb(files, meta, variables, slots)):
+        numbered.append(one)
     if goal == "series" and not numbered and (one := periods_left_out(files, meta, variables, slots)):
         out_of = [one]
     else:
@@ -1034,6 +1038,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     refused = next((s["refused"] for s in tried if first and s["procedure"] == first["procedure"] and "refused" in s), "")
     each_one = goal == "groups" and len(by := as_list(slots.get("groups"))) == 1 and by[0] in variables and (variables[by[0]].get("stats") or {}).get("distinct") == int(meta.get("rows") or 0)
     if refused and not ((goal == "describe" or each_one) and any("refused" not in s for s in tried)):          # another way to describe them loses nothing, and a row for each has nothing to test
+        if goal == "predict" and (one := comes_in_clusters(variables, slots)):
+            return out + [one]
         out.append({"kind": "refused", "text": f"{first['title']} is the usual choice for these, but it will not run on them as they are. {refused}"})
     return out + empty
 
@@ -1096,6 +1102,76 @@ def _plain(x: float) -> str:
 
 
 _A_METER = re.compile(r"(?<![a-z])(readings?|meter|odometer|mileage|mileometer|cumulative|cum|running total|total (so far|to date)|to date|so far|m3|kwh|counter|clocked)(?![a-z])", re.I)
+
+
+_AN_AMOUNT_GIVEN = re.compile(r"\b(dose|dosage|conc|concentration|dilution|titre|titer|[mnuµμ]?[mg]/(kg|m?l|l)|[nuµμm]m|mg|ug|µg|ng|moi|cfu|ppm|ppb|strength)\b", re.I)
+
+
+def both_climb(files, meta: dict, variables: dict, slots: dict) -> dict | None:
+    """Two things that each rise or fall over the years go together whatever
+    they are, as the sales of margarine and the number of divorces do. With
+    the year held steady, what is left is whether they go together beyond
+    that."""
+    from .transforms import free_name
+
+    pair, rows = list(dict.fromkeys(as_list(slots.get("vars")))), int(meta.get("rows") or 0)
+    if len(pair) != 2 or as_list(slots.get("allow")) or not 8 <= rows <= 5000 or meta.get("filter") or any(variables.get(n, {}).get("type") != "number" or variables[n].get("measure") == "nominal" for n in pair):
+        return None
+    when = [v for v in variables.values() if v["name"] not in pair and (v.get("stats") or {}).get("distinct") == rows and (v["type"] == "date" or v["type"] == "number" and v["stats"].get("min", 0) >= 1000 and v["stats"].get("max", 0) < 2200 and A_YEAR.fullmatch(f"{v.get('label') or v['name']}".strip()))]
+    if len(when) != 1:
+        return None
+    t, frame = when[0], files.read_frame(meta, [when[0]["name"], *pair]).dropna()
+    if len(frame) < 8:
+        return None
+    ranks = frame.rank()
+    a, b = (float(ranks[t["name"]].corr(ranks[n])) for n in pair)
+    if not (min(abs(a), abs(b)) >= 0.7 and abs(float(ranks[pair[0]].corr(ranks[pair[1]]))) >= 0.5):
+        return None
+    label, over = (lambda n: variables[n].get("label") or n), t.get("label") or t["name"]
+    said = f"{label(pair[0])} and {label(pair[1])} both {'rise' if a > 0 else 'fall'}" if (a > 0) == (b > 0) else f"{label(pair[0])} {'rises' if a > 0 else 'falls'} and {label(pair[1])} {'rises' if b > 0 else 'falls'}"
+    out = {"kind": "both_climb", "variable": t["name"], "text": f"{said} over {over}. Two things that each change steadily over time go together even where neither has anything to do with the other. Hold {over} steady, and what is left is whether they go together beyond that."}
+    if t["type"] == "number":
+        return {**out, "fills": {"vars": pair, "allow": [t["name"]]}, "fix_label": f"Hold {over} steady"}
+    into, last = free_name(f"Days_since_{t['name'][:45]}", list(variables)), (t.get("stats") or {}).get("max", "")[:10]
+    return {**out, "fills": {"vars": pair, "allow": [into]}, "fix": {"op": "time_between", "start": t["name"], "unit": "days", "until": last, "into": into}, "fix_label": f"Hold {over} steady"}
+
+
+def comes_in_clusters(variables: dict, slots: dict) -> dict | None:
+    """Sixty schools among the predictors: too many for a coefficient each,
+    and what is wanted is that pupils of one school are alike."""
+    given = list(dict.fromkeys(as_list(slots.get("predictors"))))
+    many = [n for n in given if n in variables and variables[n].get("measure") == "nominal" and 50 < (s := variables[n].get("stats") or {}).get("distinct", 0) <= s.get("valid", 0) / 2]
+    if len(many) != 1 or len(given) < 2 or as_list(slots.get("cluster")):
+        return None
+    name, called = many[0], variables[many[0]].get("label") or many[0]
+    return {"kind": "comes_in_clusters", "variable": name, "text": f"{called} has {variables[name]['stats']['distinct']:,} groups with several cases in each, too many to give every one a figure of its own. Cases of the same {called} are likely to be alike, and a model that allows for that says how far the groups differ, and what the rest predict within them.",
+            "fills": {"predictors": [n for n in given if n != name], "cluster": [name]}, "fix_label": f"Allow for {called}"}
+
+
+A_YEAR = re.compile(r"(calendar |financial |school )?(year|yr)s?( no| number)?", re.I)
+
+
+def goes_up_in_multiples(files, meta: dict, variables: dict, slots: dict) -> dict | None:
+    """Doses of 0.1, 0.3, 1, 3, 10 and 30: each is so many times the one
+    before, so a straight line through them follows the highest alone. On a
+    log scale they are the same step apart."""
+    import numpy as np
+
+    from .transforms import free_name
+
+    for n in dict.fromkeys(n for r in ("vars", "predictors") for n in as_list(slots.get(r))):
+        v = variables.get(n)
+        if not v or v["type"] != "number" or not _AN_AMOUNT_GIVEN.search(f"{v['name']} {v.get('label') or ''}".replace("_", " ")) or not 4 <= (v.get("stats") or {}).get("distinct", 0) <= 15:
+            continue
+        given = np.sort(files.read_frame(meta, [n])[n].dropna().unique())
+        steps = np.diff(np.log10(given)) if given[0] > 0 else np.array([0.0])
+        if steps.min() < 0.17 or steps.max() > 2 * steps.min() or steps.sum() < 1.5 or np.diff(given).max() < 3 * np.diff(given).min():
+            continue
+        label, into = v.get("label") or n, free_name(f"log_{n[:55]}", list(variables))
+        return {"kind": "in_multiples", "variable": n, "becomes": into,
+                "text": f"{label} goes up in multiples, from {given[0]:g} and {given[1]:g} to {given[-1]:g}, so most are bunched at the low end and the highest decides any straight line. As a logarithm, each step counts the same.",
+                "fix": {"op": "compute", "target": into, "expr": f"log10({n})", "label": f"{label}, log to base 10"}, "fix_label": f"Use the logarithm of {label}"}
+    return None
 
 
 def only_climbs(files, meta: dict, variables: dict, slots: dict) -> dict | None:
@@ -1459,6 +1535,9 @@ def gaps_beside(v: dict, rows: int) -> dict | None:
             "fix": {"op": "recode", "vars": [v["name"]], "rules": [{"from": "missing", "to": "None"}, {"from": "else", "to": "copy"}]}, "fix_label": "Count the gaps as “None”"}
 
 
+A_FEW_OF_THEM = 3000
+
+
 def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | None:
     """What to say of a number held as text, such as “£1,250”, picked as it
     is: read as words it is no measure, and no groups either. measured:
@@ -1472,6 +1551,12 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
     label = v.get("label") or v["name"]
     try:
         answers = files.read_frame(meta, [v["name"]])[v["name"]]
+        if distinct > 5 * A_FEW_OF_THEM:                    # names and references, by the hundred thousand, are known by a few of them
+            some = answers.drop_duplicates().dropna()
+            some = some.iloc[:: max(1, len(some) // A_FEW_OF_THEM)]
+            said = some.tolist()
+            if not (quality.numbers_as_text(meta, v, some) or periods_from_to(said) or amounts.hours_on(said) or amounts.two_readings(said, f"{label} {v['name']}") or years_typed(said) or quality.beside_words(v["name"], some)):
+                return None
         found = quality.numbers_as_text(meta, v, answers)
         spans = None if found else periods_from_to(answers.dropna().unique().tolist())
         clock = {} if found or spans or not measured else amounts.hours_on(answers.dropna().unique().tolist())
@@ -2339,7 +2424,7 @@ GROUP_ROLES = ("groups", "by", "cluster")
 MOST_LIKE_NUMBERS = 20          # with fewer cases than this, all different says little
 
 
-_KNOWN_BY = re.compile(r"(^|[^a-z])(id|no|num|number|ref|reference|code|sku|barcode|isbn|upn|uprn|urn)$", re.I)          # Staff no, Order number, Account ref
+_KNOWN_BY = re.compile(r"(^|[^a-z])(id|no|num|number|ref|reference|code|sku|barcode|accession|isbn|upn|uprn|urn)$", re.I)          # Staff no, Order number, Account ref
 
 
 _AN_ID = re.compile(r"(^|[^a-zA-Z])([Ii][Dd]|uuid|guid|UUID|GUID)$|[a-z]ID$")              # PatientID, and not Covid

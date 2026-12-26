@@ -27,7 +27,7 @@ ONE_EACH = re.compile(r"^\s*(?:(?:number|no\.?|total|all|count)[ ]?(?:of)?[ ]?)?
 
 
 # Numbers that are no count of anything, beside those in NOT_COUNTS
-_NO_COUNT = re.compile(r"\b(row number|no heading|periods?|visits?|waves?|rounds?|study|trial|strat(a|um)|blocks?|cent(er|re)|replicates?|grade|level|types?|ref|grp|groups?|class|gdp|prop(ortion)?|per|pc|month|week|day|quarter|temp(erature)?)\b", re.I)
+_NO_COUNT = re.compile(r"\b(?:hosp|case|pat|sch|school|site|unit|shop|store|acc|rec)\w{0,5} ?(?:no|num|nr|id)\b|\b(row number|no heading|periods?|visits?|waves?|rounds?|study|trial|strat(a|um)|blocks?|cent(er|re)|replicates?|grade|level|types?|ref|grp|groups?|class|gdp|prop(ortion)?|per|pc|month|week|day|quarter|temp(erature)?)\b", re.I)
 
 
 def out_of(said: str) -> bool:

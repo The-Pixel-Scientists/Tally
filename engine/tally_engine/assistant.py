@@ -82,6 +82,7 @@ CHANGES = {
     "autorecode": ("Text answers to numbered codes with labels, lowest first where the words say so (Never to Always), the same codes for questions with the same answers", {"vars": ["transport"], "ending": "_code"}),
     "date_groups": ("Group dates by year, quarter, month, week, month_of_year, weekday or hour", {"var": "visited", "into": "visit_month", "by": "month"}),
     "time_between": ("Hours from one time of day to another (09:05 to 5:30 pm), or minutes where most are under an hour, or time from one date to another in minutes, hours, days, weeks, months or years, and whether the second has come; cases without it count to the last date there is (open: so_far) or are left out (leave); with no end, how long ago each start was, up to a day (until) or today", {"start": "visited", "end": "returned", "unit": "days", "open": "so_far", "into": "days_away", "into_event": "came_back"}),
+    "codes_for_people": ("A code in place of each name, email address or phone number, the same one for the same answer", {"vars": ["email"]}),
     "first_part": ("Groups from how codes begin: the area of a postcode, the provider of an email address, or HR in HR0123", {"vars": ["postcode"]}),
     "age": ("Ages in whole years from dates of birth, on the day in another date (end) or on one day for everybody (on, today when left out)", {"start": "born", "on": "2025-06-30"}),
     "bins": ("Cut a number into bands: method quantiles, equal_width or cutpoints", {"var": "income", "into": "income_band", "method": "quantiles", "n": 4}),

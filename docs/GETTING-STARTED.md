@@ -125,6 +125,10 @@ reading it, and you choose whether to go ahead.
   are not in use. Where one safe change would fix it, the check offers it as a
   button. Dates with a word among them, such as “On loan” where a book has not
   come back, are read as dates, and a second variable keeps the words.
+- **Before you send a file to anyone**, the data check names the variables that say
+  who people are, such as names, email addresses, phone numbers and NHS numbers.
+  One press puts a code in place of each, the same code for the same answer, so
+  that a person's cases still go together.
 - **Steps** lists every change you have made to the file. Undo the newest, or
   go back to before any step. Gone back too far? **Redo** brings the changes
   back, until you change something else.

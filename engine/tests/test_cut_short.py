@@ -89,7 +89,7 @@ def test_plus_and_minus_ve():
 @pytest.mark.parametrize("cells, sep", [
     (["Driver", "Cook", "Admin", "Driver/Cook", "Cook/Admin", "Driver/Admin"], "/"),
     (["White", "Black/Black British", "Asian/Asian British", "White/Asian"], None),
-    (["12/3", "4/5", "3", "4", "5/3", "3/4"], None), (["Yes", "No", "Yes/No", "N/A", "No/Yes"], None)])
+    (["Cost", "Trust", "Access", "Cost; Trust"], ";"), (["12/3", "4/5", "3", "4", "5/3", "3/4"], None), (["Yes", "No", "Yes/No", "N/A", "No/Yes"], None)])
 def test_two_roles_with_a_stroke_between_them(cells, sep):
     from tally_engine import ticks
 
