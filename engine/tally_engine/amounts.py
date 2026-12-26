@@ -1028,7 +1028,7 @@ def a_guess(said: str, label: str = "") -> bool:
         return False
     if _CENTURY.match(said) or re.match(r"^(?:c|ca|circa)\.?\s?\d{4}|^\d{3}0s$", said, re.I):
         return True
-    return bool(re.search(r"\d\s?(?:[-\u2013\u2014]|to|or|and)\s?\d|\d\s?\+(?!\s?\d)|\d.* (?:or|and) (?:more|over)$|^\W*(?:about|abt|approx|around|roughly|over|more than|at least|nearly|almost)\b", said, re.I)) and not re.search(r":\d|\d\s?[ap]\.?m", said, re.I)
+    return bool(re.search(r"\d\s?(?:[-\u2013\u2014]|to|or|and)\s?\d|\d\s?\+(?!\s?\d)|\d.* (?:or|and) (?:more|over)$|^<|^(?:under|less than|below)\b|^\W*(?:about|abt|approx|around|roughly|over|more than|at least|nearly|almost)\b", said, re.I)) and not re.search(r":\d|\d\s?[ap]\.?m", said, re.I)
 
 
 def near(table: dict[str, float], plain: list[str], unit: str) -> dict[str, float]:
@@ -1048,6 +1048,33 @@ def near(table: dict[str, float], plain: list[str], unit: str) -> dict[str, floa
     if sum(1 for a in table if _BARE.match(a)) >= 5:             # 45-60 beside 20, 35 and 1hr 15
         held |= {a: (a, 1.0) for a in plain if a not in table and _BETWEEN.match(a)}
     return {held[said][0]: n * held[said][1] for said, n in roughly(held, "").items() if held[said][0]}
+
+
+_BELOW = re.compile(rf"^(?:<|under|less than|below)\s?{_N}\s?([^\W\d_][^\d]*)?$", re.I)
+
+
+def below(table: dict[str, float], plain: list[str], unit: str, label: str) -> dict[str, float]:
+    """<1 yr beside 12 yrs is half a year, as a laboratory reads what is too little to measure; not
+    where there are few others, as under 5 beside 5 to 10 is a band."""
+    if len(set(table.values())) < 8 or unit in ("", "£", "$", "€") or unit.startswith("out of"):
+        return {}
+    found = {a: m for a in plain if a not in table and (m := _BELOW.match(a))}
+    ours = lambda said: not said or _spelt(said.strip()) == _spelt(unit) is not None or unit in _LONG and _SAID[unit].fullmatch(said.strip())
+    part = 1 if re.search(r"\b(ages?|aged|old)\b", label, re.I) else 2              # nobody's guess of an age under 18 is nine
+    return {a: _number(m[1]) / part for a, m in found.items() if ours(m[2])}
+
+
+_LED_BY = re.compile(r"^([^\W\d_]{2,12})[ :.]+(?=\d)")
+
+
+def _without_the_heading(held: dict, label: str) -> dict:
+    """EBL 450 beside 300ml under Blood loss, and Age 45 under Age: the heading said again in front of the number."""
+    if not (led := {a: m[1].lower() for a, t in held.items() if (m := _LED_BY.match(t))}) or len(led) > 0.8 * len(held):
+        return held
+    words = re.findall(r"[^\W\d_]+", label.lower())
+    initials = {"".join(w[0] for w in words[i:j]) for i in range(len(words)) for j in range(i + 2, len(words) + 1)}
+    again = {a for a, w in led.items() if w in words or w in initials or w[0] == "e" and w[1:] in initials}               # E for estimated
+    return {a: _LED_BY.sub("", t) if a in again else t for a, t in held.items()}
 
 
 def _read_by(ways, plain: list[str], label: str):
@@ -1288,6 +1315,7 @@ _SQUARED = re.compile(r"^(-?[\d.,]+\s?(?:[a-z]{1,3}/)?(?:[kcm]?m|ft|in))\^?([23]
 _AT_A_RATE = re.compile(r"^([\d,.]+(?:\s?[a-z]+)?)\s?@\s?(£?\d+(?:\.\d+)?p?(?:\s?(?:/|per|a)\s?[a-z]+)?)$", re.I)
 
 
+_WEIGHED = re.compile(r"\b(weigh\w*|target|goal)\b", re.I)
 _TWO_IN_THE_HEADING = tuple((re.compile(rf"(?<![a-z])({big})\W{{0,3}}(and )?({small})(?![a-z])", re.I), *said) for big, small, said in (
     ("lbs?|pounds?", "ozs?|ounces?", ("lb", "oz", 16)), ("st|stones?", "lbs?|pounds?", ("st", "lb", 14)), ("ft|feet|foot", "ins?|inch(?:es)?", ("ft", "in", 12))))
 
@@ -1307,6 +1335,9 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         held = {a: _SQUARED.sub(lambda m: m[1] + "²³"[m[2] == "3"], t) for a, t in held.items()}
     if re.search(r"\bmin(ute)?s?\b", label, re.I):                    # 88' under Mins, as a match report has it
         held = {a: re.sub(r"(?<=\d)['’′]$", " min", t) for a, t in held.items()}
+    held = _without_the_heading(held, label)
+    if _WEIGHED.search(label):                                          # a target of 13st
+        held = {a: f"{t} 0 lb" if re.fullmatch(r"\d{1,2}\s?(?:st|stones?)", t, re.I) else t for a, t in held.items()}
     for heading, big, small, most in _TWO_IN_THE_HEADING:              # 9-4 under Weight (lb oz) is 9 lb 4 oz
         if heading.search(label):
             held = {a: f"{m[1]} {big} {m[2]} {small}" if (m := re.match(r"^(\d{1,3})\s?[-/\u2013]\s?(\d{1,2})$", t)) and int(m[2]) < most else t for a, t in held.items()}
@@ -1379,7 +1410,7 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     _, table, unit = best
     if "0" in plain and unit and not unit.startswith("out of"):
         table = {**table, "0": 0.0}
-    table = {**near(table, plain, unit), **table}
+    table = {**near(table, plain, unit), **below(table, plain, unit, label), **table}
     table = {**_bare_times(table, unit, plain), **table}
     return {a: table[t] for a, t in held.items() if t in table}, unit
 

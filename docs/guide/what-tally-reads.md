@@ -22,6 +22,7 @@ it holds.
 | Unleaded | 149.9p, 151.2p, 147.5p | 149.9, 151.2, 147.5 | pence |
 | Weight | 72 kg, 68.5kg, 80 kilos | 72, 68.5, 80 | kg |
 | Birth weight | 7lb 3oz, 8lb, 6lb 12oz | 7.19, 8, 6.75 | pounds |
+| Blood loss | 300ml, 150ml, 500ml, EBL 450, EBL 200 | 300, 150, 500, 450, 200 | ml |
 | Weight (st lb) | 11-4, 9-0, 12-10 | 158, 126, 178 | pounds |
 | Height | 5'11", 5'4", 6'0" | 71, 64, 72 | inches |
 | Site area | 0.4ha, 450 sqm, 1.2 ha | 0.4, 0.045, 1.2 | ha |

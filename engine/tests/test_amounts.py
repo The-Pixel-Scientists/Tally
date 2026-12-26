@@ -883,3 +883,24 @@ def test_quid_and_places():
     assert amounts.read([*runners, "=15th", "DNF"], "Finished")[0]["=15th"] == 15 and amounts.read(runners[:5], "Ranked") is None
     from tally_engine.ratings import in_order
     assert in_order(("2nd", "1st", "3rd")).steps == ("1st", "2nd", "3rd")
+
+
+def test_less_than_a_year_beside_years():
+    years = ["12", "4 yrs", "<1", "<1 yr", "20 yrs", "3", "5", "6", "9 yrs", "11"]
+    table, unit = amounts.read(years, "Years exposed")
+    assert unit == "years" and table["<1"] == table["<1 yr"] == 0.5 and table["12"] == 12 and amounts.a_guess("<1 yr")
+    assert amounts.read(["<18 yrs", *[f"{n} yrs" for n in range(20, 30)]], "Age")[0]["<18 yrs"] == 18
+    assert amounts.read(["Under 5", "5-10", "11-16", "17+"], "Age") is None, "bands"
+
+
+def test_the_heading_said_again_in_front_of_the_number():
+    table, unit = amounts.read(["300ml", "EBL 450", "~400ml", "150ml", "500ml", "EBL 200", "700ml"], "Blood loss")
+    assert unit == "ml" and (table["EBL 450"], table["~400ml"]) == (450, 400)
+    assert amounts.read(["Age 45", "46", "50 years", "60 yrs"], "Age")[0]["Age 45"] == 45
+    assert amounts.read(["Peg 3", "Peg 4", "Peg 9"], "Peg") is None and amounts.read(["Room 3", "7", "Hall 2"], "Where") is None
+    assert amounts.read(["13st", "11 stone", "9st"], "Target weight") == ({"13st": 182, "11 stone": 154, "9st": 126}, "pounds")
+
+
+def test_no_change_among_gains_and_losses_is_nought():
+    assert quality.words_for_nought(["+1", "-1", "=", "0", "+2"], "+/-") == {"="} and quality.words_for_nought(["-2.5", "+1", "STS"], "This week") == {"STS"}
+    assert quality.words_for_nought(["1", "2", "same"], "This week") == set()
