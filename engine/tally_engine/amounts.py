@@ -40,6 +40,7 @@ _EVERY = {"a year": r"p\.?a\.?|per annum|(?:per|a|1|/) ?(?:year|yr)|annually", "
 _WITH_A_SIGN = {"a day", "a night", "a person", "a person a night", "each"}          # 1,200 pp is a book's pages, and 5 a day is how often
 _MONEY = re.compile(rf"^(-?)([£$€]?)\s*{_N}\s*(k|m|mn|b|bn|thousand|million|billion)?(?:\s*({'|'.join(_EVERY.values())}))?$", re.I)
 _FEET = re.compile(r"^(\d+)\s*(?:'|’|′|ft\.?|feet|foot)\s*(?:(\d+(?:\.\d+)?)\s*(?:\"|”|″|''|’’|ins?\.?|inch(?:es)?)?)?$", re.I)
+_AND_A_PART = re.compile(r"^(?:(\d{1,3})[ -])?(\d{1,2})/(2|3|4|5|6|8|16|32)((?: ?[a-z\"”″].*)?)$", re.I)
 _METRES = re.compile(r"^(\d{1,3})\s*m(?:et(?:re|er)s?)?\s*(\d{1,2})\s*(?:c\.?ms?\.?|centimet(?:re|er)s?)?$", re.I)
 _STONES = re.compile(r"^(\d+)\s*(?:stones?|st\.?)\s*(?:(\d+(?:\.\d+)?)\s*(?:lbs?\.?|pounds?)?)?$", re.I)
 _POUNDS = re.compile(r"^(?:(\d+)\s*(?:lbs?\.?|pounds?)\s*(?:(?:,|and|&)?\s*(\d{1,2}(?:\.\d+)?)\s*(?:ozs?\.?|ounces?)?)?|(\d+(?:\.\d+)?)\s*(?:ozs?\.?|ounces?))$", re.I)
@@ -1418,6 +1419,11 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         held = {a: _SQUARED.sub(lambda m: m[1] + "²³"[m[2] == "3"], t) for a, t in held.items()}
     if re.search(r"\bmin(ute)?s?\b", label, re.I):                    # 88' under Mins, as a match report has it
         held = {a: re.sub(r"(?<=\d)['’′]$", " min", t) for a, t in held.items()}
+    if any((m := _AND_A_PART.match(t)) and m[1] and int(m[2]) < int(m[3]) for t in held.values()) or any(p in str(a) for a in answers for p in _PARTS):          # 1 1/2 says that 3/4 is no date and no mark
+        held = {a: f"{int(m[1] or 0) + int(m[2]) / int(m[3]):.4g}{m[4]}" if (m := _AND_A_PART.match(t)) and int(m[2]) < int(m[3]) else t for a, t in held.items()}
+        plain = {a: float(t) for a, t in held.items() if re.fullmatch(r"\d+(?:\.\d+)?", t)}
+        if len(plain) >= FEWEST and len(plain) >= 0.9 * len(held):
+            return plain, ""
     held = _without_the_heading(held, label)
     if any(_METRES.match(t) and "c" in t.lower() for t in held.values()):              # a jump of 3m 29cm
         held = {a: f"{100 * int(m[1]) + int(m[2])} cm" if (m := _METRES.match(t)) else t for a, t in held.items()}

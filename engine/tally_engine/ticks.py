@@ -56,7 +56,7 @@ def plain_question(text: str) -> str:
     return re.sub(r"\s*-\s*Selected Choice$", "", text)
 
 
-def _named_by(answers: list[str]) -> str:
+def named_by(answers: list[str]) -> str:
     """For a question the file does not give, as Typeform's does not."""
     return f"{', '.join(answers[:-1])} or {answers[-1]}" if len(answers) < 5 else f"{', '.join(answers[:3])} and {len(answers) - 3} more"
 
@@ -242,7 +242,7 @@ def columns_of_ticks(variables: list[dict], only: dict[str, object], full: set[s
         bare = [*itertools.takewhile(alone, variables[at:])]
         if len(bare) > 1 and not full.issuperset(v["name"] for v in bare):
             other = [v for v in variables[at + len(bare):][:1] if v["type"] == "text" and text_key(heading_of(v)).startswith("other")]
-            out.append((_named_by([heading_of(v) for v in bare + other]), [v["name"] for v in bare + other]))
+            out.append((named_by([heading_of(v) for v in bare + other]), [v["name"] for v in bare + other]))
             at += len(bare + other)
             continue
         asked, run = question(variables[at]) if variables[at]["name"] in only else None, []
@@ -447,7 +447,7 @@ def split_answers(meta: dict, df: pd.DataFrame, o: dict) -> dict:
                         columns[n] = k.eq(yes).fillna(False)
                     else:
                         columns[n] = columns[n] & ~k.eq(YES_NO[yes]).fillna(False)
-            question = plain_question(question) or _named_by(answers)
+            question = plain_question(question) or named_by(answers)
             ticks = [(label, columns[n]) for n, label in zip(names, answers)]
             base, put_together = names[0], set()
             if yes and all(info[n]["type"] == "number" for n in names):

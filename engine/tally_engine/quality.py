@@ -29,7 +29,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import amounts, counted, dated, personal, published, studies
+from . import amounts, counted, dated, one_choice, personal, published, studies
 from .datasets import TICK_BOX, apply_missing, clean_name, code_key, json_value, one_answer, text_key
 from .expressions import FormulaError, names_used
 from .opentext import made_from
@@ -41,7 +41,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 34
+RULES = 35
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -55,7 +55,7 @@ NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\b
 NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "n/k", "n.k.", "n/r", "null", "none", "nan", "nil", "-", "--", "---", "\u2013", "\u2014", ".", "..", "?", "missing", "#div/0!", "#value!", "#ref!", "#name?", "#num!", "#null!"}
 # Beside numbers, what says why there is none. As answers to a question they are answers, so they count for nothing elsewhere.
 _WHY_NO_FIGURE = re.compile(r"undetermined|indeterminate|errors?|err|invalid|void|insufficient( sample)?|qns|nss|lnr|wnl|rip|deceased|died|h[ae]+molysed|failed|lost|broken|spoil(t|ed)|not (done|tested|recorded|measured|taken|available|known|reported|collected|weighed|stated)|"
-                            r"(unknown|unk)( ?\d{1,3})?|absent|refused|declined|dna|did not attend|pending|awaiting ?\w*|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|late|exc?|excused?|exempt|not (submitted|handed in|sat)|no show|abs|ill|sick|on leave|holiday|closed|shut|cancell?ed|postponed|abandoned|no (reading|sample|result|data|record)", re.I)
+                            r"(unknown|unk)( ?\d{1,3})?|(no|non)[- ]?(response|reply|answer)|not (rated|answered|scored|given)|did not (answer|respond|reply)|didn'?t (answer|respond|reply)|left blank|unanswered|skipped|absent|refused|declined|dna|did not attend|pending|awaiting ?\w*|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|late|exc?|excused?|exempt|not (submitted|handed in|sat)|no show|abs|ill|sick|on leave|holiday|closed|shut|cancell?ed|postponed|abandoned|no (reading|sample|result|data|record)", re.I)
 # The marks official statistics put for a figure too small to show. Beside 0, 1 and 2, an x is one more answer.
 _KEPT_BACK = re.compile(r"\[[a-z]{1,4}\]|[cxzuks:~]|\*{1,2}|supp?(ressed)?|disclosive|confidential|not applicable", re.I)
 # In a count of birds or of plants: there, and nobody said how many.
@@ -963,6 +963,19 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "several_answers", "fix", "Several answers in one cell",
             f"{_n(len(together), 'question')} let people choose more than one answer, and {'holds' if one else 'hold'} everything each person chose in one cell, as Microsoft Forms and Google Forms write it. Every mix of answers counts as an answer of its own, so no table can say how many chose each.",
             together, fix={"label": "Make a tick for each answer", "op": "split_answers", "args": {"vars": [i["name"] for i in together]}}))
+    single = [(q, g) for q, g in one_choice.spread(variables, {n for n in [*held, *(n for n, x in only.items() if x is None)] if n not in spoken_for}, lambda n: df.one(n))]
+    if single:
+        inside = {x for _, g in single for x in g}
+        empty, constant, mostly, ticked_or_blank, rated = ([i for i in found if i["name"] not in inside] for found in (empty, constant, mostly, ticked_or_blank, rated))
+        spoken_for |= inside
+    single = [(q, g) for q, g in single if not one_choice.said_already(variables, g, lambda n: df.one(n))]
+    if single:
+        one = len(single) == 1
+        out.append(_finding(
+            "one_choice", "fix", "One answer spread over several variables",
+            f"{_n(len(single), 'question')} {'has' if one else 'have'} a variable for each answer, and nobody has more than one of them, as a paper form is often typed up or a file is made ready for a model. As one variable of words, {'it' if one else 'each'} can be counted in one table and used to compare groups. The variables as they are stay beside it.",
+            [{"name": g[0], "note": f"{q.rstrip(' .:') or 'headings alone'}: {_n(len(g), 'answer')}, {_list([_show(a) for a in one_choice.told_apart([by_name[n] for n in g])[1][:4]])}{' and more' if len(g) > 4 else ''}"} for q, g in single],
+            fix={"label": "Put it together as one variable" if one else "Put each together as one variable", "op": "one_choice", "args": {"groups": [g for _, g in single]}}))
     boxes = [(q, g) for q, g in columns_of_ticks(variables, only, full) if g[0] not in spoken_for]
     if boxes:
         inside = {x for _, g in boxes for x in g}

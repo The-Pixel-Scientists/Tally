@@ -414,6 +414,18 @@ export const CHANGES: Change[] = [
     verb: msg('Make them'),
   },
   {
+    op: 'one_choice',
+    title: msg('Put ticks together as one variable'),
+    group: 'Variables',
+    about: msg('For a question with one answer each that has a variable for each answer, of ticks or of 0 and 1, such as region_north and region_south. Makes one variable that says which answer each case has. The ticks stay as they are.'),
+    fields: [
+      { kind: 'vars', id: 'vars', label: msg('One for each answer'), min: 2, max: null },
+      { kind: 'text', id: 'into', label: msg('New variable'), name: true, hint: msg('Left empty, it is named from the headings.') },
+    ],
+    body: (v) => ({ vars: many(v, 'vars'), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) }),
+    verb: msg('Put together'),
+  },
+  {
     op: 'split_answers',
     title: msg('Split several answers in one cell'),
     group: 'Variables',
