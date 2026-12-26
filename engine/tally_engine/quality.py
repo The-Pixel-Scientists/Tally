@@ -1045,7 +1045,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 "start_and_finish", "look", "A start and a finish for each of several times",
                 f"{_list(whats)} each have a start and a finish. The hours between can be a variable for each{', with one that adds them up' if amounts.adds_up(whats) else ''}{' and takes off the break' if any(x < 0 for x in amounts.adds_up(whats).values()) else ''}. A finish earlier on the clock than the start is taken to be the next day.",
                 [{"name": n, "note": "a time of day"} for a, b, _ in shifts for n in (a, b)], fix={"label": f"Work out the hours of all {len(shifts)}", "op": "time_between", "args": {"shifts": [[a, b] for a, b, _ in shifts]}}))
-    elif (shift := amounts.start_and_finish({n: f"{by_name[n].get('label') or ''} {n}" for n in clocks})) and not {f"{unit}_to_{shift[1]}"[:60] for unit in ("hours", "minutes")} & set(by_name):
+    elif (shift := _next_wait({n: f"{by_name[n].get('label') or ''} {n}" for n in clocks}, by_name)):
         start, end = shift
         out.append(_finding(
             "start_and_finish", "look", "A start and a finish time",
@@ -1160,6 +1160,16 @@ def _opening(meta: dict) -> list[dict]:
     """What Tally had to settle, or could not hold, when it read the file."""
     said = [str(n) for n in (meta.get("source") or {}).get("notes") or []]
     return [_finding("opening", "note", "What Tally did when it opened this file", " ".join(said))] if said else []
+
+
+def _next_wait(clocks: dict[str, str], by_name) -> tuple[str, str] | None:
+    """The start and the finish that nothing has been worked out from yet:
+    Arrived and Seen, and once that is done Arrived and Left."""
+    while shift := amounts.start_and_finish(clocks):
+        if not {f"{unit}_to_{shift[1]}"[:60] for unit in ("hours", "minutes")} & set(by_name):
+            return shift
+        clocks = {n: said for n, said in clocks.items() if n != shift[1]}
+    return None
 
 
 def _measured_but_for(words: list[str], numbers: set[float], least: int = 10) -> bool:

@@ -119,6 +119,18 @@ def test_a_time_sheet_has_the_hours_of_each_day_and_of_the_week(files):
     assert not [f for f in quality.check(s2.meta, files.read_frame(s2.meta))["findings"] if f["id"] == "start_and_finish"], "done already"
 
 
+def test_once_the_wait_is_worked_out_the_whole_stay_is_offered(files):
+    s = Study(files, pd.DataFrame({"Arrival": ["8:00", "9:10", "10:20", "11:00"], "Seen": ["8:50", "10:30", "10:45", "12:10"], "Left": ["10:00", "12:10", "11:40", "14:30"]}))
+    asked = []
+    for _ in range(3):
+        found = [f for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if f["id"] == "start_and_finish"]
+        if not found:
+            break
+        asked.append((found[0]["fix"]["args"]["start"], found[0]["fix"]["args"]["end"]))
+        s.meta = apply(files, s.meta["id"], "time_between", found[0]["fix"]["args"])["meta"]
+    assert asked == [("Arrival", "Seen"), ("Arrival", "Left")]
+
+
 def test_a_break_is_taken_off_and_a_plan_is_not_added_to_what_happened(files):
     at = {"Shift start": ["8:00", "9:00", "8:30"], "Shift end": ["16:00", "17:30", "16:30"], "Break start": ["12:00", "12:30", "12:00"], "Break end": ["12:30", "13:30", "12:15"]}
     s = Study(files, pd.DataFrame(at))

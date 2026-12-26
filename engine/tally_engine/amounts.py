@@ -40,6 +40,7 @@ _EVERY = {"a year": r"p\.?a\.?|per annum|(?:per|a|1|/) ?(?:year|yr)|annually", "
 _WITH_A_SIGN = {"a day", "a night", "a person", "a person a night", "each"}          # 1,200 pp is a book's pages, and 5 a day is how often
 _MONEY = re.compile(rf"^(-?)([£$€]?)\s*{_N}\s*(k|m|mn|b|bn|thousand|million|billion)?(?:\s*({'|'.join(_EVERY.values())}))?$", re.I)
 _FEET = re.compile(r"^(\d+)\s*(?:'|’|′|ft\.?|feet|foot)\s*(?:(\d+(?:\.\d+)?)\s*(?:\"|”|″|''|’’|ins?\.?|inch(?:es)?)?)?$", re.I)
+_METRES = re.compile(r"^(\d{1,3})\s*m(?:et(?:re|er)s?)?\s*(\d{1,2})\s*(?:c\.?ms?\.?|centimet(?:re|er)s?)?$", re.I)
 _STONES = re.compile(r"^(\d+)\s*(?:stones?|st\.?)\s*(?:(\d+(?:\.\d+)?)\s*(?:lbs?\.?|pounds?)?)?$", re.I)
 _POUNDS = re.compile(r"^(?:(\d+)\s*(?:lbs?\.?|pounds?)\s*(?:(?:,|and|&)?\s*(\d{1,2}(?:\.\d+)?)\s*(?:ozs?\.?|ounces?)?)?|(\d+(?:\.\d+)?)\s*(?:ozs?\.?|ounces?))$", re.I)
 _UNIT = re.compile(rf"^(-?){_N}\s*([^\W\d_°µ][^\d,;:]{{0,28}}|[°µ][a-z]{{1,2}}|°|[a-z]{{1,4}}[²³])$", re.I)
@@ -1418,6 +1419,8 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     if re.search(r"\bmin(ute)?s?\b", label, re.I):                    # 88' under Mins, as a match report has it
         held = {a: re.sub(r"(?<=\d)['’′]$", " min", t) for a, t in held.items()}
     held = _without_the_heading(held, label)
+    if any(_METRES.match(t) and "c" in t.lower() for t in held.values()):              # a jump of 3m 29cm
+        held = {a: f"{100 * int(m[1]) + int(m[2])} cm" if (m := _METRES.match(t)) else t for a, t in held.items()}
     if _WEIGHED.search(label):                                          # a target of 13st
         held = {a: f"{t} 0 lb" if re.fullmatch(r"\d{1,2}\s?(?:st|stones?)", t, re.I) else t for a, t in held.items()}
     for heading, big, small, most in _TWO_IN_THE_HEADING:              # 9-4 under Weight (lb oz) is 9 lb 4 oz
