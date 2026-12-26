@@ -83,6 +83,12 @@ def test_a_line_along_the_weeks_is_told_in_words(files):
     assert "The average of Height rose from 5.20 in week 1 to 22.20 in week 8." in " ".join(out.plain())
 
 
+def test_columns_with_nothing_in_them_yet(files):
+    st = Study(files, pd.DataFrame({"Shop": ["A", "B"], **{f"Sales {y}": [None, None] for y in (2022, 2023, 2024)}}))
+    with pytest.raises(Problem, match="nothing in any of those|three times or more"):
+        transforms.apply(files, st.meta["id"], "restructure", {"to": "times"})
+
+
 def test_a_total_of_the_months_is_not_given_to_each_of_them(files):
     sales = pd.DataFrame({"Region": ["North", "South", "East", "West"], "Jan": [10.5, 20, 31, 5], "Feb": [12, 25.5, 30, 6], "Mar": [14, 21, 35, 9]})
     st = Study(files, sales.assign(Total=sales[["Jan", "Feb", "Mar"]].sum(axis=1), Staff=[3, 5, 8, 2]))

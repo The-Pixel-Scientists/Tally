@@ -70,9 +70,20 @@ Tally reads the day first, and Data check offers to swap.
 | Blood pressure | 120/80, 135/85, 118/76 | systolic and diastolic |
 | Apgar | 8/10, 7/9, 9/10, 6/8 | 1min and 5min |
 | Size (L x W) | 30 x 40, 25 x 60, 32 x 41 | length and width |
+| Height/Weight | 170cm/72kg, 182cm/95kg, 165cm/70kg | height in cm and weight in kg |
+| Dose | 5 mg / 10 ml, 20 mg / 10 ml, 5 mg / 2 ml | mg and ml |
 
 Each gets a variable of its own. So do a number and a word together: `41F` under
 Age/Sex is an age and a sex, and `SW 4` under Wind is a direction and a speed.
+
+One amount told twice, such as `10 miles (16 km)`, is one number, in the metric unit.
+
+## A sheet set out to be read
+
+Titles, notes and totals round a table are left out, and two rows of headings are put
+together: 2024 over Men and Women gives `2024: Men` and `2024: Women`. A line at the
+foot that says how many there are, such as `Total members` and 14 under 14 rows, is not a
+case either. Tally says what it left out under Data check, in the last item.
 
 ## Tables that are not cases
 

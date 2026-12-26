@@ -163,5 +163,7 @@ def laid_out(meta, df, o):
             part[into] = source[at[t]]
         if not part[list(cols)].isna().all(axis=None):                       # a time still to come has columns and no figures
             parts.append(part)
+    if not parts:
+        raise Problem("There is nothing in any of those columns yet.")
     long = pd.concat(parts).sort_index(kind="mergesort").reset_index(drop=True)
     return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known}, "say": made_with(len(long), 0, []) + told + left_out(whole)}
