@@ -100,6 +100,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "unsatisfactory;satisfactory;good;very good;excellent|outstanding",
     "getting worse|got worse|worsening|declining;staying the same|stayed the same|stable|no change|unchanged|the same|same;getting better|got better|improving|improved",
     "critical;serious;fair|stable;good",
+    "dead;dying|nearly dead;poor;fair;good;excellent",
 )]
 
 # What runs in an order that says nothing of when, and that nobody would average.
