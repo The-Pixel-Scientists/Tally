@@ -19,7 +19,7 @@ import secrets
 import numpy as np
 import pandas as pd
 
-from . import amounts, beginnings, cells, counted, dated, duck, later, one_choice, opentext, personal, published, register, same_words, studies, survey, syntax, textfiles, ticks, waves
+from . import amounts, beginnings, cells, counted, dated, duck, later, one_choice, opentext, personal, published, register, repeats, same_words, studies, survey, syntax, textfiles, ticks, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -1692,7 +1692,7 @@ def restructure(meta, df, o):
         known[value_name] = {"label": clean_name(o.get("value_label") or "Value", 200), "measure": "scale" if not labels and any(info[n]["measure"] == "scale" for n in names) else info[names[0]]["measure"], "values": labels, **(marks or {})}
         if o.get("measures_in"):
             long, known = _a_column_each(long, known, ids, _one(meta, o["measures_in"]), list(df[o["measures_in"]].dropna().unique()), index_name, value_name)
-        return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known}, "say": made_with(len(long), 0, []) + said}
+        return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known, "each": repeats.each_row_was(df, ids)}, "say": made_with(len(long), 0, []) + said}
     ids = _need(meta, o.get("id"))
     names = _need(meta, o.get("vars"))
     if not ids or not names or not o.get("index"):
@@ -2625,7 +2625,7 @@ def _apply(files, file_id: str, op: str, o: dict, by: str | None) -> dict:
         out["suggest"] = "duckdb"       # done in pandas; the add-on would take less memory and time
     if "new_file" in res:
         nf = res["new_file"]
-        made = files.create(nf["name"], nf["df"], nf.get("known"), {"kind": "made", "from": meta["name"]})
+        made = files.create(nf["name"], nf["df"], nf.get("known"), {"kind": "made", "from": meta["name"], **({"each": nf["each"]} if nf.get("each") in nf["df"] else {})})
         if nf.get("weight"):            # by its name alone: each row stands for as many cases as this says
             weight_cases(made, nf["df"], nf["weight"] if isinstance(nf["weight"], dict) else {"var": nf["weight"], "kind": "frequency"})
             files.write_meta(made)
