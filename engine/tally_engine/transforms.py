@@ -2335,7 +2335,8 @@ def _each_shift(meta, df, o):
         out, known, made = got["df"], {**known, **got["known"]}, {**made, what: new}
         if rest := got["say"].partition(". ")[2]:
             more.append(f"{what}: {rest}")
-    say = [f"{', '.join(made.values())} made, each the hours from a start to its finish."]
+    all_made = list(made.values())
+    say = [f"{', '.join(all_made[:-1])}{' and ' if len(all_made) > 1 else ''}{all_made[-1]} made, each the hours from a start to its finish."]
     if len(made) == len(pairs) and (by := amounts.adds_up(list(made))):
         total = free_name("Hours_worked", [*out.columns, *info])
         on = [n for w, n in made.items() if by[w] > 0]
@@ -2540,7 +2541,7 @@ def narrow_change(files, meta: dict, op: str, o: dict, by: str | None = None) ->
             return None
         wanted.append(str(o.get("target") or "").strip())
     else:
-        wanted = _named(o.get("vars")) + _named(o.get("var")) + _named(o.get("by")) + _named(o.get("into")) + _named(o.get("start")) + _named(o.get("end")) + _named(o.get("into_event"))
+        wanted = _named(o.get("vars")) + _named(o.get("var")) + _named(o.get("by")) + _named(o.get("into")) + _named(o.get("start")) + _named(o.get("end")) + [n for pair in (o["shifts"] if isinstance(o.get("shifts"), list) else []) for n in _named(pair)] + _named(o.get("into_event"))
         if op in ("bins", "standardise", "rank"):               # these go by the filter and the weight (_in_use)
             wanted += _safe_names((meta.get("filter") or {}).get("expr") or "") + _named(meta.get("weight"))
     cols = [n for n in dict.fromkeys(wanted) if n in have] or [meta["variables"][0]["name"]]

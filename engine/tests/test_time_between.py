@@ -114,6 +114,8 @@ def test_a_time_sheet_has_the_hours_of_each_day_and_of_the_week(files):
     made = transforms.time_between(s.meta, files.read_frame(s.meta), found["fix"]["args"])
     assert made["df"]["Mon_hours"].tolist() == [8, 8.5, 8, 8, 7.75, 8] and made["df"]["Hours_worked"].tolist() == [24, 25.5, 24, 24, 23.25, 16]
     s2 = Study(files, made["df"], known=made["known"])
+    done = apply(files, s.meta["id"], "time_between", found["fix"]["args"])["meta"]          # as the button does it, on the columns it names alone
+    assert {"Mon_hours", "Tue_hours", "Wed_hours", "Hours_worked"} <= {v["name"] for v in done["variables"]}
     assert not [f for f in quality.check(s2.meta, files.read_frame(s2.meta))["findings"] if f["id"] == "start_and_finish"], "done already"
 
 
