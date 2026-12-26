@@ -136,7 +136,7 @@ def row_for_each(meta: dict, variables: dict[str, dict], names: list[str], slots
     of = [v for v in variables.values() if v["type"] == "text" and (v.get("stats") or {}).get("distinct") == rows]
     if len(of) != 1 or any(p.search(f"{of[0]['name']} {of[0].get('label') or ''}".replace("_", " ")) for p in (_SOMEBODY, WHO)) or ID_NAME.search(of[0]["name"]):
         return None
-    if not all(a_count(h) or re.fullmatch(rf"\W*(?:{counted.COUNT_WORDS})\W*", h, re.I) for n in names for h in [(variables[n].get("label") or n).replace("_", " ")]):
+    if of[0]["name"] != "Pair" and not all(a_count(h) or re.fullmatch(rf"\W*(?:{counted.COUNT_WORDS})\W*", h, re.I) for n in names for h in [(variables[n].get("label") or n).replace("_", " ")]):
         return None                             # an average price of eight things is worth having
     said = of[0].get("label") or of[0]["name"]
     return {"kind": "row_for_each", "variable": of[0]["name"], "fills": {"by": [of[0]["name"]]}, "fix_label": f"Show each {said} by itself",
@@ -957,6 +957,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append(begins_with(files, meta, variables[n], r["id"]) or {"kind": "case_number", "variable": n, "text": said})
             elif r["id"] in GROUP_ROLES and _HAS_AN_AREA.search(f"{n} {variables[n].get('label') or ''}".replace("_", " ")) and (area := begins_with(files, meta, variables[n], r["id"])):
                 numbered.append(area)
+    if goal not in ("missing", "population") and (one := a_row_for_each_pair(files, meta, variables)):
+        return [one]
     if goal == "describe" and one_a_time(meta, slots):
         return []
     if goal == "describe" and not numbered and (one := row_for_each(meta, variables, names, slots)):
@@ -1310,6 +1312,18 @@ def for_everybody(files, meta: dict, goal: str, names: list[str], grouped: list[
     expr = " and ".join(x for x in (published.only(kept, True) if kept else "", published.only(out, False) if out else "") if x)
     return {"kind": "for_everybody", "variable": next(iter(found)), "text": f"{said} The rows left out stay in the file, and Select cases brings them back.",
             "fix": {"op": "select", "expr": expr}, "fix_label": f"Keep only “{min(next(iter(kept.values())))}”" if len(kept) == 1 and not out else f"Leave out “{min(next(iter(out.values())))}”" if len(out) == 1 and not kept else "Keep only the rows wanted here"}
+
+
+def a_row_for_each_pair(files, meta: dict, variables: dict[str, dict]) -> dict | None:
+    """The correlations of a paper, opened as if each row were a person."""
+    from . import pairs
+
+    try:
+        found = pairs.finding(lambda names: files.read_frame(meta, names), int(meta.get("rows") or 0), list(variables.values()))
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    return {"kind": "in_pairs", "variable": found["of"], "goal": "describe", "fills": {"vars": [found["what"]]}, "text": f"{pairs.said(found)} {pairs.WHAT_FOR}",
+            "fix": {"op": "restructure", "to": "pairs", "id": [found["of"]]}, "fix_label": "Make a row for each pair"} if found else None
 
 
 def two_currencies(files, meta: dict, variables: dict[str, dict], names: list[str]) -> dict | None:

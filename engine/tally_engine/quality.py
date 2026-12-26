@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, so_man
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 33
+RULES = 34
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -1202,6 +1202,18 @@ def _over_time(df: Columns, variables: list[dict]) -> list[dict]:
     return [_finding("over_time", "look", found["title"], found["detail"], [{"name": n, "note": note} for n, note in found["each"].items()], fix=found["fix"])]
 
 
+def _in_pairs(df: Columns, variables: list[dict]) -> list[dict]:
+    from . import pairs
+
+    found = pairs.finding(df.read, len(df), variables)
+    if not found:
+        return []
+    return [_finding(
+        "in_pairs", "fix", "This is a table of correlations, and not of cases" if found["what"] == "Correlation" else "This is a table of distances, and not of cases", f"{pairs.said(found)} {pairs.WHAT_FOR}",
+        [{"name": n, "note": "what it goes with" if found["what"] == "Correlation" else "how far it is"} for n in found["names"]],
+        fix={"label": "Make a row for each pair", "op": "restructure", "args": {"to": "pairs", "id": [found["of"]]}})]
+
+
 def _on_its_side(df: Columns, variables: list[dict]) -> list[dict]:
     from . import sideways
 
@@ -1294,7 +1306,7 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     waiting = (meta.get("source") or {}).get("kind") == "blank" and all((v.get("stats") or {}).get("distinct") == 0 for v in variables)        # started empty, and nothing typed in it yet
     added = [] if waiting else _counted(df, meta, variables)
     timed = [] if waiting or added else _over_time(df, variables)
-    named = [] if waiting else _on_its_side(df, variables) or _named_once(df, variables)
+    named = [] if waiting else _in_pairs(df, variables) or _on_its_side(df, variables) or _named_once(df, variables)
     parts = [] if waiting or named else _sections(df, meta, variables)
     apart = {v["name"] for f in added + named for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
     findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting or added else _studies(meta, variables)) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))

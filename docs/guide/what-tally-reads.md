@@ -64,6 +64,14 @@ Tally reads the day first, and Data check offers to swap.
 
 Each gets a variable of its own.
 
+## Tables that are not cases
+
+A table of correlations from a paper, or of the miles between towns, has the same names
+down the side and along the top. Tally says so, and offers a new file with a row for each
+pair, highest first. Stars, a dash on the diagonal, and `1. Trust` beside columns headed
+1, 2 and 3 are all fine. A table that is not the same both ways, such as journeys from
+one place to another, is left alone.
+
 ## No answer
 
 N/A, n/k, a dash, a question mark, `#DIV/0!` and the like are gaps, as is a cell with
