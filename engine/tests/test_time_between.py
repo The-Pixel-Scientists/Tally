@@ -8,6 +8,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from conftest import Study
+from tally_engine import quality, transforms
 from tally_engine.chooser import cautions, suggest
 from tally_engine.datasets import Problem
 from tally_engine.transforms import apply
@@ -100,3 +102,42 @@ def test_hours_are_counted_to_the_end_of_the_day_named(files, study):
     assert df["h"].tolist() == [5, 26, 12] and df["e"].tolist() == [1, 0, 0] and "by 30 Jun 2025" in say
     df, *_ = made(files, s.meta, unit="hours", until="2025-06-30 13:00", into="h2", into_event="e2")
     assert df["h2"].tolist() == [4, 15, 1] and df["e2"].tolist() == [0, 0, 0]
+
+
+def test_a_time_sheet_has_the_hours_of_each_day_and_of_the_week(files):
+    days = {"Employee": [f"E{i}" for i in range(6)]}
+    for k, day in enumerate(("Mon", "Tue", "Wed")):
+        days |= {f"{day} In": ["8:00", "9:00", "8:30", "22:00", "9:15", None if day == "Wed" else "9:00"], f"{day} Out": ["16:00", "17:30", "16:30", "06:00", "17:00", None if day == "Wed" else "17:00"]}
+    s = Study(files, pd.DataFrame(days))
+    found, = [f for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if f["id"] == "start_and_finish"]
+    assert "Mon, Tue and Wed" in found["detail"] and found["fix"]["label"] == "Work out the hours of all 3"
+    made = transforms.time_between(s.meta, files.read_frame(s.meta), found["fix"]["args"])
+    assert made["df"]["Mon_hours"].tolist() == [8, 8.5, 8, 8, 7.75, 8] and made["df"]["Hours_worked"].tolist() == [24, 25.5, 24, 24, 23.25, 16]
+    s2 = Study(files, made["df"], known=made["known"])
+    done = apply(files, s.meta["id"], "time_between", found["fix"]["args"])["meta"]          # as the button does it, on the columns it names alone
+    assert {"Mon_hours", "Tue_hours", "Wed_hours", "Hours_worked"} <= {v["name"] for v in done["variables"]}
+    assert not [f for f in quality.check(s2.meta, files.read_frame(s2.meta))["findings"] if f["id"] == "start_and_finish"], "done already"
+
+
+def test_once_the_wait_is_worked_out_the_whole_stay_is_offered(files):
+    s = Study(files, pd.DataFrame({"Arrival": ["8:00", "9:10", "10:20", "11:00"], "Seen": ["8:50", "10:30", "10:45", "12:10"], "Left": ["10:00", "12:10", "11:40", "14:30"]}))
+    asked = []
+    for _ in range(3):
+        found = [f for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if f["id"] == "start_and_finish"]
+        if not found:
+            break
+        asked.append((found[0]["fix"]["args"]["start"], found[0]["fix"]["args"]["end"]))
+        s.meta = apply(files, s.meta["id"], "time_between", found[0]["fix"]["args"])["meta"]
+    assert asked == [("Arrival", "Seen"), ("Arrival", "Left")]
+
+
+def test_a_break_is_taken_off_and_a_plan_is_not_added_to_what_happened(files):
+    at = {"Shift start": ["8:00", "9:00", "8:30"], "Shift end": ["16:00", "17:30", "16:30"], "Break start": ["12:00", "12:30", "12:00"], "Break end": ["12:30", "13:30", "12:15"]}
+    s = Study(files, pd.DataFrame(at))
+    names = list(files.read_frame(s.meta).columns)
+    made = transforms.time_between(s.meta, files.read_frame(s.meta), {"shifts": [names[:2], names[2:]]})
+    assert made["df"]["Hours_worked"].tolist() == [7.5, 7.5, 7.75]
+    planned = {k.replace("Shift", "Planned").replace("Break", "Actual"): v for k, v in at.items()}
+    s = Study(files, pd.DataFrame(planned))
+    names = list(files.read_frame(s.meta).columns)
+    assert "Hours_worked" not in transforms.time_between(s.meta, files.read_frame(s.meta), {"shifts": [names[:2], names[2:]]})["df"]

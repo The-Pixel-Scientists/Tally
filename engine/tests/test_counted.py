@@ -152,3 +152,15 @@ def test_how_many_in_each_band_along_the_top_is_counted_up(study, columns, count
     assert sum(len(f["vars"]) for f in found) == counts
     if counts:
         assert found[0]["fix"]["op"] == "count_table"
+
+
+@pytest.mark.parametrize("columns", [
+    {"Pupil": [f"P{i}" for i in range(12)], "Q1 /5": [i % 6 for i in range(12)], "Q2 /10": [i % 11 for i in range(12)]},
+    {"Name": [f"P{i}" for i in range(12)], "Section 1": [i % 6 for i in range(12)], "Section 2": [i % 11 for i in range(12)]},
+    {"Player": [f"P{i}" for i in range(12)], "Goals": [i % 6 for i in range(12)], "Assists": [i % 11 for i in range(12)]},
+])
+def test_marks_that_add_up_to_a_total_are_no_counts(study, columns):
+    table = pd.DataFrame(columns)
+    table["Total"] = table.iloc[:, 1] + table.iloc[:, 2]
+    s = study(table)
+    assert not [f for f in check(s.meta, s.files.read_frame(s.meta))["findings"] if f["id"] == "counted_up"]

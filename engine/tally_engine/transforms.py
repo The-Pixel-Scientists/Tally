@@ -2202,6 +2202,8 @@ def time_between(meta, df, o):
     it is not over yet, so that an analysis of times can allow for it. With
     no second date it is how long ago each was, on the day given or today."""
     info = _vars(meta)
+    if o.get("shifts"):
+        return _each_shift(meta, df, o)
     if not o.get("end"):
         return _how_long_ago(meta, df, o)
     start, end = _one(meta, o.get("start")), _one(meta, o.get("end"))
@@ -2315,6 +2317,34 @@ def age(meta, df, o):
 
 
 SHORT = 3               # hours: where most are shorter than this, one that seems to end the next day may only be early
+
+
+def _each_shift(meta, df, o):
+    """The hours of each day of a time sheet, and of the week. {"shifts": [[start, end], ...]}"""
+    info = _vars(meta)
+    given = o["shifts"] if isinstance(o["shifts"], list) else []
+    if not given or not all(isinstance(p, list) and len(p) == 2 for p in given):
+        raise Problem("Give each start with its finish.")
+    pairs = [(_one(meta, a), _one(meta, b)) for a, b in given]
+    label = lambda n: info[n].get("label") or n
+    whats = {(a, b): what for a, b, what in amounts.each_shift({n: label(n) for p in pairs for n in p})}
+    out, known, more, made = df, {}, [], {}
+    for start, end in pairs:
+        what = whats.get((start, end)) or start
+        got = _between_times(meta, out, {"unit": "hours", "into": (new := free_name(amounts.hours_of(what), [*out.columns, *info]))}, start, end)
+        out, known, made = got["df"], {**known, **got["known"]}, {**made, what: new}
+        if rest := got["say"].partition(". ")[2]:
+            more.append(f"{what}: {rest}")
+    all_made = list(made.values())
+    say = [f"{', '.join(all_made[:-1])}{' and ' if len(all_made) > 1 else ''}{all_made[-1]} made, each the hours from a start to its finish."]
+    if len(made) == len(pairs) and (by := amounts.adds_up(list(made))):
+        total = free_name("Hours_worked", [*out.columns, *info])
+        on = [n for w, n in made.items() if by[w] > 0]
+        off = [n for w, n in made.items() if by[w] < 0]
+        out = out.assign(**{total: (out[on].sum(axis=1, min_count=1) - out[off].sum(axis=1)).round(2)})
+        known[total] = {"label": f"Hours worked{', less breaks' if off else ''}", "measure": "scale", "decimals": 2}
+        say.append(f"{total} adds them up{', less ' + ' and '.join(off) if off else ''}. One with no times adds nothing to it.")
+    return {"df": out, "known": known, "say": " ".join([*say, *more])}
 
 
 def _between_times(meta, df, o, start: str, end: str):
@@ -2511,7 +2541,7 @@ def narrow_change(files, meta: dict, op: str, o: dict, by: str | None = None) ->
             return None
         wanted.append(str(o.get("target") or "").strip())
     else:
-        wanted = _named(o.get("vars")) + _named(o.get("var")) + _named(o.get("by")) + _named(o.get("into")) + _named(o.get("start")) + _named(o.get("end")) + _named(o.get("into_event"))
+        wanted = _named(o.get("vars")) + _named(o.get("var")) + _named(o.get("by")) + _named(o.get("into")) + _named(o.get("start")) + _named(o.get("end")) + [n for pair in (o["shifts"] if isinstance(o.get("shifts"), list) else []) for n in _named(pair)] + _named(o.get("into_event"))
         if op in ("bins", "standardise", "rank"):               # these go by the filter and the weight (_in_use)
             wanted += _safe_names((meta.get("filter") or {}).get("expr") or "") + _named(meta.get("weight"))
     cols = [n for n in dict.fromkeys(wanted) if n in have] or [meta["variables"][0]["name"]]

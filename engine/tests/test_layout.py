@@ -326,3 +326,27 @@ def test_the_base_of_a_table_of_percentages_is_no_case():
     assert layout.bases([["Bus", 45, 43], ["Train", 30, 33], ["Base", 1020, 1011]]) == [2]
     assert layout.bases([["Bus", 450, 430], ["Train", 300, 330], ["Base", 1020, 1011]]) == [], "counts beside their base"
     assert layout.bases([["Lead", 45, 43], ["Treble", 30, 33], ["Bass", 1020, 1011]]) == []
+
+
+def test_tables_with_the_same_headings_and_titles_of_their_own_are_opened_together(opened):
+    towns = ["Leeds", "York", "Hull", "Bath", "Derby"]
+    part = lambda title, up: [[title, None, None], ["Town", "Sales", "Staff"], *[[t, 50 + up + i * 7, 3 + i] for i, t in enumerate(towns)], ["Total", sum(50 + up + i * 7 for i in range(5)), 25], [None] * 3]
+    got, notes = opened([*part("Table 1: Sales 2023", 0), *part("Table 2: Sales 2024", 9), *part("Table 3: Sales 2025", 20)[:-1]])
+    assert list(got.columns) == ["Town", "Sales", "Staff", "Table"] and len(got) == 15 and got["Sales"].tolist()[:6] == [50, 57, 64, 71, 78, 59]
+    assert got["Table"].tolist() == ["Table 1: Sales 2023"] * 5 + ["Table 2: Sales 2024"] * 5 + ["Table 3: Sales 2025"] * 5
+    assert any("3 tables with the same headings" in n for n in notes)
+
+
+def test_the_first_of_two_such_tables_may_have_no_title(opened):
+    rows = [["Town", "Sales"], *[[t, i] for i, t in enumerate("ABCDE")], [None] * 2, ["Last year", None], ["Town", "Sales"], *[[t, i + 9] for i, t in enumerate("ABCDE")]]
+    got, _ = opened(rows)
+    assert got["Table"].tolist() == ["First table"] * 5 + ["Last year"] * 5
+
+
+def test_a_note_under_a_table_of_two_columns(opened):
+    rows = [["Town", "Rate"], *[[t, i + 0.5] for i, t in enumerate(["Leeds", "York", "Hull", "Bath", "Derby", "Key West"])]]
+    want, _ = opened(rows)
+    got, notes = opened([*rows, [None] * 2, ["Source: ONS", None], ["[c] = confidential", None]])
+    assert got.equals(want) and "2 lines under the table" in notes[-1]
+    assert len(opened([*rows, ["Key Largo", None]])[0]) == 7, "a town with no rate"
+    assert len(opened([*rows, [None] * 2, ["Key Largo", None]])[0].dropna(how="all")) == 7

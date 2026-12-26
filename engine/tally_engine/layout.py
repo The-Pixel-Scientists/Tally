@@ -25,7 +25,7 @@ MOST, CELLS = 20_000, 1_000_000                         # rows and cells past wh
 TOTAL = re.compile(r"((grand|overall)\s|sub-?\s?)?totals?:?|.{1,60}\s(sub-?\s?)?totals?:?|(grand\s|sub-?\s?)?totals?\s(?P<of>.{1,60})", re.I)
 MIDDLE = re.compile(r"((overall|column|class|group)\s)?(averages?|mean|median)(\s(scores?|marks?))?:?|overall", re.I)       # and only at the foot: "Average" is also an answer
 _HINT = re.compile(r"total|average|mean|median|overall", re.I)
-NOTE = re.compile(r"^\W*(notes?|sources?|key|n\.?b\.?|please note|prepared by|last updated|updated|data (from|as of)|figures|excludes?|includes?)\b|^\*", re.I)
+NOTE = re.compile(r"^\[\w{1,3}\]|^(?:\S{1,3}|n/a)\s*=\s|^\W*(notes?|sources?|key|n\.?b\.?|please note|prepared by|last updated|updated|data (from|as of)|figures|excludes?|includes?)\b|^\*", re.I)
 _NUMBER = re.compile(r"^\(?-?[£$€]?\s?-?\d[\d,]*(?:\.\d+)?\s?%?\)?$|^-?[£$€]?\s?\.\d+%?$")
 
 
@@ -115,7 +115,12 @@ def not_cases(rows: list[list]) -> tuple[list[int], list[int], list[str]]:
             under, end, pending = [*pending, *under, i], i, []
             continue
         words = str(rows[i][0]).strip() if full[i] == 1 and isinstance(rows[i][0], str) else ""
-        if usual < 3 or " " not in words or number(words) is not None:
+        if usual < 3:                       # Key West, and no rate for it, is a case; Source: ONS is not, once an empty row turns out to stand above it
+            if not (NOTE.match(words) and re.search(r"[:=*]|^\[", words)):
+                break
+            pending.append(i)
+            continue
+        if " " not in words or number(words) is not None:
             break
         if NOTE.match(words):
             under, end, pending = [*pending, *under, i], i, []
@@ -256,12 +261,18 @@ def _other_headings(heads: list, rows: list[list], first: int) -> tuple[set[int]
     if sum(n is not None for n in names) >= 2:
         at = next(j for j, n in enumerate(names) if n is not None)
         again = [i for i, r in enumerate(rows) if isinstance(r[at], (str, int, float)) and str(r[at]).strip() == names[at] and [None if blank(c) else str(c).strip() for c in r] == names]
+        titled = stacked(heads, rows)
         if again:
             for i in again:                                     # and the gap between the pages
                 gone.add(i)
+                if i in titled:
+                    while rows[i - 1] and all(blank(c) for c in rows[i - 1]):
+                        gone.add(i := i - 1)
+                    gone.add(i := i - 1)
                 while i and all(blank(c) for c in rows[i - 1]):
                     gone.add(i := i - 1)
-            notes.append(f"Row {first + again[0]:,} says the headings again, so it is not counted as a case." if len(again) == 1 else f"Rows {_listed([first + i for i in again])} say the headings again, so they are not counted as cases.")
+            notes.append(f"{len(again) + 1} tables with the same headings stand one under the other. They were opened together, and a variable at the end says which each case is from." if titled else
+                         f"Row {first + again[0]:,} says the headings again, so it is not counted as a case." if len(again) == 1 else f"Rows {_listed([first + i for i in again])} say the headings again, so they are not counted as cases.")
 
     tried = 0
     for i in range(3, len(rows) - 2):
@@ -294,6 +305,39 @@ def _other_headings(heads: list, rows: list[list], first: int) -> tuple[set[int]
                      "Only the first was opened. To work on the other, put it on a sheet or in a file of its own.")
         break
     return gone, notes, units
+
+
+def stacked(heads: list, rows: list[list]) -> dict[int, str]:
+    """Tables with the same headings one under the other, each after a gap
+    and with a title of its own: the row of each one's headings, and its
+    title. {} where any has none, as the pages of one long table have not."""
+    names = [None if blank(h) else str(h).strip() for h in heads]
+    if sum(n is not None for n in names) < 2:
+        return {}
+    out = {}
+    for i, r in enumerate(rows):
+        if [None if blank(c) else str(c).strip() for c in [*r, *[None] * (len(names) - len(r))]] != names:
+            continue
+        at = next((k for k in range(i - 1, 0, -1) if not all(blank(c) for c in rows[k])), 0)
+        said = [c for c in rows[at] if not blank(c)]
+        if at < 2 or len(said) != 1 or not _word(said[0]) or not all(blank(c) for c in rows[at - 1]):
+            return {}
+        out[i] = said[0].strip()
+    return out if len(set(out.values())) == len(out) else {}
+
+
+def which_table(heads: list, rows: list[list], above: list[list]) -> tuple[str, list[str]] | None:
+    """A heading, and which of the stacked tables each row is in. above: the rows over the headings, the last of them the first one's title."""
+    titled = stacked(heads, rows)
+    if not titled:
+        return None
+    over = [said[0] for r in above if len(said := [c for c in r if not blank(c)]) == 1 and _word(said[0])]
+    now, each = over[-1].strip() if over and over[-1].strip() not in titled.values() else "First table", []
+    for i in range(len(rows)):
+        now = titled.get(i, now)
+        each.append("" if all(blank(c) for c in rows[i]) else now)
+    taken = {str(h).strip().casefold() for h in heads if not blank(h)}
+    return next(n for n in ("Table", "Which table", "Which table it is from") if n.casefold() not in taken), each
 
 
 def with_unit(label: str, unit: str) -> str:

@@ -938,6 +938,11 @@ def test_a_fahrenheit_among_celsius():
     assert amounts.read(["18", "20", "95", "99F"], "Oven") is None
 
 
+def test_a_jump_in_metres_and_centimetres():
+    assert amounts.read(["3m 29cm", "2m 5cm", "1m 90cm", "85cm", "3m"], "Long jump") == ({"3m 29cm": 329, "2m 5cm": 205, "1m 90cm": 190, "85cm": 85, "3m": 300}, "cm")
+    assert amounts.read(["5m 30s", "4m 10s", "6m 2s"], "Lap")[1] in ("minutes", "seconds")
+
+
 def test_euros_and_miles_in_words():
     assert amounts.currencies(["£5", "25 euros", "€3"]) == {"£5": "£", "25 euros": "€", "€3": "€"}
     assert amounts.read(["2 miles", "5 miles", "half a mile", "a mile and a half"], "Distance")[0] == {"2 miles": 2, "5 miles": 5, "half a mile": 0.5, "a mile and a half": 1.5}

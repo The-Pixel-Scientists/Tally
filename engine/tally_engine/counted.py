@@ -38,6 +38,11 @@ _SHARE = re.compile(r"%|per ?cent|\bpct\b|\bmean\b|average|\bsd\b|\bse\b|cumulat
 A_STUDY = re.compile(r"^\s*(study|studies|trial|authors?|paper|publication)\b", re.I)        # one row for each study is what a meta-analysis takes as it is
 
 
+# A row for each of these is a person, and a class's marks for each question add up to a total without being counts
+_A_PERSON = re.compile(r"(^|[^a-z])(pupils?|students?|learners?|candidates?|participants?|patients?|employees?|players?|respondents?|members?|staff|surname|forename|first ?name|last ?name|full ?name)([^a-z]|$)", re.I)
+_A_QUESTION = re.compile(r"^\s*(q|qu|question|part|section|paper|test|task|item|criterion|week|homework|hw)\.?\s*\d+[a-z]?\b|(/|out of)\s*\d+\s*\)?\s*$|\bmarks?\b", re.I)
+
+
 _A_STEP = re.compile(r"(^|[^a-z])(steps?|funnel)([^a-z]|$)", re.I)
 _A_STAGE = re.compile(r"(^|[^a-z])(stages?|phases?)([^a-z]|$)", re.I)          # of a sale, and also of a cancer, where nobody goes from the first to the last
 _GOING_ON = re.compile(r"visit|view|sign|regist|lead|appl(y|i)|enquir|inquir|invit|screen|enrol|consent|random|eligib|paid|pay|purchas|order|won|hired?|offer|interview|check ?out|basket|cart|download|install|click|open|complet|submit|deliver|trial|qualif|propos", re.I)
@@ -97,14 +102,16 @@ def look(df, variables: list[dict], meta: dict) -> dict | None:
         return None
     if any(calendar([str(x) for x in keys[k].unique()]) for k in keys if keys[k].nunique() > 1):
         return None                     # a figure for each month or year is a series
+    # Marks for each question, or for each pupil, are measured, whatever they come to.
+    measured = bool(sum(bool(_A_QUESTION.search(said_as(v))) for v in number) >= len(number) / 2 or len(beside) == 1 and _A_PERSON.search(said_as(beside[0])) and len(df) > 5)
     for v in number:
         rest = [n for n in names if n != v["name"]]
         total, parts = columns[v["name"]].to_numpy(dtype="float64"), sum(columns[n].to_numpy(dtype="float64") for n in rest)
-        if len(rest) > 1 and (parts == total).all():
+        if len(rest) > 1 and not measured and (parts == total).all():
             return {"kind": "side", "counts": rest, "of": None, "total": v["name"]}            # a column of totals: it says that the others are counts
-        if OUT_OF.search(said_as(v)) and all((columns[n].to_numpy(dtype="float64") <= total).all() for n in rest):
+        if not measured and OUT_OF.search(said_as(v)) and all((columns[n].to_numpy(dtype="float64") <= total).all() for n in rest):
             return {"kind": "out_of", "counts": rest, "of": v["name"]}
-    if len(df) > MOST_IN_NOTE or calendar([said_as(v) for v in number]) or any(re.fullmatch(r"\D{0,2}(19|20)\d\d\D{0,2}", said_as(v)) for v in number):
+    if len(df) > MOST_IN_NOTE or measured or calendar([said_as(v) for v in number]) or any(re.fullmatch(r"\D{0,2}(19|20)\d\d\D{0,2}", said_as(v)) for v in number):
         return None                     # a figure for each month or year is a series
     words = [said_as(v) for v in number]
     answers = [str(x) for x in keys.iloc[:, 0]] if len(beside) == 1 else []
