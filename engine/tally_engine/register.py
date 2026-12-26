@@ -47,6 +47,14 @@ _A_DAY = re.compile(r"((mon|tue|wed|thu|fri|sat|sun)[a-z]*,? )?\d{1,2}((st|nd|rd
 _WEEK = re.compile(r"(week|wk|day|w|d)\s*\d{1,3}", re.I)
 
 
+RATE = "Attendance, per cent"
+
+
+def heads(variables: list[dict]) -> list[str]:
+    """The columns headed with a day or a session, whatever is in them."""
+    return _heads(variables)[0]
+
+
 def _heads(variables: list[dict]) -> tuple[list[str], str]:
     """The columns that are a day or a session each, and what to call one."""
     at = days(variables)
@@ -83,8 +91,8 @@ def what_marks_say(marks: set[str], at_work: bool = False, blanks: bool = False)
 
 
 def finding(read, rows: int, variables: list[dict]) -> dict | None:
-    """The days of a register, whose it is and what its marks say; None where
-    the file is none, or says already how often each came."""
+    """The days of a register and what its marks say; None where the file is
+    none. done: how often each came is in it already."""
     if not 5 <= rows <= 20_000 or len(variables) < FEWEST + 1:
         return None
     names, word = _heads(variables)
@@ -114,13 +122,9 @@ def finding(read, rows: int, variables: list[dict]) -> dict | None:
     if marked.sum() == 0 or came.sum() == marked.sum():
         return None
     rate = 100 * came / marked.where(marked > 0)
-    for v in variables:
-        if v["name"] in names or v["type"] != "number":
-            continue
-        x = read(v["name"])
-        if np.allclose(x, came, equal_nan=True) or np.allclose(x, rate, atol=0.51, equal_nan=True) or np.allclose(x, rate / 100, atol=0.0051, equal_nan=True):
-            return None
-    return {"names": list(held), "word": word, "says": says, "blank_is_not": blank_is_not, "came": int(came.sum()), "marked": int(marked.sum()), "late": bool(late.sum())}
+    said_so = lambda x: np.allclose(x, came, equal_nan=True) or np.allclose(x, rate, atol=0.51, equal_nan=True) or np.allclose(x, rate / 100, atol=0.0051, equal_nan=True)
+    done = any(said_so(read(v["name"])) for v in variables if v["name"] not in names and v["type"] == "number")
+    return {"done": done, "names": list(held), "word": word, "says": says, "blank_is_not": blank_is_not, "came": int(came.sum()), "marked": int(marked.sum()), "late": bool(late.sum())}
 
 
 def count(held: dict[str, pd.Series], says: dict[str, str], blank_is_not: bool) -> tuple[pd.Series, pd.Series, pd.Series]:
@@ -162,7 +166,7 @@ def attendance(meta: dict, df: pd.DataFrame, o: dict) -> dict:
 
     variables = [v for v in meta["variables"] if v["name"] in df.columns]
     found = finding(lambda n: df[n], len(df), variables)
-    if not found:
+    if not found or found["done"]:
         raise Problem("This is not a register that Tally can read, or how often each person was there is in it already. It takes a row for each person, and a column headed with a day or a session for each time, holding marks such as P and A.")
     of = {v["name"]: v for v in variables}
     held = {n: df[n].mask(missing_mask(df[n], of[n])) for n in found["names"]}
@@ -178,7 +182,7 @@ def attendance(meta: dict, df: pd.DataFrame, o: dict) -> dict:
         return made
     some = marked > 0
     a = add("Times_there", f"Times there, of {many} {found['word']}s", came.where(some), 0)
-    b = add("Attendance", "Attendance, per cent", 100 * came / marked.where(some), 1)
+    b = add("Attendance", RATE, 100 * came / marked.where(some), 1)
     c = add("Times_late", "Times late", late.where(some), 0) if found["late"] else None
     names = f"{a}, {b} and {c}" if c else f"{a} and {b}"
     return {"df": out, "known": known, "say": f"{names} made. Over everybody, {100 * found['came'] / found['marked']:.0f}% were there. {told(found, typed(lambda n: held[n], found))}"

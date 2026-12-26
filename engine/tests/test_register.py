@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from conftest import Study
-from tally_engine import quality, register
+from tally_engine import chooser, quality, register
 from tally_engine.datasets import Problem
 from tally_engine.transforms import apply
 
@@ -110,3 +110,15 @@ def test_the_marks_of_a_register():
     assert register.what_marks_say({"x"}, blanks=True) == {"x": "there"}
     assert register.what_marks_say({"/", "x", "o"}) == {"/": "there", "x": "neither", "o": "not"}
     assert register.what_marks_say({"✓", "x"}) == {"✓": "there", "x": "not"}
+
+
+def test_a_day_chosen_in_the_guide_gives_way_to_how_often_each_came(files):
+    s, _ = kept(files, ["P", "A", "P", "P", "P", "L", "A"], group=["7A", "7B"] * 6)
+    chosen = {"outcome": ["d3"], "groups": ["group"]}
+    said = chooser.cautions(files, s.meta, "groups", chosen)[0]
+    assert said["kind"] == "a_register" and said["fix"] == {"op": "attendance"} and said["fills"] == {"outcome": ["Attendance"]}
+    s.meta = apply(files, s.meta["id"], "attendance", {})["meta"]
+    said = chooser.cautions(files, s.meta, "groups", chosen)[0]
+    assert "fix" not in said and said["fills"] == {"outcome": ["Attendance"]}
+    assert not [c for c in chooser.cautions(files, s.meta, "groups", {"outcome": ["Attendance"], "groups": ["group"]}) if c["kind"] == "a_register"]
+    assert not [f for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if f["id"] in ("a_register", "over_time")]
