@@ -5,7 +5,7 @@ the limits are the ones it gives."""
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import run_shown
+from conftest import data, run_shown
 
 from tally_engine import chooser
 from tally_engine.procedures.control import changed_at, limits, signals
@@ -164,3 +164,13 @@ def test_a_rare_thing_is_told_for_every_ten_thousand_and_none_of_it_is_not_near_
     out = chart([0, 1, 0, 0, 2, 1, 0, 3, 1, 0, 0, 1, 2, 0, 1, 0, 1, 1, 0, 2], base=("Items_dispensed", [9000 + 50 * i for i in range(20)]))
     assert out.tables()[0]["title"] == "Shares: Falls per 100,000 Items_dispensed"
     assert "Nothing stands out" in told(out)
+
+
+def test_a_series_of_sales_by_month(study):
+    """The limits lie 3 over 1.128 of the average step from one month to the next either side of the average."""
+    out = study(data("series")).run("control_chart", {}, series=["sales"], time=["month"])
+    sales = data("series")["sales"]
+    row, = out.table("Individual figures")["rows"]
+    reach = 3 * sales.diff().abs().mean() / 1.128
+    assert row["n"] == 144 and row["mid"] == pytest.approx(sales.mean())
+    assert row["lo"] == pytest.approx(sales.mean() - reach, abs=1e-3) and row["hi"] == pytest.approx(sales.mean() + reach, abs=1e-3)
