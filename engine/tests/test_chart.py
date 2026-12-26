@@ -116,6 +116,19 @@ def test_the_lines_shown_give_the_same_figures(s, slots, options):
     assert sorted(figures.to_numpy()) == pytest.approx(sorted(drawn))
 
 
+def test_points_go_along_a_date(study):
+    rng = np.random.default_rng(8)
+    days = pd.Timestamp("2024-03-01") + pd.to_timedelta(rng.integers(0, 90, 60), unit="D")
+    s = study(pd.DataFrame({"on": days, "reading": rng.normal(120, 9, 60)}))
+    out = s.run("chart", {"kind": "scatter"}, show=["reading"], along=["on"])
+    c = only(out)
+    assert c["x_days"] and [pd.Timestamp(0) + pd.Timedelta(days=x) for x, _ in c["points"]] == list(days)
+    assert "x_days" not in only(study(pd.DataFrame({"a": range(20), "b": rng.normal(0, 1, 20)})).run("chart", {"kind": "scatter"}, show=["b"], along=["a"]))
+    run_shown(out.result["code"], s.files.read_frame(s.meta))
+    with pytest.raises(Problem, match="is a date"):
+        s.run("chart", {"kind": "scatter"}, show=["on"], along=["reading"])
+
+
 def test_a_table_of_the_figures_is_there_for_the_asking(study):
     s = study(data("study"), known=KNOWN, weight="wt")
     out = s.run("chart", {"ci": True, "table": True}, show=["score1"], along=["region"], colour=["gender"])

@@ -44,3 +44,6 @@ export function withYears(text: string, ends: [number, number] | undefined): str
 
 /** A figure as it is shown on a chart, the same as in the table beside it. */
 export const figure = (v: number, d: number): string => commas(fixed(v, d));
+
+/** A moment as 2024-09-02, with its clock where it has one. */
+export const isoDay = (d: Date): string => d.toISOString().slice(0, 16).replace('T', ' ').replace(' 00:00', '');

@@ -7,7 +7,7 @@
 // statistic. Where the engine sends its own description (chart description
 // version 2), that is used instead.
 
-import { figure, withYears } from './number.ts';
+import { figure, isoDay, withYears } from './number.ts';
 import { shared } from './places.ts';
 import type { Chart, SurvivalChart, TreeNode } from './types.ts';
 
@@ -102,7 +102,7 @@ function tableOf(chart: Chart): ChartTable | null {
     }
     case 'scatter': {
       const grouped = Boolean(chart.groups?.length);
-      const fx = column(chart.points.map((p) => p[0]));
+      const fx = chart.x_days ? (x: number) => isoDay(new Date(Math.round(x * 86_400_000))) : column(chart.points.map((p) => p[0]));
       const fy = column(chart.points.map((p) => p[1]));
       const places = shared(chart);
       if (places) {

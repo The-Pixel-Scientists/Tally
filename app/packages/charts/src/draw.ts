@@ -9,7 +9,7 @@
 import * as Plot from '@observablehq/plot';
 
 import { describeChart } from './describe.ts';
-import { figure, withYears } from './number.ts';
+import { figure, withYears, isoDay } from './number.ts';
 import { shared } from './places.ts';
 import type { ChartTheme } from './theme.ts';
 import { clearSpot, flowLayout, throughPoints } from './flow.ts';
@@ -701,11 +701,12 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
   const groups = (c.groups ?? []).slice(0, MAX_SERIES);
   const grouped = groups.length > 0;
   const places = shared(c);
+  const onDay = (x: number): number | Date => (c.x_days ? new Date(Math.round(x * 86_400_000)) : x);
   const pts = places
-    ? places.map((a) => ({ x: a.x, y: a.y, group: grouped ? (groups[a.g] ?? 'Other') : '', label: undefined, n: a.n }))
-    : c.points.map(([x, y, g], i) => ({ x, y, group: grouped ? (groups[g ?? 0] ?? 'Other') : '', label: c.labels?.[i], n: 1 }));
+    ? places.map((a) => ({ x: onDay(a.x), y: a.y, group: grouped ? (groups[a.g] ?? 'Other') : '', label: undefined, n: a.n }))
+    : c.points.map(([x, y, g], i) => ({ x: onDay(x!), y: y!, group: grouped ? (groups[g ?? 0] ?? 'Other') : '', label: c.labels?.[i], n: 1 }));
   const dense = pts.length > 400;
-  const [across, up] = [pts.map((d) => d.x!), pts.map((d) => d.y!)];
+  const [across, up] = [c.points.map((d) => d[0]!), pts.map((d) => d.y)];
   const wide = Math.min(width, 640);
   const high = Math.min(420, Math.max(280, wide * 0.66));
   // The biggest dot just clears its neighbours, and the smallest can still be seen.
@@ -714,9 +715,13 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
   const most = places?.[0]?.n ?? 1;
   const size = (d: { n: number }) => Math.max(2, biggest * Math.sqrt(d.n / most));
   const inset = places ? Math.ceil(biggest) : 0;
-  const [wholeX, wholeY] = [wholeTicks(across), wholeTicks(up)];
+  const [wholeX, wholeY] = [c.x_days ? undefined : wholeTicks(across), wholeTicks(up)];
+  // The axis has the days and months, and gives the year only where a new one begins.
+  const years = new Set(c.x_days ? across.map((x) => isoDay(onDay(x) as Date).slice(0, 4)) : []);
+  // Over a few days there would be a mark at noon too.
+  const ticksX = c.x_days && Math.max(...across) - Math.min(...across) <= 10 ? 'day' : wholeX;
   const colour = (name: string) => (grouped ? (p.series[groups.indexOf(name)] ?? p.muted) : p.mark);
-  const lines = (c.lines ?? []).flatMap((l) => l.points.map(([x, y]) => ({ x, y, name: l.name })));
+  const lines = (c.lines ?? []).flatMap((l) => l.points.map(([x, y]) => ({ x: onDay(x), y, name: l.name })));
   const channels: Record<string, string | { value: string; label: string }> = { Across: calledBy('x', c.x_label || 'Across'), Up: calledBy('y', c.y_label || 'Up') };
   if (grouped) channels.Group = 'group';
   if (c.labels) channels.Case = 'label';
@@ -726,10 +731,10 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
     height: high,
     marginLeft: 56,
     style: { color: p.muted, background: 'transparent' },
-    x: { label: axisLabel(c.x_label), nice: true, inset: Math.max(inset, wholeX ? 6 : 0), ticks: wholeX, ...(wholeX ? { tickFormat: 'd' } : {}) },
+    x: { label: axisLabel(c.x_days && years.size === 1 ? `${c.x_label}, ${[...years][0]}`.replace(/^, /, '') : c.x_label), nice: true, inset: Math.max(inset, wholeX ? 6 : 0), ticks: ticksX, ...(c.x_days ? { type: 'utc' as const } : wholeX ? { tickFormat: 'd' } : {}) },
     y: { label: axisLabel(c.y_label), nice: true, reverse: c.flip_y ?? false, inset, ticks: wholeY, ...(wholeY ? { tickFormat: 'd' } : {}) },
     marks: [
-      Plot.gridX({ stroke: p.grid, strokeOpacity: 1, ticks: wholeX }),
+      Plot.gridX({ stroke: p.grid, strokeOpacity: 1, ticks: ticksX }),
       Plot.gridY({ stroke: p.grid, strokeOpacity: 1, ticks: wholeY }),
       Plot.dot(pts, {
         x: 'x',
@@ -741,10 +746,10 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
         stroke: dense && !places ? 'none' : p.surface,
         strokeWidth: 1,
         channels,
-        tip: { format: { x: false, y: false, r: false, Across: true, Up: true } },
+        tip: { format: { x: false, y: false, r: false, Across: c.x_days ? (d: Date) => longDay(isoDay(d)) : true, Up: true } },
       }),
       // A confidence band sits over the cases, light enough to see them through it.
-      ...(c.band ? [Plot.areaY(c.band.points, { x: '0', y1: '1', y2: '2', fill: p.series[0], fillOpacity: BAND_OPACITY })] : []),
+      ...(c.band ? [Plot.areaY(c.band.points.map(([x, lo, hi]) => [onDay(x), lo, hi]), { x: '0', y1: '1', y2: '2', fill: p.series[0], fillOpacity: BAND_OPACITY })] : []),
       // Arrows sit over the cases in ink, each named just beyond its tip on the side it points to.
       ...(c.arrows?.length
         ? [

@@ -370,6 +370,16 @@ describe('charts', () => {
     expect(chartTable(c)?.rows).toEqual([['a', '1.00', '', '0.50'], ['b', '2.00', '2.00', '-0.50'], ['c', '3.00', '', '0.00']]);
   });
 
+  it('puts points along a date', () => {
+    const c: Chart = { kind: 'scatter', title: 'S', x_label: 'Date', y_label: 'Reading', x_days: true, points: [[19783, 1], [19783.5, 2], [19790, 3], [19850, 2.5]] };
+    const { plot } = build(c, palette, 640);
+    expect(plot!.querySelectorAll('circle')).toHaveLength(4);
+    expect(plot!.textContent).toMatch(/Mar/);
+    expect(plot!.textContent).toMatch(/Date, 2024/);
+    expect(plot!.textContent).not.toMatch(/19,?783/);
+    expect(chartTable(c)?.rows.map((r) => r[0])).toEqual(['2024-03-01', '2024-03-01 12:00', '2024-03-08', '2024-05-07']);
+  });
+
   it('writes days as people do, with the year on the first of each', () => {
     expect([...asDays(['2024-09-02', '2024-12-30', '2025-01-06', '2025-01-13'])!.values()]).toEqual(['2 Sep 2024', '30 Dec', '6 Jan 2025', '13 Jan']);
     expect([...asDays(['2024-09-02 09:00', '2024-09-02 17:30'])!.values()]).toEqual(['2 Sep 2024 09:00', '2 Sep 17:30']);
