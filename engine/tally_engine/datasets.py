@@ -927,7 +927,13 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame, known: dict[s
     rows = df.astype(object).where(df.notna(), None).to_numpy(dtype=object).tolist()
     filled = layout.fill_merged(rows, merged, first + 1)
     names = list(df.columns)
-    leave, notes, units = layout.left_out([None if NO_HEADING.match(str(c)) else c for c in names], rows, first + 1)
+    heads = [None if NO_HEADING.match(str(c)) else c for c in names]
+    leave, notes, units = layout.left_out(heads, rows, first + 1)
+    if layout.stacked(heads, rows):
+        over = pd.read_excel(book, sheet_name=how["sheet_name"], header=None, nrows=first, dtype=object)
+        parts = layout.which_table(heads, rows, over.astype(object).where(over.notna(), None).to_numpy(dtype=object).tolist())
+    else:
+        parts = None
     if known is not None:
         known.update({names[j]: {"label": layout.with_unit(str(names[j]), unit)} for j, unit in units.items()})
     if leave:
@@ -942,6 +948,9 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame, known: dict[s
     if unanswered:
         notes.append(f"{unanswered:,} formula{' has' if unanswered == 1 else 's have'} no answer saved in the file, so {'its cell is' if unanswered == 1 else 'their cells are'} empty here. Open it in the program it was made in, save it, and open it here again.")
     notes += _said_hidden(hidden, first, len(rows) + len(leave), leave)
+    if parts:
+        df[parts[0]] = [x for i, x in enumerate(parts[1]) if i not in leave]
+        names = list(df.columns)
     held = [j for j, c in enumerate(names) if not NO_HEADING.match(str(c)) or df.iloc[:, j].notna().any()]          # a gap between columns is not a variable
     return _settled(df.iloc[:, held] if held else df, notes), notes
 

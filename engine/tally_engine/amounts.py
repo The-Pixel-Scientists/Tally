@@ -440,6 +440,41 @@ def start_and_finish(labels: dict[str, str]) -> tuple[str, str] | None:
     return None
 
 
+A_BREAK = re.compile(r"(?<![a-z])(?:breaks?|lunch|rest|dinner)(?![a-z])", re.I)
+_A_DAY = re.compile(r"(?<![a-z])(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?(?![a-z])|\d", re.I)
+
+
+def each_shift(labels: dict[str, str]) -> list[tuple[str, str, str]]:
+    """Mon In and Mon Out, Tue In and Tue Out: where each began and ended, and
+    what is said of both, for two or more of them. [] where any has no fellow."""
+    held: dict[str, dict[str, str]] = {}
+    for name, label in labels.items():
+        said = label.replace("_", " ")
+        starts, ends = STARTS.search(said), _FINISHES.search(said)
+        if bool(starts) == bool(ends):
+            return []
+        one = starts or ends
+        what = " ".join(re.sub(r"[^\w\s]", " ", f"{said[:one.start()]} {said[one.end():]}").split())
+        pair = held.setdefault(what.casefold(), {"what": what})
+        if (which := "start" if starts else "end") in pair:
+            return []
+        pair[which] = name
+    return [(p["start"], p["end"], p["what"]) for p in held.values()] if len(held) > 1 and all(len(p) == 3 and k for k, p in held.items()) else []
+
+
+def hours_of(what: str) -> str:
+    """What the hours of a shift are called: Mon_hours."""
+    stem = re.sub(r"\W+", "_", what).strip("_")[:50]
+    return f"{'at_' if stem[:1].isdigit() else ''}{stem}_hours"
+
+
+def adds_up(whats: list[str]) -> dict[str, int]:
+    """What each shift counts for in the hours worked: 1, and -1 for a break.
+    {} where they are not to be added, as Planned and Actual are the same day twice."""
+    worked = [w for w in whats if not A_BREAK.search(w)]
+    return {w: -1 if A_BREAK.search(w) else 1 for w in whats} if worked and (len(worked) == 1 or all(_A_DAY.search(w) for w in worked)) else {}
+
+
 _FROM_TO = re.compile(r"^(.*\S)\s*(?:-|–|—|\bto\b|\buntil\b|\btill?\b)\s*(\S.*)$", re.I)
 
 

@@ -986,6 +986,12 @@ def _laid_out(open_: Callable, sep: str, skip: int, names: list[str] | None = No
     if not 1 < len(rows) <= most:
         return None
     leave, notes, units = layout.left_out(rows[0], rows[1:], skip + 2)
+    if layout.stacked(rows[0], rows[1:]):
+        with open_() as f:
+            over = list(csv.reader(itertools.islice(f, skip), delimiter=sep))
+        heading, each = layout.which_table(rows[0], rows[1:], over)
+        wide = max(map(len, rows))
+        rows = [[*r, *[""] * (wide - len(r)), x] for r, x in zip(rows, [heading, *each])]
     width = len(rows[0])
     if any(len(r) > width for r in rows):   # a value too many moves the rest along, and is said by its line in the file as it is
         return None

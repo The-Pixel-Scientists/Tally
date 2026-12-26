@@ -1038,7 +1038,14 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "untidy_text", "fix", "The same answer spelt more than one way",
             f"{_n(len(untidy), 'variable')} {'has' if len(untidy) == 1 else 'have'} answers that differ only in how they were typed: capitals, spaces, a full stop or a hyphen, or M for Male. Each spelling is counted as a separate group.",
             untidy, fix={"label": "Use one spelling for each answer", "op": "tidy_text", "args": {"vars": [i["name"] for i in untidy]}}))
-    if (shift := amounts.start_and_finish({n: f"{by_name[n].get('label') or ''} {n}" for n in clocks})) and not {f"{unit}_to_{shift[1]}"[:60] for unit in ("hours", "minutes")} & set(by_name):
+    if shifts := amounts.each_shift({n: str(by_name[n].get("label") or n) for n in clocks}):
+        if not any(amounts.hours_of(what) in by_name for *_, what in shifts):
+            whats = [what for *_, what in shifts]
+            out.append(_finding(
+                "start_and_finish", "look", "A start and a finish for each of several times",
+                f"{_list(whats)} each have a start and a finish. The hours between can be a variable for each{', with one that adds them up' if amounts.adds_up(whats) else ''}{' and takes off the break' if any(x < 0 for x in amounts.adds_up(whats).values()) else ''}. A finish earlier on the clock than the start is taken to be the next day.",
+                [{"name": n, "note": "a time of day"} for a, b, _ in shifts for n in (a, b)], fix={"label": f"Work out the hours of all {len(shifts)}", "op": "time_between", "args": {"shifts": [[a, b] for a, b, _ in shifts]}}))
+    elif (shift := amounts.start_and_finish({n: f"{by_name[n].get('label') or ''} {n}" for n in clocks})) and not {f"{unit}_to_{shift[1]}"[:60] for unit in ("hours", "minutes")} & set(by_name):
         start, end = shift
         out.append(_finding(
             "start_and_finish", "look", "A start and a finish time",
