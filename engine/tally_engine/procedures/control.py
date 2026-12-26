@@ -184,8 +184,9 @@ def control_chart(ctx, slots, o):
     level = lo.max() - lo.min() < 1e-12 and hi.max() - hi.min() < 1e-12
     res = Result("Control chart")
     file_order(res, ctx, slots)
+    span = lambda x: fig(x.min()) if fig(x.min()) == fig(x.max()) else f"{fig(x.min())} to {fig(x.max())}"
     rows = [{"part": f"{seen[a]} to {seen[b - 1]}", "n": b - a, "mid": per * float(m[0]), "lo": per * float(l[0]) if np.ptp(l) < 1e-12 else None, "hi": per * float(h[0]) if np.ptp(h) < 1e-12 else None,
-             "lows": f"{fig(l.min())} to {fig(l.max())}", "highs": f"{fig(h.min())} to {fig(h.max())}"} for (a, b), (m, l, h, _) in zip(parts, drawn)]
+             "lows": span(l), "highs": span(h)} for (a, b), (m, l, h, _) in zip(parts, drawn)]
     even = all(r["lo"] is not None and r["hi"] is not None for r in rows)
     form = "pct" if pct else "auto"
     wide = max(d[3] for d in drawn)
@@ -214,7 +215,7 @@ def control_chart(ctx, slots, o):
     change = (seen[at], fig(judged[0][0][0]), fig(judged[1][0][0]), judged[1][0][0] > judged[0][0][0],
               [(part.start or 0) + i for (part, _), (m, l, h, _) in zip(sides, judged) for i in np.flatnonzero((values[part] < l) | (values[part] > h) | (np.abs(values[part] - m) > (hi - mid)[part]))]) if once else None
     steps = _steps(parts, drawn, seen, fig, called) if len(parts) > 1 else ("", "")
-    words = _in_words(called, found, seen, values, mid, lo, hi, fig, own, level, len(y), change, way)
+    words = _in_words(what, found, seen, values, mid, lo, hi, fig, own, level, len(y), change, way)
     res.plain(f"{steps[0]} {words if found else 'Within each of those times nothing else stands out.'}" if steps[0] else words)
     out = [s for s in found if s["what"] in ("above", "below")]
     res.sentence(f"The {ctx.short(name, 40)} control chart ({KINDS[kind].split('(')[1].rstrip(')')}, {fmt_n(len(y))} points) had a mean of {', then '.join(fig(float(d[0][0])) for d in drawn)}{of_so_many}" + (f" and limits of {fig(lo[0])} to {fig(hi[0])}" if level else "")

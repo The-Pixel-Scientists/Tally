@@ -377,7 +377,7 @@ function box(c: BoxChart, p: ChartTheme, width: number): Built {
       Plot.barY(g, { x: 'name', y1: 'q1', y2: 'q3', fill: p.surface, stroke: p.ink, strokeWidth: 1.5, rx: 3, tip: { channels: { Group: calledBy('name', c.x_label || 'Group'), Median: 'median', Mean: 'mean', N: 'n', Q1: 'q1', Q3: 'q3' }, format: { y1: false, y2: false, x: false } } }),
       Plot.tickY(g, { x: 'name', y: 'median', stroke: p.ink, strokeWidth: 2.5 }),
       Plot.dot(g, { x: 'name', y: 'mean', symbol: 'diamond2', r: 3.5, fill: p.ink }),
-      Plot.dot(outliers, { x: called('name', 'Group'), y: called('v', 'Value'), r: 2.5, stroke: p.muted, fill: 'none', tip: true }),
+      Plot.dot(outliers, { x: 'name', y: 'v', r: 2.5, stroke: p.muted, fill: 'none', channels: { Of: calledBy('name', c.x_label || 'Group'), Is: calledBy('v', c.y_label || 'Value') }, tip: { format: { x: false, y: false } } }),
     ],
   });
   return { plot, legend: [] };
@@ -571,7 +571,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   }
   marks.push(
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
-    Plot.tip(rows, Plot.pointer({ x: called('x', 'At'), y: called('y', 'Value'), ...(c.series.length > 1 ? { channels: { Group: 'series' } } : {}), format: { y: (v: number) => `${figure(v, Math.max(1, c.decimals))}${c.suffix}`, x: days ? longDay : true } })),
+    Plot.tip(rows, Plot.pointer({ x: 'x', y: 'y', channels: { Is: calledBy('y', c.y_label || 'Value'), At: calledBy('x', c.x_label || 'At'), ...(c.series.length > 1 ? { Group: 'series' } : {}) }, format: { x: false, y: false, Is: (v: number) => `${figure(v, Math.max(1, c.decimals))}${c.suffix}`, At: days ? longDay : true } })),
   );
   const plot = render({
     width,
