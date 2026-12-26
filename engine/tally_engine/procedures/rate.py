@@ -14,7 +14,7 @@ from .. import counted
 from ..datasets import Problem
 from ..happened import control_of
 from ..ratings import in_order
-from ..results import Result, col, dot_chart, fmt_n, fmt_num, fmt_p, significant, told
+from ..results import Result, chance, col, dot_chart, fmt_n, fmt_num, fmt_p, significant, told
 from . import Opt, Slot, procedure
 
 PER = (100, 1_000, 10_000, 100_000, 1_000_000)
@@ -267,7 +267,7 @@ def rates(ctx, slots, o):
             text = f"On the same mix of {mix}, {text[0].lower() + text[1:] if text.startswith('The ') else text}" + (f" Before that, {names[looked]} looked highest ({shown(bare[looked])}), because of its own mix." if looked != top and not level else "")
         elif not level and most != top and rate[top] > rate[low]:
             text += f" {names[most]} had the most in number ({fmt_n(e[most])}), out of {fmt_n(n[most])}."
-        text += " The groups differ by more than chance would easily give." if significant(t["p"]) else " A difference like this could easily be chance." if rate[top] > rate[low] and not level else ""
+        text += " The groups differ by more than chance would easily give." if significant(t["p"]) else f" {chance(t['p'])}" if rate[top] > rate[low] and not level else ""
         res.plain(text)
         stat = f"F({t['df']}, {left}) = {fmt_num(t['f'])}, " if spread else f"χ²({t['df']}) = {fmt_num(t['chi'])}, " if t["name"] == "chi" else "exact "
         res.sentence((f"With {mix} held steady, t" if within else "T") + f"he rate of {what} {'differed' if significant(t['p']) else 'did not differ significantly'} between the groups of {ctx.short(by)}, {stat}{fmt_p(t['p'])}. "
@@ -275,7 +275,7 @@ def rates(ctx, slots, o):
         in_turn = ctx.var(by)["type"] == "number" and ctx.var(by).get("measure") != "nominal" or in_order(tuple(names)) is not None
         if o["chart"]:
             drawn = list(range(len(levels))) if in_turn or len(levels) == 2 else order
-            res.chart(told(dot_chart(f"{what}, {'%' if unit == '%' else unit}", [{"label": names[i], "est": per * rate[i], "lo": per * ends[i][0], "hi": per * ends[i][1], "n": n[i]} for i in drawn[:60]], x_label=head, decimals=1 if per * rate.max() >= 10 else 2,
+            res.chart(told(dot_chart(f"{what}{' as a share of ' + ctx.short(base, 40) if unit == '%' else ', ' + unit}", [{"label": names[i], "est": per * rate[i], "lo": per * ends[i][0], "hi": per * ends[i][1], "n": n[i]} for i in drawn[:60]], x_label=head, decimals=1 if per * rate.max() >= 10 else 2,
                                      ref={"value": per * e.sum() / n.sum(), "label": f"All of them: {shown(e.sum() / n.sum())}"}),
                            headline=(f"The rate of {what} {'was' if len(levels) == 2 else 'ran'} {'higher in ' + names[top] if len(levels) == 2 else 'from ' + shown(rate[low]) + ' in ' + names[low] + ' to ' + shown(rate[top]) + ' in ' + names[top]}{measure if len(levels) > 2 else ''}"
                                      if significant(t["p"]) else f"No clear difference in the rate of {what}"),

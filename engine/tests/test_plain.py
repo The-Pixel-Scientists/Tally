@@ -202,7 +202,7 @@ def test_long_labels_that_differ_at_the_end_stay_apart_in_the_plain_words(study)
 def test_the_words_about_chance_do_not_judge_size():
     from tally_engine.results import chance
 
-    assert chance(0.07) == "This difference could easily be chance." and chance(0.001, "link") == "This link is unlikely to be chance alone."
+    assert chance(0.17) == "This difference could easily be chance." and chance(0.07).startswith("This difference could be chance: with no real one, about 7 samples in 100") and chance(0.001, "link") == "This link is unlikely to be chance alone."
 
 
 def test_a_difference_that_is_real_and_tiny_says_so(files):

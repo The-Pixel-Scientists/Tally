@@ -28,6 +28,17 @@ WHO = re.compile(r"(^|[^a-z])(participant|person|patient|pupil|student|member|su
 _NOT_PEOPLE = re.compile(r"(^|[^a-z])(case|animal|mouse|rat|plot|sample|specimen)([^a-z]|$)", re.I)
 
 
+def each_row_was(df, ids: list[str]) -> str | None:
+    """The variable that tells the rows of a file apart, before each of them
+    is given several: the first that nobody shares."""
+    return next((n for n in ids if len(df) >= ENOUGH and df[n].notna().all() and df[n].is_unique), None)
+
+
+def known_by(meta: dict) -> str | None:
+    """Whose the rows are in a file Tally made with several for each (source.each)."""
+    return (meta.get("source") or {}).get("each")
+
+
 def tells_when(files, meta: dict, v: dict) -> bool:
     """Whether a variable says which time a row is from: by its name (Wave),
     or by its answers (Before and After, January and February, Wave 1)."""
@@ -70,7 +81,7 @@ def who_comes_back(files, meta: dict, variables: dict[str, dict], when: str, oth
         distinct = (v.get("stats") or {}).get("distinct", 0)
         return v["name"] not in (when, *others) and v["type"] != "date" and distinct >= ENOUGH and rows / times * 0.8 <= distinct <= rows / 1.5
 
-    says_who = lambda v: bool(ID_NAME.search(v["name"]) or WHO.search(f"{v['name'].replace('_', ' ')} {v.get('label') or ''}"))
+    says_who = lambda v: v["name"] == known_by(meta) or bool(ID_NAME.search(v["name"]) or WHO.search(f"{v['name'].replace('_', ' ')} {v.get('label') or ''}"))
     found = [v["name"] for v in variables.values() if could(v)]
     found = [n for n in found if says_who(variables[n])] + ([] if named else [n for n in found if not says_who(variables[n]) and not A_TIME.search(n.replace("_", " "))])
     if not found:
@@ -90,8 +101,7 @@ def their_rows(files, meta: dict, variables: dict[str, dict], names: list[str], 
     rows = int(meta.get("rows_in_file") or meta.get("rows") or 0)
     distinct = lambda v: (v.get("stats") or {}).get("distinct", 0)
     by = [group] if group else []
-    people = [n for n, v in variables.items() if n not in (*names, group) and v["type"] != "date" and ENOUGH <= distinct(v) <= rows / 1.5
-              and any(_A_PERSON.search(said) for said in (n.replace("_", " "), v.get("label") or "")) and not _ABOUT_THEM.search(n.replace("_", " "))]
+    people = [n for n, v in variables.items() if n not in (*names, group) and v["type"] != "date" and ENOUGH <= distinct(v) <= rows / 1.5 and (n == known_by(meta) or any(_A_PERSON.search(said) for said in (n.replace("_", " "), v.get("label") or "")) and not _ABOUT_THEM.search(n.replace("_", " ")))]
     if not people or not ENOUGH < rows <= MOST_ROWS:
         return
     places = [n for n, v in variables.items() if n not in people and distinct(v) > 1 and _A_PLACE.search(n.replace("_", " "))]
@@ -101,7 +111,7 @@ def their_rows(files, meta: dict, variables: dict[str, dict], names: list[str], 
         sizes = d.groupby([who, *by], observed=True).size()
         if len(d) < 0.8 * len(frame) or len(sizes) < ENOUGH or len(d) < 1.5 * len(sizes) or (sizes > 1).mean() < 0.5:
             continue
-        if any((d.groupby(who, observed=True)[p].nunique() > 1).mean() > 0.5 for p in places):          # pupil 1 of every school is somebody else in each
+        if who != known_by(meta) and any((d.groupby(who, observed=True)[p].nunique() > 1).mean() > 0.5 for p in places):          # pupil 1 of every school is somebody else in each
             continue
         yield who, d
 

@@ -610,6 +610,15 @@ describe('Table figures', () => {
     expect(chartTable(box)?.rows).toEqual([['a', '4', '1', '2.000', '3', '4', '5', '3.000'], ['b', '4', '1', '2.500', '3', '4', '5', '3.250']]);
   });
 
+  it('leaves room beside the chart for figures in their millions', () => {
+    const left = (most: number) => {
+      const c: Chart = { kind: 'bar', title: '', x_label: '', y_label: 'Cost', categories: ['a', 'b'], series: [{ name: 'Cost', values: [most, most / 3] }], stacked: false, horizontal: false, suffix: '', decimals: 0 };
+      return Number(/translate\((\d+)/.exec([...build(c, palette, 680).plot!.querySelectorAll('[aria-label="y-axis tick label"] text')][0]!.getAttribute('transform') ?? '')?.[1] ?? NaN);
+    };
+    expect(left(30_000_000)).toBeGreaterThan(left(800) + 15);
+    expect(left(800)).toBe(left(90_000));
+  });
+
   it('leaves room for the figure in the box that names a point, and over the tallest bar', () => {
     expect(calledBy('value', 'Mean income')).toEqual({ value: 'value', label: 'Mean income' });
     const { label } = calledBy('value', 'Hours from the start of the shift to the finish of it');

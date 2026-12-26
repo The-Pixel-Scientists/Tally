@@ -103,3 +103,16 @@ def test_a_total_of_the_months_is_not_given_to_each_of_them(files):
 def test_counts_by_month_can_be_a_table_or_a_series(files):
     st = Study(files, pd.DataFrame({"Region": ["North", "South", "East", "West"], "Jan": [33, 42, 20, 71], "Feb": [21, 14, 12, 52], "Mar": [80, 19, 67, 48], "Total": [134, 75, 99, 171]}))
     assert [f["fix"]["op"] for f in quality.check(st.meta, files.read_frame(st.meta))["findings"] if f["fix"]] == ["count_table", "restructure"]
+
+
+def test_a_file_made_with_several_rows_for_each_remembers_whose_they_are(files):
+    meters = pd.DataFrame({"Meter": [f"M{i:02d}" for i in range(16)], "Building": ["Hall", "Gym"] * 8, **{f"Reading {m}": [100.0 * k + 7 * i for i in range(16)] for k, m in enumerate(("Jan", "Feb", "Mar", "Apr"), 1)}})
+    wide = Study(files, meters)
+    made = files.read_meta(transforms.apply(files, wide.meta["id"], "restructure", {"to": "times"})["new_file"]["id"])
+    assert made["source"]["each"] == "Meter"
+    (said,) = [c for c in chooser.cautions(files, made, "groups", {"outcome": ["Reading"], "groups": ["Building"]}) if c["kind"] == "several_each"]
+    assert "these 64 rows come from only 16" in said["text"] and said["fix"]["by"] == ["Meter", "Building"]
+    assert [c["kind"] for c in chooser.cautions(files, made, "groups", {"outcome": ["Reading"], "groups": ["Month"]})] == ["same_people"]
+    renamed = meters.rename(columns={f"Reading {m}": m for m in ("Jan", "Feb", "Mar", "Apr")})
+    found = next(f for f in quality.check(*(lambda s: (s.meta, files.read_frame(s.meta)))(Study(files, renamed)))["findings"] if f["id"] == "over_time")
+    assert found["fix"]["args"]["id"] == ["Meter", "Building"]

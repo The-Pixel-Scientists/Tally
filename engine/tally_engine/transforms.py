@@ -19,12 +19,12 @@ import secrets
 import numpy as np
 import pandas as pd
 
-from . import amounts, beginnings, cells, counted, dated, duck, later, one_choice, opentext, personal, published, register, same_words, studies, survey, syntax, textfiles, ticks, waves
+from . import amounts, beginnings, cells, counted, dated, duck, later, one_choice, opentext, personal, published, register, repeats, same_words, studies, survey, syntax, textfiles, ticks, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, past_limits, text_key, to_numbers, words_for_nought
-from .ratings import in_order, months
+from .ratings import as_asked, in_order, months
 from .worded import names_for, number_and_word
 
 
@@ -407,6 +407,7 @@ def autorecode(meta, df, o):
         labels = info[n].get("values") or {}
         return {v: str(labels.get(code_key(v)) or code_key(v)) for v in held[n] if v not in marked[n]}
 
+    asked = lambda n: f"{info[n].get('label') or ''} {n}"
     alone = []
     for n in names:                         # those whose own answers say the order go first, and the others join them where they can
         if info[n]["type"] != "text":
@@ -416,7 +417,7 @@ def autorecode(meta, df, o):
     together = []
     for g in scales:
         for t in together:
-            if in_order(tuple(t["words"] | g["words"])):
+            if (both := in_order(tuple(t["words"] | g["words"]))) and len({as_asked(both, asked(x["vars"][0])).steps for x in (t, g)}) == 1:           # Difficulty and Ease are numbered from different ends
                 t["vars"], t["words"] = t["vars"] + g["vars"], t["words"] | g["words"]
                 break
         else:
@@ -424,14 +425,14 @@ def autorecode(meta, df, o):
     for n in alone:
         said = set(words(n).values())
         for t in together:
-            if said and in_order(tuple(t["words"] | said)):
+            if said and (both := in_order(tuple(t["words"] | said))) and as_asked(both, asked(n)).steps == as_asked(both, asked(t["vars"][0])).steps:
                 t["vars"], t["words"] = t["vars"] + [n], t["words"] | said
                 break
 
     out, known, say, unsaid, beside, listed = df.copy(), {}, [], [], [], []
     ordered = {n: t for t in together for n in t["vars"]}
     for t in together:
-        order = in_order(tuple(t["words"]))
+        order = as_asked(in_order(tuple(t["words"])), asked(t["vars"][0]))
         steps = list(dict.fromkeys(text_key(w) for w in order.steps))
         t["codes"] = {k: float(i + 1) for i, k in enumerate(steps + [k for k in dict.fromkeys(text_key(w) for w in order.beside) if k not in steps])}
         t["steps"], t["listed"], t["scored"] = len(steps), order.listed, False
@@ -1692,7 +1693,7 @@ def restructure(meta, df, o):
         known[value_name] = {"label": clean_name(o.get("value_label") or "Value", 200), "measure": "scale" if not labels and any(info[n]["measure"] == "scale" for n in names) else info[names[0]]["measure"], "values": labels, **(marks or {})}
         if o.get("measures_in"):
             long, known = _a_column_each(long, known, ids, _one(meta, o["measures_in"]), list(df[o["measures_in"]].dropna().unique()), index_name, value_name)
-        return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known}, "say": made_with(len(long), 0, []) + said}
+        return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known, "each": repeats.each_row_was(df, ids)}, "say": made_with(len(long), 0, []) + said}
     ids = _need(meta, o.get("id"))
     names = _need(meta, o.get("vars"))
     if not ids or not names or not o.get("index"):
@@ -2625,7 +2626,7 @@ def _apply(files, file_id: str, op: str, o: dict, by: str | None) -> dict:
         out["suggest"] = "duckdb"       # done in pandas; the add-on would take less memory and time
     if "new_file" in res:
         nf = res["new_file"]
-        made = files.create(nf["name"], nf["df"], nf.get("known"), {"kind": "made", "from": meta["name"]})
+        made = files.create(nf["name"], nf["df"], nf.get("known"), {"kind": "made", "from": meta["name"], **({"each": nf["each"]} if nf.get("each") in nf["df"] else {})})
         if nf.get("weight"):            # by its name alone: each row stands for as many cases as this says
             weight_cases(made, nf["df"], nf["weight"] if isinstance(nf["weight"], dict) else {"var": nf["weight"], "kind": "frequency"})
             files.write_meta(made)

@@ -128,6 +128,7 @@ def left_out(whole: list[str]) -> str:
 
 def laid_out(meta, df, o):
     """A new file with a row for each case at each time: everything else the file has, when it was, and each measure."""
+    from .repeats import each_row_was
     from .transforms import _stacked, apply_missing, free_name, made_with
 
     variables = meta["variables"]
@@ -166,4 +167,4 @@ def laid_out(meta, df, o):
     if not parts:
         raise Problem("There is nothing in any of those columns yet.")
     long = pd.concat(parts).sort_index(kind="mergesort").reset_index(drop=True)
-    return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known}, "say": made_with(len(long), 0, []) + told + left_out(whole)}
+    return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known, "each": each_row_was(df, ids)}, "say": made_with(len(long), 0, []) + told + left_out(whole)}

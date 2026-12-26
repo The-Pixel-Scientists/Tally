@@ -686,3 +686,28 @@ def test_an_amount_in_a_table_of_amounts_is_no_code(files):
     s = Study(files, pd.DataFrame({"Category": ["Rent", "Staff", "Travel", "Printing", "Software"], "May": [375.0, 490.0, 571.0, 777.0, 447.0], "Age": [31.0, 45.0, 28.0, 52.0, 999.0]}))
     said = next(f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"] if f["id"] == "no_answer_codes")
     assert [v["name"] for v in said["vars"]] == ["Age"]
+
+
+def test_two_dates_say_how_long_it_took(files):
+    opened = pd.date_range("2025-03-01", periods=12, freq="3D")
+    df = pd.DataFrame({"Age": range(30, 42), "Opened": opened, "Closed": [d + pd.Timedelta(days=int(n)) if n else pd.NaT for d, n in zip(opened, [4, 9, 0, 12, 7, 3, 20, 5, 0, 8, 6, 11])], "Due": opened + pd.Timedelta(days=10)})
+    meta = files.adopt("t", df.copy(), {})
+    found = lambda: [f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "how_long_it_took"]
+    finding, = found()
+    assert "2 cases with no Closed yet are left out" in finding["detail"] and finding["fix"]["args"]["unit"] == "days"
+    transforms.apply(files, meta["id"], finding["fix"]["op"], finding["fix"]["args"])
+    meta = files.read_meta(meta["id"])
+    assert files.read_frame(meta)["days_to_Closed"].dropna().tolist() == [4, 9, 12, 7, 3, 20, 5, 8, 6, 11] and not found()
+    for other in (df.rename(columns={"Closed": "Reviewed"}), df.assign(Closed=df.Opened - pd.Timedelta(days=3)), df.assign(Duration=5.0)):          # nothing says it ended, it ended first, and it is there already
+        meta = files.adopt("t", other, {})
+        assert not found()
+
+
+def test_difficulty_runs_from_easy_to_hard(files):
+    said = ["Easy", "Medium", "Hard", "Easy", "Hard", "Medium"]
+    meta = files.adopt("t", pd.DataFrame({"Difficulty": said, "How_was_it": said}), {})
+    finding, = [f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "ratings_as_words"]
+    assert [v["note"] for v in finding["vars"]] == ["Easy to Hard", "Hard to Easy"]
+    transforms.apply(files, meta["id"], finding["fix"]["op"], finding["fix"]["args"])
+    df = files.read_frame(files.read_meta(meta["id"]))
+    assert df["Difficulty"].tolist() == [1, 2, 3, 1, 3, 2] and df["How_was_it"].tolist() == [3, 2, 1, 3, 1, 2]
