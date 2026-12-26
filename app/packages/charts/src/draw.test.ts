@@ -374,6 +374,8 @@ describe('charts', () => {
     expect([...asDays(['2024-09-02', '2024-12-30', '2025-01-06', '2025-01-13'])!.values()]).toEqual(['2 Sep 2024', '30 Dec', '6 Jan 2025', '13 Jan']);
     expect([...asDays(['2024-09-02 09:00', '2024-09-02 17:30'])!.values()]).toEqual(['2 Sep 2024 09:00', '2 Sep 17:30']);
     expect(asDays(['2024-09-02', 'Week 2'])).toBeNull();
+    const below = under(['2 Sep 2024', '16 Sep'], 38, undefined, true);
+    expect([below.tickRotate, below.tickFormat('16 Sep')]).toEqual([0, '16\nSep']);
   });
 
   it('writes days without their clock along a long series, and never one label over another', () => {

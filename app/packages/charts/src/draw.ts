@@ -155,13 +155,14 @@ const onAxis = (v: number, suffix: string) => `${Math.abs(v) >= 1000 ? v.toLocal
  * that are not evenly spaced. Gives the axis options, and how far below the
  * chart they reach.
  */
-export function under(names: readonly string[], step: number, places?: readonly { x: number; size: number }[]): { tickFormat: (name: string) => string; tickRotate: number; room: number } {
+export function under(names: readonly string[], step: number, places?: readonly { x: number; size: number }[], short = false): { tickFormat: (name: string) => string; tickRotate: number; room: number } {
   const most = Math.floor((step - 8) / LETTER);
   const longest = Math.max(0, ...names.map((n) => n.length));
   if (longest <= most) return { tickFormat: (n) => n, tickRotate: 0, room: 0 };
   // A word is broken only where leaning the names over would lose some of them.
   const word = Math.max(0, ...names.flatMap((n) => n.split(' ').map((w) => w.length)));
-  if (most >= NARROWEST && (word <= most || longest > LEANT)) {
+  // short: the names are days, 16 over Sep, which read well however narrow.
+  if ((short ? word <= most : most >= NARROWEST) && (word <= most || longest > LEANT)) {
     const said = apart(names, (n, at) => onLines(n, most, 5, at));
     return { tickFormat: (n) => said.get(n) ?? n, tickRotate: 0, room: (Math.max(...[...said.values()].map((x) => x.split('\n').length)) - 1) * 11 };
   }
@@ -514,8 +515,9 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   const step = (width - 72) / (c.x.length - 1 + (spaced ? 0.6 : 0.2));
   const days = category ? asDays((every > 1 ? ticks : c.x.map(String)).map(say)) : null;
   const written = (x: string) => days?.get(say(x)) ?? say(x);
-  // The last label is centred under a point near the edge, so it has less room than the gap between two.
-  const { room, ...named } = category ? under(days ? [...days.values()] : c.x.map((x) => say(String(x))), Math.min(step * every, (spaced ? 0.6 : 0.2) * step + 40)) : { room: 0 };
+  // The last label is centred under a point that may be near the edge, and then has less room than the gap between two.
+  const after = (c.x.length - 1) % every;
+  const { room, ...named } = category ? under(days ? [...days.values()] : c.x.map((x) => say(String(x))), Math.min(step * every, (2 * after + (spaced ? 0.6 : 0.2)) * step + 40), undefined, days !== null) : { room: 0 };
   const rows = series.flatMap((s) =>
     c.x.map((x, i) => ({ x, y: s.values[i] ?? null, lo: s.lo?.[i] ?? null, hi: s.hi?.[i] ?? null, lo2: s.lo2?.[i] ?? null, hi2: s.hi2?.[i] ?? null, series: s.name })),
   );
