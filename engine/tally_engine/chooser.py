@@ -2403,7 +2403,7 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
         return
     try:
         col = files.read_frame(meta, [time])[time].dropna()
-        unit, season = series.season_by(col, var["type"]) or ("", 0)
+        unit, season = series.season_by(col, var["type"], var.get("label") or var["name"]) or ("", 0)
     except Exception:       # noqa: BLE001 — a season not worked out is one the person can set
         return
     for s in found:
