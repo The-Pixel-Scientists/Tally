@@ -153,6 +153,9 @@ def test_a_percentage_beside_its_two_counts_is_compared_by_them(study):
     assert first(s, "describe", vars=["Share"], by=["Region"]) == ("rates", want) and first(s, "describe", vars=["Share"], by=[])[0] != "rates"
     alone = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["Share"]})[1]
     assert (alone["procedure"], alone["slots"]) == ("rates", {**want, "by": []}) and s.run("rates", alone["options"], **alone["slots"]).table("Rates")["rows"][0]["rate"] == pytest.approx(100 * MISSED.Missed.sum() / MISSED.Appointments.sum())
+    towns = study(MISSED.assign(Share=pct.round(1), Town=[f"T{i}" for i in range(9)]).drop(columns=["Region", "Month"]))              # a row each, and nothing averaged
+    alone = chooser.suggest_tried(towns.files, towns.meta, "describe", {"vars": ["Share"], "by": ["Town"]})[0]
+    assert alone["procedure"] == "rates" and "average of several" not in alone["why"]
     for given in (pct.round(1) + 3, pct.round(1)[::-1].to_numpy()):         # a percentage of something else
         assert first(study(MISSED.assign(Share=given)), "groups", outcome=["Share"], groups=["Region"])[0] != "rates"
 

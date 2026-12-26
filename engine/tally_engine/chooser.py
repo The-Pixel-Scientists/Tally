@@ -2278,7 +2278,9 @@ def as_rates(found: list[dict], files, meta: dict, goal: str, slots: dict) -> No
     proc, (e, n, by) = load_all()["rates"], (named[given[r][0]] for r in ("events", "base", "by"))
     share = [x for x in as_list(slots.get("outcome" if goal == "groups" else "vars")) if goal in ("groups", "describe") and x not in (*given["events"], *given["base"])]
     every = share and (parts := share_of(files, meta, share[0], given["by"])) and parts[2]
-    why = (f"{named[share[0]]} is {e} out of {n}, and the average of several {'rates' if every else 'percentages'} takes one of 5 for as good as one of 500. This compares {e} out of {n} between the groups of {by}, " if share
+    several = share and files.read_frame(meta, given["by"])[given["by"][0]].duplicated().any()
+    average = f"the average of several {'rates' if every else 'percentages'} takes one of 5 for as good as one of 500" if several else "where those are few it is further out by chance alone"
+    why = (f"{named[share[0]]} is {e} out of {n}, and {average}. This compares {e} out of {n} between the groups of {by}, " if share
            else f"The groups of {by} differ in {n}, so the biggest would have the most {e} whatever the rate. This compares {e} for every so many of {n}, ")
     found.insert(0, {"procedure": proc.id, "title": proc.title, "slots": given, "options": _as_it_was(every) if share else {}, "best": False, "_unweighted": False,
                      "why": why + (f"with every group given the same mix of {named[given['within'][0]]}, " if given.get("within") else "") + "and checks whether the rates differ by more than chance would give."})
