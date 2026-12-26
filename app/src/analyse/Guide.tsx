@@ -493,6 +493,7 @@ const CAUTION_TITLES: Record<string, string> = {
   several_in_a_cell: msg('Several answers in one cell'),
   counted_in_words: msg('How many of each, in one cell'),
   several_a_period: msg('More than one row for a period'),
+  asked_each_time: msg('The same questions more than once'),
   periods_left_out: msg('Some periods have no figure'),
   time_order: msg('Taken in file order'),
   rows_for_times: msg('A row for each time, not a column'),

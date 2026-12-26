@@ -35,7 +35,8 @@ from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
-from .ratings import ends_in_words, in_order
+from .occasions import a_score_each, one_time_only
+from .ratings import as_asked, ends_in_words, grades, in_bands, in_order
 from .ratings import months as ratings_months
 from .worded import names_for, number_and_word, yes_and_how_many
 from .results import in_a_line
@@ -1066,11 +1067,15 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [*dates, one]
     if goal in ("repeated", "groups", "relate", "agree") and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
         return [*dates, one]
+    if goal == "repeated" and (one := one_time_only(meta, variables, list(dict.fromkeys(as_list(slots.get("measures")))))):
+        return [*dates, one]
     if goal in ("scale", "repeated"):
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
+    if goal in ("repeated", "scale") and not numbered and (one := a_score_each(files, meta, goal, variables, list(dict.fromkeys(as_list(slots.get("items" if goal == "scale" else "measures")))))):
+        return [*dates, one]
     if goal in ("groups", "relate", "predict") and not numbered:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("outcome", "vars") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables and _numbers_with_ends(files, meta, variables[n])], False)
-    if goal in ("groups", "relate", "predict") and not numbered and not (design_of_file(meta)["weight"] and design_of_file(meta)["kind"] == "survey"):
+    if goal in ("groups", "relate", "predict", "repeated") and not numbered and not (design_of_file(meta)["weight"] and design_of_file(meta)["kind"] == "survey"):
         numbered += order_unused(files, meta, goal, variables, slots)
     if goal == "repeated" and len(pair := list(dict.fromkeys(as_list(slots.get("measures"))))) == 2 and any(c["kind"] == "clock_hours" for c in numbered) \
             and (since := next((c for c in numbered if c["kind"] == "clock_hours" and c["fix"]["op"] == "time_between"), None) or _two_times(files, meta, variables, pair)):
@@ -2544,6 +2549,19 @@ def _one_each(files, meta: dict, of: str, name: str, time: str) -> bool:
     return len(d) > 0 and not d.duplicated([of, time]).any()
 
 
+def _at_no_set_time(when) -> str:
+    """"day" for a till's sales, each at a minute of its own, on eight days or
+    more ("hour" for fewer days), and "" for readings taken on the hour, or
+    for days with no time of day."""
+    days, times = when.dt.normalize(), when.sort_values()
+    if not (when != days).any() or len(when) < 1.5 * days.nunique():
+        return ""
+    apart = times.diff().dropna()
+    if len(when) > 1.5 * when.nunique() or (apart == apart.mode().iloc[0]).mean() > 0.4:             # a few sensors on the hour, or one
+        return ""
+    return "day" if days.nunique() >= 8 else "hour" if when.dt.floor("h").nunique() >= 8 else ""
+
+
 def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
     """A series with more than one row for a period, such as a line for each
     branch each month: one press adds them up, or averages them."""
@@ -2559,18 +2577,19 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
         periods = int(d[time].nunique())
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None
-    if periods == len(d) or periods < FEW_PERIODS:
+    by_the_clock = _at_no_set_time(pd.to_datetime(d[time])) if variables[time]["type"] == "date" else ""
+    if periods == len(d) and not by_the_clock or periods < FEW_PERIODS:
         return None
     what, when = (variables[n].get("label") or n for n in (name, time))
     every = ""
     if variables[time]["type"] == "date":           # visits and sales come on any day, so what goes up and down is a week or a month of them
         days = pd.Series(pd.to_datetime(d[time]).dt.normalize().unique()).sort_values()
         span, apart = (days.max() - days.min()).days, days.diff().dt.days.dropna()
-        every = "month" if span >= 8 * 30 else "week" if span >= 8 * 7 else ""
-        if every and (apart.median() >= (28 if every == "month" else 7) or (apart == 7).mean() > 0.8):
+        every = "month" if span >= 8 * 30 else "week" if span >= 8 * 7 else by_the_clock
+        if every in ("month", "week") and (apart.median() >= (28 if every == "month" else 7) or (apart == 7).mean() > 0.8):
             every = ""                              # one date a week, a month or a quarter already: those are the periods, and any between would be made up
     one = lambda fn: {"fix": {"op": "aggregate", "by": [time], "measures": [{"var": name, "fn": fn}], **({"every": every} if every else {})}, "fills": {"series": f"{name}_{fn}", "time": time}}
-    rows = f"There are {len(d):,} rows on {periods:,} different days, and a series has one figure for each {every}" if every else f"There are {len(d):,} rows for {periods:,} different values of {when}, and a series has one figure for each"
+    rows = f"There are {len(d):,} rows at {periods:,} different times, and a series has one figure for each {every}" if every and by_the_clock else f"There are {len(d):,} rows on {periods:,} different days, and a series has one figure for each {every}" if every else f"There are {len(d):,} rows for {periods:,} different values of {when}, and a series has one figure for each"
     of = f" for each {every}" if every else ""
     ways = [{**one("sum"), "fix_label": f"Add up {what}{of}"}, {**one("mean"), "fix_label": f"Average {what}{of}"}]
     each = None if every else next((v for v in variables.values() if v["type"] == "text" and 2 <= (v.get("stats") or {}).get("distinct", 0) <= len(d) / FEW_PERIODS and (v.get("stats") or {}).get("valid", 0) >= 0.9 * len(d) and _one_each(files, meta, v["name"], name, time)), None)
@@ -2739,17 +2758,42 @@ def order_unused(files, meta: dict, goal: str, variables: dict, slots: dict) -> 
     """Dissatisfied to Satisfied, typed as words, are compared as if they were
     so many brands: a table of percentages takes no notice of their order, and
     can miss what a test that does would find."""
-    given = [variables[n] for r in ("outcome", "vars") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables]
+    given = [variables[n] for r in ("outcome", "vars", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables]
     words = [v for v in given if v["type"] == "text" and 3 <= groups_in(v) <= 12]
     if not words or goal == "relate" and any(v["type"] == "text" and v not in words for v in given):
         return []
     found = ratings_in_words(files, meta, words, False)
     named = as_list(found[0]["fix"].get("vars")) if found else []
-    if not named or goal == "relate" and len(named) < len(words):          # beside brands, a table of percentages is the test
+    others = grades_and_bands(files, meta, [v for v in words if v["name"] not in named])
+    if not named and not others or goal == "relate" and len(named) + len(others) < len(words):          # beside brands, a table of percentages is the test
         return []
+    likelier = f"a real {'difference' if goal in ('groups', 'repeated') else 'link'}"
+    if others and not named and len(what := {kind for _, _, kind in others}) == 1:
+        called, what, (_, steps, _) = in_a_line([variables[n].get("label") or n for n, _, _ in others]), what.pop(), others[0]
+        lowest, highest = (" ".join(x.split()) for x in (steps[0], steps[-1]))
+        return [{"kind": "order_unused", "text": f"{called} {'holds' if len(others) == 1 else 'hold'} {what} as text, so the test here would take no notice of which is higher. "
+                                                 f"Number them from the lowest, {lowest}, to the highest, {highest}, with the {what} kept as labels, and a test that uses their order is recommended, which is likelier to find {likelier}.",
+                 "fix": {"op": "autorecode", "vars": [n for n, _, _ in others], "replace": True}, "fix_label": f"Number the {what}, lowest first"}]
+    if others:
+        named = [*named, *(n for n, _, _ in others)]
+        found = [{"fix": {"op": "autorecode", "vars": named, "replace": True}, "fix_label": "Number their answers, lowest first"}]
     called = in_a_line([variables[n].get("label") or n for n in named])
     return [{**found[0], "kind": "order_unused", "text": f"The answers to {called} run from low to high, and are held as words, so the test here would take no notice of that order. "
-                                 f"Number them, with the words kept as labels, and a test that uses it is recommended, which is likelier to find a real {'difference' if goal == 'groups' else 'link'}."}]
+                                 f"Number them, with the words kept as labels, and a test that uses it is recommended, which is likelier to find {likelier}."}]
+
+
+def grades_and_bands(files, meta: dict, these: list[dict]) -> list[tuple[str, tuple[str, ...], str]]:
+    """Those that hold school grades, or bands of a number such as 1-2 and
+    3-4: each with its steps from the lowest up, and which of the two it is."""
+    found = []
+    for v in these:
+        asked = f"{v.get('label') or ''} {v['name']}"
+        said = tuple(str(a) for a in files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique())
+        if order := grades(said, asked):
+            found.append((v["name"], as_asked(order, asked).steps, "grades"))
+        elif in_bands(said) and (order := in_order(said)):
+            found.append((v["name"], order.steps, "bands"))
+    return found
 
 
 def ratings_in_words(files, meta: dict, these: list[dict], scale: bool) -> list[dict]:
