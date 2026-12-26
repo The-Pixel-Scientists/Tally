@@ -31,6 +31,10 @@ OUT_OF = re.compile(r"^\s*(?:(?:number|no\.?|total|count)[ _]?(?:of)?[ _]?)?(?:t
                     r"people|persons|respondents|participants|patients|customers|users|students|pupils|households|size)\s*$", re.I)
 NOT_COUNTS = re.compile(r"%|percent|per[ _]?cent|\bpct\b|average|\bmean\b|median|\bsd\b|rate|ratio|score|index|price|cost|revenue|income|salary|£|\$|€|\bage\b|year|height|weight|\bkg\b|\bcm\b|minutes|hours|days|rank|\bid\b|code|population", re.I)
 
+_HOW_OFTEN = re.compile(r"^\s*(?:f|(?i:freq\.?|frequency|frequencies|counts?|tally|how often))\s*(?:\(f\))?\s*$")             # F is fluorine, or iron and more
+_IN_TIME = re.compile(r"(^|[^a-z])(years?|dates?|months?|weeks?|days?|hours?|minutes?|time|quarters?|periods?|waves?|rounds?)([^a-z]|$)", re.I)
+_SHARE = re.compile(r"%|per ?cent|\bpct\b|\bmean\b|average|\bsd\b|\bse\b|cumulative|\bprop", re.I)
+
 A_STUDY = re.compile(r"^\s*(study|studies|trial|authors?|paper|publication)\b", re.I)        # one row for each study is what a meta-analysis takes as it is
 
 
@@ -64,6 +68,8 @@ def look(df, variables: list[dict], meta: dict) -> dict | None:
     if meta.get("weight") or not 2 <= len(df) <= MOST_ROWS or not 2 <= len(variables) <= MOST_COLUMNS:
         return None
     number = [v for v in variables if v["type"] == "number" and not v.get("values")]
+    if often := _how_often(df, variables, number):
+        return {"kind": "rows", "counts": [often], "of": None}
     beside = [v for v in variables if v not in number]
     if not number or not beside or any(v["type"] == "date" for v in beside):
         return None
@@ -103,6 +109,25 @@ def look(df, variables: list[dict], meta: dict) -> dict | None:
     if rated(words) or rated(answers) or yes_and_no(words) or yes_and_no(answers):
         return {"kind": "side", "counts": names, "of": None}
     return None
+
+
+def _how_often(df, variables: list[dict], number: list[dict]) -> str | None:
+    """The variable that says how often each came up, where what came up is a
+    number: Children 0, 1 and 2 beside Frequency 12, 30 and 25, and a code
+    for each place somebody came from and went to."""
+    times = [v for v in number if _HOW_OFTEN.search(said_as(v))]
+    others = [v for v in variables if v not in times]
+    if len(times) != 1 or not 1 <= len(others) <= 5 or len(df) < 3 or any(v["type"] == "date" or IS_COUNT.search(said_as(v)) or _IN_TIME.search(said_as(v).replace("_", " ")) or _SHARE.search(said_as(v)) for v in others):
+        return None
+    if len(others) > 1 and re.match(r"\s*count", said_as(times[0]), re.I):           # so many beetles at each row and column of a field
+        return None
+    n, keys = df.one(times[0]["name"]), pd.DataFrame({v["name"]: df.one(v["name"]) for v in others})
+    if not whole(n) or keys.isna().any().any() or keys.duplicated().any():
+        return None
+    along = lambda x: len(x) > 2 and pd.api.types.is_numeric_dtype(x) and bool((x.diff().iloc[1:] > 0).all() or (x.diff().iloc[1:] < 0).all())
+    if len(others) == 1 and along(n) and not along(keys.iloc[:, 0]):
+        return None                     # 250, 500 and 1000 hertz, and what was heard at each
+    return times[0]["name"]
 
 
 def rated(words: list[str]) -> bool:
