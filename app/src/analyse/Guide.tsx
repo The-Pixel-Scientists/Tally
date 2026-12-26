@@ -451,6 +451,7 @@ const CAUTION_TITLES: Record<string, string> = {
   constant: msg('One of these does not vary here'),
   row_for_each: msg('A row for each thing'),
   few_cases: msg('Not many cases answer all of these'),
+  few_periods: msg('A short series'),
   case_number: msg('Nearly every case has its own value'),
   same_twice: msg('The same variable in two places'),
   unlike: msg('Two different things'),

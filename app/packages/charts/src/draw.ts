@@ -474,6 +474,18 @@ function heat(c: HeatChart, p: ChartTheme, width: number): Built {
 
 const CLOCK = /^(\d{4}-\d\d-\d\d) \d\d:\d\d(:\d\d)?$/;
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAY = /^(\d{4})-(\d\d)-(\d\d)( \d\d:\d\d)?$/;
+
+/** 2024-09-02 as 2 Sep 2024, and anything but a day as it is. */
+const longDay = (label: string): string => label.replace(DAY, (_, y: string, m: string, d: string, at = '') => `${+d} ${MONTHS[+m - 1]} ${y}${at}`);
+
+/** Days along an axis as people write them, 2 Sep, with the year on the first of each. Null where they are not all days. */
+export function asDays(labels: readonly string[]): Map<string, string> | null {
+  if (labels.length < 2 || !labels.every((label) => DAY.test(label))) return null;
+  return new Map(labels.map((label, i) => [label, i && labels[i - 1]!.slice(0, 4) === label.slice(0, 4) ? longDay(label).replace(/ \d{4}(?= |$)/, '') : longDay(label)]));
+}
+
 /** The labels an axis of many periods has room for, and how each is written: a day without its clock where no two are of one day. */
 function spread(x: string[], width: number): { every: number; ticks: string[]; say: (label: string) => string } {
   const pick = (room: number) => {
@@ -500,8 +512,10 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   const spaced = category && c.x.length <= 24;
   const { every, ticks, say } = category && !spaced ? spread(c.x.map(String), width) : { every: 1, ticks: [], say: String };
   const step = (width - 72) / (c.x.length - 1 + (spaced ? 0.6 : 0.2));
+  const days = category ? asDays((every > 1 ? ticks : c.x.map(String)).map(say)) : null;
+  const written = (x: string) => days?.get(say(x)) ?? say(x);
   // The last label is centred under a point near the edge, so it has less room than the gap between two.
-  const { room, ...named } = category ? under(c.x.map((x) => say(String(x))), Math.min(step * every, (spaced ? 0.6 : 0.2) * step + 40)) : { room: 0 };
+  const { room, ...named } = category ? under(days ? [...days.values()] : c.x.map((x) => say(String(x))), Math.min(step * every, (spaced ? 0.6 : 0.2) * step + 40)) : { room: 0 };
   const rows = series.flatMap((s) =>
     c.x.map((x, i) => ({ x, y: s.values[i] ?? null, lo: s.lo?.[i] ?? null, hi: s.hi?.[i] ?? null, lo2: s.lo2?.[i] ?? null, hi2: s.hi2?.[i] ?? null, series: s.name })),
   );
@@ -547,7 +561,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   }
   marks.push(
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
-    Plot.tip(rows, Plot.pointer({ x: called('x', 'At'), y: called('y', 'Value'), channels: { Group: 'series' }, format: { y: (v: number) => `${figure(v, Math.max(1, c.decimals))}${c.suffix}`, x: true } })),
+    Plot.tip(rows, Plot.pointer({ x: called('x', 'At'), y: called('y', 'Value'), channels: { Group: 'series' }, format: { y: (v: number) => `${figure(v, Math.max(1, c.decimals))}${c.suffix}`, x: days ? longDay : true } })),
   );
   const plot = render({
     width,
@@ -555,7 +569,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     marginLeft: 52,
     marginBottom: 40 + room,
     style: { color: p.muted, background: 'transparent' },
-    x: category ? { type: 'point', label: axisLabel(c.x_label), domain: c.x.map(String), padding: spaced ? 0.3 : 0.1, ...named, ...(every > 1 ? { ticks, tickFormat: (x: string) => ('tickFormat' in named ? named.tickFormat(say(x)) : say(x)) } : {}) } : { label: axisLabel(c.x_label) },
+    x: category ? { type: 'point', label: axisLabel(c.x_label), domain: c.x.map(String), padding: spaced ? 0.3 : 0.1, ...named, ...(every > 1 || days ? { ...(every > 1 ? { ticks } : {}), tickFormat: (x: string) => ('tickFormat' in named ? named.tickFormat(written(x)) : written(x)) } : {}) } : { label: axisLabel(c.x_label) },
     y: { label: axisLabel(c.y_label), domain: c.y_min !== undefined && c.y_max !== undefined ? [c.y_min, c.y_max] : undefined, nice: c.y_min === undefined && series.some((s) => s.lo), tickFormat: (v: number) => onAxis(v, c.suffix) },
     marks,
   });
@@ -601,6 +615,7 @@ function panels(c: PanelsChart, p: ChartTheme, width: number): Built {
   const axis = 34;
   const head = 20;
   const { ticks, say } = spread(c.x, width);
+  const days = asDays(ticks.map(say));
   const out = doc.createElementNS(NS, 'svg') as SVGSVGElement;
   const h = c.panels.length * (tall + head) + axis;
   out.setAttribute('width', String(width));
@@ -623,7 +638,7 @@ function panels(c: PanelsChart, p: ChartTheme, width: number): Built {
       marginTop: 6,
       marginBottom: last ? axis : 6,
       style: { color: p.muted, background: 'transparent' },
-      x: { type: 'point', domain: c.x, ticks, tickFormat: say, axis: last ? 'bottom' : null, label: last ? axisLabel(c.x_label ?? '') : null },
+      x: { type: 'point', domain: c.x, ticks, tickFormat: (x: string) => days?.get(say(x)) ?? say(x), axis: last ? 'bottom' : null, label: last ? axisLabel(c.x_label ?? '') : null },
       y: { label: null, ticks: 3, nice: true, zero: false },
       marks,
     });

@@ -144,6 +144,13 @@ def test_how_many_came_each_day(files, marks, heads, column, first):
     assert ("Number_late" in new) == ("L" in marks) and (first is None or new[column].iloc[0] == first)
 
 
+def test_a_short_series_is_told_as_one(files):
+    s, _ = kept(files, ["P", "P", "A", "P", "L", "P", "P"])
+    new = files.read_meta(apply(files, s.meta["id"], "restructure", {"to": "days"})["new_file"]["id"])
+    said, = chooser.cautions(files, new, "series", {"series": ["Attendance"], "time": ["Day"]})
+    assert said["kind"] == "few_periods" and said["text"].startswith("There are only 10 periods") and "difference" not in said["text"]
+
+
 def test_a_day_when_it_was_closed_has_nothing_to_count(files):
     s, grid = kept(files, ["P", "A", "P", "P", "#", "P", "P", "P", "A", "P"])          # the same mark for everybody on each of the ten days
     new = files.read_frame(files.read_meta(apply(files, s.meta["id"], "restructure", {"to": "days"})["new_file"]["id"]))

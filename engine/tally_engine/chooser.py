@@ -1107,6 +1107,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if goal == "predict" and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
         numbered.append(one)
     together = about_together(files, meta, names)
+    if goal == "series":                                    # it asks what comes next, and not whether two things differ
+        together = [{**c, "kind": "few_periods", "text": f"There are only {len(files.read_frame(meta, names).dropna()):,} periods to go on, so a forecast can be a long way out. You can still go on."} if c["kind"] == "few_cases" else c for c in together]
     if goal == "describe" and (not (by := as_list(slots.get("by"))) or by[0] in variables and groups_in(variables[by[0]]) == int(meta.get("rows") or 0)):         # each is described by itself, and nothing is tested
         together = [c for c in together if c["kind"] == "long_ordered"]
     if set_against(files, meta, goal, slots):               # its rows are places and not people, and three of them are enough

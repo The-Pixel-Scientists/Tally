@@ -47,7 +47,7 @@ _A_DAY = re.compile(r"((mon|tue|wed|thu|fri|sat|sun)[a-z]*,? )?\d{1,2}((st|nd|rd
 _WEEK = re.compile(r"(week|wk|day|w|d)\s*\d{1,3}", re.I)
 
 
-RATE = "Attendance, per cent"
+RATE = "Attendance (%)"
 
 
 def heads(variables: list[dict]) -> list[str]:
