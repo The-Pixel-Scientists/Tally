@@ -698,38 +698,22 @@ def settled(y: np.ndarray, spec: dict, fit) -> np.ndarray:
 
 
 def lowest(errors, slopes, x: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
-    """The very lowest place, from one next to it. A sum of squares no longer
-    changes in its sixteenth figure while the weights still have eight figures
-    to go, so a search that asks whether the sum went down stops there. These
-    steps (Newton's) ask only where its slope is nought, and go on while each
-    is shorter than the one before."""
+    """The last of the way by where the slope is nought (autoregress.bottom), with what is at the end of its range held there."""
+    from .. import autoregress
+
     inside = np.flatnonzero((x - low > 1e-6) & (high - x > 1e-6))
-    if not len(inside):
-        return x
 
-    def slope(x):
-        return slopes(x)[:, inside].T @ errors(x)
+    def among(some):
+        full = x.copy()
+        full[inside] = some
+        return full
 
-    x, last, here = x.copy(), 1e-3, slope(x)
-    bend = np.empty((len(inside), len(inside)))
-    for j, i in enumerate(inside):
-        near = x.copy()
-        near[i] += 1e-6 * (1 + abs(x[i]))
-        bend[:, j] = (slope(near) - here) / (near[i] - x[i])
-    bend = (bend + bend.T) / 2
-    if not np.isfinite(bend).all() or np.linalg.eigvalsh(bend)[0] <= 0:       # not the bottom of anything
-        return x
-    for _ in range(20):
-        step = -np.linalg.solve(bend, slope(x))
-        size = float(np.max(np.abs(step) / (1 + np.abs(x[inside]))))
-        there = x.copy()
-        there[inside] += step
-        if not size < 0.9 * last or np.any(there < low) or np.any(there > high):
-            break
-        x, last = there, size
-        if size < 1e-15:
-            break
-    return x
+    def slope(some):
+        full = among(some)
+        return slopes(full)[:, inside].T @ errors(full)
+
+    there = among(autoregress.bottom(slope, x[inside]))
+    return there if np.all(there >= low) and np.all(there <= high) else x
 
 
 @procedure(

@@ -72,6 +72,39 @@ def differenced(y: np.ndarray, d: int, seasonal: int, period: int) -> np.ndarray
     return np.diff(y, d) if d else y
 
 
+def bottom(slope, x: np.ndarray, reach: float = 1e-3) -> np.ndarray:
+    """The very lowest place, from one next to it. What is made small no
+    longer changes in its sixteenth figure while the place still has eight
+    figures to go, so a search that asks whether it went down stops there, and
+    two computers stop apart. These steps (Newton's) ask only where the slope
+    is nought, and go on while each is shorter than the one before.
+
+    reach: how far the first may go. The place is given back as it was where
+    it is not the bottom of anything."""
+    here = slope(x)
+    if not len(x) or not np.isfinite(here).all():
+        return x
+    bend = np.empty((len(x), len(x)))
+    for i in range(len(x)):
+        near = x.copy()
+        near[i] += 1e-6 * (1 + abs(x[i]))
+        bend[:, i] = (slope(near) - here) / (near[i] - x[i])
+    bend = (bend + bend.T) / 2
+    if not np.isfinite(bend).all() or np.linalg.eigvalsh(bend)[0] <= 0:
+        return x
+    last = reach
+    for _ in range(20):
+        step = -np.linalg.solve(bend, here)
+        size = float(np.max(np.abs(step) / (1 + np.abs(x))))
+        if not size < 0.9 * last:
+            break
+        x, last = x + step, size
+        here = slope(x)
+        if size < 1e-15:
+            break
+    return x
+
+
 def fit(y: np.ndarray, order: tuple[int, int, int], seasonal: tuple[int, int, int] = (0, 0, 0), period: int = 0) -> Arima:
     from scipy.optimize import minimize
     from statsmodels.tools.numdiff import approx_hess
@@ -132,6 +165,31 @@ def fit(y: np.ndarray, order: tuple[int, int, int], seasonal: tuple[int, int, in
                 best = min(best, minimize(lost, best.x, method="BFGS", options={"gtol": 1e-9, "maxiter": 300}), key=lambda r: r.fun).x
         else:
             best = minimize(lost, np.zeros(level), method="BFGS").x if level else np.zeros(0)
+        def slope(at: np.ndarray) -> np.ndarray:
+            """How the height changes with each number, from four places about it: the same on every computer to a dozen figures."""
+            out = np.empty(len(inside))
+            for j, i in enumerate(inside):
+                step = np.zeros(len(at))
+                step[i] = 2e-3
+                out[j] = (8 * (lost(at + step) - lost(at - step)) - (lost(at + 2 * step) - lost(at - 2 * step))) / (12 * 2e-3)
+            return out
+
+        # A moving-average part at the end of its range is out of reach of the search, which stops somewhere on the way there.
+        free = np.ones(len(best), dtype=bool)
+        for i in (*range(level + p, level + p + q), *range(level + p + q + sp, len(best))):
+            if abs(best[i]) > 30:
+                out = best.copy()
+                out[i] = np.sign(best[i]) * 1e6
+                if abs(lost(out) - lost(best)) < 1e-6 and lost(out) <= lost(best) + 1e-12:
+                    best, free[i] = out, False
+        inside = np.flatnonzero(free)
+
+        def among(some: np.ndarray) -> np.ndarray:
+            full = best.copy()
+            full[inside] = some
+            return full
+
+        best = among(bottom(lambda some: slope(among(some)), best[inside]))
         beta = np.asarray(model.transform_params(best), dtype="float64")
         if len(beta):
             seen = -approx_hess(beta, lambda b: at_once(model, b) if quick else model.loglike(b, transformed=True))

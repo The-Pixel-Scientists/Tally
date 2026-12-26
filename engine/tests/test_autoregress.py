@@ -39,6 +39,19 @@ def test_the_unit_of_the_series_changes_nothing():
     assert [a * 1e9 for a in small.ahead(3)[1]] == pytest.approx(list(large.ahead(3)[1]), rel=1e-6)
 
 
+@pytest.mark.parametrize("order, season", [((1, 0, 1), (0, 0, 0)), ((2, 1, 2), (0, 0, 0)), ((0, 1, 1), (0, 1, 1))])
+def test_the_same_forecast_comes_from_every_computer(order, season):
+    """Moving the data by one in their 16th figure, as another processor's sums do, moved these in the eighth and sooner: the
+    search stopped where the likelihood no longer changed. The last of the three has a part at the end of its range."""
+    r = np.random.default_rng(4)
+    noise = r.normal(size=228)
+    y = np.round(50 + 10 * np.sin(np.arange(228) * np.pi / 6) + 3 * (np.r_[noise[1:], 0] + noise * 0.5), 1)
+    said = []
+    for wobble in (0, *(r.integers(-1, 2, len(y)) * 2.2e-16 for _ in range(2))):
+        said.append(np.concatenate(autoregress.fit(y * (1 + wobble), order, season, 12 if any(season) else 0).ahead(6)))
+    assert np.allclose(said[1:], said[0], rtol=0, atol=1e-9)
+
+
 def test_near_one_reads_each_part_by_itself():
     r = autoregress.Arima(["ar.L1", "ar.L2", "ma.L1", "ma.S.L12", "sigma2"], np.array([1.5, -0.5, -0.4, -1.0, 1.0]), np.zeros(5), 0.0, 50, None, 1.0, 0.0)
     assert r.near_one("ar") == pytest.approx(1.0) and r.near_one("ma") == pytest.approx(0.4)
