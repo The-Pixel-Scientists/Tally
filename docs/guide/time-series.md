@@ -50,7 +50,7 @@ What goes in its boxes:
 
 Its options:
 
-- **Periods in a season (12 for months, 4 for quarters, 7 for days, 24 for hours; 0 or 1 for none)**: a number from 0 to 366; 12 to start with.
+- **Periods in a season (12 for months, 4 for quarters, 7 for days, 24 for hours; 0 or 1 for none)**: a number from 0 to 366. Left empty, it goes by the time order, or is 12 where that does not say.
 - **Season**: “Adds to the trend (the same swing every year)” (to start with) or “Multiplies the trend (a bigger swing when the level is higher)”.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
@@ -67,7 +67,7 @@ What goes in its boxes:
 Its options:
 
 - **Model**: “Choose for me (lowest AIC)” (to start with), “Level only (simple)”, “Level and trend (Holt)”, “Level and damped trend”, “Level, trend and adding season (Holt-Winters)” or “Level, trend and multiplying season (Holt-Winters)”.
-- **Periods in a season (12 for months, 4 for quarters, 7 for days, 24 for hours; 0 or 1 for none)**: a number from 0 to 366; 12 to start with.
+- **Periods in a season (12 for months, 4 for quarters, 7 for days, 24 for hours; 0 or 1 for none)**: a number from 0 to 366. Left empty, it goes by the time order, or is 12 where that does not say.
 - **Periods to forecast**: a number from 1 to 120; 12 to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
@@ -91,7 +91,7 @@ Its options:
 - **Seasonal autoregressive terms (P)**: a number from 0 to 4; 0 to start with.
 - **Seasonal differences (D)**: a number from 0 to 2; 0 to start with.
 - **Seasonal moving-average terms (Q)**: a number from 0 to 4; 0 to start with.
-- **Periods in a season (12 for months, 4 for quarters, 7 for days, 24 for hours; 0 or 1 for none)**: a number from 0 to 366; 12 to start with.
+- **Periods in a season (12 for months, 4 for quarters, 7 for days, 24 for hours; 0 or 1 for none)**: a number from 0 to 366. Left empty, it goes by the time order, or is 12 where that does not say.
 - **Periods to forecast**: a number from 1 to 120; 12 to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.

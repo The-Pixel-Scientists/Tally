@@ -2403,12 +2403,12 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
         return
     try:
         col = files.read_frame(meta, [time])[time].dropna()
-        unit = (series.spacing(col) or ("",))[0] or ("reading" if series.a_day(col) else "") if var["type"] == "date" else "quarter" if var["type"] == "text" and col.map(lambda x: bool(series.QUARTER.match(str(x).strip()))).mean() > 0.9 else ""
+        unit, season = series.season_by(col, var["type"]) or ("", 0)
     except Exception:       # noqa: BLE001 — a season not worked out is one the person can set
         return
     for s in found:
         if unit and any(o.id == "period" for o in procs[s["procedure"]].options):
-            s["options"]["period"] = season = series.season(unit, col)
+            s["options"]["period"] = season
             if unit in (*series.THROUGH_THE_DAY, "reading") and 12 < season <= 60 and periods >= 3 * season and any(o.id == "horizon" for o in procs[s["procedure"]].options):
                 s["options"]["horizon"] = season            # tomorrow, and not only its morning
 
