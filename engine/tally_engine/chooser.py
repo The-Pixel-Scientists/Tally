@@ -165,6 +165,79 @@ def refusal(procedure: str, slots: dict, variables: dict, count=None) -> str:
 
 
 COMBINE = "Combine some of them first (Data, Change, Recode)."
+_THE_REST = re.compile(r"\W*(?:(?:all |any )?others?|the rest|something else|somewhere else|elsewhere)\b(?: \(.*\)|[ ,:-]*(?:please )?(?:specify|say|write in|state).*|(?: reasons?| groups?| regions?| countr(?:y|ies)| places?| answers?))?\W*", re.I)
+MOST_RULES = 400        # small groups put together in one press
+
+
+def rest_together(meta: dict, v: dict, counts, few: int = 0, most: int = 0) -> dict:
+    """The one press that puts a variable's small groups together as Other,
+    in a new variable: those with fewer than `few` cases, or all but as many
+    of the largest as an analysis takes. {} where that would not help: the
+    groups have an order (a few people over 90 are not "Other"), what is
+    left is one group or none, or most of the cases would be Other.
+
+    counts: the cases in each group, as the analysis would have them."""
+    import pandas as pd
+
+    from . import ratings
+    from .datasets import code_key, missing_mask
+    from .quality import ID_NAME
+    from .transforms import free_name
+
+    counts = counts[counts > 0].sort_values(ascending=False, kind="stable")
+    values = v.get("values") or {}
+    if v["type"] not in ("text", "number") or v.get("measure") != "nominal" or v["type"] == "number" and not values or len(counts) < 3:
+        return {}
+    called = {g: str(values.get(code_key(g), g if isinstance(g, str) else code_key(g))).strip() for g in counts.index}
+    figures = sum(bool(re.match(r"[^\w(]*\d", name)) for name in called.values())          # scores of 4-0, 36,8 and £300 + rider are not groups
+    if ID_NAME.search(v["name"]) or figures > len(called) / 3 or ratings.in_order(list(dict.fromkeys(called.values()))):
+        return {}
+    rest = next((g for g in counts.index if _THE_REST.fullmatch(called[g])), None)
+    named = [g for g in counts.index if g != rest]
+    small = [g for g in named if counts[g] < few] if few else named[max(0, most - 1):]
+    kept = [g for g in named if g not in set(small)]
+    into = counts[small].sum() + (counts[rest] if rest is not None else 0)
+    while small and few and into < few and len(kept) > 2:           # three cases in one group and one in another are still too few: the next smallest too
+        small.insert(0, kept.pop())
+        into += counts[small[0]]
+    if len(kept) < 2 or len(small) + (rest is not None) < 2 or not small or len(small) > MOST_RULES or into < FEW_IN_GROUP or into > counts.sum() / 2:
+        return {}
+    if rest is not None:
+        to = rest if isinstance(rest, str) else code_key(rest)
+        label = called[rest]
+    elif v["type"] == "text":
+        to = label = "Other"
+    else:
+        codes = [float(k) for k in {*values, *(code_key(g) for g in counts.index)} if re.fullmatch(r"-?\d+(?:\.\d+)?", str(k))]
+        label, to = "Other", next(c for c in range(int(max(codes)) + 1, int(max(codes)) + 10_000) if not missing_mask(pd.Series([float(c)]), v).any())
+    what = v.get("label") or v["name"]
+    name = free_name(f"{v['name'][:52]}_grouped", [x["name"] for x in meta["variables"]])
+    fix = {"op": "recode", "vars": [v["name"]], "into": [name], "labels": [f"{what} (small groups together)"],
+           "rules": [*({"from": g if isinstance(g, str) else float(g), "to": to} for g in small), {"from": "else", "to": "copy"}]}
+    if v["type"] == "number":
+        fix["value_labels"] = {str(to): label}
+    names = [called[g] for g in small]
+    each = f"the {len(small)} smaller ones" if len(names) > 3 or sum(map(len, names)) > 60 else " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
+    return {"fix": fix, "becomes": name, "fix_label": f"Put {each} in with {label}" if rest is not None else f"Put {each} together as Other"}
+
+
+FEW_ENOUGH = 20         # groups that can still be told apart in a result, whatever the analysis would take
+
+
+def largest_kept(files, meta: dict, proc, slot_id: str, n: str, slots: dict) -> dict:
+    """rest_together for a variable with more groups than an analysis takes
+    (crowded): the largest stay as they are, and the rest are Other."""
+    from .procedures import Ctx
+
+    most = next((s.most for s in proc.slots if s.id == slot_id), None) or FEW_ENOUGH
+    if most == 2 or meta.get("split"):
+        return {}
+    try:
+        names = list(dict.fromkeys(x for given in slots.values() for x in as_list(given)))
+        counts = Ctx(files, meta)._base(names)[names].dropna()[n].value_counts()
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return {}
+    return rest_together(meta, next(v for v in meta["variables"] if v["name"] == n), counts, most=min(most, FEW_ENOUGH))
 
 
 def crowded(proc, slots: dict, variables: dict, count=None):
@@ -1058,7 +1131,10 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if refused and not ((goal == "describe" or each_one) and any("refused" not in s for s in tried)):          # another way to describe them loses nothing, and a row for each has nothing to test
         if goal == "predict" and (one := comes_in_clusters(variables, slots)):
             return out + [one]
-        out.append({"kind": "refused", "text": f"{first['title']} is the usual choice for these, but it will not run on them as they are. {refused}"})
+        proc = load_all()[first["procedure"]]
+        many = next(crowded(proc, first["slots"], variables, counter(files, meta)), None)
+        out.append({"kind": "refused", "text": f"{first['title']} is the usual choice for these, but it will not run on them as they are. {refused}",
+                    **({"variable": many[1], **larger} if many and (larger := largest_kept(files, meta, proc, many[0], many[1], first["slots"])) else {})})
     return out + empty
 
 
@@ -2327,12 +2403,12 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
         return
     try:
         col = files.read_frame(meta, [time])[time].dropna()
-        unit = (series.spacing(col) or ("",))[0] or ("reading" if series.a_day(col) else "") if var["type"] == "date" else "quarter" if var["type"] == "text" and col.map(lambda x: bool(series.QUARTER.match(str(x).strip()))).mean() > 0.9 else ""
+        unit, season = series.season_by(col, var["type"]) or ("", 0)
     except Exception:       # noqa: BLE001 — a season not worked out is one the person can set
         return
     for s in found:
         if unit and any(o.id == "period" for o in procs[s["procedure"]].options):
-            s["options"]["period"] = season = series.season(unit, col)
+            s["options"]["period"] = season
             if unit in (*series.THROUGH_THE_DAY, "reading") and 12 < season <= 60 and periods >= 3 * season and any(o.id == "horizon" for o in procs[s["procedure"]].options):
                 s["options"]["horizon"] = season            # tomorrow, and not only its morning
 
@@ -2773,7 +2849,27 @@ def about_together(files, meta: dict, names: list[str], plain: bool = True, sets
 
 MEASURE_WORDS = {"nominal": "nominal", "ordinal": "ordinal", "scale": "scale"}       # Expert keeps the standard terms
 FEW_IN_GROUP = 5
+MOST_AS_GROUPS = 12     # different numbers that may be groups; more are cut into bands first
 MOST_SAID = 3           # cautions of one kind, before the rest are only counted
+
+
+def as_wanted(v: dict, measures, variables: dict) -> dict:
+    """The one press that makes a variable what a slot expects, where that
+    may well be right: marked as scale unless its numbers stand for groups
+    by name, marked as groups where there are few enough of them, or a
+    measured amount cut into bands."""
+    from .datasets import code_key
+
+    if v["type"] != "number":
+        return {}
+    what, distinct = v.get("label") or v["name"], (v.get("stats") or {}).get("distinct", 0)
+    mark = lambda measure: {"fix": {"op": "variable", "name": v["name"], "measure": measure}, "fix_label": f"Mark {what} as {MEASURE_WORDS[measure]}"}
+    if v.get("measure") != "scale":
+        named = set(v.get("values") or {}) - {code_key(m) for m in v.get("missing") or []}
+        return mark("scale") if "scale" in measures and (v.get("measure") == "ordinal" or not named and distinct > 2) else {}
+    if distinct <= MOST_AS_GROUPS:
+        return mark("ordinal" if "ordinal" in measures and distinct > 2 else next(m for m in measures if m != "scale"))
+    return banded(v, variables)
 
 
 def check_spec(files, meta: dict, procedure: str, slots: dict) -> list[dict]:
@@ -2823,14 +2919,16 @@ def check_spec(files, meta: dict, procedure: str, slots: dict) -> list[dict]:
                 wanted = " or ".join(dict.fromkeys(MEASURE_WORDS[m] for m in slot.measures if m in MEASURE_WORDS))
                 out.append({"kind": "measure", "slot": slot.id, "variable": n,
                             "text": f"{slot.label} usually takes {wanted} variables, and {label(n)} is marked as {MEASURE_WORDS.get(measure, measure)}. "
-                                    "If that mark is wrong, change it on the Data page; otherwise the result may not mean much."})
+                                    "If that mark is wrong, change it on the Data page; otherwise the result may not mean much.",
+                            **as_wanted(v, slot.measures, variables)})
             if slot.measures and "scale" not in slot.measures:
                 group_slots.append((slot.id, n))
 
     at = {s: [n for n in names if placed[n] == s] for s in dict.fromkeys(placed.values())}
     sets = read_together(proc.id, at)
     for slot_id, n, said in crowded(proc, at, variables, counter(files, meta)):
-        out.append({"kind": "many_groups", "slot": slot_id, "variable": n, "text": f"{said}, so the analysis will say it cannot use it. {COMBINE}"})
+        out.append({"kind": "many_groups", "slot": slot_id, "variable": n, "text": f"{said}, so the analysis will say it cannot use it. {COMBINE}",
+                    **largest_kept(files, meta, proc, slot_id, n, at)})
     out += about_together(files, meta, names, plain=False, sets=sets)
     # A frequency weight repeats the cases, so it counts whatever the analysis is.
     if meta.get("weight") and proc.weights == "ignored" and design_of_file(meta)["kind"] == "survey":
@@ -2855,5 +2953,6 @@ def check_spec(files, meta: dict, procedure: str, slots: dict) -> list[dict]:
             out.append({"kind": "few_in_group", "slot": slot_id, "variable": n,
                         "text": f"{'One group' if len(small) == 1 else f'{len(small)} groups'} of {label(n)} "
                                 f"({', '.join(f'“{x}”' for x in named)}{more}) {'has' if len(small) == 1 else 'have'} fewer than {FEW_IN_GROUP} cases with every answer, "
-                                "so what the result says about them is very uncertain."})
+                                "so what the result says about them is very uncertain.",
+                        **rest_together(meta, variables[n], counts, few=FEW_IN_GROUP)})
     return out

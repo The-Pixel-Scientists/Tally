@@ -62,9 +62,8 @@ def places(files, meta: dict, text: str, columns: list[int], sort: int | None, d
             return _kept[key]
     order = None if sort is None else files.case_order(meta, known[sort]["name"], desc)
     found, n = [], 0
-    for c, (codes, itself) in look:
-        name = known[c]["name"]
-        hit = _matches(files.read_frame(meta, [name])[name], known[c], codes, itself)
+    for (c, (codes, itself)), (_, s) in zip(look, files.each_column(meta, [known[c]["name"] for c, _ in look])):
+        hit = _matches(s, known[c], codes, itself)
         at = np.flatnonzero(hit if order is None else hit[order])
         n += len(at)
         if n > MOST:

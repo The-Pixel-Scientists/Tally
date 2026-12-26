@@ -136,6 +136,7 @@ def to_sav(df: pd.DataFrame, meta: dict) -> tuple[bytes, list[str]]:
                 fits = s.where(~long, s[long].map(lambda x: cut(x, TEXT)))
                 was_cut = was_cut or bool((fits != s).any())
                 s = fits
+            s = s.astype("object")                      # written an answer at a time, which is most of the wait where Arrow holds them
         elif v["type"] == "number":
             formats[name] = number_format(v, s)
         elif (s.dropna() == s.dropna().dt.normalize()).all():

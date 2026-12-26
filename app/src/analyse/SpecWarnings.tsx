@@ -6,12 +6,14 @@
 // leaves out, and the cautions Basic gives. They warn and never block
 // (Aaron, 22 Dec 2026): Run stays as it is.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import { fileVersion } from '../app/fileVersion.ts';
 import { useStore } from '../app/store.tsx';
+import { ChangeDialog } from '../data/ChangeDialog.tsx';
+import { CHANGES } from '../data/changes.ts';
 import type { SpecWarning } from '../engine/types.ts';
 import { ENGINE_LANGUAGE, fromEngine, msg, t, tr } from '../i18n/index.ts';
 
@@ -53,21 +55,44 @@ export function useSpecWarnings(procedure: string, slots: Record<string, string[
   return found;
 }
 
-export function SpecWarnings({ procedure, slots }: { procedure: string; slots: Record<string, string[]> }) {
-  const { transform } = useStore();
+/** onBecomes: a change made one of the chosen variables anew, under another name, and that is the one to use. */
+export function SpecWarnings({ procedure, slots, onBecomes }: { procedure: string; slots: Record<string, string[]>; onBecomes: (was: string, now: string) => void }) {
+  const { file, transform } = useStore();
   const warnings = useSpecWarnings(procedure, slots);
+  const [asking, setAsking] = useState<SpecWarning | null>(null);
+  const change = asking && CHANGES.find((x) => x.op === asking.change);
+  // The button goes with its warning once that is put right: the keyboard's place stays among the warnings.
+  const box = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (pressed.current && document.activeElement === document.body) box.current?.focus();
+    pressed.current = false;
+  }, [warnings]);
+  const mend = async (w: SpecWarning) => {
+    pressed.current = true;
+    if (w.change) setAsking(w);
+    else if ((await transform(w.fix!)) && w.variable && w.becomes) onBecomes(w.variable, w.becomes);
+  };
   return (
-    <div className="flex flex-col gap-3" role="status">
+    <div ref={box} tabIndex={-1} className="flex flex-col gap-3 outline-none" role="status">
       {warnings.map((w) => (
         <Notice
           key={`${w.kind}:${w.slot ?? ''}:${w.variable ?? ''}`}
           tone="warning"
           title={TITLES[w.kind] ? tr(TITLES[w.kind]!) : t('Worth checking')}
-          action={w.fix && w.fix_label ? <Button onClick={() => void transform(w.fix!)}><span {...fromEngine(w.fix_label)} /></Button> : undefined}
+          action={(w.fix || w.change) && w.fix_label ? <Button onClick={() => void mend(w)}><span {...fromEngine(w.fix_label)} /></Button> : undefined}
         >
           <span lang={ENGINE_LANGUAGE}>{w.text}</span> {t('You can still run it.')}
         </Notice>
       ))}
+      {change && file && (
+        <ChangeDialog
+          change={{ ...change, now: () => asking.values ?? {} }}
+          file={file}
+          onClose={() => setAsking(null)}
+          onDone={(body) => asking.variable && typeof body['into'] === 'string' && onBecomes(asking.variable, body['into'])}
+        />
+      )}
     </div>
   );
 }

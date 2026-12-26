@@ -370,6 +370,25 @@ describe('charts', () => {
     expect(chartTable(c)?.rows).toEqual([['a', '1.00', '', '0.50'], ['b', '2.00', '2.00', '-0.50'], ['c', '3.00', '', '0.00']]);
   });
 
+  it('writes days without their clock along a long series, and never one label over another', () => {
+    const hours = Array.from({ length: 2000 }, (_, i) => new Date(Date.UTC(2020, 0, 1, i)).toISOString().slice(0, 16).replace('T', ' '));
+    const drawn = (x: string[]) => {
+      const values = x.map((_, i) => i);
+      const one: Chart = { kind: 'panels', title: 'P', x, panels: [{ name: 'Observed', y_label: 'y', series: [{ name: 'Observed', values }] }] };
+      const other: Chart = { kind: 'line', title: 'L', x_label: '', y_label: '', x, x_type: 'category', suffix: '', decimals: 0, series: [{ name: 'Observed', values }] };
+      return [one, other].map((c) => [...build(c, palette, 640).plot!.querySelectorAll('text')].map((e) => e.textContent!).filter((s) => s.startsWith('2020')));
+    };
+    for (const labels of drawn(hours)) {
+      expect(labels.length).toBeGreaterThan(3);
+      expect(labels.every((s) => /^2020-\d\d-\d\d$/.test(s))).toBe(true);
+    }
+    // Two days: the clock is what tells them apart, and there is room for each.
+    for (const labels of drawn(hours.slice(0, 48))) {
+      expect(labels.every((s) => /^2020-\d\d-\d\d \d\d:\d\d$/.test(s))).toBe(true);
+      expect(labels.length).toBeLessThanOrEqual(5);
+    }
+  });
+
   it('shades a fan and names both bands in the table', () => {
     const c: Chart = { kind: 'line', title: 'F', x_label: '', y_label: '', x: [1, 2], x_type: 'number', suffix: '', decimals: 1, series: [{ name: 'Forecast', values: [1, 2], lo: [1, 0], hi: [1, 4], lo2: [1, 1], hi2: [1, 3], bands: ['95% interval', '80% interval'] }] };
     const built = build(c, palette, 500);

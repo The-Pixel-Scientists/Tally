@@ -51,9 +51,9 @@ _COPIES = tempfile.TemporaryDirectory()
 CLOSE = 1e-12          # relative: about the last three of a double's 16 figures
 # These step towards their answer and stop when a step gains next to nothing. A last figure that wobbles (same_figures)
 # moves where they stop, so the answer wobbles too, further up. How far was measured by moving a series' values by one in their
-# 16th figure: 4 parts in a million of an ARIMA forecast, because the best model is a flat place more than a point, and 5 in a
-# thousand million of a smoothing one, which has a last step of its own (series.settled).
-STEPPED = {"smoothing": 1e-7, "arima": 2e-5, "latent_class": 1e-9}
+# 16th figure: 4 parts in a million of an ARIMA forecast, because the best model is a flat place more than a point, and 1 in a
+# million million of a smoothing one, whose last steps go by the slope and not by the sum (series.lowest).
+STEPPED = {"smoothing": 1e-10, "arima": 2e-5, "latent_class": 1e-9}
 
 
 def same_figures(a, b, path: str = "", close: float = CLOSE, least: float = 0.0) -> str | None:

@@ -29,8 +29,8 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import amounts, counted, dated, one_choice, personal, published, studies
-from .datasets import TICK_BOX, apply_missing, clean_name, code_key, json_value, one_answer, text_key
+from . import amounts, counted, dated, one_choice, personal, published, same_words, studies
+from .datasets import TICK_BOX, apply_missing, best_spelling, clean_name, code_key, json_value, one_answer, text_key
 from .expressions import FormulaError, names_used
 from .opentext import made_from
 from .ratings import in_letters, in_order
@@ -41,7 +41,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 36
+RULES = 37
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -733,6 +733,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     short_of: dict[str, list[str]] = {}
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
+    a_slip: list[dict] = []                     # answers one letter from one that many gave
     ticked_in: dict[str, tuple | None] = {}     # how many each of those was chosen by, if it is a tick
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
     ticked = {s.get("label") for s in meta.get("sets") or []}                 # the questions already made into ticks
@@ -933,6 +934,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     twice = [sorted(g) for g in groups.values() if len(g) > 1]
                     if twice:
                         untidy.append({"name": name, "note": f"{_n(len(twice), 'answer')} spelt more than one way, such as {_list([_show(x) for x in twice[0][:3]])}"})
+                    together_as: dict[str, int] = {}
+                    neat = best_spelling({spell[i]: cases[i] for i in real_at})
+                    for i in real_at:
+                        together_as[neat[spell[i]]] = together_as.get(neat[spell[i]], 0) + int(cases[i])
+                    if slipped := same_words.slips(together_as):
+                        a_slip.append({"name": name, "note": _list([f"{_show(a)} ({together_as[a]}) for {_show(b)} ({together_as[b]:,})" for a, b in list(slipped.items())[:4]]) + (f" and {len(slipped) - 4} more" if len(slipped) > 4 else "")})
 
         elif kind == "date":
             when = pd.to_datetime(s, errors="coerce").dropna()
@@ -1053,8 +1060,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     if untidy:
         out.append(_finding(
             "untidy_text", "fix", "The same answer spelt more than one way",
-            f"{_n(len(untidy), 'variable')} {'has' if len(untidy) == 1 else 'have'} answers that differ only in how they were typed: capitals, spaces, a full stop or a hyphen, or M for Male. Each spelling is counted as a separate group.",
+            f"{_n(len(untidy), 'variable')} {'has' if len(untidy) == 1 else 'have'} answers that differ only in how they were typed: capitals, spaces, a full stop or a hyphen, M for Male or Tues for Tuesday. Each spelling is counted as a separate group.",
             untidy, fix={"label": "Use one spelling for each answer", "op": "tidy_text", "args": {"vars": [i["name"] for i in untidy]}}))
+    if a_slip:
+        out.append(_finding(
+            "slips", "look", "Answers that look like slips of the keyboard",
+            f"{_n(len(a_slip), 'variable')} {'has' if len(a_slip) == 1 else 'have'} an answer or two that hardly anybody gave, one letter away from an answer that many did. As it is, each is a group of its own. If they are real answers, leave them.",
+            a_slip, fix={"label": "Correct them", "op": "tidy_text", "args": {"vars": [i["name"] for i in a_slip], "slips": True}}))
     if shifts := amounts.each_shift({n: str(by_name[n].get("label") or n) for n in clocks}):
         if not any(amounts.hours_of(what) in by_name for *_, what in shifts):
             whats = [what for *_, what in shifts]

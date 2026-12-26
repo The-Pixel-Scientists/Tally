@@ -32,8 +32,8 @@ const slotOf = (f: Extract<Field, { kind: 'vars' }>): Slot => ({
   types: f.types ?? ['number', 'text', 'date'],
 });
 
-/** goOn: what the guide goes on with once the change is made, when it was the guide that asked for it. */
-export function ChangeDialog({ change, file, onClose, goOn }: { change: Change; file: DataFile; onClose: () => void; goOn?: (body: Record<string, unknown>) => (now: Guide) => Guide }) {
+/** goOn: what the guide goes on with once the change is made, when it was the guide that asked for it. onDone: told once it is made. */
+export function ChangeDialog({ change, file, onClose, goOn, onDone }: { change: Change; file: DataFile; onClose: () => void; goOn?: (body: Record<string, unknown>) => (now: Guide) => Guide; onDone?: (body: Record<string, unknown>) => void }) {
   const { transform } = useStore();
   useStay(onClose);
   const id = useId();
@@ -46,13 +46,17 @@ export function ChangeDialog({ change, file, onClose, goOn }: { change: Change; 
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    event.stopPropagation(); // opened from an analysis, which is a form too, and is not to run yet
     setTried(true);
     if (missing.length || saving) return;
     setSaving(true);
     const body = change.body(values);
     const ok = await transform({ op: change.op, ...body }, { guide: goOn?.(body) });
     setSaving(false);
-    if (ok) onClose();
+    if (ok) {
+      onDone?.(body);
+      onClose();
+    }
   }
 
   return (

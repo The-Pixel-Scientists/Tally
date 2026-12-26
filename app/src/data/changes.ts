@@ -690,9 +690,21 @@ export const CHANGES: Change[] = [
     op: 'tidy_text',
     title: msg('Tidy spellings'),
     group: 'Values',
-    about: msg('Gives each answer one spelling, where answers differ only in how they were typed, such as “london” and “London ”, “part-time” and “Part time”, or “M” and “Male”.'),
-    fields: [{ kind: 'vars', id: 'vars', label: msg('Text variables'), min: 1, max: null, types: ['text'] }],
-    body: (v) => ({ vars: many(v, 'vars') }),
+    about: msg('Gives each answer one spelling, where answers differ only in how they were typed, such as “london” and “London ”, “part-time” and “Part time”, “M” and “Male”, or “Tues” and “Tuesday”.'),
+    start: { slips: 'no' },
+    fields: [
+      { kind: 'vars', id: 'vars', label: msg('Text variables'), min: 1, max: null, types: ['text'] },
+      {
+        kind: 'choice',
+        id: 'slips',
+        label: msg('Slips of the keyboard'),
+        options: [
+          { value: 'no', label: msg('Leave them') },
+          { value: 'yes', label: msg('Correct them too'), hint: msg('An answer that one or two people gave, one letter away from one that many did, such as “Leds” beside “Leeds”.') },
+        ],
+      },
+    ],
+    body: (v) => ({ vars: many(v, 'vars'), ...(one(v, 'slips') === 'yes' ? { slips: true } : {}) }),
     verb: msg('Tidy'),
   },
   {

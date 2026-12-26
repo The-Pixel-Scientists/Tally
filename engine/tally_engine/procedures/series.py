@@ -34,7 +34,10 @@ from . import Opt, Slot, procedure
 SERIES = Slot("series", "The series (one value for each period)", measures=("scale", "ordinal"))
 TIME = Slot("time", "Time order (a date or a period number)", measures=("scale", "ordinal", "nominal"), types=("number", "date", "text"), min=0, hint="Left empty, the file's current order is used")
 LONGEST_SEASONS = 350         # periods a seasonal ARIMA may look back over. Every state of the model is one of them, and the time goes up with their cube
-PERIOD = Opt("period", "Periods in a season (12 for months, 4 for quarters, 7 for days, 24 for hours; 0 or 1 for none)", "number", 12, min=0, max=366)
+PERIOD = Opt("period", "Periods in a season", "number", None, min=0, max=366,
+             hint="Such as 12 for months, 7 for days, 24 for hours, or 0 for none. Left empty, it goes by the time order")
+USUAL_SEASON = 12
+MOST_DRAWN = 3_000            # periods in a chart, past which it has the highest and lowest of each stretch: no screen is as many dots across
 
 
 def ordered(ctx, slots, extra=()):
@@ -92,6 +95,9 @@ SPACING = {"day": (1, 1, 7, "D"), "week": (7, 7, 52, "W"), "month": (28, 31, 12,
 THROUGH_THE_DAY = {"hour": (3600, 24), "half hour": (1800, 48), "quarter of an hour": (900, 96), "ten minutes": (600, 144), "five minutes": (300, 288)}
 
 
+APART = {"hour": "an hour", "half hour": "half an hour", "ten minutes": "ten minutes", "five minutes": "five minutes"}
+
+
 def a_day(when: pd.Series) -> int:
     """How many readings a day has, where nearly every day has as many: nine
     for an office read on the hour. Nought where a day has one, or they differ."""
@@ -108,6 +114,82 @@ def season(unit: str, when: pd.Series) -> int:
     if unit == "reading":
         return a_day(when)
     return 5 if unit == "day" and bool((pd.to_datetime(when).dt.day_of_week < 5).all()) else SPACING[unit][2]
+
+
+def season_by(col: pd.Series, kind: str) -> tuple[str, int] | None:
+    """What the periods of a time variable are and how many make a season:
+    ("hour", 24). None where neither its dates nor its words say."""
+    if kind == "date":
+        unit = (spacing(col) or ("",))[0] or ("reading" if a_day(col) else "")
+    elif kind == "text" and len(col) and col.map(lambda x: bool(QUARTER.match(str(x).strip()))).mean() > 0.9:
+        unit = "quarter"
+    elif kind == "text" and len(col) and (read := written(col)):         # Jan-20, and the like
+        return season_by(read[0], "date")
+    else:
+        unit = ""
+    return (unit, season(unit, col)) if unit else None
+
+
+def in_a_season(res, ctx, slots, o) -> int:
+    """The number of periods in a season: the one asked for, or, with none,
+    what the time order says, and then the result says what was taken. The R
+    beside the result takes the same."""
+    ctx.season = _in_a_season(res, ctx, slots, o)
+    return ctx.season
+
+
+def _in_a_season(res, ctx, slots, o) -> int:
+    if o.get("period") is not None:
+        return int(o["period"])
+    found = None
+    if slots["time"]:
+        time = slots["time"][0]
+        found = season_by(ctx.frame([time])[time].dropna(), ctx.var(time)["type"])
+    if found is None:
+        res.notice(f"{f'{ctx.short(time)} does not say' if slots['time'] else 'There is no time order to say'} how many periods make a season, so it was taken as {USUAL_SEASON}, as for months. If that is not right, set it under Options.")
+        return USUAL_SEASON
+    unit, periods = found
+    if periods < 2:
+        return 0
+    if unit in ("month", "quarter"):            # what anybody would take it to be
+        return periods
+    whole = "a day" if unit in (*THROUGH_THE_DAY, "reading") else "a week" if unit == "day" and periods == 7 else "a working week" if unit == "day" else "a year"
+    why = f"nearly every day has {periods} readings" if unit == "reading" else f"they are {APART.get(unit, f'a {unit}')} apart"
+    res.notice(f"A season was taken as {periods} periods, which is {whole}, as {why}. For another length, set it under Options.")
+    return periods
+
+
+def to_draw(n: int, lines, ahead: int = 0) -> list[int] | None:
+    """The periods a chart of a very long series draws: the highest and the
+    lowest of each line in every stretch, the first and the last, and all of
+    those ahead. None where it can draw them all."""
+    if n <= MOST_DRAWN:
+        return None
+    keep, size = {0, n - 1}, int(np.ceil(n / (MOST_DRAWN // (2 * len(lines)))))
+    for line in lines:
+        v = np.asarray(line, dtype="float64")
+        for start in range(0, n, size):
+            part = v[start:start + size]
+            if not np.isnan(part).all():
+                keep |= {start + int(np.nanargmax(part)), start + int(np.nanargmin(part))}
+    return [*sorted(keep), *range(n, n + ahead)]
+
+
+MOST_SEASONS = 60             # in a chart, past which the pattern is a solid block and one season is drawn by itself
+
+
+def names_in_season(labels: list[str], period: int) -> list[str]:
+    """What the positions in a season are called: 00:00 to 23:00, Monday to
+    Sunday, or 1 to 52 where nothing says."""
+    read, word = written(labels), {12: "%b", 7: "%A", 5: "%A"}.get(period)
+    if read and period not in (12, 7, 5):
+        word = "%H:%M"
+    names = list(read[0][:period].dt.strftime(word)) if read and word else []
+    return names if len(set(names)) == period else [str(i + 1) for i in range(period)]
+
+
+def drawn_so(n: int, kept: list[int] | None) -> str:
+    return "" if kept is None else f" There are too many periods to draw each one, so the highest and the lowest of every stretch are drawn. The figures use all {fmt_n(n)}."
 
 
 def spacing(when: pd.Series) -> tuple[str, int] | None:
@@ -318,6 +400,15 @@ def accuracy(y: np.ndarray, fitted: np.ndarray) -> dict:
     return out
 
 
+def by_lag(y: np.ndarray, lags: int) -> np.ndarray:
+    """The autocorrelation at each lag from 0, one sum for each. statsmodels
+    works out every lag there is and keeps these, which is the square of the
+    length: half a minute for half a million readings."""
+    r = y - y.mean()
+    den = float(np.sum(r * r))
+    return np.array([1.0] + [float(np.sum(r[k:] * r[:-k])) / den for k in range(1, lags + 1)])
+
+
 def ljung_box(resid: np.ndarray, lags: int, fitted_params: int = 0) -> tuple[float, int, float]:
     n = len(resid)
     r = resid - resid.mean()
@@ -332,16 +423,20 @@ def forecast_chart(title, labels, y, fitted, flabels, mean, lo, hi, y_label, lo8
     as their headline (chart description, version 2). Given 80% limits too,
     the forecast is a fan: the 80% interval shaded darker inside the 95%."""
     n, h, fig = len(y), len(mean), ahead_in_step(mean, lo)
+    kept = to_draw(n, [y, fitted], h)
     pad_h, pad_n = [None] * h, [None] * n
     join = pad_n[:-1] + [float(y[-1])]
     fc = {"name": "Forecast", "values": join + [float(v) for v in mean], "lo": join + [float(v) for v in lo], "hi": join + [float(v) for v in hi]}
     if lo80 is not None and hi80 is not None:
         fc |= {"lo2": join + [float(v) for v in lo80], "hi2": join + [float(v) for v in hi80], "bands": ["95% interval", "80% interval"]}
     series = [{"name": "Observed", "values": [float(v) for v in y] + pad_h}, {"name": "Fitted", "values": [None if v != v else float(v) for v in fitted] + pad_h, "dashed": True}, fc]
-    return told(line_chart(title, labels + flabels, series, y_label=y_label),
+    x = labels + flabels
+    if kept is not None:
+        x, series = [x[i] for i in kept], [{k: [v[i] for i in kept] if k in ("values", "lo", "hi", "lo2", "hi2") else v for k, v in s.items()} for s in series]
+    return told(line_chart(title, x, series, y_label=y_label),
                 f"The forecast for {last or date_in_words(flabels[-1])} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))})",
                 f"{y_label} over the {fmt_n(n)} observed periods, with the model's fitted values dashed, then a forecast for the next {h} "
-                + ("as a fan: its 80% interval shaded darker inside its 95% interval." if lo80 is not None else "with its 95% interval shaded."),
+                + ("as a fan: its 80% interval shaded darker inside its 95% interval." if lo80 is not None else "with its 95% interval shaded.") + drawn_so(n, kept),
                 n=n, n_label="periods")
 
 
@@ -352,7 +447,7 @@ def forecast_chart(title, labels, y, fitted, flabels, mean, lo, hi, y_label, lo8
     weights="ignored",
 )
 def autocorrelation(ctx, slots, o):
-    from statsmodels.tsa.stattools import acf, pacf
+    from statsmodels.tsa.stattools import pacf
 
     name, y, labels = ordered(ctx, slots)
     res = Result("Autocorrelations")
@@ -363,12 +458,13 @@ def autocorrelation(ctx, slots, o):
     lags = int(min(o["lags"], n // 2 - 1))
     if lags < 1 or np.ptp(y) == 0:
         raise Problem("The series is too short or does not vary.")
-    a = acf(y, nlags=lags, fft=False)
+    a = by_lag(y, lags)
+    qs = n * (n + 2) * np.cumsum(a[1:] ** 2 / (n - np.arange(1, lags + 1)))
     pa = pacf(y, nlags=lags, method="ywm")
     rows = []
     for k in range(1, lags + 1):
-        q, dfree, p = ljung_box(y, k)
-        rows.append({"lag": k, "acf": float(a[k]), "pacf": float(pa[k]), "q": q, "p": p})
+        q = float(qs[k - 1])
+        rows.append({"lag": k, "acf": float(a[k]), "pacf": float(pa[k]), "q": q, "p": float(stats.chi2.sf(q, k))})
     bound = 1.959964 / math.sqrt(n)
     res.table(f"{ctx.label(name)}" + (" (differenced)" if o["difference"] else ""), [col("lag", "Lag", "int"), col("acf", "Autocorrelation", "num3"), col("pacf", "Partial autocorrelation", "num3"), col("q", "Ljung-Box Q"), col("p", "p", "p")], rows,
               [f"{n:,} periods. A value beyond ±{bound:.3f} differs from zero at the 5% level.", "Ljung-Box asks whether the autocorrelations up to that lag are all zero."])
@@ -402,14 +498,14 @@ def decomposition(ctx, slots, o):
     from statsmodels.tsa.seasonal import seasonal_decompose
 
     name, y, labels = ordered(ctx, slots)
-    period = int(o["period"])
+    res = Result("Seasonal decomposition")
+    period = in_a_season(res, ctx, slots, o)
     if period < 2:
         raise Problem("Give the number of periods in a season (2 or more).")
     if len(y) < 2 * period:
         raise Problem(f"The series has {len(y)} periods, and this needs at least two full seasons ({2 * period}).")
     if o["model"] == "multiplicative" and np.any(y <= 0):
         raise Problem("A multiplying season needs every value to be above zero.")
-    res = Result("Seasonal decomposition")
     file_order(res, ctx, slots)
     d = seasonal_decompose(y, model=o["model"], period=period, two_sided=True)
     seas = d.seasonal[:period]
@@ -432,19 +528,26 @@ def decomposition(ctx, slots, o):
                  f"It tends to be highest {in_season(labels, hi, period)} and lowest {in_season(labels, lo, period)}, though not every time." if strength > 0.4 else "There is hardly any pattern by season."))
     res.sentence(f"Over the series the trend {'rose' if change > 0 else 'fell'} from {fig(t_ok[0])} to {fig(t_ok[-1])}. The season is {'strong' if strength > 0.64 else 'moderate' if strength > 0.4 else 'weak'} (strength {fmt_num(strength)}): "
                  f"highest {in_season(labels, hi, period)} ({'+' if o['model'] == 'additive' and seas[hi] > 0 else ''}{swing(seas[hi])}) and lowest {in_season(labels, lo, period)} ({swing(seas[lo])}).")
-    nn = lambda arr: [None if v != v else float(v) for v in arr]
+    whole = len(y) <= MOST_SEASONS * period
+    kept = to_draw(len(y), [y, d.trend, d.resid] + ([d.seasonal] if whole else []))
+    nn = lambda arr: [None if v != v else float(v) for v in (arr if kept is None else np.asarray(arr)[kept])]
     word = "strong" if strength > 0.64 else "moderate" if strength > 0.4 else "weak"
     who = ctx.short(name, 40)
     add = o["model"] == "additive"
-    res.chart(told({"kind": "panels", "title": "The series taken apart", "x": [str(v) for v in labels], "panels": [
+    res.chart(told({"kind": "panels", "title": "The series taken apart", "x": [str(v) for v in (labels if kept is None else [labels[i] for i in kept])], "panels": [
                         {"name": "Observed", "y_label": who, "series": [{"name": "Observed", "values": nn(y)}, {"name": "Trend", "values": nn(d.trend), "dashed": True}]},
                         {"name": "Trend", "y_label": who, "series": [{"name": "Trend", "values": nn(d.trend)}]},
-                        {"name": "Season", "y_label": "Effect" if add else "Factor", "series": [{"name": "Season", "values": nn(d.seasonal)}], "ref": 0.0 if add else 1.0},
+                        *([{"name": "Season", "y_label": "Effect" if add else "Factor", "series": [{"name": "Season", "values": nn(d.seasonal)}], "ref": 0.0 if add else 1.0}] if whole else []),
                         {"name": "Left over", "y_label": "Remainder", "series": [{"name": "Remainder", "values": nn(d.resid)}], "ref": 0.0 if add else 1.0}]},
                    f"The trend {'rose' if change > 0 else 'fell'} from {fig(t_ok[0])} to {fig(t_ok[-1])}, with a {word} season highest {in_season(labels, hi, period)} and lowest {in_season(labels, lo, period)}",
-                   f"Four panels sharing one time axis, over {fmt_n(len(y))} periods: {who} with its trend dashed; the trend alone, a moving average over each season of {period}; "
-                   f"the seasonal {'effect, added to the trend' if add else 'factor, which multiplies the trend (1.1 is 10% above it)'}, repeating every {period}; "
-                   "and what is left over, where a pattern would be something the decomposition missed.", n=len(y), n_label="periods"))
+                   f"{'Four' if whole else 'Three'} panels sharing one time axis, over {fmt_n(len(y))} periods: {who} with its trend dashed; the trend alone, a moving average over each season of {period}; "
+                   + ("" if not whole else f"the seasonal {'effect, added to the trend' if add else 'factor, which multiplies the trend (1.1 is 10% above it)'}, repeating every {period}; ") +
+                   "and what is left over, where a pattern would be something the decomposition missed." + drawn_so(len(y), kept), n=len(y), n_label="periods"))
+    if not whole:
+        named = names_in_season(labels, period)
+        res.chart(told(line_chart("One season by itself", named, [{"name": "Season", "values": [float(v) for v in seas]}], y_label="Effect on the trend" if add else "Times the trend"),
+                       f"{who} is usually highest {in_season(labels, hi, period)} and lowest {in_season(labels, lo, period)}",
+                       f"The seasonal {'effect, added to the trend' if add else 'factor, which multiplies the trend'}, at each of the {period} positions in a season. The {fmt_n(len(y))} periods hold too many seasons to draw them all.", n=len(y), n_label="periods"))
     res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.seasonal import seasonal_decompose\nd = seasonal_decompose({in_order(slots)}.to_numpy(), model={o['model']!r}, period={period})\nprint(d.seasonal[:{period}])\n"
     return res
 
@@ -453,9 +556,11 @@ def smoothed(y: np.ndarray, spec: dict, x: np.ndarray, h: int) -> np.ndarray:
     """What a smoothing model says of each period, and of the h after them.
     x: the level's weight, the trend's, the season's and the damping, as far
     as the model has them, then the level, trend and season it starts from.
-    The sums are statsmodels' own, to the last figure."""
+    The sums are statsmodels' own, to the last figure. Weights with an imaginary
+    part give their answers one, which is how settled finds a slope."""
     n, m, times = len(y), spec.get("seasonal_periods") or 0, spec.get("seasonal") == "mul"
-    x = [float(v) for v in x]
+    kind = complex if np.iscomplexobj(x) else float
+    x = [kind(v) for v in x]
     alpha = x.pop(0)
     beta = x.pop(0) if spec["trend"] else 0.0
     gamma = x.pop(0) if m else 0.0
@@ -463,7 +568,7 @@ def smoothed(y: np.ndarray, spec: dict, x: np.ndarray, h: int) -> np.ndarray:
     level = x.pop(0)
     trend = x.pop(0) if spec["trend"] else 0.0
     season = x or [1.0 if times else 0.0] * (n + 1)
-    said = np.empty(n + h)
+    said = np.empty(n + h, dtype=kind)
     for i, seen in enumerate(y.tolist()):
         base, s = level + phi * trend, season[i]
         said[i] = base * s if times else base + s
@@ -488,7 +593,7 @@ def settled(y: np.ndarray, spec: dict, fit) -> np.ndarray:
     way gains next to nothing: moving the data by one in their 16th figure
     moved a forecast in its fifth or sixth, so two computers did not agree on
     the figures shown. From there these steps go by the errors themselves and
-    not by their sum, and settle to nine figures.
+    not by their sum, then by where the slope of that sum is nought, and settle to ten figures or more.
 
     A weight at the end of its range is held there. The trend's weight is a
     share of the level's, and the season's of what the level's leaves, which
@@ -556,12 +661,59 @@ def settled(y: np.ndarray, spec: dict, fit) -> np.ndarray:
         return off(full)
 
     before = min(float(np.sum((y - fit.fittedvalues) ** 2)), total(x))
-    end = least_squares(errors, x[~held], bounds=(low[~held], high[~held]), jac="3-point", x_scale="jac", ftol=1e-15, xtol=1e-15, gtol=1e-15, max_nfev=60)
+    def slopes(some):
+        """How each error moves with each number, exactly: a step too small to see, taken in the imaginary direction, has
+        nothing to round off. Differences between two sums, as before, were only right to nine figures or so."""
+        full = x.astype(complex)
+        full[~held] = some
+        out = np.empty((len(y), len(some)))
+        for j, i in enumerate(np.flatnonzero(~held)):
+            full[i] += 1e-30j
+            out[:, j] = smoothed(y, spec, plain(full), 0).imag / 1e-30
+            full[i] = full[i].real
+        return out if np.isfinite(out).all() else np.zeros_like(out)
+
+    end = least_squares(errors, x[~held], bounds=(low[~held], high[~held]), jac=slopes, x_scale="jac", ftol=1e-15, xtol=1e-15, gtol=1e-15, max_nfev=60)
     if not np.isfinite(end.x).all() or 2 * end.cost > before * (1 + 1e-9):
         x[at["alpha"]:len(names)] = [weights[n] for n in names]
         return plain(x)
-    x[~held] = end.x
+    x[~held] = lowest(errors, slopes, end.x, low[~held], high[~held])
     return plain(x)
+
+
+def lowest(errors, slopes, x: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
+    """The very lowest place, from one next to it. A sum of squares no longer
+    changes in its sixteenth figure while the weights still have eight figures
+    to go, so a search that asks whether the sum went down stops there. These
+    steps (Newton's) ask only where its slope is nought, and go on while each
+    is shorter than the one before."""
+    inside = np.flatnonzero((x - low > 1e-6) & (high - x > 1e-6))
+    if not len(inside):
+        return x
+
+    def slope(x):
+        return slopes(x)[:, inside].T @ errors(x)
+
+    x, last, here = x.copy(), 1e-3, slope(x)
+    bend = np.empty((len(inside), len(inside)))
+    for j, i in enumerate(inside):
+        near = x.copy()
+        near[i] += 1e-6 * (1 + abs(x[i]))
+        bend[:, j] = (slope(near) - here) / (near[i] - x[i])
+    bend = (bend + bend.T) / 2
+    if not np.isfinite(bend).all() or np.linalg.eigvalsh(bend)[0] <= 0:       # not the bottom of anything
+        return x
+    for _ in range(20):
+        step = -np.linalg.solve(bend, slope(x))
+        size = float(np.max(np.abs(step) / (1 + np.abs(x[inside]))))
+        there = x.copy()
+        there[inside] += step
+        if not size < 0.9 * last or np.any(there < low) or np.any(there > high):
+            break
+        x, last = there, size
+        if size < 1e-15:
+            break
+    return x
 
 
 @procedure(
@@ -575,7 +727,8 @@ def smoothing(ctx, slots, o):
     from statsmodels.tsa.holtwinters import ExponentialSmoothing
 
     name, y, labels = ordered(ctx, slots)
-    period, h = int(o["period"]), int(o["horizon"])
+    res = Result("Exponential smoothing")
+    period, h = in_a_season(res, ctx, slots, o) if o["kind"] in ("auto", "hw_add", "hw_mul") else 0, int(o["horizon"])
     seasonal_ok = period >= 2 and len(y) >= 2 * period + 2
     specs = {"simple": dict(trend=None), "holt": dict(trend="add"), "damped": dict(trend="add", damped_trend=True), "hw_add": dict(trend="add", seasonal="add", seasonal_periods=period), "hw_mul": dict(trend="add", seasonal="mul", seasonal_periods=period)}
     titles = {"simple": "Simple", "holt": "Holt's linear trend", "damped": "Damped trend", "hw_add": "Holt-Winters, adding season", "hw_mul": "Holt-Winters, multiplying season"}
@@ -600,7 +753,6 @@ def smoothing(ctx, slots, o):
     left = lambda said: max(float(np.sum((y - said) ** 2)), least)
     aic = {k: float(f.aic + len(y) * math.log(left(smoothed(y, specs[k], ends[k], 0)) / left(f.fittedvalues))) for k, f in fits.items()}
     best = min(fits, key=lambda k: aic[k])
-    res = Result("Exponential smoothing")
     file_order(res, ctx, slots)
     if len(fits) > 1:
         res.table("Models compared", [col("model", "", "text"), col("aic", "AIC"), col("rmse", "RMSE"), col("chosen", "", "text")], [{"model": titles[k], "aic": aic[k], "rmse": accuracy(y, smoothed(y, specs[k], ends[k], 0))["rmse"], "chosen": "Chosen" if k == best else ""} for k, f in fits.items()], ["The lowest AIC is chosen."])
@@ -668,8 +820,9 @@ def arima(ctx, slots, o):
     name, y, labels = ordered(ctx, slots)
     order = (int(o["p"]), int(o["d"]), int(o["q"]))
     seas = (int(o["sp"]), int(o["sd"]), int(o["sq"]))
-    period, h = int(o["period"]), int(o["horizon"])
-    seasonal = any(seas)
+    res = Result("ARIMA")
+    seasonal, h = any(seas), int(o["horizon"])
+    period = in_a_season(res, ctx, slots, o) if seasonal else 0
     if seasonal and period < 2:
         raise Problem("A seasonal part needs the number of periods in a season (2 or more).")
     if sum(order) + sum(seas) == 0:
@@ -679,7 +832,6 @@ def arima(ctx, slots, o):
         raise Problem(f"The series has {len(y)} periods, too few for this model (it needs about {need}).")
     if seasonal and seas[1] * period + max(seas[0], seas[2]) * period > LONGEST_SEASONS:
         raise Problem(f"A season of {period} periods is too long for a seasonal ARIMA model, which would take many minutes and most of the computer's memory. Add the series up to weeks or months first (Data, Change, Summarise by group into a new file), or use Exponential smoothing.")
-    res = Result("ARIMA")
     file_order(res, ctx, slots)
     flat = order[1] + seas[1] == 0
     try:

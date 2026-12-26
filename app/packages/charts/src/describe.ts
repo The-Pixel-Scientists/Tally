@@ -335,7 +335,7 @@ function sayChart(chart: Chart): string {
     case 'missingness':
       return `Grid of the ${plural(chart.patterns.length, 'commonest pattern')} of missing values${chart.total > chart.patterns.length ? ` (of ${chart.total.toLocaleString('en-GB')})` : ''} across ${list(chart.variables)}: a dark cell is a missing value, with the number of cases beside each pattern and the % missing under each variable.`;
     case 'panels':
-      return `${plural(chart.panels.length, 'panel')} on one shared axis of ${plural(chart.x.length, 'period')}: ${list(chart.panels.map((pn) => pn.name))}.`;
+      return `${plural(chart.panels.length, 'panel')} on one shared axis of ${plural(chart.footer?.n_label === 'periods' && chart.footer.n ? chart.footer.n : chart.x.length, 'period')}: ${list(chart.panels.map((pn) => pn.name))}.`;
     case 'survival':
       return `Kaplan-Meier ${chart.groups.length > 1 ? `curves for ${list(chart.groups.map((g) => g.name))}` : 'curve'}: the % still without the event over ${chart.x_label || 'time'}, as step lines with a shaded 95% band and a tick for each censored case, with the number still at risk at ${list(chart.times.map(auto))} below.${chart.note ? ` ${chart.note}` : ''}`;
     case 'tree': {
