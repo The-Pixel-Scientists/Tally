@@ -65,6 +65,11 @@
   body {
     font-variant-numeric: tabular-nums;
   }
+
+  /* Browsers make a fieldset at least as wide as its longest line, so one long name would push it over what is beside it. */
+  fieldset {
+    min-width: 0;
+  }
 }
 
 /* Observable Plot draws with currentColor; these settle its type and lines. */

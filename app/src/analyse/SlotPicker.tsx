@@ -6,7 +6,7 @@
 // out and why.
 
 import { Popover } from 'radix-ui';
-import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import type { ResponseSet, Slot, Variable } from '../engine/types.ts';
@@ -185,21 +185,29 @@ export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], ch
           }
           const v = byName.get(name);
           return (
-            <span key={name} className="inline-flex items-center gap-1.5 rounded-md border border-divider bg-surface py-1 pr-1 pl-2 text-sm shadow-(--shadow-raised)">
-              {v && <MeasureIcon measure={v.measure} type={v.type} />}
+            <span key={name} className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-divider bg-surface py-1 pr-1 pl-2 text-sm shadow-(--shadow-raised)">
+              {v && <MeasureIcon measure={v.measure} type={v.type} className="shrink-0" />}
               {/* Basic leads with the question, as the list does; Expert with the short name. */}
               {basic && v?.label ? (
                 <>
-                  <span className="max-w-80 truncate font-medium" title={`${v.label} (${name})`}>{shortLabel.get(name)}</span>
-                  {v.label !== name && <span className="max-w-32 truncate text-xs text-muted">{name}</span>}
+                  <span className="max-w-80 min-w-0 truncate font-medium" title={`${v.label} (${name})`}>{shortLabel.get(name)}</span>
+                  {v.label !== name && <span className="max-w-32 min-w-0 shrink-99 truncate text-xs text-muted">{name}</span>}
                 </>
               ) : (
                 <>
-                  <span className="font-medium">{name}</span>
-                  {v?.label && <span className="max-w-64 truncate text-muted" title={v.label}>{shortLabel.get(name)}</span>}
+                  {/* A name too long for one line goes on to another, after an underscore where it can. */}
+                  <span className="min-w-0 font-medium wrap-anywhere">
+                    {(name.match(/[^_]*_+|[^_]+$/g) ?? [name]).map((part, i) => (
+                      <Fragment key={i}>
+                        {i > 0 && <wbr />}
+                        {part}
+                      </Fragment>
+                    ))}
+                  </span>
+                  {v?.label && <span className="max-w-64 min-w-0 shrink-99 truncate text-muted" title={v.label}>{shortLabel.get(name)}</span>}
                 </>
               )}
-              <button type="button" data-remove onClick={() => remove(at, [name])} className="inline-flex size-6 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
+              <button type="button" data-remove onClick={() => remove(at, [name])} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
                 <Icon name="close" className="size-3.5" />
                 <span className="sr-only">{t('Remove {name}', { name })}</span>
               </button>

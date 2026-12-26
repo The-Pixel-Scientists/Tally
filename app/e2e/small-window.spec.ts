@@ -9,7 +9,9 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { TOKEN } from '../playwright.config.ts';
 
-async function open(page: Page, mode: 'basic' | 'expert') {
+const REGIONS = ['score,region', ...Array.from({ length: 40 }, (_, i) => `${50 + ((i * 7) % 13)},${['North', 'South', 'West'][i % 3]}`)].join('\n');
+
+async function open(page: Page, mode: 'basic' | 'expert', name: string, text = REGIONS) {
   await page.setViewportSize({ width: 960, height: 600 });
   await page.addInitScript((mode) => {
     localStorage.setItem('tally.mode', mode);
@@ -21,16 +23,18 @@ async function open(page: Page, mode: 'basic' | 'expert') {
       const r = await fetch('/engine/files/paste', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text, name }) });
       if (!r.ok) throw new Error(await r.text());
     },
-    { token: TOKEN, name: `e2e small ${mode}`, text: ['score,region', ...Array.from({ length: 40 }, (_, i) => `${50 + ((i * 7) % 13)},${['North', 'South', 'West'][i % 3]}`)].join('\n') },
+    { token: TOKEN, name, text },
   );
   await page.reload();
+  // A file opens of its own accord, which closes the side column: wait for it.
+  await expect(page.getByRole('grid')).toBeVisible();
   await page.getByRole('button', { name: 'Workspaces and files' }).click();
-  await page.getByRole('button', { name: mode === 'basic' ? /^e2e small basic \d/ : /^e2e small expert \d/ }).click();
-  await expect(page.getByRole('heading', { name: `e2e small ${mode}` })).toBeVisible();
+  await page.getByRole('button', { name }).first().click();
+  await expect(page.getByRole('heading', { name })).toBeVisible();
 }
 
 test('each step of Basic begins at its heading, however far down the last was read', async ({ page }) => {
-  await open(page, 'basic');
+  await open(page, 'basic', 'e2e small steps');
   await page.keyboard.press('Control+2');
 
   await page.getByRole('button', { name: /^Compare groups/ }).click();
@@ -49,7 +53,7 @@ test('each step of Basic begins at its heading, however far down the last was re
 });
 
 test('a dialog longer than the window keeps its buttons in sight, and nothing the keyboard goes to is under them', async ({ page }) => {
-  await open(page, 'expert');
+  await open(page, 'expert', 'e2e small dialog');
   await page.getByRole('button', { name: 'Change', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Values/ }).focus();
   await page.keyboard.press('ArrowRight');
@@ -74,4 +78,21 @@ test('a dialog longer than the window keeps its buttons in sight, and nothing th
   }
   expect(passed).toBeGreaterThan(4);
   await expect(go).toBeInViewport({ ratio: 1 });
+});
+
+test('a question with a long name stays in its box, clear of the options beside it', async ({ page }) => {
+  const question = 'Thinking about the last twelve months how satisfied were you with the service overall';
+  await open(page, 'expert', 'e2e small name', REGIONS.replace('region', question));
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await page.keyboard.press('Control+2');
+  await page.getByPlaceholder(/^Find among/).fill('Crosstabs');
+  await page.locator('[data-analysis="crosstabs"]').click();
+  await page.getByRole('button', { name: 'Add a variable to Rows', exact: true }).click();
+  await page.keyboard.type('Thinking');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  const remove = await page.getByRole('button', { name: /^Remove Thinking/ }).boundingBox();
+  const options = await page.getByRole('heading', { name: 'Options' }).boundingBox();
+  expect(options!.y).toBeLessThan(remove!.y);
+  expect(remove!.x + remove!.width).toBeLessThan(options!.x);
 });
