@@ -968,6 +968,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]                    # everybody twice over is no more cases
     if goal not in ("missing", "population", "series", "survival") and (one := several_in_a_cell(files, meta, roles, variables, slots)):
         return [one]                    # as it is, every mix of answers is an answer of its own
+    if names and goal not in ("missing", "population", "structure") and (one := two_currencies(files, meta, variables, names)):
+        return [one]
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
     bands = []
     for v in (variables[n] for n in names if goal == "population"):
@@ -1305,6 +1307,27 @@ def for_everybody(files, meta: dict, goal: str, names: list[str], grouped: list[
     expr = " and ".join(x for x in (published.only(kept, True) if kept else "", published.only(out, False) if out else "") if x)
     return {"kind": "for_everybody", "variable": next(iter(found)), "text": f"{said} The rows left out stay in the file, and Select cases brings them back.",
             "fix": {"op": "select", "expr": expr}, "fix_label": f"Keep only “{min(next(iter(kept.values())))}”" if len(kept) == 1 and not out else f"Leave out “{min(next(iter(out.values())))}”" if len(out) == 1 and not kept else "Keep only the rows wanted here"}
+
+
+def two_currencies(files, meta: dict, variables: dict[str, dict], names: list[str]) -> dict | None:
+    """An amount in pounds for some and in euros for others, which the data
+    check gave a second variable to say so: an average of both is in neither."""
+    for n in names:
+        beside = f"{n[:55]}_currency"
+        if variables[n]["type"] != "number" or beside not in variables or beside in names or meta.get("filter"):
+            continue
+        try:
+            many = files.read_frame(meta, [beside])[beside].value_counts()
+        except Exception:       # noqa: BLE001 — a caution must never stop the guide
+            return None
+        if len(many) < 2:
+            continue
+        label = variables[n].get("label") or n
+        said = [f"{sign} for {int(k):,}" for sign, k in many.items()]
+        return {"kind": "two_currencies", "variable": n,
+                "text": f"{label} is in {', '.join(said[:-1])} and {said[-1]}. Nothing has been exchanged, so an average of them all is in no currency. The cases left out stay in the file, and Select cases brings them back.",
+                "fix": {"op": "select", "expr": f'{beside} = "{many.index[0]}"'}, "fix_label": f"Keep only those in {many.index[0]}"}
+    return None
 
 
 def counted_up(files, meta: dict) -> dict | None:

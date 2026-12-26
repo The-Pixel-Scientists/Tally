@@ -21,6 +21,18 @@ def test_two_currencies_are_kept_apart_when_read_as_numbers(study):
     assert "Nothing was exchanged" in said and [v["name"] for v in s.files.read_meta(s.meta["id"])["variables"]] == ["Gift", "Way", "Gift_currency"]
 
 
+def test_an_average_is_of_one_currency(study):
+    s = study(gifts())
+    transforms.apply(s.files, s.meta["id"], "as_numbers", {"vars": ["Gift"]})
+    meta = s.files.read_meta(s.meta["id"])
+    (caution,) = chooser.cautions(s.files, meta, "groups", {"outcome": ["Gift"], "groups": ["Way"]})
+    assert caution["kind"] == "two_currencies" and "£ for 15 and € for 10" in caution["text"] and caution["fix_label"] == "Keep only those in £"
+    meta = transforms.apply(s.files, meta["id"], "select", {"expr": caution["fix"]["expr"]})["meta"]
+    assert meta.get("filter")
+    assert not [c for c in chooser.cautions(s.files, meta, "groups", {"outcome": ["Gift"], "groups": ["Way"]}) if c["kind"] == "two_currencies"]
+    assert not [c for c in chooser.cautions(s.files, s.files.read_meta(s.meta["id"]) | {"filter": None}, "groups", {"outcome": ["Gift"], "groups": ["Gift_currency"]}) if c["kind"] == "two_currencies"]
+
+
 def test_one_currency_makes_no_second_variable(study):
     s = study(pd.DataFrame({"Fee": ["£10.00", "£5", "n/k", "-£7"] * 5}))
     transforms.apply(s.files, s.meta["id"], "as_numbers", {"vars": ["Fee"]})

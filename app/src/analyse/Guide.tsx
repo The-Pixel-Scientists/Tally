@@ -468,6 +468,7 @@ const CAUTION_TITLES: Record<string, string> = {
   studies: msg('Studies that can be put together'),
   two_readings: msg('Two numbers in one answer'),
   clock_hours: msg('A time of day'),
+  two_currencies: msg('More than one currency'),
   how_long_it_was: msg('Minutes, or hours?'),
   first_part: msg('A code that is different for everybody'),
   only_climbs: msg('A reading that only goes up'),
