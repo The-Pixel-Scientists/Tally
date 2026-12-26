@@ -878,9 +878,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real >= 3 and not ok and f"{name[:50]}_from" not in by_name and (ends := two_dates([spell[i] for i in real_at])):
                 like = next(iter(ends))
                 spans.append({"name": name, "note": f"such as {_show(like)}, from {_day(ends[like][0])} to {_day(ends[like][1])}"})
-            elif ok < real and f"{name[:50]}_{amounts.two_names(about, by_name, [spell[i] for i in real_at])[0].split()[0]}" in by_name and amounts.two_readings([spell[i] for i in real_at], about):
+            elif ok < real and amounts.half_named(name, v.get("label") or name, amounts.two_names(about, by_name, [spell[i] for i in real_at])[0]) in by_name and amounts.two_readings([spell[i] for i in real_at], about):
                 pass                            # each reading has a variable of its own already, and these are the answers as typed
-            elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about, by_name, [spell[i] for i in real_at])[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
+            elif real >= 3 and ok < real and amounts.half_named(name, v.get("label") or name, amounts.two_names(about, by_name, [spell[i] for i in real_at])[0]) not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
                 like = next(iter(halves))
                 if times := amounts.multiplied(list(halves), about):
                     paired.append({"name": name, "_three": len(times[1]) == 3, "note": f"such as {_show(like)}, {_list([f'{x:g} as {what}' for x, what in zip(halves[like], times[1])])}"})

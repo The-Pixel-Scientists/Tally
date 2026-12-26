@@ -1801,7 +1801,7 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
             return {"kind": "two_readings", "variable": v["name"], "becomes": have[made[0]], "fix_label": f"Use {have[made[0]]}",
                     "text": f"{label} holds {len(made)} numbers in each answer, such as {next(iter(pairs))}, so as it is it cannot be averaged. Each has a variable of its own already."}
         first, *rest = amounts.two_names(f"{label} {v['name']}", [x["name"] for x in meta["variables"]], list(pairs))
-        stem, taken = f"{v['name'][:50]}_{first.split()[0]}", {x["name"].lower() for x in meta["variables"]}
+        stem, taken = amounts.half_named(v["name"], label, first), {x["name"].lower() for x in meta["variables"]}
         into = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
         return {"kind": "two_readings", "variable": v["name"], "becomes": into,
                 "text": f"{label} holds two numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the {rest[0] if rest[0] != 'bracketed' else 'one in brackets'} is beside it in the file." if len(rest) == 1 else
