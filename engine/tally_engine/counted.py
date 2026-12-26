@@ -31,6 +31,10 @@ OUT_OF = re.compile(r"^\s*(?:(?:number|no\.?|total|count)[ _]?(?:of)?[ _]?)?(?:t
                     r"people|persons|respondents|participants|patients|customers|users|students|pupils|households|size)\s*$", re.I)
 NOT_COUNTS = re.compile(r"%|percent|per[ _]?cent|\bpct\b|average|\bmean\b|median|\bsd\b|rate|ratio|score|index|price|cost|revenue|income|salary|£|\$|€|\bage\b|year|height|weight|\bkg\b|\bcm\b|minutes|hours|days|rank|\bid\b|code|population", re.I)
 
+_HOW_OFTEN = re.compile(r"^\s*(?:f|(?i:freq\.?|frequency|frequencies|counts?|tally|how often))\s*(?:\(f\))?\s*$")             # F is fluorine, or iron and more
+_IN_TIME = re.compile(r"(^|[^a-z])(years?|dates?|months?|weeks?|days?|hours?|minutes?|time|quarters?|periods?|waves?|rounds?)([^a-z]|$)", re.I)
+_SHARE = re.compile(r"%|per ?cent|\bpct\b|\bmean\b|average|\bsd\b|\bse\b|cumulative|\bprop", re.I)
+
 A_STUDY = re.compile(r"^\s*(study|studies|trial|authors?|paper|publication)\b", re.I)        # one row for each study is what a meta-analysis takes as it is
 
 
@@ -60,9 +64,12 @@ def whole(s: pd.Series) -> bool:
 def look(df, variables: list[dict], meta: dict) -> dict | None:
     """How a file is counted up, or None: {"kind": "rows", "side" or
     "out_of", "counts": names, "of": name or None}."""
+    variables = [v for v in variables if v.get("label") != "Row number"]             # R writes one in front of any table
     if meta.get("weight") or not 2 <= len(df) <= MOST_ROWS or not 2 <= len(variables) <= MOST_COLUMNS:
         return None
     number = [v for v in variables if v["type"] == "number" and not v.get("values")]
+    if often := _how_often(df, variables, number):
+        return {"kind": "rows", "counts": [often], "of": None}
     beside = [v for v in variables if v not in number]
     if not number or not beside or any(v["type"] == "date" for v in beside):
         return None
@@ -73,6 +80,8 @@ def look(df, variables: list[dict], meta: dict) -> dict | None:
     keys = pd.DataFrame({v["name"]: df.one(v["name"]) for v in beside})
     if keys.isna().any().any() or keys.duplicated().any():
         return None                     # two rows for the same people are cases, and so is a row with no name to it
+    if len(df) <= MOST_ROWS and len(beside) <= 3 and (banded := _in_bands(number, {v["name"]: df.one(v["name"]) for v in number})):
+        return banded
     if any(NOT_COUNTS.search(said_as(v)) for v in number) or any(A_STUDY.search(said_as(v)) for v in beside):
         return None
     columns = {v["name"]: df.one(v["name"]) for v in number}
@@ -102,6 +111,45 @@ def look(df, variables: list[dict], meta: dict) -> dict | None:
     if rated(words) or rated(answers) or yes_and_no(words) or yes_and_no(answers):
         return {"kind": "side", "counts": names, "of": None}
     return None
+
+
+_AN_END = r"[£$€]?\s?\d[\d,.]*\s?k?"
+_BAND = re.compile(rf"^(?:age[ds]?|ages? group)?\s*(?:(?:[<>≤≥]=?|under|over|up to|less than|more than|below|above)\s?({_AN_END})|({_AN_END})\s?(?:-|\u2013|to)\s?({_AN_END})|({_AN_END})\s?(?:\+|(?:and|or|&) (?:over|more|above|under|less|older|younger|up)))\s?(?:yrs?|years?(?: olds?)?|cm|mm|kg|people|employees|bed(?:room)?s?)?$", re.I)
+_NOT_SAID = re.compile(r"^\s*(don'?t know|not (known|stated|said|given|answered)|unknown|missing|refused|prefer not to say|no answer|other)\b|^\s*(all|total|totals|all ages|everyone)\s*$", re.I)
+
+
+def _in_bands(number: list[dict], columns: dict[str, pd.Series]) -> dict | None:
+    """Wards down the side and 0-15, 16-24 and 25-44 along the top: how many
+    of each age, in each. None where they are shares, or years such as 2019-20."""
+    headed = {v["name"]: said_as(v).replace("_", " ") for v in number}
+    bands = [n for n, said in headed.items() if _BAND.match(said) and not re.match(r"\D{0,2}(19|20)\d\d\b", said)]
+    if len(bands) < 3 or not all(n in bands or _NOT_SAID.search(said) for n, said in headed.items()) or not all(whole(s) for s in columns.values()):
+        return None
+    x = {n: s.to_numpy(dtype="float64") for n, s in columns.items()}
+    total = next((n for n in headed if n not in bands and (x[n] == sum(x[m] for m in headed if m != n)).all()), None)
+    counts = [n for n in headed if n != total]
+    if total is None and any(re.match(r"\s*(all|total|everyone)", headed[n], re.I) for n in counts) or np.abs(sum(x[n] for n in counts) - 100).max() <= 2:
+        return None
+    return {"kind": "side", "counts": counts, "of": None, **({"total": total} if total else {})}
+
+
+def _how_often(df, variables: list[dict], number: list[dict]) -> str | None:
+    """The variable that says how often each came up, where what came up is a
+    number: Children 0, 1 and 2 beside Frequency 12, 30 and 25, and a code
+    for each place somebody came from and went to."""
+    times = [v for v in number if _HOW_OFTEN.search(said_as(v))]
+    others = [v for v in variables if v not in times]
+    if len(times) != 1 or not 1 <= len(others) <= 5 or len(df) < 3 or any(v["type"] == "date" or IS_COUNT.search(said_as(v)) or _IN_TIME.search(said_as(v).replace("_", " ")) or _SHARE.search(said_as(v)) for v in others):
+        return None
+    if len(others) > 1 and re.match(r"\s*count", said_as(times[0]), re.I):           # so many beetles at each row and column of a field
+        return None
+    n, keys = df.one(times[0]["name"]), pd.DataFrame({v["name"]: df.one(v["name"]) for v in others})
+    if not whole(n) or keys.isna().any().any() or keys.duplicated().any():
+        return None
+    along = lambda x: len(x) > 2 and pd.api.types.is_numeric_dtype(x) and bool((x.diff().iloc[1:] > 0).all() or (x.diff().iloc[1:] < 0).all())
+    if len(others) == 1 and along(n) and not along(keys.iloc[:, 0]):
+        return None                     # 250, 500 and 1000 hertz, and what was heard at each
+    return times[0]["name"]
 
 
 def rated(words: list[str]) -> bool:

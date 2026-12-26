@@ -1397,13 +1397,15 @@ def name_and_label(col, taken: set[str]) -> tuple[str, str]:
 def said_of_blank(col, label: str, s: pd.Series) -> str:
     """The label of a column with no heading, once it is read. R and pandas
     write a first one that counts the rows, or names them, and "Row number"
-    says more of it in a result than "Column 1 (no heading)"."""
+    says more of it in a result than "Column 1 (no heading)". 5, 6 and 9 are
+    what a filter left of one, and 1950, 1951 and 1953 are years."""
     blank = NO_HEADING.match(str(col))
     if not blank or blank.group(1) != "0" or len(s) < 2 or s.isna().any():
         return label
     if pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s):
         x = s.to_numpy(dtype="float64")
-        return "Row number" if x[0] in (0, 1) and np.array_equal(x, np.arange(len(x)) + x[0]) else label
+        counts = len(x) >= 10 and x[0] >= 0 and (x == np.round(x)).all() and (np.diff(x) > 0).all() and not (x[0] >= 1500 and x[-1] <= 2100)
+        return "Row number" if counts or x[0] in (0, 1) and np.array_equal(x, np.arange(len(x)) + x[0]) else label
     return "Row name" if pd.api.types.is_string_dtype(s) and s.is_unique else label
 
 

@@ -18,8 +18,15 @@ it holds.
 | Average handling time | 05:32, 06:04, 04:59 | 5.53, 6.07, 4.98 | minutes |
 | Price | £1.2k, £950, £2.5m | 1200, 950, 2500000 | £ |
 | Asking price | OIEO £250,000, £1.25m, Guide price £180,000 | 250000, 1250000, 180000 | £ |
+| Energy bill | £60.34, £12.20 CR, £40.10 | 60.34, -12.2, 40.1 | £ |
 | Unleaded | 149.9p, 151.2p, 147.5p | 149.9, 151.2, 147.5 | pence |
 | Weight | 72 kg, 68.5kg, 80 kilos | 72, 68.5, 80 | kg |
+| Birth weight | 7lb 3oz, 8lb, 6lb 12oz | 7.19, 8, 6.75 | pounds |
+| Blood loss | 300ml, 150ml, 500ml, EBL 450, EBL 200 | 300, 150, 500, 450, 200 | ml |
+| Guarantee | £400, £50 + rider, £1k, £150 | 400, 50, 1000, 150 | £ |
+| Temperature | 36.4, 37.2, 99.1F, 35.9, 36.8 | 36.4, 37.2, 37.28, 35.9, 36.8 | °C |
+| Days late | 27, on time, 12, 33 | 27, 0, 12, 33 | days |
+| Weight (st lb) | 11-4, 9-0, 12-10 | 158, 126, 178 | pounds |
 | Height | 5'11", 5'4", 6'0" | 71, 64, 72 | inches |
 | Site area | 0.4ha, 450 sqm, 1.2 ha | 0.4, 0.045, 1.2 | ha |
 | Download | 512MB, 1.2GB, 200MB | 512, 1200, 200 | MB |
@@ -27,6 +34,7 @@ it holds.
 | Engine | 1.6L, 1998cc, 1.4L | 1.6, 2, 1.4 | l |
 | Quality | 7, 8/10, 9, 6/10 | 7, 8, 9, 6 | out of 10 |
 | Attended | 42/69 (61%), 30/60 (50%), 12/48 (25%) | 60.87, 50, 25 | % |
+| Recall | 3/12, 6/12, 24/12 | 3, 6, 24 | months |
 | Odds | 5/2, Evens, 4/6, 10/1 | 2.5, 1, 0.67, 10 | to 1 |
 | Shoe size | UK 7, UK 6.5, 9 | 7, 6.5, 9 | UK size |
 | Date | c. 200 BC, AD 43-410, 50 BC-AD 50 | -200, 226.5, 0 | AD, with BC below 0 |

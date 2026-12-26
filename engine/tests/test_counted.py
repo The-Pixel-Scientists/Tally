@@ -120,3 +120,35 @@ def test_steps_are_not_the_stages_of_an_illness():
 
     assert got_through("Step", ["Visited", "Signed up", "Paid"], [900, 300, 40]) and got_through("Sales stage", ["Lead", "Proposal", "Won"], [90, 30, 4])
     assert not got_through("Stage", ["I", "II", "III", "IV"], [40, 30, 20, 5]) and not got_through("Step", ["A", "B", "C"], [40, 60, 5]) and not got_through("Town", ["A", "B", "C"], [40, 30, 5])
+
+
+@pytest.mark.parametrize("columns, count", [
+    ({"Children": [0, 1, 2, 3, 4], "Frequency": [12, 30, 25, 9, 2]}, "Frequency"),
+    ({"score": [1, 2, 3, 4], "f": [3, 9, 14, 6]}, "f"),
+    ({"origin": [1, 1, 2, 2], "destination": [1, 2, 1, 2], "Freq": [50, 19, 16, 40]}, "Freq"),
+    ({"Frequency": [250, 500, 1000, 2000], "Threshold": [15, 10, 20, 15]}, None),
+    ({"A": [1, 2, 3, 4], "F": [9, 5, 7, 3]}, None),
+    ({"Year": [2001, 2002, 2003, 2004], "Count": [9, 5, 7, 3]}, None),
+    ({"row": [1, 1, 2, 2], "col": [1, 2, 1, 2], "count": [0, 3, 1, 4]}, None),
+    ({"Children": [0, 1, 1, 2], "Count": [9, 5, 7, 3]}, None),
+])
+def test_how_often_each_number_came_up_is_counted_up(study, columns, count):
+    s = study(pd.DataFrame(columns))
+    found = [f for f in check(s.meta, s.files.read_frame(s.meta))["findings"] if f["id"] == "counted_up"]
+    assert [v["name"] for f in found for v in f["vars"]] == ([count] if count else [])
+
+
+@pytest.mark.parametrize("columns, counts", [
+    ({"Ward": ["Abbey", "Castle", "Mill"], "0-15": [310, 280, 402], "16-24": [120, 330, 90], "25-44": [410, 388, 350], "65+": [200, 150, 260]}, 4),
+    ({"Ward": ["Abbey", "Castle"], "Aged 0-15": [310, 280], "Aged 16 to 64": [420, 330], "Aged 65 and over": [210, 388], "Total": [940, 998]}, 3),
+    ({"religion": ["None", "Other"], "<$10k": [27, 12], "$10-20k": [34, 27], "$20-30k": [60, 37], ">150k": [8, 9], "Don't know/refused": [96, 76]}, 5),
+    ({"Ward": ["Abbey", "Castle"], "0-15": [30, 28], "16-64": [50, 45], "65+": [20, 27]}, 0),                      # shares
+    ({"School": ["Abbey", "Castle"], "2019-20": [310, 280], "2020-21": [420, 330], "2021-22": [210, 388]}, 0),       # years
+    ({"Ward": ["Abbey", "Castle"], "0-15": [310, 280], "16-64": [420, 330], "65+": [210, 388], "Dwellings": [900, 700]}, 0),
+])
+def test_how_many_in_each_band_along_the_top_is_counted_up(study, columns, counts):
+    s = study(pd.DataFrame(columns))
+    found = [f for f in check(s.meta, s.files.read_frame(s.meta))["findings"] if f["id"] == "counted_up"]
+    assert sum(len(f["vars"]) for f in found) == counts
+    if counts:
+        assert found[0]["fix"]["op"] == "count_table"

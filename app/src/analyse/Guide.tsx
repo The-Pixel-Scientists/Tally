@@ -248,6 +248,12 @@ function Look({ goal }: { goal: Goal }) {
     <div className="flex max-w-3xl flex-col gap-4">
       <p className="text-muted">{t('The right test depends on how each variable is measured. If one is wrong here, change it, and the recommendation follows.')}</p>
       {inUse && <p className="text-muted">{t('A filter is on, so what is said here is of the {some} cases it leaves, out of {all}.', { some: inUse.rows.toLocaleString(locale()), all: file.rows.toLocaleString(locale()) })}</p>}
+      {/* Said here too, as nothing else on the page changes when the button that counts them is pressed. */}
+      {file.weight && file.design?.kind === 'frequency' && (
+        <p className="text-muted">
+          {t('Each row is counted as many times as {weight} says. The numbers below are of rows, and the results are of the cases they stand for.', { weight: file.variables.find((v) => v.name === file.weight)?.label || file.weight })}
+        </p>
+      )}
       {/* What has to be mended comes first, because it is often why the usual test is said not to run. */}
       {together((f) => f.level === 'fix')}
       <Cautions goal={goal} saidBelow={['numbers_as_text', 'ratings_as_words']} />

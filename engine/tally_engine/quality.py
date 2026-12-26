@@ -200,6 +200,8 @@ OF_AGE = re.compile(r"(^|[^a-z])(age[ds]?|old)($|[^a-z])", re.I)
 
 def _with_unit(x: float, unit: str) -> str:
     """7.33 hours, and 1 day."""
+    if unit in ("£", "$", "€"):
+        return f"{'-' if x < 0 else ''}{unit}{_show(abs(x)) if x == int(x) else f'{abs(x):,.2f}'}"
     return f"{_show(x)}{f' {unit[:-1] if x == 1 and unit in amounts._LONG else unit}' if unit else ''}"
 
 
@@ -254,7 +256,7 @@ def words_for_nought(answers, about: str = "") -> set[str]:
         return set()
     out = {a for a in said if text_key(a) in _FREE} if any(re.search(r"[£$€]", a) for a in figures) else set()
     if all(re.match(r"\s*(?:[-+\u2212]\s?\d|0\s*$)", a) for a in figures) and any("+" in a for a in figures):
-        out |= {a for a in said if text_key(a) in ("e", "even", "level", "par", "ev")}
+        out |= {a for a in said if text_key(a) in ("e", "even", "level", "par", "ev", "sts", "same", "the same", "stayed the same", "no change", "unchanged", "maintained", "=")}
     if (a_count(about) or a_count(about[: len(about) // 2].strip())) and not re.search(r"\b(sold|sales|booked|attend\w*)\b", about, re.I):          # sold out is none left, and not none sold
         out |= {a for a in said if text_key(a) in ("oos", "out of stock", "sold out")}
     if _BEDROOMS.search(about):
@@ -864,6 +866,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real >= 3 and not ok and f"{name[:50]}_from" not in by_name and (ends := two_dates([spell[i] for i in real_at])):
                 like = next(iter(ends))
                 spans.append({"name": name, "note": f"such as {_show(like)}, from {_day(ends[like][0])} to {_day(ends[like][1])}"})
+            elif ok < real and f"{name[:50]}_{amounts.two_names(about, by_name, [spell[i] for i in real_at])[0].split()[0]}" in by_name and amounts.two_readings([spell[i] for i in real_at], about):
+                pass                            # each reading has a variable of its own already, and these are the answers as typed
             elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about, by_name, [spell[i] for i in real_at])[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
                 like = next(iter(halves))
                 if times := amounts.multiplied(list(halves), about):
@@ -889,10 +893,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0] or keys[i] in ("nil", "none"))) >= AMOUNTS * (real - sum(cases[i] for i in real_at if spell[i] in (no_time := amounts.without_a_time(spell, read[1]) | _said_instead(spell, cases, real_at, read[0], covered / real)))) and covered > ok:
                 as_read = [spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None]
                 left = [spell[i] for i in real_at if spell[i] not in read[0] and nums[i] is None]
-                like = max(as_read, key=lambda a: (not amounts.a_guess(a), not a.lstrip("£$€-").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
+                like = max(as_read, key=lambda a: (not amounts.a_guess(a, about), not a.lstrip("£$€-").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
                 measured_in.append({"name": name, "_like": like, "_read": read[0][like], "_unit": (read[1], float(np.median(list(read[0].values())))), "_about": about,
                                     "note": (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")
-                                    + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x)]) else "")
+                                    + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x, about)]) else "")
+                                    + (f", and {_show(remarked[0])} as {_show(amounts.less_the_remark(remarked[0]))}" if (remarked := [x for x in as_read if x not in some and amounts.less_the_remark(x) != x]) else "")
                                     + (f", and {_show(bare[0])} with no unit as {_show(round(read[0][bare[0]], 2))}" if (bare := [spell[i] for i in real_at if nums[i] and spell[i] in read[0] and abs(read[0][spell[i]] - nums[i]) > 1e-9]) else "")})
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if how_many or amounts.in_units_of_time(about) or "U" in free else 10)
                                                 or ok / real >= 0.5 and all(i in no_figure for i in real_at if nums[i] is None)):

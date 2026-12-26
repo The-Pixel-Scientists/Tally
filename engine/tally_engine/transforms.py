@@ -1806,7 +1806,7 @@ def as_numbers(meta, df, o):
             known[beside] = {"label": clean_name(f"Currency of {var.get('label') or n}", 400), "measure": "nominal"}
             abroad += f" {var.get('label') or n} is in {' and '.join(sorted(set(signs.values())))}, and {beside} says which each one is. Nothing was exchanged, so add up or average one currency at a time."
         if n in amount:
-            by_hand.update(df[n][nums.isna() & amount[n][0].notna()].loc[lambda s: s.map(amounts.a_guess)].tolist())
+            by_hand.update(df[n][nums.isna() & amount[n][0].notna()].loc[lambda s: s.map(lambda a: amounts.a_guess(a, about[n].replace("_", " ")))].tolist())
             nums = (amount[n][0] * alike[n][1]).round(4) if alike[n][1] != 1 else amount[n][0]
         if (label := amounts.named(var.get("label") or n, alike[n][0] if n in amount else "", df[n].dropna().unique())) != (var.get("label") or n):
             var["label"] = label

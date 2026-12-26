@@ -222,6 +222,15 @@ def load_all() -> dict[str, Procedure]:
 
 # ---------------------------------------------------------------- the file, as an analysis reads it
 
+def short_decimal(value) -> str:
+    """1.07599997520447, a group told by its price index, as 1.076; anything
+    but a long decimal as it is."""
+    if not isinstance(value, (float, np.floating)) or not np.isfinite(value):
+        return code_key(value)
+    whole = len(str(int(abs(value))))
+    return min(code_key(value), f"{value:.{max(7, whole + 3)}g}", key=len)
+
+
 def cut_apart(text: str, others: list[str], limit: int = 60) -> str:
     """A label cut to `limit` characters. Survey questions often differ only
     at the end, so where the plain cut would lose or break the word that
@@ -297,6 +306,7 @@ class Ctx:
         self.group = group                            # one group of a split file: the split variables and their values here
         self.against: dict = {}                       # the group a model compares a factor's others with, where it is not the first (models.build_design)
         self.worded: dict[str, list] = {}             # text whose answers were put in the order they run in (levels)
+        self._alike: set[str] = set()                # variables with two decimals that short_decimal would write alike
         self._met: dict[str, set] = {}                # every answer levels() was given of such a variable, a layer or a group at a time
         self._cache: dict[tuple, pd.DataFrame] = {}
 
@@ -334,7 +344,7 @@ class Ctx:
             return "Missing"
         values = self.vars.get(name, {}).get("values") or {}
         key = str(json_value(value)) if isinstance(value, (dt.date, np.datetime64)) else code_key(value)       # a day, and not the midnight it began at
-        return values.get(key, key)
+        return values[key] if key in values else short_decimal(value) if len(key) > 10 and name not in self._alike else key
 
     def words(self, *names: str) -> dict:
         """What the points of a rating say, for a chart's value axis to name
@@ -360,6 +370,8 @@ class Ctx:
             else:
                 self.worded.pop(name, None)
             return sort_words(vals)
+        if any(isinstance(v, float) for v in vals) and len({short_decimal(v) for v in vals}) < len(vals):
+            self._alike.add(name)               # each group keeps a name of its own
         try:
             return sorted(vals)
         except TypeError:

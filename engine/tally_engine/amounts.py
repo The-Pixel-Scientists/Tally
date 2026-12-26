@@ -41,6 +41,7 @@ _WITH_A_SIGN = {"a day", "a night", "a person", "a person a night", "each"}     
 _MONEY = re.compile(rf"^(-?)([£$€]?)\s*{_N}\s*(k|m|mn|b|bn|thousand|million|billion)?(?:\s*({'|'.join(_EVERY.values())}))?$", re.I)
 _FEET = re.compile(r"^(\d+)\s*(?:'|’|′|ft\.?|feet|foot)\s*(?:(\d+(?:\.\d+)?)\s*(?:\"|”|″|''|’’|ins?\.?|inch(?:es)?)?)?$", re.I)
 _STONES = re.compile(r"^(\d+)\s*(?:stones?|st\.?)\s*(?:(\d+(?:\.\d+)?)\s*(?:lbs?\.?|pounds?)?)?$", re.I)
+_POUNDS = re.compile(r"^(?:(\d+)\s*(?:lbs?\.?|pounds?)\s*(?:(?:,|and|&)?\s*(\d{1,2}(?:\.\d+)?)\s*(?:ozs?\.?|ounces?)?)?|(\d+(?:\.\d+)?)\s*(?:ozs?\.?|ounces?))$", re.I)
 _UNIT = re.compile(rf"^(-?){_N}\s*([^\W\d_°µ][^\d,;:]{{0,28}}|[°µ][a-z]{{1,2}}|°|[a-z]{{1,4}}[²³])$", re.I)
 _NO_UNIT = re.compile(r"^(st|nd|rd|th|am|pm|a|b|c|d|e|x|or|to|and|plus|up|less|more|under|over|below|above|upwards|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b", re.I)
 _STREET = re.compile(r"\s(st|street|rd|road|ave|avenue|lane|ln|close|drive|dr|way|court|ct|place|terrace|gardens|crescent|square|row|hill|park|grove|mews)\.?$", re.I)          # 12 High Street is where, and no amount
@@ -523,8 +524,13 @@ _SIGN = re.compile(r"^[-+\u2212(\s]*([£$€])")
 _IN_CODES = re.compile(r"^[-+(]?\s*(?:GBP|EUR|USD|US\$)|(?:GBP|EUR|USD)\)?\s*$")
 
 
+_QUID = re.compile(rf"^{_N}\s?(quid|euros?|dollars)$", re.I)
+
+
 def with_signs(text: str) -> str:
-    """GBP 18.00 as £18.00, and 18.00 EUR as €18.00."""
+    """GBP 18.00 as £18.00, 18.00 EUR and 18 euros as €18.00, and 12 quid as £12."""
+    if m := _QUID.match(text.strip()):
+        return f"{'£€$'['qed'.index(m[2][0].lower())]}{m[1]}"
     return f"{said[0]}{said[1]}" if _IN_CODES.search(text) and (said := currency_said(text)) else text
 
 
@@ -580,6 +586,44 @@ def _pence(answers: list[str]):
     if not small:
         return None
     return ({a: n / 100 for a, n in small.items()} | pounds, "£") if pounds else (small, "pence")
+
+
+_IN_CREDIT = re.compile(rf"^(-?)\s?([£$€]?)\s?{_N}\s?(CR|DR)$", re.I)
+
+
+def _in_credit(answers: list[str]):
+    """£12.20 CR beside £40.10: what is marked is the other way round from the
+    rest. A bill in credit is below nought, and so is a balance marked DR.
+    Where both are marked, credit is what there is."""
+    marked = {a: m for a in answers if (m := _IN_CREDIT.match(a))}
+    if not marked:
+        return None
+    bare = {a: (-1 if m[1] else 1) * _number(m[3]) for a in answers if (m := _MONEY.match(a)) and not m[4] and not m[5]}
+    below = "CR" if {m[4].upper() for m in marked.values()} == {"CR"} and bare else "DR"
+    return {a: _number(m[3]) * (-1 if (m[4].upper() == below) != bool(m[1]) else 1) for a, m in marked.items()} | bare, "£" if any(m[2] == "£" for m in marked.values()) else ""
+
+
+_IN_HALF_YEARS = re.compile(r"\b(recall|review(ed)?|follow(ing)?[- ]?up|f/?up?|next (appointment|visit|seen)|see again|intervals?|duration|course)\b", re.I)
+_FRACTION_OF_A_YEAR = re.compile(r"^(\d{1,3})\s?/\s?(12|52|7)$")
+
+
+def _as_a_doctor_has_it(answers: list[str]):
+    """3/12 for three months, 6/52 for six weeks and 4/7 for four days: all in the commonest."""
+    held = {a: (int(m[1]), {"12": "months", "52": "weeks", "7": "days"}[m[2]]) for a in answers if (m := _FRACTION_OF_A_YEAR.match(a))}
+    if not held:
+        return None
+    used = [unit for _, unit in held.values()]
+    into = max(dict.fromkeys(used), key=used.count)
+    return {a: float(n) if unit == into else round(n * _LONG[unit] / _LONG[into], 2) for a, (n, unit) in held.items()}, into
+
+
+_PLACED = re.compile(r"^(?:=|joint |t-?)?(\d{1,4})(st|nd|rd|th)\s?=?$", re.I)
+
+
+def _places(answers: list[str]):
+    """1st to 30th, with 3rd= for a tie. Up to a dozen are an order of their own words (ratings.in_order)."""
+    found = {a: float(m[1]) for a in answers if (m := _PLACED.match(a))}
+    return (found, "") if len(found) > 12 else None
 
 
 def _money(answers: list[str]):
@@ -740,18 +784,19 @@ def _two_units(answers: list[str]):
         found = {a: int(m[1]) * size + float(m[2] or 0) for a in answers if (m := form.match(a))}
         if found and (any(sure.search(a) for a in found) or form is _STONES and len(found) > 2 and all(m[2] and float(m[2]) < 14 for a in found if (m := form.match(a)))):          # 11st 4, and no 11 st
             return found, unit
-    return None
+    found = {a: float(m[1] or 0) + float(m[2] or m[3] or 0) / 16 for a in answers if (m := _POUNDS.match(a))}          # 7lb 3oz at birth
+    return ({a: round(n, 4) for a, n in found.items()}, "pounds") if any(re.search(r"oz|ounce|\d\s*(lbs?|pounds?)\W*\d", a, re.I) for a in found) else None
 
 
 # Units of one kind, by the size of each. "m" is kept from km and miles, beside which it may be miles or minutes.
-_KINDS = ({"mm": 0.1, "cm": 1.0, "m": 100.0, "inches": 2.54}, {"km": 1.0, "miles": 1.609344}, {"mg": 0.001, "g": 1.0, "kg": 1000.0, "lb": 453.59237, "mcg": 1e-6, "ng": 1e-9},
+_KINDS = ({"mm": 0.1, "cm": 1.0, "m": 100.0, "inches": 2.54}, {"km": 1.0, "miles": 1.609344}, {"mg": 0.001, "g": 1.0, "kg": 1000.0, "lb": 453.59237, "mcg": 1e-6, "ng": 1e-9, "oz": 28.349523},
           {"ml": 1.0, "cl": 10.0, "l": 1000.0, "pints": 568.26125, "cc": 1.0}, {"m²": 1.0, "ha": 10_000.0, "acres": 4046.8564, "sq ft": 0.09290304, "km²": 1e6},
           {"KB": 1.0, "MB": 1e3, "GB": 1e6, "TB": 1e9}, {"W": 1.0, "kW": 1e3, "MW": 1e6, "GW": 1e9}, {"Wh": 1.0, "kWh": 1e3, "MWh": 1e6, "GWh": 1e9}, {"kcal": 4.184, "kJ": 1.0},
           {"bar": 1.0, "mbar": 0.001, "psi": 0.0689476, "kPa": 0.01, "mmHg": 0.00133322}, {"mph": 1.609344, "km/h": 1.0, "knots": 1.852, "m/s": 3.6},
           {"ppm": 1.0, "ppb": 0.001}, {"mg/l": 1.0, "µg/l": 0.001, "g/l": 1000.0, "ng/l": 1e-6}, {"mmol/l": 1.0, "µmol/l": 0.001, "nmol/l": 1e-6})
 # And how each of those that no heading is asked about is written
 _ALSO_SAID = {unit: re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for unit, words in {
-    "mcg": "mcgs?|[µμu]g|micrograms?", "ng": "ng|nanograms?", "cc": "cc", "m²": "sq\\.? ?m(?:et(?:re|er)s?)?|m²|square met(?:re|er)s?", "ha": "ha|hectares?", "acres": "acres?",
+    "oz": "ozs?|ounces?", "mcg": "mcgs?|[µμu]g|micrograms?", "ng": "ng|nanograms?", "cc": "cc", "m²": "sq\\.? ?m(?:et(?:re|er)s?)?|m²|square met(?:re|er)s?", "ha": "ha|hectares?", "acres": "acres?",
     "sq ft": "sq\\.? ?(?:ft|feet|foot)|ft²|square (?:feet|foot)", "km²": "sq\\.? ?km|km²|square kilomet(?:re|er)s?", "KB": "kb|kilobytes?", "MB": "mb|megabytes?", "GB": "gb|gigabytes?", "TB": "tb|terabytes?",
     "W": "w|watts?", "kW": "kw|kilowatts?", "MW": "mw|megawatts?", "GW": "gw|gigawatts?", "Wh": "wh", "kWh": "kwh", "MWh": "mwh", "GWh": "gwh", "kcal": "kcals?|calories|cals?", "kJ": "kj|kilojoules?",
     "bar": "bar", "mbar": "mbar|hpa|millibars?", "psi": "psi", "kPa": "kpa", "mmHg": "mm ?hg", "mph": "mph|miles (?:per|an) hour", "km/h": "km/?h|kp?mh|kph", "knots": "knots?|kts?|kn", "m/s": "m/s",
@@ -786,6 +831,8 @@ def _unlike(answers: list[str]):
             held[a] = ("inches", int(m[1]) * 12 + float(m[2] or 0))
         elif m := _STONES.match(a):
             held[a] = ("lb", int(m[1]) * 14 + float(m[2] or 0))
+        elif m := _POUNDS.match(a):
+            held[a] = ("lb", float(m[1] or 0) + float(m[2] or m[3] or 0) / 16)
     best = None
     metres = [n for u, n in held.values() if u == "m"]
     long = {"km": 1.0, "miles": 1.609344, **({"m": 0.001} if metres and min(metres) >= 50 else {})}          # swims of 1500m beside runs of 10 km; 26.2m is miles
@@ -802,9 +849,15 @@ _DEGREES = re.compile(rf"^([-+]?{_N})\s?(°|º|deg(?:rees)?\.?)?\s?(c(?:elsius|e
 
 
 def _degrees(answers: list[str], label: str):
-    """65F beside 18C: all in the scale that more of them are in."""
+    """65F beside 18C: all in the scale that more of them are in. 99.1F beside
+    36.8 and 37.2 is 37.3, where those have no letter and it falls among them."""
     held = {a: (float(m[1].replace(",", "")), m[4][0].upper()) for a in answers if (m := _DEGREES.match(a)) and (m[3] or re.search(r"(?<![a-z])(temp|temperature|fever|heat)", label, re.I))}
     used = [scale for _, scale in held.values()]
+    if len(set(used)) == 1 and (bare := {a: _number(a) for a in answers if _BARE.match(a)}) and len(bare) >= max(FEWEST, 2 * len(held)):
+        into, wide = "CF"[used[0] == "C"], max(1.0, max(bare.values()) - min(bare.values()))
+        among = lambda x: min(bare.values()) - wide <= x <= max(bare.values()) + wide
+        made = {a: round((x - 32) / 1.8 if into == "C" else x * 1.8 + 32, 2) for a, (x, _) in held.items()}
+        return (bare | made, f"°{into}") if all(among(made[a]) and not among(x) for a, (x, _) in held.items()) else None
     if len(set(used)) < 2:
         return None
     into = max("CF", key=used.count)
@@ -915,7 +968,7 @@ def _agrees(unit: str, label: str, with_it: int, without: int) -> bool:
 
 
 _WORDS = {w: float(i) for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)} | {"a couple": 2.0, "couple": 2.0, "a dozen": 12.0, "a few": 3.0}
-_OF_TIME = r"(?:second|sec|minute|min|hour|hr|day|week|wk|month|year|yr)s?"
+_OF_TIME = r"(?:second|sec|minute|min|hour|hr|day|week|wk|month|year|yr|mile)s?"
 _IN_WORDS = re.compile(rf"\b(?:half|quarters?|couple|an?|{'|'.join(list(_WORDS)[:12])})\b.*\b{_OF_TIME}\b|\bhour and a|\d\s?h(?:ou)?rs?\.?\s?\d\d?$|\d\s?h\s?\d\d$|\d and a half", re.I)
 _AS_FIGURES = tuple((re.compile(rf"\b(?:{said})\b", re.I), now) for said, now in (
     (r"three[- ]quarters of an hour", "45 minutes"), (r"(?:a )?quarter of an hour", "15 minutes"), (r"(?:a )?half (?:an |a )?hour", "30 minutes"),
@@ -972,13 +1025,16 @@ def _with_bare(table: dict[str, float], unit: str, plain: list[str], label: str)
     return {**table, **bare} if all(as_typed(a) for a in table) else table, unit          # 1h 20m is 80 minutes, and no guide to a bare 40
 
 
-def a_guess(said: str) -> bool:
-    """Whether what near made of it is as near as can be: 10-15 units, 20+ hours, about 6 miles. Not 9:00-17:30."""
+def a_guess(said: str, label: str = "") -> bool:
+    """Whether what near made of it is as near as can be: 10-15 units, 20+ hours, about 6 miles.
+    Not 9:00-17:30, and not 7-15 under Weight (lb oz)."""
+    if re.fullmatch(r"\d{1,3}\s?[-/\u2013]\s?\d{1,2}", said.strip()) and any(heading.search(label) for heading, *_ in _TWO_IN_THE_HEADING):
+        return False
     if (m := _TWO_GRADES.match(said)) and m[1] >= m[2]:                     # 7-6, two grades
         return False
     if _CENTURY.match(said) or re.match(r"^(?:c|ca|circa)\.?\s?\d{4}|^\d{3}0s$", said, re.I):
         return True
-    return bool(re.search(r"\d\s?(?:[-\u2013\u2014]|to|or|and)\s?\d|\d\s?\+(?!\s?\d)|\d.* (?:or|and) (?:more|over)$|^\W*(?:about|abt|approx|around|roughly|over|more than|at least|nearly|almost)\b", said, re.I)) and not re.search(r":\d|\d\s?[ap]\.?m", said, re.I)
+    return bool(re.search(r"\d\s?(?:[-\u2013\u2014]|to|or|and)\s?\d|\d\s?\+(?!\s?\d)|\d.* (?:or|and) (?:more|over)$|^<|^(?:under|less than|below)\b|^\W*(?:about|abt|approx|around|roughly|over|more than|at least|nearly|almost)\b", said, re.I)) and not re.search(r":\d|\d\s?[ap]\.?m", said, re.I)
 
 
 def near(table: dict[str, float], plain: list[str], unit: str) -> dict[str, float]:
@@ -998,6 +1054,33 @@ def near(table: dict[str, float], plain: list[str], unit: str) -> dict[str, floa
     if sum(1 for a in table if _BARE.match(a)) >= 5:             # 45-60 beside 20, 35 and 1hr 15
         held |= {a: (a, 1.0) for a in plain if a not in table and _BETWEEN.match(a)}
     return {held[said][0]: n * held[said][1] for said, n in roughly(held, "").items() if held[said][0]}
+
+
+_BELOW = re.compile(rf"^(?:<|under|less than|below)\s?{_N}\s?([^\W\d_][^\d]*)?$", re.I)
+
+
+def below(table: dict[str, float], plain: list[str], unit: str, label: str) -> dict[str, float]:
+    """<1 yr beside 12 yrs is half a year, as a laboratory reads what is too little to measure; not
+    where there are few others, as under 5 beside 5 to 10 is a band."""
+    if len(set(table.values())) < 8 or unit in ("", "£", "$", "€") or unit.startswith("out of"):
+        return {}
+    found = {a: m for a in plain if a not in table and (m := _BELOW.match(a))}
+    ours = lambda said: not said or _spelt(said.strip()) == _spelt(unit) is not None or unit in _LONG and _SAID[unit].fullmatch(said.strip())
+    part = 1 if re.search(r"\b(ages?|aged|old)\b", label, re.I) else 2              # nobody's guess of an age under 18 is nine
+    return {a: _number(m[1]) / part for a, m in found.items() if ours(m[2])}
+
+
+_LED_BY = re.compile(r"^([^\W\d_]{2,12})[ :.]+(?=\d)")
+
+
+def _without_the_heading(held: dict, label: str) -> dict:
+    """EBL 450 beside 300ml under Blood loss, and Age 45 under Age: the heading said again in front of the number."""
+    if not (led := {a: m[1].lower() for a, t in held.items() if (m := _LED_BY.match(t))}) or len(led) > 0.8 * len(held):
+        return held
+    words = re.findall(r"[^\W\d_]+", label.lower())
+    initials = {"".join(w[0] for w in words[i:j]) for i in range(len(words)) for j in range(i + 2, len(words) + 1)}
+    again = {a for a, w in led.items() if w in words or w in initials or w[0] == "e" and w[1:] in initials}               # E for estimated
+    return {a: _LED_BY.sub("", t) if a in again else t for a, t in held.items()}
 
 
 def _read_by(ways, plain: list[str], label: str):
@@ -1033,13 +1116,14 @@ _SO_LATE = re.compile(r"^([+-]?)\s?(\d{1,3}(?:\.\d+)?)\s?(?:m|mins?|minutes?)?\s
 _ON_TIME = re.compile(r"(right |bang )?on ?time|no delay|rt|punctual", re.I)
 
 
-def _so_late(answers: list[str]):
-    """On time, 12 late, +5 and 3 early, of a train: minutes, below 0 for early."""
+def _so_late(answers: list[str], label: str):
+    """On time, 12 late, +5 and 3 early, of a train: minutes, below 0 for early.
+    Under Days late, days."""
     found = {a: (-1 if m[1] == "-" or (m[3] or "").lower() in ("early", "ahead") else 1) * float(m[2]) for a in answers if (m := _SO_LATE.match(a))}
     at_nought = [a for a in answers if _ON_TIME.fullmatch(a)]
     if len(found) < FEWEST or not (at_nought or any(a[-1] in "yYeEdD" for a in found)):
         return None
-    return found | dict.fromkeys(at_nought, 0.0), "minutes"
+    return found | dict.fromkeys(at_nought, 0.0), _asked_in(label) or "minutes"
 
 
 # How an estate agent or an auctioneer has it: OIEO £250,000, Guide price £180,000
@@ -1238,13 +1322,58 @@ _SQUARED = re.compile(r"^(-?[\d.,]+\s?(?:[a-z]{1,3}/)?(?:[kcm]?m|ft|in))\^?([23]
 _AT_A_RATE = re.compile(r"^([\d,.]+(?:\s?[a-z]+)?)\s?@\s?(£?\d+(?:\.\d+)?p?(?:\s?(?:/|per|a)\s?[a-z]+)?)$", re.I)
 
 
+_WEIGHED = re.compile(r"\b(weigh\w*|target|goal)\b", re.I)
+_TWO_IN_THE_HEADING = tuple((re.compile(rf"(?<![a-z])({big})\W{{0,3}}(and )?({small})(?![a-z])", re.I), *said) for big, small, said in (
+    ("lbs?|pounds?", "ozs?|ounces?", ("lb", "oz", 16)), ("st|stones?", "lbs?|pounds?", ("st", "lb", 14)), ("ft|feet|foot", "ins?|inch(?:es)?", ("ft", "in", 12))))
+
+
+_REMARK = re.compile(r"^(.*\d.*?)\s*(?:\(([^()\d]{2,40})\)|(?<=[\d\w])\s?-?(?:approx(?:imately)?|est(?:imated?)?|or so|ish|each way|one way)\.?)$", re.I)
+_AND_ON_TOP = re.compile(r"^([£$€]\s?\d[\d,.]*k?)\s?\+\s?[a-z][a-z &]+$", re.I)          # £50 + rider
+_NO_REMARK = re.compile(r"\b(hundred|thousand|million|billion|dozen|each|per|of|k|bn|mn?)\b|%", re.I)            # 5 (million) is another number
+
+
+_PLAIN = re.compile(rf"^([£$€]?)\s?{_N}$")
+
+
+def less_the_remark(said: str) -> str:
+    """252 (sold out) as 252, 45 mins each way as 45 mins, and £50 + rider as
+    £50. What has no remark, or one that says how much it is, comes back as it was."""
+    if m := _AND_ON_TOP.match(said):
+        return m[1]
+    if (m := _REMARK.match(said)) and not (m[2] and (_NO_REMARK.search(m[2]) or a_unit(m[2]) or _spelt(m[2].strip()))):
+        return m[1]
+    return said
+
+
 def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
+    """The number each answer stands for, as as_written has it, and those
+    with a remark after them, where most have none."""
+    answers = list(answers)
+    first = as_written(answers, label)
+    if len(answers) > 20 * LOOK and first is None and read(answers[:: len(answers) // (2 * LOOK)], label) is None:
+        return None
+    table = first[0] if first else {}
+    short = {a: less for a in answers if a not in table and (less := less_the_remark(text := " ".join(str(a).split()))) != text}
+    if not short or len(short) > len(answers) / 2:
+        return first
+    as_said = {a: short.get(a, a) for a in answers}
+    again = as_written(list(dict.fromkeys(as_said.values())), label)
+    if again is None and first is None:                     # 252 (sold out) beside 247 and 152
+        plain = {t: m for t in as_said.values() if (m := _PLAIN.match(str(t)))}
+        whole = sum(1 for a in answers if a in plain and a not in short)
+        again = ({t: _number(m[2]) for t, m in plain.items()}, "") if len({m[2] for m in plain.values()}) >= FEWEST and len({m[1] for m in plain.values()}) == 1 and whole > len(short) else None
+    if again is None or len(more := {a: again[0][t] for a, t in as_said.items() if t in again[0]}) <= len(table):
+        return first
+    return more, again[1]
+
+
+def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out. label:
     the variable's name and label, which may say what a bare number is in."""
     label = label.replace("_", " ")
     answers = list(answers)
-    if len(answers) > 20 * LOOK and read(answers[:: len(answers) // (2 * LOOK)], label) is None:           # names and references, by the hundred thousand
+    if len(answers) > 20 * LOOK and as_written(answers[:: len(answers) // (2 * LOOK)], label) is None:           # names and references, by the hundred thousand
         return None
     held = {a: parts_as_decimals(" ".join(times_as_figures(_iso_time(with_signs(str(a)))).replace("\u2212", "-").split())) for a in answers}
     if any(t.startswith("+") for t in held.values()) and not re.search(r"\b(utc|gmt|(time ?)?zone|offset)\b", label, re.I):                 # +0:37 behind the winner is minutes and seconds
@@ -1253,6 +1382,12 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         held = {a: _SQUARED.sub(lambda m: m[1] + "²³"[m[2] == "3"], t) for a, t in held.items()}
     if re.search(r"\bmin(ute)?s?\b", label, re.I):                    # 88' under Mins, as a match report has it
         held = {a: re.sub(r"(?<=\d)['’′]$", " min", t) for a, t in held.items()}
+    held = _without_the_heading(held, label)
+    if _WEIGHED.search(label):                                          # a target of 13st
+        held = {a: f"{t} 0 lb" if re.fullmatch(r"\d{1,2}\s?(?:st|stones?)", t, re.I) else t for a, t in held.items()}
+    for heading, big, small, most in _TWO_IN_THE_HEADING:              # 9-4 under Weight (lb oz) is 9 lb 4 oz
+        if heading.search(label):
+            held = {a: f"{m[1]} {big} {m[2]} {small}" if (m := re.match(r"^(\d{1,3})\s?[-/\u2013]\s?(\d{1,2})$", t)) and int(m[2]) < most else t for a, t in held.items()}
     inches = [t for t in held.values() if t[-1:] in ('"', "\u201d", "\u2033")]
     if len(inches) > len(held) / 2 and not any("'" in t or "\u2019" in t or "\u2032" in t for t in held.values()):               # a 34" waist
         held = {a: re.sub(r"(?<=\d)\s?[\"\u201d\u2033]$", " inches", t) for a, t in held.items()}
@@ -1267,12 +1402,16 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         return None
     if (shares := _with_its_share(plain)):              # 42/69 (68%)
         return {a: shares[t] for a, t in held.items() if t in shares}, "%"
-    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike, _ten_to, _same_ending, _both_ways, _two_grades, lambda some: _degrees(some, label), lambda some: _acuity(some, label), _with_stars)
+    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike, _places, _ten_to, _same_ending, _both_ways, _two_grades, lambda some: _degrees(some, label), lambda some: _acuity(some, label), _with_stars)
     # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
     if _FAR.search(label) and not FOR_MONEY.search(label) and not any(c in a for a in plain for c in "£$€"):
         ways = (_kilometres, *(w for w in ways if w is not _money))
     if any("£" in a for a in plain) or FOR_MONEY.search(label) or re.search(r"\b(charges?|tariffs?|bills?)\b", label, re.I) or _in_pence(plain):         # 120p may be a book's pages
         ways = (_pence, *ways)
+    if any(a[-2:].upper() in ("CR", "DR") for a in plain):
+        ways = (_in_credit, *ways)
+    if _IN_HALF_YEARS.search(label):
+        ways = (_as_a_doctor_has_it, *ways)
     if any("£" in a or "$" in a or "€" in a for a in plain):
         ways = (*ways, _money_for)
     if any(re.search(r"\dh", a.replace(" ", ""), re.I) for a in plain):
@@ -1297,7 +1436,7 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (*ways, lambda some: _in_the_headings(some, label), _flagged)
     for heading, way in ((_LATE, _so_late), (_CARRIED, _weeks_carried), (_A_MINUTE, _time_added), (_FULL_TIME, _full_time)):
         if heading.search(label):
-            ways = (way, *ways)
+            ways = ((lambda some: _so_late(some, label)) if way is _so_late else way, *ways)
     if _MILEAGE.search(label):
         ways = (lambda some: (far := _mileage(some)) and (far[0], "km") if re.search(r"\b(km|kms|kilomet\w+)\b", label, re.I) else _mileage(some), *ways)
     if _IN_MILLIONS.search(label):
@@ -1318,7 +1457,7 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     _, table, unit = best
     if "0" in plain and unit and not unit.startswith("out of"):
         table = {**table, "0": 0.0}
-    table = {**near(table, plain, unit), **table}
+    table = {**near(table, plain, unit), **below(table, plain, unit, label), **table}
     table = {**_bare_times(table, unit, plain), **table}
     return {a: table[t] for a, t in held.items() if t in table}, unit
 
@@ -1343,12 +1482,15 @@ def roughly(answers, label: str) -> dict[str, float]:
         return {}
     counted = a_count(label) or a_count(label[: len(label) // 2].strip())            # the heading may be said twice, as label and name
     plain, out, ranges, over = set(), {}, set(), {}
-    signs = {m[1] for a in answers if (m := _SIGN.match(str(a)))}
-    signed = signs.pop() if len(signs) == 1 and all(_SIGN.match(str(a)) for a in answers if any(c.isdigit() for c in str(a))) else ""          # £25-30 beside £12
-    for a in answers:
-        said = parts_as_decimals(" ".join((str(a).replace(signed, "") if signed else str(a)).lower().replace("\u2212", "-").split())).rstrip(".!")
+    typed = {a: with_signs(str(a)) for a in answers}
+    signs = {m[1] for t in typed.values() if (m := _SIGN.match(_ABOUT.sub("", t)))}
+    signed = signs.pop() if len(signs) == 1 and all(_SIGN.match(_ABOUT.sub("", t)) for t in typed.values() if any(c.isdigit() for c in t)) else ""          # £25-30 beside £12, and about £15
+    for a, t in typed.items():
+        said = parts_as_decimals(" ".join((t.replace(signed, "") if signed else t).lower().replace("\u2212", "-").split())).rstrip(".!")
         if _BARE.match(said):
             plain.add(_number(said))
+            if t != str(a):                                 # 12 quid
+                out[a] = _number(said)
             continue
         if m := _OR_MORE.match(said):
             over[a] = _number(m[1] or m[2])
@@ -1383,6 +1525,8 @@ def named(label: str, unit: str, answers=()) -> str:
     if len(signs) == 1 and unit in ("", "£", *_EVERY) and not re.search(r"[£$€]", label):
         sign = signs.pop()
         return f"{label} ({sign}{f' {unit}' if unit in _EVERY else ''})"
+    if unit in ("pounds", "inches") and (both := next((m for heading, *_ in _TWO_IN_THE_HEADING if (m := heading.search(label))), None)):          # Weight (lb oz) is in pounds now
+        return f"{label[:both.start()].rstrip(' (,-')} ({unit}){label[both.end():].lstrip(')')}".strip()
     if unit.startswith("out of") and re.search(rf"(/|out of)\s*{unit.split()[-1]}\b", label, re.I):
         return label
     stem = re.sub(r"s$", "", unit.lower())

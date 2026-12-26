@@ -851,3 +851,93 @@ def test_minutes_beside_working_hours_are_told_in_hours(study):
 def test_half_an_hour_in_figures():
     assert amounts.read(["35 min", "1/2 hr", "1 1/2 hours", "3/4 hour"], "Bake time") == ({"35 min": 35.0, "1/2 hr": 30.0, "1 1/2 hours": 90.0, "3/4 hour": 45.0}, "minutes")
     assert amounts.read(["1/2 day", "1 day", "2 days"], "Off")[0]["1/2 day"] == 0.5 and amounts.read(["1/2", "3/4"], "Part") is None
+
+
+def test_pounds_and_ounces_at_birth_and_on_the_scales():
+    table, unit = amounts.read(["7lb 3oz", "8lb", "6 lbs 12 oz", "9lb 1", "12oz"], "Birth weight")
+    assert unit == "pounds" and [round(x, 4) for x in table.values()] == [7.1875, 8, 6.75, 9.0625, 0.75]
+    table, unit = amounts.read(["7-3", "8-0", "6/12", "9-15"], "Weight (lb oz)")
+    assert unit == "pounds" and table["6/12"] == 6.75 and not amounts.a_guess("7-15", "Weight (lb oz)") and amounts.a_guess("7-15", "Units")
+    assert amounts.read(["5-11", "6-0", "5-4"], "Height (ft in)") == ({"5-11": 71, "6-0": 72, "5-4": 64}, "inches")
+    assert amounts.read(["7lb 3oz", "3.2 kg", "3.5kg", "2.9kg"], "Birth weight")[1] == "kg"
+    assert amounts.named("Weight (lb oz)", "pounds") == "Weight (pounds)" and amounts.named("Birth weight", "pounds") == "Birth weight (pounds)"
+    assert amounts.read(["7-3", "8-0", "6-12", "9-15"], "Score") is None
+
+
+def test_credit_is_the_other_way_round_from_the_rest():
+    assert amounts.read(["£60.34", "£12.20 CR", "-£3.40", "£40"], "Bill") == ({"£60.34": 60.34, "£12.20 CR": -12.2, "-£3.40": -3.4, "£40": 40}, "£")
+    assert list(amounts.read(["£500.00 CR", "£20.00 DR", "£60.10 CR"], "Balance")[0].values()) == [500, -20, 60.1]
+    assert list(amounts.read(["£500", "£20.00 DR", "£60.10"], "Balance")[0].values()) == [500, -20, 60.1]
+
+
+def test_months_and_weeks_as_a_clinic_writes_them():
+    assert amounts.read(["3/12", "6/12", "24/12"], "Recall") == ({"3/12": 3, "6/12": 6, "24/12": 24}, "months")
+    assert amounts.read(["2/52", "6/52", "1/12"], "Follow up")[0] == {"2/52": 2, "6/52": 6, "1/12": 4.35}
+    assert amounts.read(["3/12", "6/12", "9/12"], "Score") == ({"3/12": 3, "6/12": 6, "9/12": 9}, "out of 12")
+
+
+def test_quid_and_places():
+    assert amounts.roughly(["12 quid", "£9", "£15.50", "about £15", "£22"], "Spend") == {"12 quid": 12, "about £15": 15}
+    ends = {1: "st", 2: "nd", 3: "rd"}
+    runners = [f"{i}{ends.get(i, 'th')}" for i in range(1, 15)]
+    assert amounts.read([*runners, "=15th", "DNF"], "Finished")[0]["=15th"] == 15 and amounts.read(runners[:5], "Ranked") is None
+    from tally_engine.ratings import in_order
+    assert in_order(("2nd", "1st", "3rd")).steps == ("1st", "2nd", "3rd")
+
+
+def test_less_than_a_year_beside_years():
+    years = ["12", "4 yrs", "<1", "<1 yr", "20 yrs", "3", "5", "6", "9 yrs", "11"]
+    table, unit = amounts.read(years, "Years exposed")
+    assert unit == "years" and table["<1"] == table["<1 yr"] == 0.5 and table["12"] == 12 and amounts.a_guess("<1 yr")
+    assert amounts.read(["<18 yrs", *[f"{n} yrs" for n in range(20, 30)]], "Age")[0]["<18 yrs"] == 18
+    assert amounts.read(["Under 5", "5-10", "11-16", "17+"], "Age") is None, "bands"
+
+
+def test_the_heading_said_again_in_front_of_the_number():
+    table, unit = amounts.read(["300ml", "EBL 450", "~400ml", "150ml", "500ml", "EBL 200", "700ml"], "Blood loss")
+    assert unit == "ml" and (table["EBL 450"], table["~400ml"]) == (450, 400)
+    assert amounts.read(["Age 45", "46", "50 years", "60 yrs"], "Age")[0]["Age 45"] == 45
+    assert amounts.read(["Peg 3", "Peg 4", "Peg 9"], "Peg") is None and amounts.read(["Room 3", "7", "Hall 2"], "Where") is None
+    assert amounts.read(["13st", "11 stone", "9st"], "Target weight") == ({"13st": 182, "11 stone": 154, "9st": 126}, "pounds")
+
+
+def test_no_change_among_gains_and_losses_is_nought():
+    assert quality.words_for_nought(["+1", "-1", "=", "0", "+2"], "+/-") == {"="} and quality.words_for_nought(["-2.5", "+1", "STS"], "This week") == {"STS"}
+    assert quality.words_for_nought(["1", "2", "same"], "This week") == set()
+
+
+def test_a_remark_after_an_amount_is_left_out():
+    sold = ["247", "152", "275", "68", "165", "252 (SOLD OUT)", "238 (sold out)", "sold out"]
+    table, unit = amounts.read(sold, "Tickets")
+    assert unit == "" and table["252 (SOLD OUT)"] == 252 and table["247"] == 247 and "sold out" not in table
+    assert amounts.read(["£400", "£100", "£300", "£50 + rider", "£1k"], "Guarantee")[0]["£50 + rider"] == 50
+    table, unit = amounts.read(["20 mins", "35 mins", "1hr", "1 hr 40", "45 min each way", "25 minutes (bus)"], "Time door to door")
+    assert unit == "minutes" and (table["45 min each way"], table["25 minutes (bus)"]) == (45, 25)
+    long = [f"£{n}{' + VAT' if n % 9 == 0 else ''}" for n in range(1, 9000)]
+    assert len(amounts.read(long, "Fee")[0]) == len(long) and amounts.read([f"Flat {n} (rear)" for n in range(9000)], "Where") is None
+    for said in ("5 (million)", "5 (kg)", "15 (3 late)"):
+        assert amounts.read(["12", "14", "30", "22", said], "Size") is None or said not in amounts.read(["12", "14", "30", "22", said], "Size")[0], said
+    assert amounts.read(["1 (a)", "2 (b)", "3 (c)", "4 (d)"], "Item") is None, "every one has its remark"
+
+
+def test_the_data_check_says_what_became_of_a_remark(study):
+    s = study(pd.DataFrame({"Tickets": ["247", "152", "275", "68", "165", "252 (sold out)", "238 (sold out)", "90", "110", "131"] * 3}))
+    found = next(f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"] if any(v["name"] == "Tickets" for v in f["vars"]))
+    assert "“252 (sold out)” as “252”" in found["vars"][0]["note"]
+
+
+def test_late_is_in_what_the_heading_says():
+    typed = ["27", "46", "on time", "12", "33"]
+    assert [amounts.read(typed, h)[1] for h in ("Days late", "Late (days)", "Hours late", "Late", "Mins late")] == ["days", "days", "hours", "minutes", "minutes"]
+
+
+def test_a_fahrenheit_among_celsius():
+    table, unit = amounts.read(["36.4", "37.2", "35.9", "36.8", "99.1F"], "Temp")
+    assert unit == "°C" and table["99.1F"] == 37.28
+    assert amounts.read(["98.4", "99.4", "97.4", "36.5C"], "Temp")[1] == "°F"
+    assert amounts.read(["18", "20", "95", "99F"], "Oven") is None
+
+
+def test_euros_and_miles_in_words():
+    assert amounts.currencies(["£5", "25 euros", "€3"]) == {"£5": "£", "25 euros": "€", "€3": "€"}
+    assert amounts.read(["2 miles", "5 miles", "half a mile", "a mile and a half"], "Distance")[0] == {"2 miles": 2, "5 miles": 5, "half a mile": 0.5, "a mile and a half": 1.5}
