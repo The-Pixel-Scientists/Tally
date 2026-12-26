@@ -1769,6 +1769,17 @@ class Files:
                     table = pf.read(columns=cols)
         return _as_frame(table, types)[cols]
 
+    def each_column(self, meta: dict, columns: list[str]):
+        """Each of these variables' values, as (name, values), read a few
+        together: opening a file of thousands of variables afresh for every
+        one of them takes longer than reading them. Never more than a few
+        million cells are held at once."""
+        few = max(1, min(64, 4_000_000 // max(1, int(meta["rows"]))))
+        for i in range(0, len(columns), few):
+            frame = self.read_frame(meta, columns[i:i + few])
+            for name in columns[i:i + few]:
+                yield name, frame[name]
+
     def batches(self, meta: dict, columns: list[str] | None = None, size: int = 100_000):
         """The data a batch of cases at a time, straight from the file, so
         the whole file is never held at once."""
@@ -1790,10 +1801,8 @@ class Files:
         memory. How each column is written is found first, a column at a time."""
         labelled = {v["name"]: v for v in meta["variables"]} if labels else {}
         names = [v["name"] for v in meta["variables"]]
-        types = {}
-        for v in meta["variables"]:
-            if v["type"] in ("number", "date") and not (labelled.get(v["name"]) or {}).get("values"):
-                types[v["name"]] = csv_type(self.read_frame(meta, [v["name"]])[v["name"]])
+        plain = [v["name"] for v in meta["variables"] if v["type"] in ("number", "date") and not (labelled.get(v["name"]) or {}).get("values")]
+        types = {name: csv_type(s) for name, s in self.each_column(meta, plain)}
         write_csv(out, names, self.batches(meta, names, CSV_BATCH), types, labelled)
 
     def read_window(self, meta: dict, columns: list[str], offset: int, limit: int) -> pd.DataFrame:
@@ -2227,8 +2236,8 @@ class Files:
         codes have changed since its data was read (says). True when there
         was something to count."""
         due = [v for v in meta["variables"] if (v.get("missing") or v.get("missing_range")) and "said" not in (v.get("stats") or {"said": None})]
-        for v in due:                   # a column at a time, so that a wide file is never all in memory
-            says(v, self.read_frame(meta, [v["name"]])[v["name"]])
+        for v, (_, s) in zip(due, self.each_column(meta, [v["name"] for v in due])):         # so that a wide file is never all in memory
+            says(v, s)
         return bool(due)
 
     def opened(self, meta: dict) -> dict:
@@ -2691,17 +2700,20 @@ def export_frame(df: pd.DataFrame, meta: dict, fmt: str, labels: bool) -> tuple[
             raise Problem("That file has more rows than an Excel sheet can hold. Download it as CSV or SPSS.")
         if len(df.columns) > 16_384:
             raise Problem("That file has more variables than an Excel sheet can hold. Download it as CSV or SPSS.")
+        from . import excel_out
         from .codebook import missing_words
+        # The headings, and a date under each variable of dates for how one is shown: the rows go in after (excel_out).
+        head = pd.DataFrame({c: [pd.Timestamp(2000, 1, 1) if by_name[c]["type"] == "date" else None] for c in df.columns})
         buf = io.BytesIO()
         with pd.ExcelWriter(buf, engine="openpyxl") as w:
-            df.to_excel(w, index=False, sheet_name="Data")
+            head.to_excel(w, index=False, sheet_name="Data")
             if not labels:
                 book = pd.DataFrame(
                     [[v["name"], v["label"], v["measure"], "; ".join(f"{a} = {b}" for a, b in (v.get("values") or {}).items()), missing_words(v)] for v in meta["variables"]],
                     columns=ABOUT_VARIABLES).map(lambda x: NOT_IN_XML.sub(" ", x) if isinstance(x, str) else x)
                 book.to_excel(w, index=False, sheet_name="Variables")
             formulas_as_text(w.book)
-        return buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
+        return excel_out.put_in(buf.getvalue(), df), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
     if fmt == "sav":
         from .spss import to_sav
         return to_sav(df, meta)[0], "application/octet-stream", "sav"
