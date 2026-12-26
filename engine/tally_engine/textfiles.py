@@ -102,7 +102,7 @@ HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(
 _ADDS_UP = re.compile(r"\b(amounts?|budget(ed)?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|votes|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours|(days|hours|shifts|fte) (lost|absent|off)|kwh|units used)\b|^\W*total\b.*[£$€]", re.I)
 _NOT_ADDED = re.compile(r"%|/|\b(rates?|price|unit (cost|value)|cost (each|price)|per|average|mean|median|each|hourly|scores?|balance|share|percent\w*|salary|pay|wages?|income|age|index|ratio)\b", re.I)
 # Counts of things, by a heading that is no more than their name: Nights, Guests, Visits
-_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|beds|baths|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity|stock|days|hours)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|lost|absent|off|in total|(on|in) (hand|stock|order)|left|ordered|delivered|returned|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$"
+_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|(?:party|group|family|household) size|pax|covers|visits|sessions|lessons|appointments|goals|bedrooms|beds|baths|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity|stock|days|hours)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|lost|absent|off|in total|(on|in) (hand|stock|order)|left|ordered|delivered|returned|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$"
                       r"|^\W*(?:(?:total|raw|bird|animal|plant|egg|cell|colony|head|max|maximum|peak)[ -]?)?(?:counts?|abundance|individuals)\W*$|^\W*(?:number|no|count)\.? (?:seen|counted|observed|caught|found|spotted|trapped|ringed)\W*$"
                       r"|^\W*(?:(?:total|no|num|number|count)\.?(?: of)? )?(?:falls|incidents|accidents|errors|mistakes|complaints|(?:re)?admissions|deaths|births|injuries|crashes|collisions|defects|faults|breaches|episodes|seizures|relapses|attacks|fatalities|arrests|offences|siblings|offspring|"
                       r"leaves|flowers|fruits|seeds|pods|eggs|wins|losses|draws|(?:qty |quantity |units |number )?(?:in stock|on hand)|stock (?:level|count|on hand|held)|staff (?:planned|actual|present|on duty|on shift|rostered|needed))\W*$", re.I | re.M)
@@ -1140,6 +1140,9 @@ def _years_last(got: pd.DataFrame, way: str) -> bool:
     return way != "either" or bool(got[1].eq("/").all())
 
 
+_AND_AGE = re.compile(r"(?<=\d)\s*\((?:aged? )?\d{1,3}\s?(?:y|yo|yrs?|years?)?(?: old)?\)\s*$", re.I)
+
+
 def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
     """A text column that is plainly dates, as dates: (the dates or None,
     which way round they were written, the answers that were not dates).
@@ -1154,6 +1157,9 @@ def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
     have = s.dropna()
     if not len(have):
         return None, "", []
+    if sum(bool(_AND_AGE.search(str(x))) for x in have.iloc[:LOOK]) > min(len(have), LOOK) / 2:             # 28/09/1971 (54), under DOB (Age)
+        s = s.map(lambda x: _AND_AGE.sub("", x) if isinstance(x, str) else x)
+        have = s.dropna()
     # Plainly not dates: no need to go through them all. Each different one is held against the pattern by itself,
     # as pandas works the pattern out afresh for every column, which was a third of the time to open 3,000 of them.
     first = collections.Counter(have.iloc[:LOOK].tolist())
@@ -1213,25 +1219,32 @@ _NAMED = r"^\s*(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+"
 _NO_YEAR = tuple(re.compile(f"{_NAMED}{x},?{_TIME}\\s*$", re.I) for x in (rf"(?P<d>\d{{1,2}})(?:st|nd|rd|th)?[- ]{_MONTH[:1]}?P<m>{_MONTH[1:]}", rf"{_MONTH[:1]}?P<m>{_MONTH[1:]}\s+(?P<d>\d{{1,2}})(?:st|nd|rd|th)?"))
 
 
+_IN_FIGURES = (r"(?P<d>\d{1,2})[/.](?P<m>\d{1,2})", r"(?P<m>\d{1,2})[/.](?P<d>\d{1,2})")                # Fri 03/01
+
+
 def dates_with_no_year(s: pd.Series, today: dt.date | None = None) -> tuple[pd.Series, str] | None:
     """Tue 2 Sep 07:00 and the like, as a booking system writes them, with
     the year that the days of the week settle: 2 September was a Tuesday in
     2025 and will not be one again until 2031. The dates, and the year or
     years; None where they are not such dates, or no one year fits them all.
     A list that runs from one year into the next has both."""
-    have = s.dropna()
-    if not len(have) or not _NO_YEAR[0].match(str(have.iloc[0])) and not _NO_YEAR[1].match(str(have.iloc[0])):
+    return _with_the_year(s, False, today) or _with_the_year(s, True, today)
+
+
+def _with_the_year(s: pd.Series, month_first: bool, today: dt.date | None):
+    have, shapes = s.dropna(), [*([] if month_first else _NO_YEAR), re.compile(f"{_NAMED}{_IN_FIGURES[month_first]},?{_TIME}\\s*$", re.I)]
+    if not len(have) or not any(x.match(str(have.iloc[0])) for x in shapes):
         return None
     read = {}
     for said in have.unique():
-        got = _NO_YEAR[0].match(str(said)) or _NO_YEAR[1].match(str(said))
+        got = next((m for x in shapes if (m := x.match(str(said)))), None)
         if not got:
             return None
         hour, minute, second, half = got.groups()[-4:]
         hour = int(hour or 0) % 12 + 12 * (half.lower() == "pm") if half else int(hour or 0)
         if hour > 23 or int(minute or 0) > 59 or int(second or 0) > 59:
             return None
-        read[said] = (_DAYS.index(got[1].lower()), MONTHS.index(got["m"].lower()) + 1, int(got["d"]), dt.timedelta(hours=hour, minutes=int(minute or 0), seconds=int(second or 0)))
+        read[said] = (_DAYS.index(got[1].lower()), int(got["m"]) if got["m"].isdigit() else MONTHS.index(got["m"].lower()) + 1, int(got["d"]), dt.timedelta(hours=hour, minutes=int(minute or 0), seconds=int(second or 0)))
     if len({x[:3] for x in read.values()}) < 3:
         return None
 

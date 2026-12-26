@@ -835,7 +835,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 part_dates.append({"name": name, "note": f"{_list([_show(x) for x in part[2][:3]])}{' and more' if len(part[2]) > 3 else ''} beside {_n(int(part[0].notna().sum()), 'date')}"})
             elif not ok and real >= 3 and (found := days_of_no_year(s)):
                 no_year.append({"name": name, "note": f"such as {_show(spell[real_at[0]])}, read as {span_of(found[0])}", "_year": found[1]})
-            elif len(real_at) > 2 and not any(n.startswith(f"{name[:50]}_year") for n in by_name) and in_order(tuple(spell[i] for i in real_at)) is None and (years := years_typed([spell[i] for i in real_at])):
+            elif len(real_at) > 2 and not any(n.startswith(f"{name[:50]}_year") for n in by_name) and in_order(tuple(spell[i] for i in real_at)) is None and (years := years_typed([spell[i] for i in real_at])) \
+                    and not ((made := amounts.read([spell[i] for i in real_at], about)) and len(made[0]) >= len(years) and all(1000 <= x <= 2100 for x in made[0].values())):
                 left = [spell[i] for i in real_at if spell[i] not in years]
                 any_way.append({"name": name, "note": f"such as {_list([_show(x) for x in list(years)[:3]])}, from {min(years.values()):.0f} to {max(years.values()):.0f}" + (f", with {_list([_show(x) for x in left[:3]])} missing" if left else "")})
             elif len(real_at) > 2 and (many := so_many([spell[i] for i in real_at])):

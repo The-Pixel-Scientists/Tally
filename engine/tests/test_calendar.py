@@ -2,6 +2,7 @@
 """Words that come one after another, such as months and waves, in the order
 they come and not the order of the alphabet (ratings.calendar, _in_turn)."""
 
+import datetime as dt
 import random
 
 import numpy as np
@@ -9,7 +10,7 @@ import pandas as pd
 import pytest
 from conftest import run_shown
 
-from tally_engine import transforms
+from tally_engine import textfiles, transforms
 from tally_engine.datasets import build_variables
 from tally_engine.procedures import series
 from tally_engine.procedures.series import future_labels
@@ -187,3 +188,16 @@ def test_a_forecast_is_kept_to_what_the_figures_can_be(study):
     assert min(lo for lo, _ in ends(s.meta["variables"][3]["name"])) < 0, "a net change may well be below nought"
     out = s.run("smoothing", {}, series=["Errors"], time=["Month"])
     assert "Cut off at 0, as Errors does not go below that." in str(out.tables())
+
+
+def test_a_day_of_the_week_and_figures_take_the_year_that_fits():
+    days = pd.date_range("2025-01-03", periods=30, freq="3D")
+    for said in ("%a %d/%m", "%a %m/%d", "%a %d.%m"):
+        made, year = textfiles.dates_with_no_year(pd.Series(days.strftime(said)), dt.date(2026, 12, 25))
+        assert year == "2025" and made.tolist() == days.tolist()
+    assert textfiles.dates_with_no_year(pd.Series(["Fri 03/13", "Fri 04/13", "Fri 05/13"]), dt.date(2026, 12, 25)) is None
+
+
+def test_an_age_beside_a_date_of_birth_leaves_the_date():
+    made = textfiles.dates(pd.Series(["28/09/1971 (54)", "03/02/1960 (65)", "14/12/1983 (41 yrs)"]))[0]
+    assert made.tolist() == [pd.Timestamp("1971-09-28"), pd.Timestamp("1960-02-03"), pd.Timestamp("1983-12-14")]

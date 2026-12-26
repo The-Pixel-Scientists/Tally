@@ -297,6 +297,9 @@ def multiplied(answers, label: str = "") -> tuple[dict[str, tuple[float, ...]], 
     return {a: tuple(float(m[2 * i + 1]) for i in range(many)) for a, m in said.items()}, tuple(names)
 
 
+_APGAR = re.compile(r"(?<![a-z])apgars?(?![a-z])", re.I)
+
+
 def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | None:
     """120/80, a blood pressure: two numbers in one answer, the higher first.
     Or 2-1, under a heading that says it is a score.
@@ -309,6 +312,8 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
         two = {a: (float(m[1]), float(m[2])) for a in answers if (m := _SCORE.match(str(a).strip())) and ":" in str(a)}
     if ends := with_ends(answers):
         return ends
+    if _APGAR.search(label) and len(two) >= max(FEWEST, 0.9 * len(answers)) and all(max(x) <= 10 for x in two.values()):
+        return two                          # 7/9, at one minute and at five
     if not two and (beside := _beside_brackets(answers)):
         return beside[0]
     if len(two) >= FEWEST and len(two) >= 0.9 * len(answers) and (_headed(label) or not any("/" in str(a) or "|" in str(a) for a in two)):
@@ -335,6 +340,8 @@ def two_names(label: str, others=(), answers=()) -> tuple[str, str]:
         return "estimate", "low", "high"
     if times := multiplied(answers, label):
         return times[1]
+    if _APGAR.search(label):
+        return "1min", "5min"
     if beside := _beside_brackets(answers):
         return beside[2] or ("number" if beside[1] == "percent" else "figure"), beside[1]
     if (both := _headed(label)) and not _PRESSURE.search(label.replace("_", " ")):
@@ -363,6 +370,8 @@ def one_of_the_two(label: str, what: str) -> str:
         bare = _INTERVAL_SAID.sub("", said).strip() or said
         level = re.search(r"\d\d(?:\.\d+)?\s?%", said)
         return bare if what == "estimate" else f"{bare}, {'lower' if what == 'low' else 'upper'} end" + (f" of {level[0]} interval" if level else "")
+    if what in ("1min", "5min") and _APGAR.search(label):
+        return "Apgar at 1 minute" if what == "1min" else "Apgar at 5 minutes"
     if m := _OF_BOTH.fullmatch(label.strip()):
         return f"{m[1]}{m[2]}" if what in ("number", "figure") else f"{m[1]}({m[3]})" if m[3] == "%" else f"{m[1]}{m[3]}"
     both = _THREE_NAMED.search(label) or _BOTH.search(label) or _ON_TWO_SIDES.search(label)
@@ -1006,6 +1015,29 @@ def _on_the_phone(answers: list[str]):
     return (found, "minutes") if found and max(found.values()) <= 60 else None
 
 
+_ODDS = re.compile(r"(?<![a-z])(odds|sp|starting price)(?![a-z])(?!\W*ratio)", re.I)
+_FRACTION_ODDS = re.compile(r"^(\d{1,4})\s?[/-]\s?(\d{1,3})\s?(?:[cj]?f(?:av)?)?$", re.I)
+_EVENS = re.compile(r"(?:evens?|evs|1/1)\s?(?:[cj]?f(?:av)?)?", re.I)
+
+
+def _odds(answers: list[str]):
+    """5/2 and Evens, as a bookmaker has them: what is won for every 1 staked."""
+    found = {a: int(m[1]) / int(m[2]) for a in answers if (m := _FRACTION_ODDS.match(a)) and int(m[2])}
+    return (found | {a: 1.0 for a in answers if _EVENS.fullmatch(a)}, "to 1") if len(found) >= 2 else None
+
+
+_A_SIZE = re.compile(r"(?<![a-z])sizes?(?![a-z])", re.I)
+_SIZED = re.compile(r"^(?:(uk|us|eu|eur|euro|aus?)\.?\s?)?(\d{1,2}(?:\.5)?)(½?)$", re.I)
+
+
+def _in_sizes(answers: list[str]):
+    """UK 7 and UK 6.5, and 9 beside them, of a shoe or a dress. None where
+    some are in the sizes of another country, as an EU 42 is a UK 8."""
+    found = {a: m for a in answers if (m := _SIZED.match(a))}
+    said = {m[1].lower()[:2] for m in found.values() if m[1]}
+    return ({a: float(m[2]) + 0.5 * bool(m[3]) for a, m in found.items()}, f"{said.pop().upper()} size") if len(said) == 1 and all(_SIZED.match(a) for a in answers if any(c.isdigit() for c in a)) else None
+
+
 _SO_MUCH_FOR = re.compile(rf"^([£$€])\s?{_N}\s+([^\d£$€]{{2,24}})$")
 
 
@@ -1143,6 +1175,10 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (*ways, lambda some: _past_the_hour(some, label))
     if _ON_THE_PHONE.search(label):
         ways = (_on_the_phone, *ways)
+    if _ODDS.search(label):
+        ways = (_odds, *ways)
+    if _A_SIZE.search(label):
+        ways = (_in_sizes, *ways)
     if offers:
         ways = (_asking, *ways)
     if _MADE.search(label):
@@ -1186,6 +1222,9 @@ _OR_MORE = re.compile(rf"^(?:over|more than|>=?|≥)\s?{_N}$|^{_N}\s?(?:\+|(?:or
 _DECADE = re.compile(r"^(?:(early|mid|late)[- ]?)?([1-9]0)'?s$", re.I)
 
 
+_AND_MORE = re.compile(r"^(\d{1,2}) ?(?:adults?)?(?: ?(?:\+|&|,|and) ?| )(\d{1,2}) ?(?:child(?:ren)?|kids?|infants?|bab(?:y|ies))?$")           # a party of 2+1, or 2 adults 1 child
+
+
 def roughly(answers, label: str) -> dict[str, float]:
     """What people typed in a box that asks for a number: "about 6", "10-15"
     (the middle), "2 or 3", "ten", "45 years", and "mid 30s" of an age, beside plain
@@ -1214,6 +1253,8 @@ def roughly(answers, label: str) -> dict[str, float]:
             out[a] = _number(said)
         elif said in _WORDS:
             out[a] = _WORDS[said]
+        elif counted and (m := _AND_MORE.match(said)):
+            out[a] = float(int(m[1]) + int(m[2]))
         elif counted and (m := re.match(r"^(\d{1,4}) ?(?:pairs?|prs?)$", said)):              # of birds
             out[a] = 2.0 * int(m[1])
         elif m := _BETWEEN.match(said):

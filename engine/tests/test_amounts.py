@@ -754,3 +754,34 @@ def test_no_downtime_is_none_of_it_and_no_reason_is_no_answer():
     assert not quality.none_is_nought(["none", "Jam", "Changeover", "No operator"], "Reason for downtime")
     assert not quality.none_is_nought(["none", "20m", "1h 5m", "45 mins"], "Journey")
     assert amounts.roughly(["2 pairs", "c. 200", "14", "9", "3", "11", "60", "200+"], "Count")["2 pairs"] == 4.0
+
+
+def test_apgar_scores_are_at_one_minute_and_at_five():
+    typed = ["8/10", "7/9", "9/10", "6/8", "5/9"]
+    assert amounts.two_readings(typed, "Apgar 1/5")["7/9"] == (7.0, 9.0) and amounts.two_names("Apgar 1/5", (), typed) == ("1min", "5min")
+    assert amounts.one_of_the_two("Apgar 1/5", "5min") == "Apgar at 5 minutes"
+    assert amounts.two_readings(["8/10", "7/10", "9/10", "6/10"], "Quiz") is None               # a mark
+
+
+def test_odds_are_what_is_won_for_every_one_staked():
+    said, unit = amounts.read(["5/2", "Evens", "4/6", "10/1", "6/4f"], "Odds")
+    assert unit == "to 1" and said["5/2"] == 2.5 and said["Evens"] == 1.0 and said["6/4f"] == 1.5
+    assert amounts.read(["5/2", "11/4", "4/6"], "Odds ratio") is None
+
+
+def test_sizes_are_of_one_country():
+    said, unit = amounts.read(["UK 7", "UK 6.5", "9", "5½"], "Shoe size")
+    assert unit == "UK size" and list(said.values()) == [7.0, 6.5, 9.0, 5.5]
+    assert amounts.read(["UK 7", "EU 42", "9"], "Shoe size") is None
+
+
+def test_a_party_is_everyone_in_it():
+    said = amounts.roughly(["2", "2+1", "1+1", "4", "2 adults 1 child", "3", "6", "5"], "Party size")
+    assert said["2+1"] == 3.0 and said["2 adults 1 child"] == 3.0 and "4" not in said             # a number already
+
+
+def test_a_year_built_is_a_number_once_and_not_twice(files):
+    df = pd.DataFrame({"Year_built": ["c1975", "1988", "2001", "1994", "c1960", "2010", "1999", "1983"] * 3})
+    meta = Study(files, df).meta
+    said = [x["id"] for x in quality.check(meta, files.read_frame(meta))["findings"]]
+    assert "amounts_as_text" in said and "years_typed" not in said
