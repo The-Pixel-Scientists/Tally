@@ -277,13 +277,16 @@ _CLOCK = re.compile(r"(\d{1,2})[:.]([0-5]\d)(?::00)?\s*([ap]m)?", re.I)
 EACH = {"Time": "time of day"}                  # what a column is for, where that is not the name of the variable
 
 
+_BY_WEEKDAY = tuple(re.compile(rf"(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+{x}\s*$", re.I) for x in (r"\d{1,2}[/.]\d{1,2}",))       # Mon 02/09
+
+
 def days(variables: list[dict]) -> dict[str, pd.Timestamp]:
     """The day each variable is headed with, 06/01/2025 or Mon 6 Jan, as a
     rota or a register has them. Nothing where fewer than three are."""
     from . import textfiles
 
     at = {v["name"]: said(v) for v in variables if len(said(v)) <= 30 and re.search(r"\d", said(v))}
-    for only in (lambda s: textfiles.DATE.match(s), lambda s: any(x.match(s) for x in textfiles._NO_YEAR)):
+    for only in (lambda s: textfiles.DATE.match(s), lambda s: any(x.match(s) for x in (*textfiles._NO_YEAR, *_BY_WEEKDAY))):
         some = {n: s for n, s in at.items() if only(s)}
         if len(some) < 3:
             continue

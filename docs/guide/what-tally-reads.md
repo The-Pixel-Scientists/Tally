@@ -109,6 +109,13 @@ A database or a laboratory may send a row for each thing it measured: `Patient`,
 row for each patient and a variable for each test. A unit in a column beside them goes into
 the label.
 
+## A register
+
+A register has a row for each person and a column for each day or session, with P and A, a
+tick and a cross, or a school's `/`, `L` and `N`. Data check offers how often each person came,
+as a number and as a percentage, and says which marks it counted as there. Those can then be
+compared between classes, or set beside anything else in the file.
+
 ## No answer
 
 N/A, n/k, a dash, a question mark, `#DIV/0!` and the like are gaps, as is a cell with
