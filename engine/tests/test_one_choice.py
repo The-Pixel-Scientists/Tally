@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from conftest import Study
-from tally_engine import quality
+from tally_engine import one_choice, quality
 from tally_engine.datasets import Problem
 from tally_engine.transforms import apply
 
@@ -104,3 +104,13 @@ def test_from_the_menu_and_what_it_says_no_to(files):
     for asked, said in (({"vars": ["sex_m"]}, "two or more"), ({"vars": ["sex_m", "both"]}, "more than one of these answers"), ({"vars": ["sex_m", "word"]}, "word does not say only"), ({"vars": ["sex_m", "nope"]}, "no variable called nope"), ({}, "two or more")):
         with pytest.raises(Problem, match=said):
             apply(files, s.meta["id"], "one_choice", asked)
+
+
+def test_a_file_of_many_flags_is_not_read_twice():
+    """1,500 yes or no variables took five times as long to check when each was read again for this."""
+    rng = np.random.default_rng(4)
+    flags = pd.DataFrame({f"f{i}": rng.integers(0, 2, 400).astype(float) for i in range(80)})
+    variables = [{"name": n, "type": "number"} for n in flags]
+    read = []
+    assert one_choice.spread(variables, {v["name"]: one_choice.glance(flags[v["name"]], v) for v in variables}, 400, lambda n: read.append(n) or flags[n]) == []
+    assert not read

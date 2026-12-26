@@ -733,6 +733,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     short_of: dict[str, list[str]] = {}
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
+    ticked_in: dict[str, tuple | None] = {}     # how many each of those was chosen by, if it is a tick
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
     ticked = {s.get("label") for s in meta.get("sets") or []}                 # the questions already made into ticks
     # words that the filter or a set of tick boxes goes by cannot be numbered in place
@@ -753,11 +754,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         if have == 0:
             empty.append({"name": name, "note": "no values"})
             only[name] = None
+            ticked_in[name] = one_choice.glance(column, v)
             continue
         distinct = _distinct(v, s) if kind == "number" else int(s.nunique())
         if have == n:
             full.add(name)
         if distinct <= 2 and kind != "date":
+            ticked_in[name] = one_choice.glance(column, v)
             held[name] = {text_key(str(code_key(x) if kind == "number" else x)) for x in s.unique()}
         if distinct == 1:
             only[name] = json_value(s.iloc[0])
@@ -963,7 +966,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "several_answers", "fix", "Several answers in one cell",
             f"{_n(len(together), 'question')} let people choose more than one answer, and {'holds' if one else 'hold'} everything each person chose in one cell, as Microsoft Forms and Google Forms write it. Every mix of answers counts as an answer of its own, so no table can say how many chose each.",
             together, fix={"label": "Make a tick for each answer", "op": "split_answers", "args": {"vars": [i["name"] for i in together]}}))
-    single = [(q, g) for q, g in one_choice.spread(variables, {n for n in [*held, *(n for n, x in only.items() if x is None)] if n not in spoken_for}, lambda n: df.one(n))]
+    single = [(q, g) for q, g in one_choice.spread(variables, {k: g for k, g in ticked_in.items() if k not in spoken_for}, n, lambda k: df.one(k))]
     if single:
         inside = {x for _, g in single for x in g}
         empty, constant, mostly, ticked_or_blank, rated = ([i for i in found if i["name"] not in inside] for found in (empty, constant, mostly, ticked_or_blank, rated))

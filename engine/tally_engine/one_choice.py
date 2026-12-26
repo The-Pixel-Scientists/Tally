@@ -23,6 +23,7 @@ from .ticks import BETWEEN, YES_NO, named_by, asked_in, heading_of, plain_questi
 LEAST = 10                      # cases, from which it is no accident that nobody has two
 NEARLY = 0.95                   # of the cases, how many have to have one
 MOST = 60
+HEAD = 200                      # cases looked at first
 _MARKS = {"x", "✓", "✔", "☑", "☒", "✗", "✘", "tick", "ticked", "checked", "selected", "•", "●", "/", "*", *YES_NO}
 _KNOWN = {"Sex": ({"male", "female", "other"}, {"m", "f"}, {"men", "women"}, {"boy", "girl"}), "Result": ({"w", "d", "l"}, {"win", "draw", "loss"}, {"won", "drawn", "lost"})}
 _APART = re.compile(r"[_.]+")
@@ -77,7 +78,10 @@ def chosen(s: pd.Series, v: dict) -> pd.Series | None:
     """Where a column says that its answer was chosen, or None for a column
     that is no tick: it holds a mark or its own answer and gaps, or a yes and
     a no."""
-    s = s.mask(missing_mask(s, v))
+    if v.get("missing") or v.get("missing_range"):
+        s = s.mask(missing_mask(s, v))
+    if v["type"] == "number" and (some := s.to_numpy(dtype="float64", na_value=np.nan)) is not None and np.isin(some[~np.isnan(some)], (0.0, 1.0)).all():
+        return pd.Series(some == 1, index=s.index)
     held = [x for x in s.dropna().unique()]
     if not held:                                # a box that nobody ticked
         return pd.Series(False, index=s.index)
@@ -91,50 +95,74 @@ def chosen(s: pd.Series, v: dict) -> pd.Series | None:
             return pd.Series(False, index=s.index)
         if one not in _MARKS and one not in (text_key(question_and_answer(v)[1]), text_key(heading_of(v))):
             return None
-        return s.map({x: k == one for x, k in key.items()}).eq(True)
+        return s.isin([x for x, k in key.items() if k == one])
     yes = next((yes for yes, no in YES_NO.items() if said == {yes, no}), None)
-    return None if yes is None else s.map({x: k == yes for x, k in key.items()}).eq(True)
+    return None if yes is None else s.isin([x for x, k in key.items() if k == yes])
 
 
-def spread(variables: list[dict], held: set[str], read) -> list[tuple[str, list[str]]]:
+def glance(s: pd.Series, v: dict) -> tuple[int, np.ndarray] | None:
+    """How many cases chose this answer and which of the first ones did, kept
+    of every variable in turn: enough to pass over nearly all of them
+    without reading any again."""
+    got = chosen(s, v)
+    if got is None:
+        return None
+    got = got.to_numpy()
+    return int(got.sum()), got[:HEAD].copy()
+
+
+def spread(variables: list[dict], seen: dict[str, tuple[int, np.ndarray] | None], rows: int, read) -> list[tuple[str, list[str]]]:
     """Runs of variables that are one answer each to a question with one
-    answer, with the question. held: the variables that hold two different things
-    at most. read: gives the values of one."""
+    answer, with the question. seen: the glance at each variable that may be
+    a tick. read: gives the values of one."""
     out, at = [], 0
-    ticks: dict[str, np.ndarray | None] = {}
+    ticks: dict[str, np.ndarray] = {}
 
-    def tick(v: dict) -> np.ndarray | None:
-        name = v["name"]
-        if name not in ticks:
-            got = chosen(read(name), v) if name in held else None
-            ticks[name] = None if got is None or got.all() or not got.any() and not (_begins(v) or question_and_answer(v)[0]) else got.to_numpy()
-        return ticks[name]
+    def tick(v: dict) -> np.ndarray:
+        if v["name"] not in ticks:
+            ticks[v["name"]] = chosen(read(v["name"]), v).to_numpy()
+        return ticks[v["name"]]
+
+    def may_be(v: dict) -> bool:
+        there = seen.get(v["name"])
+        return there is not None and there[0] < rows and (there[0] > 0 or bool(_begins(v) or question_and_answer(v)[0]))
 
     while at < len(variables):
         first = variables[at]
-        if any(v["name"] not in held for v in variables[at : at + 2]) or at + 1 == len(variables):
-            at += 1                             # nothing beside it to go with, so it need not be read
+        if not all(map(may_be, variables[at : at + 2])) or at + 1 == len(variables):
+            at += 1                             # nothing beside it to go with
             continue
         asked, begins = question_and_answer(first)[0], _begins(first)
+        # Two headings by themselves, such as Car and Bus, could be each other's opposite by chance in a short file
+        enough = lambda run: sum(seen[v["name"]][0] > 0 for v in run) > 1 and rows >= max(3 * len(run), LEAST if asked or begins or len(run) > 2 else 2 * LEAST)  # noqa: B023 (used in this turn only)
         if asked:                               # the headings say where the question ends
             of = [*itertools.takewhile(lambda v: question_and_answer(v)[0] == asked, variables[at:])]
-            run = [v for v in of if tick(v) is not None]
-            if len(run) < 2 or len(of) > MOST or len(run) < len(of) - 1:
+            run = [v for v in of if may_be(v)]
+            if len(of) > MOST or len(run) < len(of) - 1 or not enough(run) or not NEARLY <= sum(seen[v["name"]][0] for v in run) / rows <= 2 - NEARLY:
                 run = []
         else:                                   # and here it ends where everybody has an answer, or somebody would have two
-            of, run, count = [first], [], None
+            of, run, total, head = [first], [], 0, None
             for v in variables[at : at + MOST]:
-                if question_and_answer(v)[0] or _begins(v) != begins or (got := tick(v)) is None or count is not None and (count & got).any():
+                if question_and_answer(v)[0] or _begins(v) != begins or not may_be(v):
+                    break
+                here, some = seen[v["name"]]
+                if total + here > rows or head is not None and (head & some).any():
                     break
                 run.append(v)
-                count = got if count is None else count | got
-                if count.all():
+                total, head = total + here, some if head is None else head | some
+                if total == rows:
                     break
-            of = run or of
-        # Two headings by themselves, such as Car and Bus, could be each other's opposite by chance in a short file
-        if sum(tick(v).any() for v in run) > 1 and len(tick(run[0])) >= max(3 * len(run), LEAST if asked or begins or len(run) > 2 else 2 * LEAST) and (sum(tick(v).astype("int64") for v in run) == 1).mean() >= NEARLY:
+            if total < NEARLY * rows:
+                run = []
+            count = None
+            for k, v in enumerate(run):         # looked at in every case, now that it may be one
+                if count is not None and (count & tick(v)).any():
+                    run = run[:k]
+                    break
+                count = tick(v) if count is None else count | tick(v)
+        if run and enough(run) and (sum(tick(v).astype("int64") for v in run) == 1).mean() >= NEARLY:
             out.append((told_apart(run)[0], [v["name"] for v in run]))
-            at += len(of)
+            at += len(of if asked else run)
         else:
             at += len(of) if asked else 1
     return out
