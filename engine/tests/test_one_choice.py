@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from conftest import Study
-from tally_engine import one_choice, quality
+from tally_engine import chooser, one_choice, quality
 from tally_engine.datasets import Problem
 from tally_engine.transforms import apply
 
@@ -104,6 +104,18 @@ def test_from_the_menu_and_what_it_says_no_to(files):
     for asked, said in (({"vars": ["sex_m"]}, "two or more"), ({"vars": ["sex_m", "both"]}, "more than one of these answers"), ({"vars": ["sex_m", "word"]}, "word does not say only"), ({"vars": ["sex_m", "nope"]}, "no variable called nope"), ({}, "two or more")):
         with pytest.raises(Problem, match=said):
             apply(files, s.meta["id"], "one_choice", asked)
+
+
+def test_the_guide_says_so_where_they_are_chosen_together(files):
+    s = Study(files, pd.DataFrame({**made_for_a_model(), "age": np.arange(30) % 17 + 20, "score": np.arange(30) * 1.5 % 13}))
+    asked = {"outcome": ["score"], "predictors": ["age", "region_north", "region_south", "region_north_east"]}
+    said, = chooser.cautions(files, s.meta, "predict", asked)
+    assert said["kind"] == "one_choice" and said["fills"] == {"predictors": ["age", "region"]} and "a model can work out" in said["text"]
+    s.meta = apply(files, s.meta["id"], said["fix"]["op"], {"vars": said["fix"]["vars"]})["meta"]
+    again, = chooser.cautions(files, s.meta, "predict", asked)
+    assert "fix" not in again and again["fills"] == said["fills"] and again["fix_label"] == "Use region"
+    assert not [c for c in chooser.cautions(files, s.meta, "predict", {"outcome": ["score"], "predictors": ["region", "age"]}) if c["kind"] == "one_choice"]
+    assert not [c for c in chooser.cautions(files, s.meta, "predict", {"outcome": ["score"], "predictors": ["region_north", "region_south"]}) if c["kind"] == "one_choice"]
 
 
 def test_a_file_of_many_flags_is_not_read_twice():

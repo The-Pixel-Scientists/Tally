@@ -972,6 +972,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]                    # what is said of a handful of rows would be wrong of the many they stand for
     if names and goal in ("describe", "groups", "relate", "predict", "series") and (one := for_everybody(files, meta, goal, names, [n for r in GROUP_ROLES for n in as_list(slots.get(r))])):
         return [one]                    # everybody twice over is no more cases
+    if goal in ("describe", "groups", "relate", "predict") and (one := ticks_of_one_answer(files, meta, roles, variables, slots)):
+        return [one]
     if goal not in ("missing", "population", "series", "survival") and (one := several_in_a_cell(files, meta, roles, variables, slots)):
         return [one]                    # as it is, every mix of answers is an answer of its own
     if names and goal not in ("missing", "population", "structure") and (one := two_currencies(files, meta, variables, names)):
@@ -2464,6 +2466,37 @@ def periods_left_out(files, meta: dict, variables: dict[str, dict], slots: dict)
 
 
 FEW_PERIODS = 4                 # fewer, and there is no series to speak of
+
+
+def ticks_of_one_answer(files, meta: dict, roles: list[dict], variables: dict[str, dict], slots: dict) -> dict | None:
+    """region_north, region_south and region_east chosen together, of which
+    everybody has one: a single variable says it, and a model takes no other."""
+    from . import one_choice
+
+    for r in roles:
+        given = as_list(slots.get(r["id"]))
+        two = [v for n, v in variables.items() if n in given and v["type"] != "date" and (v.get("stats") or {}).get("distinct", 0) <= 2]
+        if len(two) < 2:
+            continue
+        try:
+            frame = files.read_frame(meta, [v["name"] for v in two])
+            found = one_choice.spread(two, {v["name"]: one_choice.glance(frame[v["name"]], v) for v in two}, len(frame), lambda n: frame[n])  # noqa: B023 (used in this turn only)
+            if not found:
+                continue
+            _, names = found[0]
+            there = one_choice.said_already(list(variables.values()), names, lambda n: files.read_frame(meta, [n])[n])
+            made = there or next(iter(one_choice.one_choice(copy.deepcopy(meta), frame, {"vars": names})["known"]))
+        except Exception:       # noqa: BLE001 — a caution must never stop the guide
+            continue
+        fills = list(dict.fromkeys(made if g in names else g for g in given))
+        said = [variables[n].get("label") or n for n in names]
+        return {"kind": "one_choice", "variable": names[0],
+                "text": f"{', '.join(said[:3])}{' and so on' if len(said) > 3 else ''} are the answers to one question, and everybody has just one of them. "
+                        + (f"{variables[there].get('label') or there} says the same in one variable" if there else "One variable can say which")
+                        + (", and a model can work out the part each answer plays from that, which it cannot from all of these together." if r["id"] == "predictors" else ", so that one table or test covers them all."),
+                **({} if there else {"fix": {"op": "one_choice", "vars": names}}), "fix_label": f"Use {variables[there].get('label') or there}" if there else "Put them together as one variable",
+                "fills": {r["id"]: fills}}
+    return None
 
 
 def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str, dict], slots: dict) -> dict | None:

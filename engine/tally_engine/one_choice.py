@@ -174,9 +174,9 @@ def with_two(variables: list[dict], names: list[str], read) -> int:
     return int((sum(chosen(read(n), info[n]).astype("int64") for n in names) > 1).sum())
 
 
-def said_already(variables: list[dict], names: list[str], read) -> bool:
-    """Whether another variable says the same: the one that the ticks were
-    made from, or that was made from them."""
+def said_already(variables: list[dict], names: list[str], read) -> str | None:
+    """The variable that says the same, if one does: what the ticks were
+    made from, or what was made from them."""
     info = {v["name"]: v for v in variables}
     answers = {text_key(a) for n, a in zip(names, told_apart([info[n] for n in names])[1]) if (got := chosen(read(n), info[n])) is not None and got.any()}
     for v in variables:
@@ -184,11 +184,11 @@ def said_already(variables: list[dict], names: list[str], read) -> bool:
             continue
         labels = {text_key(x) for x in (v.get("values") or {}).values()}
         if answers <= labels:
-            return True
+            return v["name"]
         s = read(v["name"])
         if s.nunique() <= 2 * len(names) and answers <= {text_key(code_key(x) if v["type"] == "number" else str(x)) for x in s.dropna().unique()}:
-            return True
-    return False
+            return v["name"]
+    return None
 
 
 def one_choice(meta: dict, df: pd.DataFrame, o: dict) -> dict:
