@@ -44,8 +44,17 @@ const BELOW = 40;
 const render = (options: Plot.PlotOptions) => {
   const named = options.marginBottom === undefined && options.x?.label && options.x.axis !== 'top';
   const o = named ? { ...options, marginBottom: BELOW, ...(options.height === undefined ? {} : { height: options.height + BELOW - 30 }) } : options;
-  return Plot.plot(target ? { ...o, document: target } : o);
+  const drawn = (all: Plot.PlotOptions) => Plot.plot(target ? { ...all, document: target } : all);
+  const plot = drawn(o);
+  const room = besideFigures(plot);
+  return o.marginLeft !== undefined && room > o.marginLeft ? drawn({ ...o, marginLeft: room }) : plot;
 };
+
+/** How far the figures up the side reach, in pixels: 1,000,000 needs more than the margin that 800 does. Names have margins of their own. */
+function besideFigures(plot: Element): number {
+  const said = [...plot.querySelectorAll('[aria-label="y-axis tick label"] text')].map((t) => t.textContent ?? '').filter((t) => /^[-−]?[\d.,]+\D{0,3}$/.test(t));
+  return Math.max(0, ...said.map((t) => Math.ceil(12 + [...t].reduce((sum, letter) => sum + (/[.,]/.test(letter) ? 3.4 : 6.1), 0))));
+}
 
 type Built = { plot: (Element & { legend?: unknown }) | null; legend: LegendEntry[] };
 
