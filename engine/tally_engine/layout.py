@@ -97,6 +97,16 @@ def _in_the_middle(row: list, over: list[list]) -> bool:
     return 2 * good >= len(here) and (sure >= 1 or good >= 2)
 
 
+_COUNTED = re.compile(r"((?:total|number|no\.?|count|entries|records|members)\b[^\d]{0,40}?)\s*[:=]?\s*(\d[\d,]*)?\s*$", re.I)
+
+
+def _how_many(cells: list) -> float | None:
+    """What "Total members" with 14 beside it, or "Count: 14", says there are."""
+    if not 1 <= len(cells) <= 2 or not isinstance(cells[0], str) or not (m := _COUNTED.fullmatch(cells[0].strip())) or (m[2] is None) == (len(cells) == 1):
+        return None
+    return number(m[2] if len(cells) == 1 else cells[1])
+
+
 def not_cases(rows: list[list]) -> tuple[list[int], list[int], list[str]]:
     """Of the rows under the headings: those that only sum up others, those
     under the table with nothing but a note, and what the notes say."""
@@ -139,6 +149,12 @@ def not_cases(rows: list[list]) -> tuple[list[int], list[int], list[str]]:
         body = rows[:foot[0]] if foot else []
         if 0 < len(at) <= 12 and any(full[i] == 1 and _word(rows[i][j]) and len(held := [r[j] for r in body if not blank(r[j])]) >= 3 and not any(_word(c) for c in held) for i, j in at):
             under, end, said = foot, foot[0], [" ".join(str(rows[i][j]).strip() for i, j in at)]
+    last = max((i for i in range(end) if full[i]), default=0)
+    if usual >= 3 and last > 2 and _how_many([c for c in rows[last] if not blank(c)]) == sum(1 for n in full[:last] if n):          # Total members, 14
+        said = [" ".join(str(int(c) if isinstance(c, float) and c == int(c) else c).strip() for c in rows[last] if not blank(c)), *said]
+        while last and not full[last - 1]:
+            last -= 1
+        under, end = sorted({*under, *range(last, end)}), last
     if not said:                            # empty rows alone are the data check's to speak of
         under, end = [], len(rows)
 

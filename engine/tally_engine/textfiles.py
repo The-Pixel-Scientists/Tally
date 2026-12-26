@@ -523,7 +523,20 @@ def headings_at(rows: list[list]) -> int:
             under = [[(row[j] if j < len(row) else None) for row in rows[at:at + 3]] for j in range(len(r)) if _is_word(r[j]) or r[j] in years]
             apart = any(have and not any(_is_word(c) and layout.number(c) is None for c in have) for col in under for have in [[c for c in col if not (c is None or c != c or str(c).strip() == "")]])
             alike = 2 * len({_as_heading(h).casefold() for h in heads}) <= width          # conf beside each of several measures is only repeated
-            return i if len(heads) == width and apart and (not alike or i > 1 and two_rows(rows[i - 1:])) else 0
+            return i if len(heads) == width and apart and (not alike or i > 1 and two_rows(rows[i - 1:])) else _under_a_title(rows, full)
+    return _under_a_title(rows, full)
+
+
+def _under_a_title(rows: list[list], full: list[int]) -> int:
+    """The second of two rows of headings under a title: Team, 2024 and 2025,
+    and under the years n, Agree and Disagree. Neither has something in every
+    column. 0 where there are none."""
+    for i in range(1, min(TITLE_ROWS, len(rows) - 3)):
+        if full[i] < 3:
+            continue
+        under = rows[i + 1]
+        numbers = sum(all(_number(r[j]) is not None or layout.number(r[j]) is not None for r in rows[i + 2:i + 5] if j < len(r) and _said(r[j])) and any(j < len(r) and _said(r[j]) for r in rows[i + 2:i + 5]) for j in range(len(under)))
+        return i + 1 if max(full[:i]) <= 2 and 2 * numbers > len(under) and not any(_number(c) is not None for c in under) and two_rows(rows[i:]) else 0
     return 0
 
 

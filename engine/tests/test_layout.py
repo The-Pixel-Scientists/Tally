@@ -350,3 +350,12 @@ def test_a_note_under_a_table_of_two_columns(opened):
     assert got.equals(want) and "2 lines under the table" in notes[-1]
     assert len(opened([*rows, ["Key Largo", None]])[0]) == 7, "a town with no rate"
     assert len(opened([*rows, [None] * 2, ["Key Largo", None]])[0].dropna(how="all")) == 7
+
+
+@pytest.mark.parametrize("foot, words", [([["Total members", 14, None]], "Total members 14"), ([[None] * 3, ["Total members", 14, None]], "Total members 14"), ([["Count: 14", None, None]], "Count: 14")])
+def test_how_many_there_are_said_at_the_foot_is_no_case(foot, words):
+    rows = [[f"M {i}", f"Town {i % 5}", 30 + i] for i in range(14)]
+    totals, under, said = layout.not_cases(rows + foot)
+    assert (totals, under, said) == ([], list(range(14, 14 + len(foot))), [words])
+    assert layout.not_cases(rows + [["Total members", 15, None]])[1] == [], "it is not how many there are"
+    assert layout.not_cases(rows + [["Number Six", 14, 40]])[1] == [], "somebody"
