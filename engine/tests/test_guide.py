@@ -1178,3 +1178,17 @@ def test_how_long_a_song_is_may_be_minutes_or_hours(files, press, unit, mean):
     made = transforms.apply(files, s.meta["id"], c["fix"]["op"], {k: v for k, v in c["fix"].items() if k != "op"})["meta"]
     assert files.read_frame(made)[c["becomes"]].mean() == mean
     assert next(v["label"] for v in made["variables"] if v["name"] == c["becomes"]) == f"Length ({unit})"
+
+
+def test_months_in_words_as_start_and_end_become_dates_and_then_days(files):
+    start = pd.date_range("2022-04-01", periods=30, freq="MS")
+    s = Study(files, pd.DataFrame({"Start": start.strftime("%B %Y"), "End": (start + pd.DateOffset(years=2)).strftime("%B %Y"), "SME": ["Yes", "No"] * 15}))
+    c, *rest = chooser.cautions(files, s.meta, "repeated", {"measures": ["Start", "End"]})
+    assert not rest, rest
+    assert c["fix"] == {"op": "as_dates", "vars": ["Start", "End"]} and "Start and End hold months" in c["text"]
+    meta = transforms.apply(files, s.meta["id"], "as_dates", {"vars": ["Start", "End"]})["meta"]
+    assert files.read_frame(meta)["Start"].tolist() == start.tolist()
+    (c,) = chooser.cautions(files, meta, "repeated", {"measures": ["Start", "End"]})
+    assert c["fix"]["op"] == "time_between" and c["goal"] == "describe"
+    (c,) = chooser.cautions(files, s.meta, "groups", {"outcome": ["Start"], "groups": ["SME"]})
+    assert c["fix"]["vars"] == ["Start"]

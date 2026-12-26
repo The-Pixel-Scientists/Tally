@@ -24,7 +24,7 @@ from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_mis
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, past_limits, text_key, to_numbers, words_for_nought
-from .ratings import in_order
+from .ratings import in_order, months
 
 
 def _name(raw, taken: set[str] | None = None, what: str = "name") -> str:
@@ -1852,6 +1852,11 @@ def as_dates(meta, df, o):
         raise Problem("Choose the text variables to read as dates.")
     out, known, said = df.copy(), {}, []
     for n in names:
+        if by_month := months(df[n].mask(missing_mask(df[n], info[n])).dropna().unique()):
+            out[n] = pd.to_datetime(df[n].map(by_month))
+            known[n] = {"label": info[n].get("label") or "", "measure": "scale"}
+            said.append(f"{info[n].get('label') or n} says only the month, so each is its first day")
+            continue
         if read := textfiles.days_of_no_year(df[n].mask(missing_mask(df[n], info[n])), int(o["year"]) if str(o.get("year") or "").isdigit() else None):
             out[n], year = read
             known[n] = {"label": info[n].get("label") or "", "measure": "scale"}

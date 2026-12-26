@@ -2,6 +2,7 @@
 that order, and numbering them (#387). The alphabet puts Agree before
 Disagree, and a mean of codes given in that order means nothing."""
 
+import datetime as dt
 import random
 
 import numpy as np
@@ -395,3 +396,10 @@ def test_visits_are_a_count_and_a_visit_is_a_time():
     from tally_engine.ratings import side_by_side
 
     assert side_by_side(["Loans", "Visits"]) and not side_by_side(["First visit", "Discharge"])
+
+
+def test_months_are_dates_and_days_of_them_are_not():
+    d = dt.date
+    assert ratings.months(["Jan 2024", "May 2022"]) == {"Jan 2024": d(2024, 1, 1), "May 2022": d(2022, 5, 1)}
+    assert list(ratings.months(["2023-01", "2023-12"]).values()) == [d(2023, 1, 1), d(2023, 12, 1)] == list(ratings.months(["01/2023", "12/2023"]).values())
+    assert ratings.months(["January", "May"]) is None and ratings.months(["2023 Q1", "2023 Q2"]) is None and ratings.months(["Jan 3", "Jan 14"]) is None and ratings.months([]) is None

@@ -54,8 +54,13 @@ def _number(text: str) -> float:
     return float(text.replace(",", ""))
 
 
+_A_HALF_OF = re.compile(r"^(?:(\d{1,3}) )?([13])/([248]) ?(?=(?:an? )?(?:hours?|hrs?|h|miles?|pints?|lbs?|pounds?|kg|cups?|tsps?|tbsps?|teaspoons?|tablespoons?|inch(?:es)?|days?|years?|yrs?)$)", re.I)
+
+
 def parts_as_decimals(text: str) -> str:
-    """1½ as 1.5."""
+    """1½ as 1.5, and 1 1/2 hours as 1.5 hours."""
+    if "/" in text:
+        text = _A_HALF_OF.sub(lambda m: f"{int(m[1] or 0) + int(m[2]) / int(m[3]):.4g} ", text)
     return text if text.isascii() else _PART.sub(lambda m: f"{int(m[1] or 0) + _PARTS[m[2]]:.4g}", text)
 
 

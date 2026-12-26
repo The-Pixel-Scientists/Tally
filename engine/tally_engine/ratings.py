@@ -510,6 +510,17 @@ def calendar(words) -> dict[str, float] | None:
             or all_of(_DAY_MONTH, lambda m: month(m[2]) * 100 + int(m[1])))
 
 
+def months(words) -> dict[str, date] | None:
+    """Jan 2024 and 2024-01 as the first day of each month. None for anything else, days of the month among them."""
+    words = [str(w) for w in words]
+    at = calendar(words) if words else None
+    if not at or not all(1800 * 12 <= n < 2200 * 12 for n in at.values()):
+        return None
+    first = text_key(words[0])
+    ahead = 1 if _NUMBER_YEAR.match(first) or _YEAR_NUMBER.match(first) else 0 if _MONTH_YEAR.match(first) or _YEAR_MONTH.match(first) else None          # 01 is January, and so is the first of twelve names
+    return None if ahead is None else {w: date(int(n - ahead) // 12, int(n - ahead) % 12 + 1, 1) for w, n in at.items()}
+
+
 def _seasons(plain: dict[str, str]) -> dict[str, float] | None:
     """Autumn 2024 before Spring 2025."""
     place = lambda season: 2 if season == "fall" else ("spring", "summer", "autumn").index(season)

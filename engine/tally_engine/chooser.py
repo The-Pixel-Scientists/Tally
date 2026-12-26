@@ -36,6 +36,7 @@ from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
 from .ratings import ends_in_words, in_order
+from .ratings import months as ratings_months
 from .results import in_a_line
 
 
@@ -979,6 +980,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                                   "Cut it into bands first, the same ones as in the figures you have, such as 18 to 34 and 35 to 54. As it is, it will be left out."})
     if not numbered:
         bands += [number_as_groups(variables, n, goal, slots) for r in ("by", "groups") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables and to_be_cut(variables[n], r, goal)]
+    if goal in ("repeated", "groups", "relate") and all(c["kind"] == "case_number" for c in numbered) and (one := months_in_words(files, meta, goal, variables, slots)):
+        return [*dates, one]
     if goal in ("repeated", "groups", "relate", "agree") and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
         return [*dates, one]
     if goal in ("scale", "repeated"):
@@ -1431,6 +1434,26 @@ def _best_told_in(files, meta: dict, variables: dict[str, dict], fix: dict) -> t
     unit = ("minutes" if gap.abs().median() < pd.Timedelta(hours=2) else "hours") if gap.abs().median() < pd.Timedelta(days=3) and any((frame[n].dropna() != frame[n].dropna().dt.normalize()).any() for n in (first, last)) else "days"
     into = into.replace("days_to_", f"{unit}_to_", 1) if into.replace("days_to_", f"{unit}_to_", 1) not in variables else into
     return first, last, into, unit, int((frame[first].notna() & frame[last].isna()).sum())
+
+
+def months_in_words(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """May 2022 to September 2024, held as words, as what is measured: a
+    share for each month answers nothing, and how long it was may."""
+    where = {"repeated": "measures", "groups": "outcome", "relate": "vars"}[goal]
+    names = [n for n in dict.fromkeys(as_list(slots.get(where))) if n in variables and variables[n]["type"] == "text" and ((variables[n].get("stats") or {}).get("distinct") or 0) > (2 if goal == "repeated" else 12)]
+    if not names or goal == "repeated" and len(names) < len(dict.fromkeys(as_list(slots.get(where)))):
+        return None
+    try:
+        frame = files.read_frame(meta, names)
+        names = [n for n in names if ratings_months(frame[n].dropna().unique())]
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    if not names:
+        return None
+    said = in_a_line([variables[n].get("label") or n for n in names])
+    return {"kind": "dates_as_text", "variable": names[0],
+            "text": f"{said} {'hold' if len(names) > 1 else 'holds'} months, stored as words, so each month is a group of its own. Read as dates, the first day of each, {'the time from one to the other can be worked out' if len(names) > 1 else 'the time to or from another date can be worked out'}.",
+            "fix": {"op": "as_dates", "vars": names}, "fix_label": f"Read {said} as dates"}
 
 
 def one_date_then_another(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:

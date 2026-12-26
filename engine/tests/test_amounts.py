@@ -846,3 +846,8 @@ def test_minutes_beside_working_hours_are_told_in_hours(study):
     found = next(f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"] if f["id"] == "amounts_as_text")
     meta = transforms.apply(s.files, s.meta["id"], found["fix"]["op"], found["fix"]["args"])["meta"]
     assert [v["label"] for v in meta["variables"]] == ["Estimate (working hours)", "Spent (hours)"] and s.files.read_frame(meta)["Spent"].tolist()[:2] == [1.3333, 0.75]
+
+
+def test_half_an_hour_in_figures():
+    assert amounts.read(["35 min", "1/2 hr", "1 1/2 hours", "3/4 hour"], "Bake time") == ({"35 min": 35.0, "1/2 hr": 30.0, "1 1/2 hours": 90.0, "3/4 hour": 45.0}, "minutes")
+    assert amounts.read(["1/2 day", "1 day", "2 days"], "Off")[0]["1/2 day"] == 0.5 and amounts.read(["1/2", "3/4"], "Part") is None
