@@ -80,6 +80,8 @@ def look(df, variables: list[dict], meta: dict) -> dict | None:
     keys = pd.DataFrame({v["name"]: df.one(v["name"]) for v in beside})
     if keys.isna().any().any() or keys.duplicated().any():
         return None                     # two rows for the same people are cases, and so is a row with no name to it
+    if len(df) <= MOST_ROWS and len(beside) <= 3 and (banded := _in_bands(number, {v["name"]: df.one(v["name"]) for v in number})):
+        return banded
     if any(NOT_COUNTS.search(said_as(v)) for v in number) or any(A_STUDY.search(said_as(v)) for v in beside):
         return None
     columns = {v["name"]: df.one(v["name"]) for v in number}
@@ -109,6 +111,26 @@ def look(df, variables: list[dict], meta: dict) -> dict | None:
     if rated(words) or rated(answers) or yes_and_no(words) or yes_and_no(answers):
         return {"kind": "side", "counts": names, "of": None}
     return None
+
+
+_AN_END = r"[£$€]?\s?\d[\d,.]*\s?k?"
+_BAND = re.compile(rf"^(?:age[ds]?|ages? group)?\s*(?:(?:[<>≤≥]=?|under|over|up to|less than|more than|below|above)\s?({_AN_END})|({_AN_END})\s?(?:-|\u2013|to)\s?({_AN_END})|({_AN_END})\s?(?:\+|(?:and|or|&) (?:over|more|above|under|less|older|younger|up)))\s?(?:yrs?|years?(?: olds?)?|cm|mm|kg|people|employees|bed(?:room)?s?)?$", re.I)
+_NOT_SAID = re.compile(r"^\s*(don'?t know|not (known|stated|said|given|answered)|unknown|missing|refused|prefer not to say|no answer|other)\b|^\s*(all|total|totals|all ages|everyone)\s*$", re.I)
+
+
+def _in_bands(number: list[dict], columns: dict[str, pd.Series]) -> dict | None:
+    """Wards down the side and 0-15, 16-24 and 25-44 along the top: how many
+    of each age, in each. None where they are shares, or years such as 2019-20."""
+    headed = {v["name"]: said_as(v).replace("_", " ") for v in number}
+    bands = [n for n, said in headed.items() if _BAND.match(said) and not re.match(r"\D{0,2}(19|20)\d\d\b", said)]
+    if len(bands) < 3 or not all(n in bands or _NOT_SAID.search(said) for n, said in headed.items()) or not all(whole(s) for s in columns.values()):
+        return None
+    x = {n: s.to_numpy(dtype="float64") for n, s in columns.items()}
+    total = next((n for n in headed if n not in bands and (x[n] == sum(x[m] for m in headed if m != n)).all()), None)
+    counts = [n for n in headed if n != total]
+    if total is None and any(re.match(r"\s*(all|total|everyone)", headed[n], re.I) for n in counts) or np.abs(sum(x[n] for n in counts) - 100).max() <= 2:
+        return None
+    return {"kind": "side", "counts": counts, "of": None, **({"total": total} if total else {})}
 
 
 def _how_often(df, variables: list[dict], number: list[dict]) -> str | None:
