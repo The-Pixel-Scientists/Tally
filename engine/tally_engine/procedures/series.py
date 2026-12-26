@@ -34,8 +34,8 @@ from . import Opt, Slot, procedure
 SERIES = Slot("series", "The series (one value for each period)", measures=("scale", "ordinal"))
 TIME = Slot("time", "Time order (a date or a period number)", measures=("scale", "ordinal", "nominal"), types=("number", "date", "text"), min=0, hint="Left empty, the file's current order is used")
 LONGEST_SEASONS = 350         # periods a seasonal ARIMA may look back over. Every state of the model is one of them, and the time goes up with their cube
-PERIOD = Opt("period", "Periods in a season (12 for months, 4 for quarters, 7 for days, 24 for hours; 0 or 1 for none)", "number", None, min=0, max=366,
-             hint="Left empty, it goes by the time order, or is 12 where that does not say")
+PERIOD = Opt("period", "Periods in a season", "number", None, min=0, max=366,
+             hint="Such as 12 for months, 7 for days, 24 for hours, or 0 for none. Left empty, it goes by the time order")
 USUAL_SEASON = 12
 MOST_DRAWN = 3_000            # periods in a chart, past which it has the highest and lowest of each stretch: no screen is as many dots across
 
@@ -121,14 +121,24 @@ def season_by(col: pd.Series, kind: str) -> tuple[str, int] | None:
     ("hour", 24). None where neither its dates nor its words say."""
     if kind == "date":
         unit = (spacing(col) or ("",))[0] or ("reading" if a_day(col) else "")
+    elif kind == "text" and len(col) and col.map(lambda x: bool(QUARTER.match(str(x).strip()))).mean() > 0.9:
+        unit = "quarter"
+    elif kind == "text" and len(col) and (read := written(col)):         # Jan-20, and the like
+        return season_by(read[0], "date")
     else:
-        unit = "quarter" if kind == "text" and len(col) and col.map(lambda x: bool(QUARTER.match(str(x).strip()))).mean() > 0.9 else ""
+        unit = ""
     return (unit, season(unit, col)) if unit else None
 
 
 def in_a_season(res, ctx, slots, o) -> int:
     """The number of periods in a season: the one asked for, or, with none,
-    what the time order says, and then the result says what was taken."""
+    what the time order says, and then the result says what was taken. The R
+    beside the result takes the same."""
+    ctx.season = _in_a_season(res, ctx, slots, o)
+    return ctx.season
+
+
+def _in_a_season(res, ctx, slots, o) -> int:
     if o.get("period") is not None:
         return int(o["period"])
     found = None
@@ -141,6 +151,8 @@ def in_a_season(res, ctx, slots, o) -> int:
     unit, periods = found
     if periods < 2:
         return 0
+    if unit in ("month", "quarter"):            # what anybody would take it to be
+        return periods
     whole = "a day" if unit in (*THROUGH_THE_DAY, "reading") else "a week" if unit == "day" and periods == 7 else "a working week" if unit == "day" else "a year"
     why = f"nearly every day has {periods} readings" if unit == "reading" else f"they are {APART.get(unit, f'a {unit}')} apart"
     res.notice(f"A season was taken as {periods} periods, which is {whole}, as {why}. For another length, set it under Options.")
@@ -161,6 +173,19 @@ def to_draw(n: int, lines, ahead: int = 0) -> list[int] | None:
             if not np.isnan(part).all():
                 keep |= {start + int(np.nanargmax(part)), start + int(np.nanargmin(part))}
     return [*sorted(keep), *range(n, n + ahead)]
+
+
+MOST_SEASONS = 60             # in a chart, past which the pattern is a solid block and one season is drawn by itself
+
+
+def names_in_season(labels: list[str], period: int) -> list[str]:
+    """What the positions in a season are called: 00:00 to 23:00, Monday to
+    Sunday, or 1 to 52 where nothing says."""
+    read, word = written(labels), {12: "%b", 7: "%A", 5: "%A"}.get(period)
+    if read and period not in (12, 7, 5):
+        word = "%H:%M"
+    names = list(read[0][:period].dt.strftime(word)) if read and word else []
+    return names if len(set(names)) == period else [str(i + 1) for i in range(period)]
 
 
 def drawn_so(n: int, kept: list[int] | None) -> str:
@@ -503,7 +528,8 @@ def decomposition(ctx, slots, o):
                  f"It tends to be highest {in_season(labels, hi, period)} and lowest {in_season(labels, lo, period)}, though not every time." if strength > 0.4 else "There is hardly any pattern by season."))
     res.sentence(f"Over the series the trend {'rose' if change > 0 else 'fell'} from {fig(t_ok[0])} to {fig(t_ok[-1])}. The season is {'strong' if strength > 0.64 else 'moderate' if strength > 0.4 else 'weak'} (strength {fmt_num(strength)}): "
                  f"highest {in_season(labels, hi, period)} ({'+' if o['model'] == 'additive' and seas[hi] > 0 else ''}{swing(seas[hi])}) and lowest {in_season(labels, lo, period)} ({swing(seas[lo])}).")
-    kept = to_draw(len(y), [y, d.trend, d.seasonal, d.resid])
+    whole = len(y) <= MOST_SEASONS * period
+    kept = to_draw(len(y), [y, d.trend, d.resid] + ([d.seasonal] if whole else []))
     nn = lambda arr: [None if v != v else float(v) for v in (arr if kept is None else np.asarray(arr)[kept])]
     word = "strong" if strength > 0.64 else "moderate" if strength > 0.4 else "weak"
     who = ctx.short(name, 40)
@@ -511,12 +537,17 @@ def decomposition(ctx, slots, o):
     res.chart(told({"kind": "panels", "title": "The series taken apart", "x": [str(v) for v in (labels if kept is None else [labels[i] for i in kept])], "panels": [
                         {"name": "Observed", "y_label": who, "series": [{"name": "Observed", "values": nn(y)}, {"name": "Trend", "values": nn(d.trend), "dashed": True}]},
                         {"name": "Trend", "y_label": who, "series": [{"name": "Trend", "values": nn(d.trend)}]},
-                        {"name": "Season", "y_label": "Effect" if add else "Factor", "series": [{"name": "Season", "values": nn(d.seasonal)}], "ref": 0.0 if add else 1.0},
+                        *([{"name": "Season", "y_label": "Effect" if add else "Factor", "series": [{"name": "Season", "values": nn(d.seasonal)}], "ref": 0.0 if add else 1.0}] if whole else []),
                         {"name": "Left over", "y_label": "Remainder", "series": [{"name": "Remainder", "values": nn(d.resid)}], "ref": 0.0 if add else 1.0}]},
                    f"The trend {'rose' if change > 0 else 'fell'} from {fig(t_ok[0])} to {fig(t_ok[-1])}, with a {word} season highest {in_season(labels, hi, period)} and lowest {in_season(labels, lo, period)}",
-                   f"Four panels sharing one time axis, over {fmt_n(len(y))} periods: {who} with its trend dashed; the trend alone, a moving average over each season of {period}; "
-                   f"the seasonal {'effect, added to the trend' if add else 'factor, which multiplies the trend (1.1 is 10% above it)'}, repeating every {period}; "
+                   f"{'Four' if whole else 'Three'} panels sharing one time axis, over {fmt_n(len(y))} periods: {who} with its trend dashed; the trend alone, a moving average over each season of {period}; "
+                   + ("" if not whole else f"the seasonal {'effect, added to the trend' if add else 'factor, which multiplies the trend (1.1 is 10% above it)'}, repeating every {period}; ") +
                    "and what is left over, where a pattern would be something the decomposition missed." + drawn_so(len(y), kept), n=len(y), n_label="periods"))
+    if not whole:
+        named = names_in_season(labels, period)
+        res.chart(told(line_chart("One season by itself", named, [{"name": "Season", "values": [float(v) for v in seas]}], y_label="Effect on the trend" if add else "Times the trend"),
+                       f"{who} is usually highest {in_season(labels, hi, period)} and lowest {in_season(labels, lo, period)}",
+                       f"The seasonal {'effect, added to the trend' if add else 'factor, which multiplies the trend'}, at each of the {period} positions in a season. The {fmt_n(len(y))} periods hold too many seasons to draw them all.", n=len(y), n_label="periods"))
     res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.seasonal import seasonal_decompose\nd = seasonal_decompose({in_order(slots)}.to_numpy(), model={o['model']!r}, period={period})\nprint(d.seasonal[:{period}])\n"
     return res
 

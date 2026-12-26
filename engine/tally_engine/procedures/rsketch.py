@@ -1159,7 +1159,7 @@ def propensity(c: Lines):
 # ---------------------------------------------------------------- over time
 
 def _series(c: Lines, frequency: bool) -> None:
-    at, y, period = c.one("time"), c.one("series"), int(c.o.get("period") or 1)
+    at, y, period = c.one("time"), c.one("series"), int((c.ctx.season if c.o.get("period") is None else c.o["period"]) or 1)
     if at:
         if at in c.ctx.worded:
             c.groups(at)

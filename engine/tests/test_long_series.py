@@ -32,14 +32,16 @@ def result(st: Study, files: Files, proc: str, slots: dict, options: dict | None
     (pd.date_range("2024-01-01", periods=400, freq="30min"), 48, "48 periods, which is a day, as they are half an hour apart"),
     (pd.date_range("2024-01-01", periods=60, freq="D"), 7, "7 periods, which is a week, as they are a day apart"),
     (pd.bdate_range("2024-01-01", periods=60), 5, "5 periods, which is a working week, as they are a day apart"),
-    (pd.date_range("2018-01-01", periods=60, freq="MS"), 12, "12 periods, which is a year, as they are a month apart"),
-    (pd.date_range("2010-01-01", periods=40, freq="QS"), 4, "4 periods, which is a year, as they are a quarter apart"),
+    (pd.date_range("2018-01-01", periods=60, freq="MS"), 12, ""),
+    (pd.date_range("2010-01-01", periods=40, freq="QS"), 4, ""),
+    (pd.date_range("2018-01-01", periods=60, freq="MS").strftime("%b-%y"), 12, ""),            # what anybody would take it to be, so nothing is said
+    (pd.date_range("2018-01-01", periods=130, freq="W").strftime("%d/%m/%Y"), 52, "52 periods, which is a year, as they are a week apart"),
 ])
 def test_a_season_goes_by_the_dates_where_nobody_says(files: Files, when, season, said):
     st = temps(files, when, season)
     out = result(st, files, "decomposition", {"series": ["temp"], "time": ["when"]})
     assert len(out.table("Seasonal pattern")["rows"]) == season
-    assert any(said in n for n in out.notices())
+    assert any(said in n for n in out.notices()) if said else not out.notices()
     given = result(st, files, "decomposition", {"series": ["temp"], "time": ["when"]}, {"period": 6})
     assert len(given.table("Seasonal pattern")["rows"]) == 6
     assert not any("A season was taken" in n for n in given.notices())
@@ -71,6 +73,10 @@ def test_a_chart_of_a_very_long_series_draws_its_highest_and_lowest(files: Files
         chart = out.charts()[0]
         lines = [s for p in chart["panels"] for s in p["series"]] if proc == "decomposition" else chart["series"]
         assert all(len(s["values"]) == len(chart["x"]) for s in lines)
+        if proc == "decomposition":             # 833 days of one pattern would be a black block
+            assert [p["name"] for p in chart["panels"]] == ["Observed", "Trend", "Left over"]
+            once = out.charts()[1]
+            assert once["x"] == [f"{h:02d}:00" for h in range(24)] and len(once["series"][0]["values"]) == 24
         assert len(chart["x"]) <= series.MOST_DRAWN + 50 and len(json.dumps(chart)) < 500_000
         seen = [v for v in lines[0]["values"] if v is not None]
         assert max(seen) == pytest.approx(y.max()) and min(seen) == pytest.approx(y.min())

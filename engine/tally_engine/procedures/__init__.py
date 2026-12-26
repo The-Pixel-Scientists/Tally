@@ -300,6 +300,7 @@ class Ctx:
         # {"var", "value"}: the one group a report is being made for (bygroup.py), whose cases are the only ones analysed.
         # It is read from meta, as the filter is, so that every context an analysis makes for itself has it too.
         self.within = meta.get("within") if meta else None
+        self.season = 0                               # the periods in a season an analysis over time took, where the options left it to the dates
         self.base = base_of_file(meta)               # valid (cases with an answer) or asked (marked codes count)
         self._extra = extra_mask
         self.group_note = group_note

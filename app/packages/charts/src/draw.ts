@@ -471,6 +471,21 @@ function heat(c: HeatChart, p: ChartTheme, width: number): Built {
   return { plot, legend: [] };
 }
 
+const CLOCK = /^(\d{4}-\d\d-\d\d) \d\d:\d\d(:\d\d)?$/;
+
+/** The labels an axis of many periods has room for, and how each is written: a day without its clock where no two are of one day. */
+function spread(x: string[], width: number): { every: number; ticks: string[]; say: (label: string) => string } {
+  const pick = (room: number) => {
+    const every = Math.max(1, Math.ceil(x.length / Math.max(4, Math.floor(width / room))));
+    return { every, ticks: x.filter((_, i) => i % every === 0) };
+  };
+  const some = pick(110);
+  const days = some.ticks.map((label) => CLOCK.exec(label)?.[1]);
+  if (some.every > 1 && days.every(Boolean) && new Set(days).size === days.length) return { ...some, say: (label) => CLOCK.exec(label)?.[1] ?? label };
+  const longest = Math.max(0, ...some.ticks.map((label) => label.length));
+  return { ...pick(Math.max(110, Math.min(longest, 24) * LETTER + 20)), say: (label) => label };
+}
+
 function line(c: LineChart, p: ChartTheme, width: number): Built {
   const series = c.series.slice(0, MAX_SERIES);
   // A dashed series is a reference (chance, a fitted curve): it stays muted
@@ -482,10 +497,10 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   // run of them (periods of a time series) reads as a line with a band, and
   // labels only every so often.
   const spaced = category && c.x.length <= 24;
-  const every = category && !spaced ? Math.max(1, Math.ceil(c.x.length / Math.max(4, Math.floor(width / 110)))) : 1;
+  const { every, ticks, say } = category && !spaced ? spread(c.x.map(String), width) : { every: 1, ticks: [], say: String };
   const step = (width - 72) / (c.x.length - 1 + (spaced ? 0.6 : 0.2));
   // The last label is centred under a point near the edge, so it has less room than the gap between two.
-  const { room, ...named } = category ? under(c.x.map(String), Math.min(step * every, (spaced ? 0.6 : 0.2) * step + 40)) : { room: 0 };
+  const { room, ...named } = category ? under(c.x.map((x) => say(String(x))), Math.min(step * every, (spaced ? 0.6 : 0.2) * step + 40)) : { room: 0 };
   const rows = series.flatMap((s) =>
     c.x.map((x, i) => ({ x, y: s.values[i] ?? null, lo: s.lo?.[i] ?? null, hi: s.hi?.[i] ?? null, lo2: s.lo2?.[i] ?? null, hi2: s.hi2?.[i] ?? null, series: s.name })),
   );
@@ -539,7 +554,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     marginLeft: 52,
     marginBottom: 40 + room,
     style: { color: p.muted, background: 'transparent' },
-    x: category ? { type: 'point', label: axisLabel(c.x_label), domain: c.x.map(String), padding: spaced ? 0.3 : 0.1, ...named, ...(every > 1 ? { ticks: c.x.map(String).filter((_, i) => i % every === 0) } : {}) } : { label: axisLabel(c.x_label) },
+    x: category ? { type: 'point', label: axisLabel(c.x_label), domain: c.x.map(String), padding: spaced ? 0.3 : 0.1, ...named, ...(every > 1 ? { ticks, tickFormat: (x: string) => ('tickFormat' in named ? named.tickFormat(say(x)) : say(x)) } : {}) } : { label: axisLabel(c.x_label) },
     y: { label: axisLabel(c.y_label), domain: c.y_min !== undefined && c.y_max !== undefined ? [c.y_min, c.y_max] : undefined, nice: c.y_min === undefined && series.some((s) => s.lo), tickFormat: (v: number) => onAxis(v, c.suffix) },
     marks,
   });
@@ -584,8 +599,7 @@ function panels(c: PanelsChart, p: ChartTheme, width: number): Built {
   const tall = 112;
   const axis = 34;
   const head = 20;
-  const every = Math.max(1, Math.ceil(c.x.length / Math.max(4, Math.floor(width / 110))));
-  const ticks = c.x.filter((_, i) => i % every === 0);
+  const { ticks, say } = spread(c.x, width);
   const out = doc.createElementNS(NS, 'svg') as SVGSVGElement;
   const h = c.panels.length * (tall + head) + axis;
   out.setAttribute('width', String(width));
@@ -608,7 +622,7 @@ function panels(c: PanelsChart, p: ChartTheme, width: number): Built {
       marginTop: 6,
       marginBottom: last ? axis : 6,
       style: { color: p.muted, background: 'transparent' },
-      x: { type: 'point', domain: c.x, ticks, axis: last ? 'bottom' : null, label: last ? axisLabel(c.x_label ?? '') : null },
+      x: { type: 'point', domain: c.x, ticks, tickFormat: say, axis: last ? 'bottom' : null, label: last ? axisLabel(c.x_label ?? '') : null },
       y: { label: null, ticks: 3, nice: true, zero: false },
       marks,
     });
