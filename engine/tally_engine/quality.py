@@ -41,7 +41,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 38
+RULES = 39
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -1271,14 +1271,19 @@ def _over_time(df: Columns, variables: list[dict]) -> list[dict]:
 
 
 def _a_register(df: Columns, variables: list[dict]) -> list[dict] | None:
-    """None where there is no register, and nothing to say of one whose
-    attendance has been worked out."""
+    """None where there is no register. Of one whose attendance has been
+    worked out, only that it can be added up by the day as well."""
     from . import register
 
     found = register.finding(df.one, len(df), variables)
-    if not found or found["done"]:
-        return [] if found else None
+    if not found:
+        return None
     word = found["word"]
+    if found["done"]:
+        return [_finding(
+            "each_day", "note", f"How many came each {word}",
+            f"How often each person came is worked out. The same marks can be added up the other way: a file with a row for each {word}, to see whether fewer came as time went on.",
+            [{"name": n, "note": ""} for n in found["names"]], fix={"label": f"Make a row for each {word}", "op": "restructure", "args": {"to": "days"}})]
     return [_finding(
         "a_register", "look", "A register of who was there",
         f"{_n(len(found['names']), 'column')} hold a mark for each {word}, which is as many variables as there were {word}s. How often each person came is a number for each of them, to compare between groups or set beside anything else here. "

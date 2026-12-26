@@ -1649,6 +1649,8 @@ def restructure(meta, df, o):
     if o.get("to") == "things":
         from .facts import laid_out
         return laid_out(meta, df, o)
+    if o.get("to") == "days":
+        return register.each_day(meta, df, o)
     if (o.get("to") or "long") == "long":
         ids = _need(meta, o.get("id") or [])
         names = _need(meta, o.get("vars"))

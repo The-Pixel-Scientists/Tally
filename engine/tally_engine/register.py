@@ -158,6 +158,43 @@ def typed(read, found: dict) -> dict[str, str]:
     return out
 
 
+def each_day(meta: dict, df: pd.DataFrame, o: dict) -> dict:
+    """The register added up the other way, in a new file: a row for each
+    day or session, with how many were there and out of how many."""
+    from .datasets import adopt_frame
+
+    variables = [v for v in meta["variables"] if v["name"] in df.columns]
+    found = finding(lambda n: df[n], len(df), variables)
+    if not found:
+        raise Problem(NONE)
+    of = {v["name"]: v for v in variables}
+    names, word = found["names"], found["word"].capitalize()
+    held = {n: df[n].mask(missing_mask(df[n], of[n])) for n in names}
+    each = {n: [int(x.sum()) for x in count({n: held[n]}, found["says"], found["blank_is_not"])] for n in names}
+    came, marked, late = (np.array([each[n][k] for n in names], dtype="float64") for k in range(3))
+    marked[marked == 0] = np.nan                    # a day when it was closed
+    at, headed = days(variables), [said(of[n]) for n in names]
+    figures = [re.search(r"(\d+)\D*$", h) for h in headed]
+    if all(n in at for n in names):
+        when = pd.Series([at[n] for n in names])
+    elif all(re.fullmatch(r"\D*\d+", h) for h in headed) and len({f[1] for f in figures}) == len(names):       # Week 9 comes before Week 10
+        when = pd.Series([float(f[1]) for f in figures])
+    else:
+        when = pd.Series(headed, dtype=object)
+    out = pd.DataFrame({word: when, "Number_there": np.where(np.isnan(marked), np.nan, came), "Out_of": marked, "Attendance": 100 * came / marked})
+    known = {word: {"label": word}, "Number_there": {"label": "Number there", "measure": "scale", "decimals": 0}, "Out_of": {"label": "Out of how many", "measure": "scale", "decimals": 0},
+             "Attendance": {"label": RATE, "measure": "scale", "decimals": 1}}
+    if found["late"]:
+        out["Number_late"] = np.where(np.isnan(marked), np.nan, late)
+        known["Number_late"] = {"label": "Number late", "measure": "scale", "decimals": 0}
+    made, info = adopt_frame(out, known)
+    return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (each {found['word']})"), "df": made, "known": {v["name"]: v for v in info}},
+            "say": f"Made a file of {len(made):,} rows, one for each {found['word']}. {told(found, typed(lambda n: held[n], found))}"}
+
+
+NONE = "This is not a register that Tally can read. It takes a row for each person, and a column headed with a day or a session for each time, holding marks such as P and A."
+
+
 def attendance(meta: dict, df: pd.DataFrame, o: dict) -> dict:
     """How often each person was there, as a number and as a percentage, from
     the marks of a register. It works the register out again itself, so a
@@ -167,7 +204,7 @@ def attendance(meta: dict, df: pd.DataFrame, o: dict) -> dict:
     variables = [v for v in meta["variables"] if v["name"] in df.columns]
     found = finding(lambda n: df[n], len(df), variables)
     if not found or found["done"]:
-        raise Problem("This is not a register that Tally can read, or how often each person was there is in it already. It takes a row for each person, and a column headed with a day or a session for each time, holding marks such as P and A.")
+        raise Problem("How often each person was there is in this file already." if found else NONE)
     of = {v["name"]: v for v in variables}
     held = {n: df[n].mask(missing_mask(df[n], of[n])) for n in found["names"]}
     came, marked, late = count(held, found["says"], found["blank_is_not"])
