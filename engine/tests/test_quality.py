@@ -660,3 +660,29 @@ def test_none_beside_some_is_an_answer_and_is_read_as_nought(study):
     meta = transforms.apply(s.files, s.meta["id"], "as_numbers", {"vars": ["Experience_asked_for"]})["meta"]
     assert s.files.read_frame(meta)["Experience_asked_for"].eq(0).sum() == 20, "what is said is what is done"
     assert next(v for v in s.meta["variables"] if v["name"] == "state_fips")["measure"] == "nominal"
+
+
+def test_one_value_that_keeps_coming_back_far_from_the_rest(files):
+    rng = np.random.default_rng(127)
+    temp = rng.normal(21, 1.5, 200).round(1)
+    temp[::25] = -127.0
+    pressure = rng.normal(72, 8, 200).round()
+    pressure[3::20] = 0
+    slip = rng.normal(50, 4, 200).round(1)
+    slip[7] = 5000.0
+    capped = np.minimum(rng.lognormal(10, 0.6, 200).round(), 60_000)
+    s = Study(files, pd.DataFrame({"temp": temp, "pressure": pressure, "slip": slip, "capped": capped}))
+    got = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
+    said = got["one_far_value"]
+    assert said["level"] == "look" and {v["name"] for v in said["vars"]} == {"temp", "pressure"} and "-127 (8 cases)" in {v["name"]: v["note"] for v in said["vars"]}["temp"]
+    assert {i["name"]: i["codes"] for i in said["fix"]["args"]["items"]} == {"temp": [-127.0], "pressure": [0.0]}
+    assert [v["name"] for v in got["far_out"]["vars"]] == ["slip"], "one that comes once is a slip, and is told as before"
+    transforms.apply(files, s.meta["id"], said["fix"]["op"], said["fix"]["args"])
+    left = {f["id"] for f in quality.check(files.read_meta(s.meta["id"]), files.read_frame(files.read_meta(s.meta["id"])))["findings"]}
+    assert "one_far_value" not in left
+
+
+def test_an_amount_in_a_table_of_amounts_is_no_code(files):
+    s = Study(files, pd.DataFrame({"Category": ["Rent", "Staff", "Travel", "Printing", "Software"], "May": [375.0, 490.0, 571.0, 777.0, 447.0], "Age": [31.0, 45.0, 28.0, 52.0, 999.0]}))
+    said = next(f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"] if f["id"] == "no_answer_codes")
+    assert [v["name"] for v in said["vars"]] == ["Age"]

@@ -41,7 +41,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 39
+RULES = 40
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -615,8 +615,10 @@ def _no_answer_codes(var: dict, s: pd.Series, distinct: int | None = None) -> li
         low, high = min(rest), max(rest)
         # in a measure with many values, one stray case proves nothing: the code has to come up more than once
         often = 2 if len(values) > 20 else 1
+        # and where hardly any figure comes twice, as in a table of amounts, £777 beside £571 is an amount
+        hardly_twice = len(values) > 0.8 * counts.sum()
         for x in maybe:
-            if counts[x] < often:
+            if counts[x] < often or hardly_twice and counts[x] == 1 and 100 < x < 2 * high:
                 continue
             if _stands_apart(var, x, low, high):
                 found.append(x)
@@ -723,6 +725,7 @@ def beside_words(name: str, s: pd.Series):
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
     with_ends: list[str] = []
+    one_value: list[dict] = []
     empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, by_hand, spans, paired, clocks, ticked_or_blank, so_many_of, worded = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     part_dates: list[dict] = []
     no_year: list[dict] = []
@@ -806,6 +809,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif v.get("measure") == "scale" and distinct > 10 and not _is_id(v) and name != weight and not _like_a_weight(v, s):
                 x = s[~_among(s, found)].to_numpy(dtype="float64") if found else s.to_numpy(dtype="float64")
                 above, below = standing_apart(x), -standing_apart(-x)
+                again = [float(side[0]) for side in (below, above) if len(side) >= 3 and side.min() == side.max()]
+                if again and (within := x[~np.isin(x, again)]).size and (again := [a for a in again if a < within.min() or a >= 5 * within.max() > 0]):
+                    one_value.append({"name": name, "note": f"{' and '.join(f'{_show(a)} ({_n(int((x == a).sum()), "case")})' for a in again)}, beside {_show(float(within.min()))} to {_show(float(within.max()))}",
+                                      "_cases": int(np.isin(x, again).sum()), "_codes": again})
+                    above, below = above[~np.isin(above, again)], below[~np.isin(below, again)]
                 if len(above) + len(below):
                     bits = ([f"{len(above):,} far above the rest, up to {_show(float(above.max()))}"] if len(above) else []) + ([f"{len(below):,} far below, down to {_show(float(below.min()))}"] if len(below) else [])
                     far.append({"name": name, "note": "; ".join(bits), "_cases": len(above) + len(below)})
@@ -1118,6 +1126,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             f"{name} has some heights in metres and some in centimetres, and nothing says which is which but their size. An average of the two is the height of nobody.",
             [i], fix={"label": f"Put them all in {'metres' if metres else 'centimetres'}", "op": "compute",
                       "args": {"target": name, "expr": f"{name} / 100" if metres else f"{name} * 100", "if": f"{name} > 100" if metres else f"{name} < 3"}}))
+    if one_value:
+        one_value.sort(key=lambda i: -i["_cases"])
+        one = len(one_value) == 1
+        out.append(_finding(
+            "one_far_value", "look", "The same value again and again, far from the rest",
+            f"{_n(len(one_value), 'measure')} {'has' if one else 'have'} one value that keeps coming back and is nowhere near the others. It is often what a sensor, a form or a database puts where it has no reading, and it moves every average. It may be real too, such as 0 hours for somebody who did not work.",
+            one_value, fix={"label": "Mark it as missing" if one and len(one_value[0]["_codes"]) == 1 else "Mark them as missing", "op": "missing_codes", "args": {"items": [{"name": i["name"], "codes": i["_codes"]} for i in one_value]}}))
     if far:
         far.sort(key=lambda i: -i["_cases"])
         out.append(_finding(
