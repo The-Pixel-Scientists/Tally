@@ -33,3 +33,22 @@ test('a table that is already counted up is laid out and tested', async ({ page 
   await page.getByRole('button', { name: 'Run Crosstabs' }).click();
   await expect(page.getByRole('article', { name: 'Crosstabs' }).getByText('For Buyers, the share answering “Yes” differs: 16% among “B” against 12% among “A”. This difference is unlikely to be chance alone.')).toBeVisible();
 });
+
+test('a number beside how often it came up is counted in the guide, which says so', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
+  await page.goto('/');
+  await expect(page.getByText('Engine ready')).toBeVisible();
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'e2e children.csv', mimeType: 'text/csv', buffer: Buffer.from('Children,Frequency\n0,12\n1,30\n2,25\n3,9\n4,2') });
+  await expect(page.getByRole('heading', { name: 'e2e children', level: 1 })).toBeVisible();
+  await page.keyboard.press('Control+2');
+  await page.getByRole('button', { name: /^Describe my data/ }).click();
+  await page.getByRole('button', { name: 'Add a variable to Variables to describe' }).click();
+  await page.getByRole('option', { name: /Children/ }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Look at these variables' }).click();
+  await page.getByRole('button', { name: 'Count each row Frequency times' }).click();
+  await expect(page.getByText(/^Each row is counted as many times as Frequency says/)).toBeVisible();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: 'Run Descriptives' }).click();
+  await expect(page.getByRole('article', { name: 'Descriptives' }).getByText('On average, Children was 1.47, over 78 cases with an answer.')).toBeVisible();
+});
