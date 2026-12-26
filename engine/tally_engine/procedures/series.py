@@ -556,9 +556,11 @@ def smoothed(y: np.ndarray, spec: dict, x: np.ndarray, h: int) -> np.ndarray:
     """What a smoothing model says of each period, and of the h after them.
     x: the level's weight, the trend's, the season's and the damping, as far
     as the model has them, then the level, trend and season it starts from.
-    The sums are statsmodels' own, to the last figure."""
+    The sums are statsmodels' own, to the last figure. Weights with an imaginary
+    part give their answers one, which is how settled finds a slope."""
     n, m, times = len(y), spec.get("seasonal_periods") or 0, spec.get("seasonal") == "mul"
-    x = [float(v) for v in x]
+    kind = complex if np.iscomplexobj(x) else float
+    x = [kind(v) for v in x]
     alpha = x.pop(0)
     beta = x.pop(0) if spec["trend"] else 0.0
     gamma = x.pop(0) if m else 0.0
@@ -566,7 +568,7 @@ def smoothed(y: np.ndarray, spec: dict, x: np.ndarray, h: int) -> np.ndarray:
     level = x.pop(0)
     trend = x.pop(0) if spec["trend"] else 0.0
     season = x or [1.0 if times else 0.0] * (n + 1)
-    said = np.empty(n + h)
+    said = np.empty(n + h, dtype=kind)
     for i, seen in enumerate(y.tolist()):
         base, s = level + phi * trend, season[i]
         said[i] = base * s if times else base + s
@@ -591,7 +593,7 @@ def settled(y: np.ndarray, spec: dict, fit) -> np.ndarray:
     way gains next to nothing: moving the data by one in their 16th figure
     moved a forecast in its fifth or sixth, so two computers did not agree on
     the figures shown. From there these steps go by the errors themselves and
-    not by their sum, and settle to nine figures.
+    not by their sum, then by where the slope of that sum is nought, and settle to ten figures or more.
 
     A weight at the end of its range is held there. The trend's weight is a
     share of the level's, and the season's of what the level's leaves, which
@@ -659,12 +661,59 @@ def settled(y: np.ndarray, spec: dict, fit) -> np.ndarray:
         return off(full)
 
     before = min(float(np.sum((y - fit.fittedvalues) ** 2)), total(x))
-    end = least_squares(errors, x[~held], bounds=(low[~held], high[~held]), jac="3-point", x_scale="jac", ftol=1e-15, xtol=1e-15, gtol=1e-15, max_nfev=60)
+    def slopes(some):
+        """How each error moves with each number, exactly: a step too small to see, taken in the imaginary direction, has
+        nothing to round off. Differences between two sums, as before, were only right to nine figures or so."""
+        full = x.astype(complex)
+        full[~held] = some
+        out = np.empty((len(y), len(some)))
+        for j, i in enumerate(np.flatnonzero(~held)):
+            full[i] += 1e-30j
+            out[:, j] = smoothed(y, spec, plain(full), 0).imag / 1e-30
+            full[i] = full[i].real
+        return out if np.isfinite(out).all() else np.zeros_like(out)
+
+    end = least_squares(errors, x[~held], bounds=(low[~held], high[~held]), jac=slopes, x_scale="jac", ftol=1e-15, xtol=1e-15, gtol=1e-15, max_nfev=60)
     if not np.isfinite(end.x).all() or 2 * end.cost > before * (1 + 1e-9):
         x[at["alpha"]:len(names)] = [weights[n] for n in names]
         return plain(x)
-    x[~held] = end.x
+    x[~held] = lowest(errors, slopes, end.x, low[~held], high[~held])
     return plain(x)
+
+
+def lowest(errors, slopes, x: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
+    """The very lowest place, from one next to it. A sum of squares no longer
+    changes in its sixteenth figure while the weights still have eight figures
+    to go, so a search that asks whether the sum went down stops there. These
+    steps (Newton's) ask only where its slope is nought, and go on while each
+    is shorter than the one before."""
+    inside = np.flatnonzero((x - low > 1e-6) & (high - x > 1e-6))
+    if not len(inside):
+        return x
+
+    def slope(x):
+        return slopes(x)[:, inside].T @ errors(x)
+
+    x, last, here = x.copy(), 1e-3, slope(x)
+    bend = np.empty((len(inside), len(inside)))
+    for j, i in enumerate(inside):
+        near = x.copy()
+        near[i] += 1e-6 * (1 + abs(x[i]))
+        bend[:, j] = (slope(near) - here) / (near[i] - x[i])
+    bend = (bend + bend.T) / 2
+    if not np.isfinite(bend).all() or np.linalg.eigvalsh(bend)[0] <= 0:       # not the bottom of anything
+        return x
+    for _ in range(20):
+        step = -np.linalg.solve(bend, slope(x))
+        size = float(np.max(np.abs(step) / (1 + np.abs(x[inside]))))
+        there = x.copy()
+        there[inside] += step
+        if not size < 0.9 * last or np.any(there < low) or np.any(there > high):
+            break
+        x, last = there, size
+        if size < 1e-15:
+            break
+    return x
 
 
 @procedure(

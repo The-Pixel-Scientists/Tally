@@ -773,9 +773,22 @@ def test_a_forecast_is_the_same_on_every_computer(study):
         said = []
         for wobble in (0, *(r.choice([-1, 0, 1], 60) * 2.2e-16 for _ in range(3))):
             said.append([row["mean"] for row in study(pd.DataFrame({"y": y * (1 + wobble)})).run("smoothing", {"kind": kind}, series=["y"]).table("Forecast")["rows"]])
-        assert np.allclose(said[1:], said[0], rtol=5e-8, atol=0), kind
+        assert np.allclose(said[1:], said[0], rtol=1e-11, atol=0), kind
         # statsmodels' own search stops a little short of the top, and how short differs by computer (1.3e-5 on Windows).
         assert np.allclose(said[0], ExponentialSmoothing(y, initialization_method="estimated", **spec).fit().forecast(12), rtol=1e-4, atol=0), f"{kind}: still the model statsmodels finds"
+
+
+@pytest.mark.parametrize("kind", ["simple", "holt", "damped"])
+def test_a_forecast_with_a_season_nobody_named_is_the_same_on_every_computer(study, kind):
+    """These models follow such a series from peak to peak, and the last steps
+    towards them were so short of the lowest place that an interval moved in
+    its seventh figure between the page and its own script, on an Intel Mac."""
+    r = np.random.default_rng(4)
+    y = (10 + 8 * np.sin(np.arange(60) * np.pi / 6) + r.normal(size=60)).round(1)
+    said = []
+    for wobble in (0, *(r.choice([-1, 0, 1], 60) * 2.2e-16 for _ in range(4))):
+        said.append([[row[k] for k in ("mean", "lo", "hi")] for row in study(pd.DataFrame({"y": y * (1 + wobble)})).run("smoothing", {"kind": kind}, series=["y"]).table("Forecast")["rows"]])
+    assert np.allclose(said[1:], said[0], rtol=0, atol=1e-10)
 
 
 def test_a_tree_of_clusters_says_when_the_order_of_the_file_made_it(study):
