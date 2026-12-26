@@ -279,7 +279,8 @@ def best_spelling(cases: dict[str, int]) -> dict[str, str]:
         neat = " ".join(str(a).split())
         by = times.setdefault(keys[a], {})
         by[neat] = by.get(neat, 0) + int(n)
-    best = {k: min(by, key=lambda x: (len(x) == 1 and len(k) > 1 or len(k) - len(x) > 2, -by[x], x)) for k, by in times.items()}
+    best = {k: min(by, key=lambda x: (len(x) == 1 and len(k) > 1 or len(k) - len(x) > 2, x.lower() in same_words.IN_WORDS and x.lower() != k, -by[x], x)) for k, by in times.items()}
+    best = same_words.all_in_full(best, cases)
     return {a: best[k] for a, k in keys.items()}
 
 
