@@ -731,7 +731,18 @@ def scale(meta, df, o):
     Those worded the other way round are turned round for the score, not in
     the file. A case with some of them unanswered is scored by the ones it
     has when there are enough: a total is then its mean answer times the
-    number of questions (R: psych::scoreItems without imputing)."""
+    number of questions (R: psych::scoreItems without imputing).
+    each: several scales at once, each {"vars", "into", "label", "reverse"},
+    such as one for before and one for after."""
+    if several := o.get("each"):
+        made, say = {}, []
+        for one in several if isinstance(several, list) else []:
+            if not isinstance(one, dict):
+                raise Problem("Say which questions go into each score.")
+            step = scale(meta, df, {**{k: v for k, v in o.items() if k not in ("each", "vars", "into", "label", "reverse")}, **one, "each": None})
+            df, made = step["df"], made | step["known"]
+            say.append(step["say"])
+        return {"df": df, "known": made, "say": " ".join(say)}
     names = _need(meta, o.get("vars"))
     if len(names) < 2:
         raise Problem("Choose at least two questions to make a scale of.")

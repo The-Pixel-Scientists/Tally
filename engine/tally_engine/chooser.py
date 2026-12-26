@@ -35,6 +35,7 @@ from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
+from .occasions import a_score_each
 from .ratings import as_asked, ends_in_words, grades, in_order
 from .ratings import months as ratings_months
 from .worded import names_for, number_and_word, yes_and_how_many
@@ -1068,6 +1069,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [*dates, one]
     if goal in ("scale", "repeated"):
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
+    if goal in ("repeated", "scale") and not numbered and (one := a_score_each(files, meta, goal, variables, list(dict.fromkeys(as_list(slots.get("items" if goal == "scale" else "measures")))))):
+        return [*dates, one]
     if goal in ("groups", "relate", "predict") and not numbered:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("outcome", "vars") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables and _numbers_with_ends(files, meta, variables[n])], False)
     if goal in ("groups", "relate", "predict", "repeated") and not numbered and not (design_of_file(meta)["weight"] and design_of_file(meta)["kind"] == "survey"):
