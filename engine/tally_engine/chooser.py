@@ -960,6 +960,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append(area)
     if goal not in ("missing", "population") and (one := a_row_for_each_pair(files, meta, variables)):
         return [one]
+    if one := same_twice(variables, roles, slots):
+        return [one]                    # whatever else is true of it, the answer is known before it is asked
     if goal == "describe" and one_a_time(meta, slots):
         return []
     if goal == "describe" and not numbered and (one := row_for_each(meta, variables, names, slots)):
@@ -1065,6 +1067,24 @@ _COUNTED = re.compile(r"^(year|month|week|day|quarter|period|time)s?([_ ]?(no|nu
 
 _HAS_AN_AREA = re.compile(r"\b(post ?codes?|e-?mails?)\b", re.I)
 MANY_GROUPS = 12
+
+
+def same_twice(variables: dict[str, dict], roles: list[dict], slots: dict) -> dict | None:
+    """One variable in two places, such as age compared between groups of age.
+    A list to describe may hold what it is split by, as long as it holds more."""
+    for i, first in enumerate(roles):
+        for second in roles[i + 1:]:
+            here, there = as_list(slots.get(first["id"])), as_list(slots.get(second["id"]))
+            name = next((n for n in here if n in there and n in variables), None)
+            if name is None or second["id"] == "by" and first["id"] == "vars" and set(here) - set(there):
+                continue
+            said = variables[name].get("label") or name
+            rest = [n for n in there if n != name]
+            out = {"kind": "same_twice", "variable": name, "text": f"{said} is under “{first['label']}” and under “{second['label']}” as well. A variable always goes with itself, so the answer would say nothing about these cases."}
+            if rest or not second["min"]:
+                return {**out, "fills": {second["id"]: rest}, "fix_label": f"Take it out of “{second['label']}”"}
+            return {**out, "text": f"{out['text']} Choose something else for one of the two."}
+    return None
 
 
 def begins_with(files, meta: dict, v: dict, role: str) -> dict | None:

@@ -444,6 +444,7 @@ const CAUTION_TITLES: Record<string, string> = {
   row_for_each: msg('A row for each thing'),
   few_cases: msg('Not many cases answer all of these'),
   case_number: msg('Nearly every case has its own value'),
+  same_twice: msg('The same variable in two places'),
   unlike: msg('Two different things'),
   comes_in_clusters: msg('Many groups, with cases that are alike'),
   both_climb: msg('Both change steadily over time'),
