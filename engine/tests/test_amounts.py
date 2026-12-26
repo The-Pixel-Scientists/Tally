@@ -851,3 +851,35 @@ def test_minutes_beside_working_hours_are_told_in_hours(study):
 def test_half_an_hour_in_figures():
     assert amounts.read(["35 min", "1/2 hr", "1 1/2 hours", "3/4 hour"], "Bake time") == ({"35 min": 35.0, "1/2 hr": 30.0, "1 1/2 hours": 90.0, "3/4 hour": 45.0}, "minutes")
     assert amounts.read(["1/2 day", "1 day", "2 days"], "Off")[0]["1/2 day"] == 0.5 and amounts.read(["1/2", "3/4"], "Part") is None
+
+
+def test_pounds_and_ounces_at_birth_and_on_the_scales():
+    table, unit = amounts.read(["7lb 3oz", "8lb", "6 lbs 12 oz", "9lb 1", "12oz"], "Birth weight")
+    assert unit == "pounds" and [round(x, 4) for x in table.values()] == [7.1875, 8, 6.75, 9.0625, 0.75]
+    table, unit = amounts.read(["7-3", "8-0", "6/12", "9-15"], "Weight (lb oz)")
+    assert unit == "pounds" and table["6/12"] == 6.75 and not amounts.a_guess("7-15", "Weight (lb oz)") and amounts.a_guess("7-15", "Units")
+    assert amounts.read(["5-11", "6-0", "5-4"], "Height (ft in)") == ({"5-11": 71, "6-0": 72, "5-4": 64}, "inches")
+    assert amounts.read(["7lb 3oz", "3.2 kg", "3.5kg", "2.9kg"], "Birth weight")[1] == "kg"
+    assert amounts.named("Weight (lb oz)", "pounds") == "Weight (pounds)" and amounts.named("Birth weight", "pounds") == "Birth weight (pounds)"
+    assert amounts.read(["7-3", "8-0", "6-12", "9-15"], "Score") is None
+
+
+def test_credit_is_the_other_way_round_from_the_rest():
+    assert amounts.read(["£60.34", "£12.20 CR", "-£3.40", "£40"], "Bill") == ({"£60.34": 60.34, "£12.20 CR": -12.2, "-£3.40": -3.4, "£40": 40}, "£")
+    assert list(amounts.read(["£500.00 CR", "£20.00 DR", "£60.10 CR"], "Balance")[0].values()) == [500, -20, 60.1]
+    assert list(amounts.read(["£500", "£20.00 DR", "£60.10"], "Balance")[0].values()) == [500, -20, 60.1]
+
+
+def test_months_and_weeks_as_a_clinic_writes_them():
+    assert amounts.read(["3/12", "6/12", "24/12"], "Recall") == ({"3/12": 3, "6/12": 6, "24/12": 24}, "months")
+    assert amounts.read(["2/52", "6/52", "1/12"], "Follow up")[0] == {"2/52": 2, "6/52": 6, "1/12": 4.35}
+    assert amounts.read(["3/12", "6/12", "9/12"], "Score") == ({"3/12": 3, "6/12": 6, "9/12": 9}, "out of 12")
+
+
+def test_quid_and_places():
+    assert amounts.roughly(["12 quid", "£9", "£15.50", "about £15", "£22"], "Spend") == {"12 quid": 12, "about £15": 15}
+    ends = {1: "st", 2: "nd", 3: "rd"}
+    runners = [f"{i}{ends.get(i, 'th')}" for i in range(1, 15)]
+    assert amounts.read([*runners, "=15th", "DNF"], "Finished")[0]["=15th"] == 15 and amounts.read(runners[:5], "Ranked") is None
+    from tally_engine.ratings import in_order
+    assert in_order(("2nd", "1st", "3rd")).steps == ("1st", "2nd", "3rd")

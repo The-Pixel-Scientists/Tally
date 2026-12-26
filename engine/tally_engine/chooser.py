@@ -2072,7 +2072,7 @@ def _some_of(files, meta: dict, count: str, of: str) -> bool:
     except Exception:       # noqa: BLE001 — then the count is taken as it is
         return False
     e, n = df[count], df[of]
-    return not (len(df) < 2 or not whole(e) or (n < e).any() or not (n > 0).any() or n.nunique() < 2 and n.max() < 10 or e.sum() == 0 or n.sum() < 2 * e.sum() and not (n == n.round()).all())
+    return not (len(df) < 2 or (n == e).all() or not whole(e) or (n < e).any() or not (n > 0).any() or n.nunique() < 2 and n.max() < 10 or e.sum() == 0 or n.sum() < 2 * e.sum() and not (n == n.round()).all())
 
 
 def out_of_so_many(found: list[dict], files, meta: dict, slots: dict) -> None:

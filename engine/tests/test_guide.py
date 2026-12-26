@@ -1204,3 +1204,10 @@ def test_the_same_variable_in_two_places_is_said_and_taken_out(forms):
     assert one["fills"] == {"by": []}
     assert "same_twice" not in kinds(forms, "describe", {"vars": ["income", "site"], "by": ["site"]})           # a whole list, split by one of them
     assert "same_twice" not in kinds(forms, "groups", {"outcome": ["income"], "groups": ["site"], "allow": ["rating"]})
+
+
+def test_how_many_of_so_many_is_never_all_of_them(study):
+    s = study(pd.DataFrame({"Class": ["Spin", "Yoga", "HIIT", "Pilates"] * 15, "Booked/Capacity": [f"{4 + i * 7 % 17}/20" for i in range(60)]}))
+    found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
+    meta = transforms.apply(s.files, s.meta["id"], found["two_readings"]["fix"]["op"], found["two_readings"]["fix"]["args"])["meta"]
+    assert "amounts_as_text" not in {f["id"] for f in quality.check(meta, s.files.read_frame(meta))["findings"]}, "each has a variable of its own already"

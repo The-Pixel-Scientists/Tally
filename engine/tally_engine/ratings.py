@@ -575,12 +575,18 @@ def _in_turn(words: list[str]) -> dict[str, float] | None:
     return {w: float(m[1]) for w, m in led.items()} if all(led.values()) else None
 
 
+_PLACE = re.compile(r"(\d{1,2})(?:st|nd|rd|th)(?: (?:choice|place|preference))?", re.I)
+
+
 @lru_cache(maxsize=512)
 def _order(words: tuple[str, ...]) -> Order | None:
     beside = tuple(w for w in words if NO_ANSWER.search(_plain(w)))
     steps = [w for w in words if w not in beside]
     if len(steps) < 2:
         return None
+    if len(steps) > 2 and all(m := [_PLACE.fullmatch(w.strip()) for w in steps]):            # 1st, 2nd and 3rd choice
+        at = {w: int(x[1]) for w, x in zip(steps, m)}
+        return Order(tuple(sorted(steps, key=at.get)), beside) if len(set(at.values())) == len(steps) else None
     bands = at = None
     if len(steps) <= MOST:
         aside = [w for w in steps if HAS_NOT.search(_plain(w))]
