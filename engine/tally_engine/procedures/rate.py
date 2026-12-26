@@ -24,6 +24,9 @@ Z = 1.959963984540054
 AT_RISK = re.compile(r"population|\b(?:person|patient|woman|child|life|staff|employee|worker|device|catheter|line|bed|vehicle|passenger)[- ]*(?:years?|months?|weeks?|days?|hours?|miles|km|kilomet(?:re|er)s)\b|\bpyrs?\b|years? (?:at risk|of follow[- ]?up)|"
                      r"\bat risk\b|\bexposure\b|\bdenominator\b|\b(?:list|panel|cohort|class|roll) size\b|\bhead ?count\b|\bresidents\b|\binhabitants\b|\bhours worked\b|\bmiles (?:driven|travelled)\b", re.I)
 ONE_EACH = re.compile(r"^\s*(?:(?:number|no\.?|total|all|count)[ ]?(?:of)?[ ]?)?(?:(?:live )?births|appointments|admissions|discharges|referrals|calls|orders|deliveries|operations|procedures|applications|applicants|candidates|entries|entrants|attempts|leads|emails sent|matches played|games played|played)\s*$", re.I)
+# Things that were gone through, some of them with a fault or late: calls taken, items checked, patients seen
+_THINGS = r"appointments|calls|orders|deliveries|operations|procedures|applications|referrals|patients|people|customers|clients|cases|items|units|parts|pieces|products|batches|samples|tests|scans|records|forms|letters|parcels|invoices|claims|trips|flights|trains|jobs|tickets|requests|lines"
+GONE_THROUGH = re.compile(rf"^\s*(?:(?:number|no\.?|total|all|count)[ ]?(?:of)?[ ]?)?(?:{_THINGS}) (?:taken|received|handled|made|seen|served|treated|discharged|admitted|checked|inspected|produced|tested|reported on|shipped|dispatched|sent|processed|completed|closed|run|audited|reviewed|offered|answered|dispensed|issued|scanned|picked|packed|delivered|arrived|attended|booked|raised)\s*$|^\s*(?:inspected|checked|produced|eligible|booked|bookings)\s*$", re.I)
 
 
 # Numbers that are no count of anything, beside those in NOT_COUNTS
@@ -34,7 +37,7 @@ def out_of(said: str) -> bool:
     """Whether a heading is of what a count is set against. Base, size and
     sample alone may be anything: a baseline, a floor, a specimen."""
     said = said.replace("_", " ")
-    return not re.fullmatch(r"\s*(base|size|sample)\s*", said, re.I) and bool(AT_RISK.search(said) or ONE_EACH.search(said) or counted.OUT_OF.search(said))
+    return not re.fullmatch(r"\s*(base|size|sample)\s*", said, re.I) and bool(AT_RISK.search(said) or ONE_EACH.search(said) or GONE_THROUGH.search(said) or counted.OUT_OF.search(said))
 
 
 def counts_of(said: str) -> bool:
@@ -139,7 +142,7 @@ def test_logs(rate: np.ndarray, var: np.ndarray, phi: float, df: float) -> dict:
 
 def _per(rates: list[float], once: bool) -> int:
     seen = [r for r in rates if r > 0]
-    return 100 if once or not seen else next((p for p in PER if min(seen) * p >= 1), PER[-1])
+    return 100 if not seen or once and max(seen) >= 0.001 else next((p for p in PER if min(seen) * p >= 1), PER[-1])
 
 
 @procedure(

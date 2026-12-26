@@ -54,8 +54,13 @@ def _number(text: str) -> float:
     return float(text.replace(",", ""))
 
 
+_A_HALF_OF = re.compile(r"^(?:(\d{1,3}) )?([13])/([248]) ?(?=(?:an? )?(?:hours?|hrs?|h|miles?|pints?|lbs?|pounds?|kg|cups?|tsps?|tbsps?|teaspoons?|tablespoons?|inch(?:es)?|days?|years?|yrs?)$)", re.I)
+
+
 def parts_as_decimals(text: str) -> str:
-    """1½ as 1.5."""
+    """1½ as 1.5, and 1 1/2 hours as 1.5 hours."""
+    if "/" in text:
+        text = _A_HALF_OF.sub(lambda m: f"{int(m[1] or 0) + int(m[2]) / int(m[3]):.4g} ", text)
     return text if text.isascii() else _PART.sub(lambda m: f"{int(m[1] or 0) + _PARTS[m[2]]:.4g}", text)
 
 
@@ -79,10 +84,15 @@ NO_TIME = {"dns", "dnf", "dnc", "dq", "dsq", "nt", "ns", "scr", "ret"}
 ALL_MY_LIFE = re.compile(r"(all|whole) (of )?my (whole )?life|my (whole|entire) life|always|forever|life|lifetime|life ?long|since (i was )?(birth|born)|born (here|and bred)", re.I)
 
 
+_NO_PRICE = re.compile(r"p\.?o\.?a|(?:price )?on (?:application|request|enquiry)|auction|by negotiation|offers invited", re.I)
+
+
 def without_a_time(answers, unit: str) -> set[str]:
     """Those of the answers that say why there is no time, where the rest are times."""
     if unit in ("months", "years"):
         return {a for a in answers if ALL_MY_LIFE.fullmatch(str(a).strip(" .!"))}
+    if unit in ("", "£"):
+        return {a for a in answers if _NO_PRICE.fullmatch(str(a).strip(" .!"))}
     return {a for a in answers if str(a).strip().casefold() in NO_TIME} if unit in ("seconds", "minutes", "hours") else set()
 
 
@@ -264,6 +274,8 @@ def multiplied(answers, label: str = "") -> tuple[dict[str, tuple[float, ...]], 
     said = {a: m for a, m in said.items() if (m[5] is not None) == (many == 3)}
     if len(said) < 0.9 * len(answers):
         return None
+    if many == 2 and all("@" in a for a in said) and len({m[3] for m in said.values()}) == 1:           # 80 @ 45p, of every journey claimed for
+        return None
     units = []
     for i in range(many):
         spelt = {u.lower().rstrip("s"): u for m in said.values() if (u := m[2 * i + 2])}
@@ -292,6 +304,9 @@ def multiplied(answers, label: str = "") -> tuple[dict[str, tuple[float, ...]], 
     return {a: tuple(float(m[2 * i + 1]) for i in range(many)) for a, m in said.items()}, tuple(names)
 
 
+_APGAR = re.compile(r"(?<![a-z])apgars?(?![a-z])", re.I)
+
+
 def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | None:
     """120/80, a blood pressure: two numbers in one answer, the higher first.
     Or 2-1, under a heading that says it is a score.
@@ -304,6 +319,8 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
         two = {a: (float(m[1]), float(m[2])) for a in answers if (m := _SCORE.match(str(a).strip())) and ":" in str(a)}
     if ends := with_ends(answers):
         return ends
+    if _APGAR.search(label) and len(two) >= max(FEWEST, 0.9 * len(answers)) and all(max(x) <= 10 for x in two.values()):
+        return two                          # 7/9, at one minute and at five
     if not two and (beside := _beside_brackets(answers)):
         return beside[0]
     if len(two) >= FEWEST and len(two) >= 0.9 * len(answers) and (_headed(label) or not any("/" in str(a) or "|" in str(a) for a in two)):
@@ -330,6 +347,8 @@ def two_names(label: str, others=(), answers=()) -> tuple[str, str]:
         return "estimate", "low", "high"
     if times := multiplied(answers, label):
         return times[1]
+    if _APGAR.search(label):
+        return "1min", "5min"
     if beside := _beside_brackets(answers):
         return beside[2] or ("number" if beside[1] == "percent" else "figure"), beside[1]
     if (both := _headed(label)) and not _PRESSURE.search(label.replace("_", " ")):
@@ -358,6 +377,8 @@ def one_of_the_two(label: str, what: str) -> str:
         bare = _INTERVAL_SAID.sub("", said).strip() or said
         level = re.search(r"\d\d(?:\.\d+)?\s?%", said)
         return bare if what == "estimate" else f"{bare}, {'lower' if what == 'low' else 'upper'} end" + (f" of {level[0]} interval" if level else "")
+    if what in ("1min", "5min") and _APGAR.search(label):
+        return "Apgar at 1 minute" if what == "1min" else "Apgar at 5 minutes"
     if m := _OF_BOTH.fullmatch(label.strip()):
         return f"{m[1]}{m[2]}" if what in ("number", "figure") else f"{m[1]}({m[3]})" if m[3] == "%" else f"{m[1]}{m[3]}"
     both = _THREE_NAMED.search(label) or _BOTH.search(label) or _ON_TWO_SIDES.search(label)
@@ -375,6 +396,15 @@ def _worked(answers: list[str]):
     time of day. Under Duration it may be a minute and a half, and is left."""
     found = {a: int(m[1]) + float(m[2]) / 60 + (float(m[3]) / 3600 if m.re is _CLOCK else 0) for a in answers if (m := _CLOCK.match(a) or _MINUTES.match(a))}
     return (found, "hours") if found else None
+
+
+HOW_LONG_IT_WAS = re.compile(r"(?<![a-z])(duration|length|running time|run ?time|elapsed|took|time taken|(?:track|song|lap|film|call|session) (?:time|length))(?![a-z])", re.I)
+
+
+def as_a_length(answers) -> dict[str, float]:
+    """3:45 as 3.75, of minutes or of hours. {} where any of them is no such thing."""
+    found = {a: int(m[1]) + float(m[2]) / 60 for a in answers if (m := _MINUTES.match(str(a).strip()))}
+    return found if len(found) == len(list(answers)) else {}
 
 
 STARTS, _FINISHES = (re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for words in ("start(?:s|ed|ing)?|beg[ai]n|from|arriv(?:es?|ed|al|ing)|received|called|logged|reported|booked in|checked in|triaged|in|on|opens?|opening|bed ?time|(?:went |go )?to (?:bed|sleep)|asleep|lights out", "finish(?:es|ed|ing)?|end(?:s|ed|ing)?|until|till?|to|left|depart(?:s|ed|ure|ing)?|leaves?|out|off|close[sd]?|closing|w[ao]ke(?:n|s)?|(?:got|get) up|wake ?up|awake|seen|discharged|served|answered|treated|resolved|delivered|collected|admitted"))
@@ -457,7 +487,10 @@ def _out_of(answers: list[str]):
     whole = {of for _, of in found.values()}
     if len(whole) != 1 or (of := whole.pop()) < 3 or any(n > of for n, _ in found.values()):
         return None
-    return {a: n for a, (n, _) in found.items()}, f"out of {of:g}"
+    bare = {a: _number(a) for a in answers if _BARE.match(a)}
+    if len(found) < FEWEST - 1 or 3 * len(found) < len(bare) or max(bare.values(), default=0) > of:
+        bare = {}
+    return {a: n for a, (n, _) in found.items()} | bare, f"out of {of:g}"             # 7 beside 8/10
 
 
 _DONE = re.compile(r"(?<![a-z])(scores?|marks?|attend(?:ed|ance)|present|correct|right|completed?|done|passed|answered|hits?|made|achieved|taken|used)(?![a-z])", re.I)
@@ -533,6 +566,11 @@ _AFTER_THE_FIRST = re.compile(r"^\+(?:(\d{1,2}):)?([0-5]?\d):([0-5]\d(?:\.\d+)?)
 
 
 _PENCE = re.compile(rf"^(-?){_N}\s?(?:p|pence)$", re.I)
+
+
+def _in_pence(answers: list[str]) -> bool:
+    """149.9p, as a litre of petrol is: no book has nine tenths of a page."""
+    return 2 * sum(bool(_PENCE.match(a)) and "." in a for a in answers) > len(answers)
 
 
 def _pence(answers: list[str]):
@@ -706,12 +744,30 @@ def _two_units(answers: list[str]):
 
 
 # Units of one kind, by the size of each. "m" is kept from km and miles, beside which it may be miles or minutes.
-_KINDS = ({"mm": 0.1, "cm": 1.0, "m": 100.0, "inches": 2.54}, {"km": 1.0, "miles": 1.609344}, {"mg": 0.001, "g": 1.0, "kg": 1000.0, "lb": 453.59237}, {"ml": 1.0, "cl": 10.0, "l": 1000.0, "pints": 568.26125})
+_KINDS = ({"mm": 0.1, "cm": 1.0, "m": 100.0, "inches": 2.54}, {"km": 1.0, "miles": 1.609344}, {"mg": 0.001, "g": 1.0, "kg": 1000.0, "lb": 453.59237, "mcg": 1e-6, "ng": 1e-9},
+          {"ml": 1.0, "cl": 10.0, "l": 1000.0, "pints": 568.26125, "cc": 1.0}, {"m²": 1.0, "ha": 10_000.0, "acres": 4046.8564, "sq ft": 0.09290304, "km²": 1e6},
+          {"KB": 1.0, "MB": 1e3, "GB": 1e6, "TB": 1e9}, {"W": 1.0, "kW": 1e3, "MW": 1e6, "GW": 1e9}, {"Wh": 1.0, "kWh": 1e3, "MWh": 1e6, "GWh": 1e9}, {"kcal": 4.184, "kJ": 1.0},
+          {"bar": 1.0, "mbar": 0.001, "psi": 0.0689476, "kPa": 0.01, "mmHg": 0.00133322}, {"mph": 1.609344, "km/h": 1.0, "knots": 1.852, "m/s": 3.6},
+          {"ppm": 1.0, "ppb": 0.001}, {"mg/l": 1.0, "µg/l": 0.001, "g/l": 1000.0, "ng/l": 1e-6}, {"mmol/l": 1.0, "µmol/l": 0.001, "nmol/l": 1e-6})
+# And how each of those that no heading is asked about is written
+_ALSO_SAID = {unit: re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for unit, words in {
+    "mcg": "mcgs?|[µμu]g|micrograms?", "ng": "ng|nanograms?", "cc": "cc", "m²": "sq\\.? ?m(?:et(?:re|er)s?)?|m²|square met(?:re|er)s?", "ha": "ha|hectares?", "acres": "acres?",
+    "sq ft": "sq\\.? ?(?:ft|feet|foot)|ft²|square (?:feet|foot)", "km²": "sq\\.? ?km|km²|square kilomet(?:re|er)s?", "KB": "kb|kilobytes?", "MB": "mb|megabytes?", "GB": "gb|gigabytes?", "TB": "tb|terabytes?",
+    "W": "w|watts?", "kW": "kw|kilowatts?", "MW": "mw|megawatts?", "GW": "gw|gigawatts?", "Wh": "wh", "kWh": "kwh", "MWh": "mwh", "GWh": "gwh", "kcal": "kcals?|calories|cals?", "kJ": "kj|kilojoules?",
+    "bar": "bar", "mbar": "mbar|hpa|millibars?", "psi": "psi", "kPa": "kpa", "mmHg": "mm ?hg", "mph": "mph|miles (?:per|an) hour", "km/h": "km/?h|kp?mh|kph", "knots": "knots?|kts?|kn", "m/s": "m/s",
+    "ppm": "ppm", "ppb": "ppb", "mg/l": "mg/l|[µμu]g/ml|mg/lit(?:re|er)", "µg/l": "[µμu]g/l|mcg/l|ng/ml", "g/l": "g/l|mg/ml", "ng/l": "ng/l", "mmol/l": "mmols?/l", "µmol/l": "[µμu]mols?/l", "nmol/l": "nmols?/l"}.items()}
 
 
 def _spelt(unit: str) -> str | None:
     """kg for kgs, kilos and kilograms."""
-    return next((u for u, said in _SAID.items() if u not in _LONG and said.fullmatch(unit)), None)
+    if unit in ("mW", "mWh", "Mg"):                 # a thousandth of a watt, and no million of them; a tonne
+        return None
+    return next((u for u, said in (*_SAID.items(), *_ALSO_SAID.items()) if u not in _LONG and said.fullmatch(unit)), None)
+
+
+def _to_two_places(x: float) -> float:
+    """1.79 for 1.7907, and 0.0003 for 0.000301."""
+    return round(x, 2) if abs(x) >= 0.1 or not x else float(f"{x:.3g}")
 
 
 def a_unit(word: str) -> bool:
@@ -738,7 +794,7 @@ def _unlike(answers: list[str]):
         used = [u for u, _ in some.values()]
         if len(set(used)) > 1 and (best is None or len(some) > len(best[0])):
             into = max(dict.fromkeys(u for u in used if kind is not long or u != "m"), key=used.count)
-            best = {a: n if u == into else round(n * kind[u] / kind[into], 2) for a, (u, n) in some.items()}, into
+            best = {a: n if u == into else _to_two_places(n * kind[u] / kind[into]) for a, (u, n) in some.items()}, into
     return best
 
 
@@ -757,7 +813,7 @@ def _degrees(answers: list[str], label: str):
 
 def _in_the_headings(answers: list[str], label: str):
     """3.2, 203g and 1.3kg under Yield (kg): all in kilograms, as the heading says."""
-    said = [u for u, how in _SAID.items() if u not in _LONG and how.search(label)]
+    said = [u for u, how in (*_SAID.items(), *_ALSO_SAID.items()) if u not in _LONG and how.search(label)]
     kind = next((k for k in _KINDS if len(said) == 1 and said[0] in k), None)
     if kind is None:
         return None
@@ -836,6 +892,8 @@ def in_one_unit(found: dict[str, tuple[str, float]], labels: dict[str, str]) -> 
     size = {f"{unit}s": n for unit, n in _SECONDS.items() if unit != "week"}
     times = {n for n, (unit, _) in found.items() if unit in size and not _asked_in(labels.get(n, "").replace("_", " "))}
     into = max((found[n][0] for n in times), key=size.get, default="")
+    if into in ("minutes", "seconds") and any(unit == "working hours" for unit, _ in found.values()):          # beside an estimate that has days of eight of them
+        into = "hours"
     by = {n: size[found[n][0]] / size[into] for n in times}
     return {n: (into, by[n]) if n in times and abs(middle) * by[n] >= 0.1 else (unit, 1.0) for n, (unit, middle) in found.items()}
 
@@ -981,6 +1039,65 @@ def _so_late(answers: list[str]):
     return found | dict.fromkeys(at_nought, 0.0), "minutes"
 
 
+# How an estate agent or an auctioneer has it: OIEO £250,000, Guide price £180,000
+_ASKED = re.compile(r"^(?:o\.?i\.?[er]\.?o\.?|offers?(?: (?:in|over|around|above|from))?(?: (?:the )?(?:excess|region))?(?: of)?|in (?:the )?(?:excess|region) of|guide(?: price)?|fixed(?: price)?|asking(?: price)?|start(?:ing)? (?:price|bid)|starting (?:at|from)|reduced to|now|from)\s*:?\s*(?=[£$€]\s?\d)", re.I)
+
+
+def _asking(answers: list[str]):
+    """£250,000, once OIEO is off the front of it."""
+    found = {a: m for a in answers if (m := _MONEY.match(a)) and m[2]}
+    return ({a: _number(m[3]) * _TIMES.get((m[4] or "").lower(), 1) for a, m in found.items()}, "") if found and len({m[2] for m in found.values()}) == 1 and not any(m[1] or m[5] for m in found.values()) else None
+
+
+_ON_THE_PHONE = re.compile(r"\b(aht|asa|acw|(handl(e|ing)|talk|hold|wrap|wrap[- ]?up|queue|answer(ing)?|response) times?|call (length|duration)s?|time (on hold|to answer|in queue)|speed (of|to) answer)\b|^\W*response\W*$", re.I)
+
+
+def _on_the_phone(answers: list[str]):
+    """05:32 under AHT, a call centre's average handling time: minutes and
+    seconds, and no time of day."""
+    found = {a: int(m[1]) + int(m[2]) / 60 for a in answers if (m := _MINUTES.match(a))}
+    return (found, "minutes") if found and max(found.values()) <= 60 else None
+
+_TO_BE_WORKED = re.compile(r"\b(estimates?|estimated|effort|logged|spent|work ?log)\b", re.I)
+
+
+def _days_of_work(answers: list[str]):
+    """2d 4h and 1w as a list of tasks has them: a day is eight hours of
+    work and a week five days. None where 1d 14h or 20h says that it is not."""
+    held = {}
+    for a in answers:
+        parts = [(_number(m[1]), _part(m[2])) for m in _SPAN.finditer(a)]
+        if parts and "".join(m[0] for m in _SPAN.finditer(a)) == a and {u for _, u in parts} <= {"minute", "hour", "day", "week"}:
+            held[a] = dict((u, n) for n, u in parts)
+    used = {u for x in held.values() for u in x}
+    if not used & {"day", "week"} or not used & {"minute", "hour"} or any(x.get("hour", 0) >= 8 or x.get("day", 0) >= 5 and "week" in x for x in held.values()):
+        return None
+    return {a: round(sum(n * {"minute": 1 / 60, "hour": 1, "day": 8, "week": 40}[u] for u, n in x.items()), 4) for a, x in held.items()}, "working hours"
+
+
+_ODDS = re.compile(r"(?<![a-z])(odds|sp|starting price)(?![a-z])(?!\W*ratio)", re.I)
+_FRACTION_ODDS = re.compile(r"^(\d{1,4})\s?[/-]\s?(\d{1,3})\s?(?:[cj]?f(?:av)?)?$", re.I)
+_EVENS = re.compile(r"(?:evens?|evs|1/1)\s?(?:[cj]?f(?:av)?)?", re.I)
+
+
+def _odds(answers: list[str]):
+    """5/2 and Evens, as a bookmaker has them: what is won for every 1 staked."""
+    found = {a: int(m[1]) / int(m[2]) for a in answers if (m := _FRACTION_ODDS.match(a)) and int(m[2])}
+    return (found | {a: 1.0 for a in answers if _EVENS.fullmatch(a)}, "to 1") if len(found) >= 2 else None
+
+
+_A_SIZE = re.compile(r"(?<![a-z])sizes?(?![a-z])", re.I)
+_SIZED = re.compile(r"^(?:(uk|us|eu|eur|euro|aus?)\.?\s?)?(\d{1,2}(?:\.5)?)(½?)$", re.I)
+
+
+def _in_sizes(answers: list[str]):
+    """UK 7 and UK 6.5, and 9 beside them, of a shoe or a dress. None where
+    some are in the sizes of another country, as an EU 42 is a UK 8."""
+    found = {a: m for a in answers if (m := _SIZED.match(a))}
+    said = {m[1].lower()[:2] for m in found.values() if m[1]}
+    return ({a: float(m[2]) + 0.5 * bool(m[3]) for a, m in found.items()}, f"{said.pop().upper()} size") if len(said) == 1 and all(_SIZED.match(a) for a in answers if any(c.isdigit() for c in a)) else None
+
+
 _SO_MUCH_FOR = re.compile(rf"^([£$€])\s?{_N}\s+([^\d£$€]{{2,24}})$")
 
 
@@ -1006,6 +1123,35 @@ _MADE = re.compile(r"\b(made|built|dates?|dated|period|year|century|constructed|
 _CENTURY = re.compile(r"^(?:(early|mid|late|1st half|first half|2nd half|second half)[ -]?(?:of )?(?:the )?)?(\d{1,2})(?:st|nd|rd|th)[ -]?(?:c\.?|cent\.?|century)(?: ?(?:ad|ce))?$", re.I)
 _PART_OF_IT = {"early": 15, "1st half": 25, "first half": 25, "mid": 50, "late": 85, "2nd half": 75, "second half": 75}
 _ABOUT_THEN = re.compile(r"^(?:c|ca|circa|about|abt|approx)?\.?\s?(1\d{3}|20\d\d)(?:\s?[-\u2013/]\s?(\d{2}|\d{4})|(s))?\s?\??$", re.I)
+
+
+_AN_ERA = r"(?:b\.?c\.?(?:e\.?)?|a\.?d\.?|c\.?e\.?)"
+_IN_AN_ERA = re.compile(rf"^(?:c|ca|circa|about|abt|approx)?\.?\s?({_AN_ERA})?\s?(\d{{1,4}})\s?({_AN_ERA})?(?:\s?(?:[-\u2013]|to)\s?({_AN_ERA})?\s?(\d{{1,4}})\s?({_AN_ERA})?)?\s?\??$", re.I)
+_CENTURY_BC = re.compile(rf"^(early|mid|late)?[ -]?(?:the )?(\d{{1,2}})(?:st|nd|rd|th)[ -]?(?:c\.?|cent\.?|century) ?({_AN_ERA})$", re.I)
+
+_C_AND_WHICH = re.compile(r"^(early|mid|late)?[ -]?C(\d{1,2})(?: ?AD)?$", re.I)              # Late C3
+
+
+def _in_an_era(answers: list[str]):
+    """c. 200 BC, AD 43-410 and 50 BC-AD 50, as a dig has them: the year, or
+    the middle of the years, with those before the first counted below nought."""
+    def year(n: str, era: str | None) -> float:
+        return -float(n) if (era or "").lower().startswith("b") else float(n)
+    found = {}
+    for a in answers:
+        if (m := _IN_AN_ERA.match(a)) and (len(m[2]) > 2 or any(m[i] for i in (1, 3, 4, 6))):
+            ends = m[4] or m[6]
+            first = year(m[2], m[1] or m[3] or ((m[6] or "") if (m[6] or "").lower().startswith("b") else None))
+            last = year(m[5], ends or m[1] or m[3]) if m[5] else first
+            if last < first:
+                return None
+            found[a] = (first + last) / 2
+        elif m := _CENTURY_BC.match(a):
+            middle = 100.0 * (int(m[2]) - 1) + _PART_OF_IT.get((m[1] or "").lower(), 50)
+            found[a] = middle if m[3][0].lower() in "ac" else -(100.0 * int(m[2]) - _PART_OF_IT.get((m[1] or "").lower(), 50))
+        elif m := _CENTURY.match(a) or _C_AND_WHICH.match(a):
+            found[a] = 100.0 * (int(m[2]) - 1) + _PART_OF_IT.get((m[1] or "").lower(), 50)
+    return found, "AD, with BC below 0" if any(x < 0 for x in found.values()) else "AD"
 
 
 def _when_it_was_made(answers: list[str]):
@@ -1083,6 +1229,12 @@ def _with_its_share(plain: list[str]) -> dict[str, float] | None:
     return found if len(found) >= FEWEST and len(found) >= 0.8 * len(plain) else None
 
 
+_SQUARED = re.compile(r"^(-?[\d.,]+\s?(?:[a-z]{1,3}/)?(?:[kcm]?m|ft|in))\^?([23])$", re.I)
+
+
+_AT_A_RATE = re.compile(r"^([\d,.]+(?:\s?[a-z]+)?)\s?@\s?(£?\d+(?:\.\d+)?p?(?:\s?(?:/|per|a)\s?[a-z]+)?)$", re.I)
+
+
 def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out. label:
@@ -1094,11 +1246,19 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     held = {a: parts_as_decimals(" ".join(times_as_figures(_iso_time(with_signs(str(a)))).replace("\u2212", "-").split())) for a in answers}
     if any(t.startswith("+") for t in held.values()) and not re.search(r"\b(utc|gmt|(time ?)?zone|offset)\b", label, re.I):                 # +0:37 behind the winner is minutes and seconds
         held = {a: f"{int(m[1] or 0)}:{int(m[2]):02}:{m[3]}" if (m := _AFTER_THE_FIRST.match(t)) else t for a, t in held.items()}
+    if any(t[-1:] in "23" for t in held.values()):                     # 1200 m2 and 27.3 kg/m2, and 40 m^3
+        held = {a: _SQUARED.sub(lambda m: m[1] + "²³"[m[2] == "3"], t) for a, t in held.items()}
     if re.search(r"\bmin(ute)?s?\b", label, re.I):                    # 88' under Mins, as a match report has it
         held = {a: re.sub(r"(?<=\d)['’′]$", " min", t) for a, t in held.items()}
     inches = [t for t in held.values() if t[-1:] in ('"', "\u201d", "\u2033")]
     if len(inches) > len(held) / 2 and not any("'" in t or "\u2019" in t or "\u2032" in t for t in held.values()):               # a 34" waist
         held = {a: re.sub(r"(?<=\d)\s?[\"\u201d\u2033]$", " inches", t) for a, t in held.items()}
+    asked = {a: _ASKED.sub("", t) for a, t in held.items()} if any(c in t for t in held.values() for c in "£$€") else held
+    offers, held = asked != held, asked
+    if len(rates := {m[2] for t in held.values() if (m := _AT_A_RATE.match(t))}) == 1:             # 80 @ 45p, the same for each
+        held = {a: m[1] if (m := _AT_A_RATE.match(t)) else t for a, t in held.items()}
+        if all(_BARE.match(t) for t in held.values()):
+            return {a: _number(t) for a, t in held.items()}, ""
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() or c in "★⭐🌟✓✔" for a in plain[:50] for c in a):
         return None
@@ -1108,14 +1268,26 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
     if _FAR.search(label) and not FOR_MONEY.search(label) and not any(c in a for a in plain for c in "£$€"):
         ways = (_kilometres, *(w for w in ways if w is not _money))
-    if any("£" in a for a in plain) or FOR_MONEY.search(label) or re.search(r"\b(charges?|tariffs?|bills?)\b", label, re.I):         # 120p may be a book's pages
+    if any("£" in a for a in plain) or FOR_MONEY.search(label) or re.search(r"\b(charges?|tariffs?|bills?)\b", label, re.I) or _in_pence(plain):         # 120p may be a book's pages
         ways = (_pence, *ways)
     if any("£" in a or "$" in a or "€" in a for a in plain):
         ways = (*ways, _money_for)
     if any(re.search(r"\dh", a.replace(" ", ""), re.I) for a in plain):
         ways = (*ways, lambda some: _past_the_hour(some, label))
+    if _ON_THE_PHONE.search(label):
+        ways = (_on_the_phone, *ways)
+    if _TO_BE_WORKED.search(label):
+        ways = (_days_of_work, *ways)
+    if _ODDS.search(label):
+        ways = (_odds, *ways)
+    if _A_SIZE.search(label):
+        ways = (_in_sizes, *ways)
+    if offers:
+        ways = (_asking, *ways)
     if _MADE.search(label):
         ways = (_when_it_was_made, *ways)
+        if sum(bool(re.search(rf"\b{_AN_ERA}(?![a-z])|\d{_AN_ERA}\b", a, re.I)) for a in plain if a[-1:] and any(c.isdigit() for c in a)) >= max(2, len(plain) / 4):
+            ways = (_in_an_era, *ways)
     if any(a.endswith(" ago") for a in plain):
         ways = (_so_long_ago, *ways)
     if any(_BARE.match(a) for a in plain):
@@ -1155,6 +1327,9 @@ _OR_MORE = re.compile(rf"^(?:over|more than|>=?|≥)\s?{_N}$|^{_N}\s?(?:\+|(?:or
 _DECADE = re.compile(r"^(?:(early|mid|late)[- ]?)?([1-9]0)'?s$", re.I)
 
 
+_AND_MORE = re.compile(r"^(\d{1,2}) ?(?:adults?)?(?: ?(?:\+|&|,|and) ?| )(\d{1,2}) ?(?:child(?:ren)?|kids?|infants?|bab(?:y|ies))?$")           # a party of 2+1, or 2 adults 1 child
+
+
 def roughly(answers, label: str) -> dict[str, float]:
     """What people typed in a box that asks for a number: "about 6", "10-15"
     (the middle), "2 or 3", "ten", "45 years", and "mid 30s" of an age, beside plain
@@ -1183,6 +1358,10 @@ def roughly(answers, label: str) -> dict[str, float]:
             out[a] = _number(said)
         elif said in _WORDS:
             out[a] = _WORDS[said]
+        elif counted and (m := _AND_MORE.match(said)):
+            out[a] = float(int(m[1]) + int(m[2]))
+        elif counted and (m := re.match(r"^(\d{1,4}) ?(?:pairs?|prs?)$", said)):              # of birds
+            out[a] = 2.0 * int(m[1])
         elif m := _BETWEEN.match(said):
             low, high = _number(m[1]), _number(m[2])
             if low < high:

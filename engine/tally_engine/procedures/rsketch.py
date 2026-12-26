@@ -1167,6 +1167,27 @@ def _series(c: Lines, frequency: bool) -> None:
     c.add(f"y <- ts(na.omit(df${name(y)}){f', frequency = {period}' if frequency and period > 1 else ''})" if not at else f"y <- ts(df${name(y)}[complete.cases(df[{vector([y, at])}])]{f', frequency = {period}' if frequency and period > 1 else ''})")
 
 
+@maker("control_chart")
+def control_chart(c: Lines):
+    from .control import NEXT_TO, limits, settle
+
+    _, base, y, n, _, kind, parts, first = settle(c.ctx, c.slots, c.o)
+    at, series = c.one("time"), c.one("series")
+    if at:
+        if at in c.ctx.worded:
+            c.groups(at)
+        c.add(f"df <- df[order(df${name(at)}), ]")
+    c.complete(*(v for v in (series, base if n is not None else None, at) if v))
+    c.add(f"e <- df${name(series)}", f"n <- df${name(base)}" if n is not None else "")
+    for a, b in parts:
+        of = f"[1:{first}]" if first else ""
+        c.add(f"i <- {a + 1}:{b}", "v <- e[i] / n[i]" if n is not None else "v <- e[i]", f"middle <- sum(e[i]{of}) / sum(n[i]{of})" if n is not None else f"middle <- mean(v{of})")
+        c.add({"xmr": f"sd <- mean(abs(diff(v{of}))) / {NEXT_TO}", "c": "sd <- sqrt(middle)", "p": "sd <- sqrt(middle * (1 - middle) / n[i])", "u": "sd <- sqrt(middle / n[i])"}[kind])
+        if limits(kind, y[a:b], None if n is None else n[a:b], first or b - a)[3] > 1:
+            c.add(f"sd <- sd * mean(abs(diff(((v - middle) / sd){of}))) / {NEXT_TO}  # they vary more than chance would have them (Laney)")
+        c.add("print(data.frame(figure = v, middle, lower = middle - 3 * sd, upper = middle + 3 * sd), digits = 7)")
+
+
 @maker("autocorrelation")
 def autocorrelation(c: Lines):
     _series(c, False)

@@ -16,7 +16,7 @@ Tally asks how you would like to choose your analyses:
 
 - **Basic** walks you from your question to the right test, a step at a time,
   and explains its choice.
-- **Expert** lists all 79 analyses, with every setting in view.
+- **Expert** lists all 80 analyses, with every setting in view.
 
 You can change this at any time in Preferences (Ctrl+,).
 
@@ -178,6 +178,9 @@ Some amounts are written in codes of their own, and the data check offers to rea
 | 6/12, 20/40 or CF, for how well an eye sees | logMAR, which can be averaged: 0 is 6/6, and more is worse |
 | 9 to 1 and U at GCSE | the grade, with U as 0. X, for somebody who was not there, is missing |
 | 7-6 in combined science | 6.5, halfway between the two grades |
+
+[What Tally reads in a column](guide/what-tally-reads.md) lists the ways of writing amounts,
+dates and gaps that it knows.
 
 ### Before and after, with a row for each time
 

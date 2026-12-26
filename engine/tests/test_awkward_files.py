@@ -14,7 +14,7 @@ import pytest
 from conftest import Study, data
 from test_compare import KNOWN
 
-from tally_engine import datasets
+from tally_engine import datasets, quality, transforms
 from tally_engine.datasets import Problem
 from tally_engine.procedures import load_all, run
 
@@ -175,3 +175,19 @@ def test_a_number_that_names_a_school_is_no_amount():
     assert measure("family", each(13, 40)) == "scale"                   # how many are in it
     assert measure("hospital", each(12, 40, 0)) == "scale"              # stays in one, and most had none
     assert measure("Trials", each(14, 20)) == "scale" and measure("Shop", [1250, 980, 1410, 1105, 2210, 1870]) == "scale"
+
+
+def test_cases_a_quarter_are_numbers_however_few_quarters_there_are():
+    few = pd.Series([13, 12, 5, 8, 4, 12, 9, 5, 13, 7, 6, 11, 5, 12, 13, 4, 8, 9.0])
+    assert datasets.guess_measure(few, "number", 0, said="C_diff_cases") == "scale"
+    assert datasets.guess_measure(few.clip(1, 7), "number", 0, said="Worry about falls") == "ordinal"
+
+
+@pytest.mark.parametrize("marks", [["c", "x", "z"], ["[c]", "[low]", "[x]"], [":", "~", "*"], ["SUPP", "S", "k"]])
+def test_the_marks_of_official_statistics_are_no_figure(files, marks):
+    df = pd.DataFrame({"Area": [f"Area {i}" for i in range(30)], "Pct": [f"{3 + 1.7 * i:.1f}" for i in range(20)] + [marks[0]] * 5 + [marks[1]] * 4 + [marks[2]]})
+    meta = Study(files, df).meta
+    found = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if any(v["name"] == "Pct" for v in f["vars"]))
+    assert found["id"] == "numbers_as_text"
+    meta = transforms.apply(files, meta["id"], found["fix"]["op"], found["fix"]["args"])["meta"]
+    assert files.read_frame(meta)["Pct"].notna().sum() == 20

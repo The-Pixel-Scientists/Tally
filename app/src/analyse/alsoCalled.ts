@@ -30,6 +30,7 @@ export const ALSO_CALLED: Record<string, string> = {
   path_model: msg('sem structural equation model lavaan amos'),
   correlations: msg('Pearson Spearman Kendall'),
   reliability: msg('Cronbach alpha omega internal consistency'),
+  control_chart: msg('SPC statistical process control Shewhart XmR individuals moving range p chart u chart c chart run chart special cause'),
   rates: msg('incidence rate ratio person-years per 1,000 per 100,000 conversion rate A/B test Poisson mortality'),
   agreement: msg('kappa Cohen Fleiss Krippendorff icc intraclass inter-rater interrater reliability Bland-Altman limits of agreement repeatability'),
   factor: msg('efa pca exploratory'),

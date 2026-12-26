@@ -24,7 +24,7 @@ from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_mis
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, past_limits, text_key, to_numbers, words_for_nought
-from .ratings import in_order
+from .ratings import in_order, months
 
 
 def _name(raw, taken: set[str] | None = None, what: str = "name") -> str:
@@ -1852,6 +1852,11 @@ def as_dates(meta, df, o):
         raise Problem("Choose the text variables to read as dates.")
     out, known, said = df.copy(), {}, []
     for n in names:
+        if by_month := months(df[n].mask(missing_mask(df[n], info[n])).dropna().unique()):
+            out[n] = pd.to_datetime(df[n].map(by_month))
+            known[n] = {"label": info[n].get("label") or "", "measure": "scale"}
+            said.append(f"{info[n].get('label') or n} says only the month, so each is its first day")
+            continue
         if read := textfiles.days_of_no_year(df[n].mask(missing_mask(df[n], info[n])), int(o["year"]) if str(o.get("year") or "").isdigit() else None):
             out[n], year = read
             known[n] = {"label": info[n].get("label") or "", "measure": "scale"}
@@ -1979,17 +1984,25 @@ def study_effects(meta, df, o):
 
 def clock_hours(meta, df, o):
     """Times of day as hours after midnight, in a variable beside each: 23:30
-    is 23.5, and 00:30 is 24.5 where the times run on through the night."""
+    is 23.5, and 00:30 is 24.5 where the times run on through the night.
+    unit: "minutes" or "hours" where they are no times of day but how long
+    something was, so that 3:45 is 3.75 of them."""
     out, known, said = df.copy(), {}, []
+    unit = o.get("unit")
+    if unit not in (None, "minutes", "hours"):
+        raise Problem("How long something was can be in minutes or in hours.")
     for n in _need(meta, o.get("vars")):
         v = _vars(meta)[n]
-        table = amounts.hours_on(df[n].dropna().unique()) if v["type"] == "text" else {}
+        table = {} if v["type"] != "text" else amounts.as_a_length(df[n].dropna().unique()) if unit else amounts.hours_on(df[n].dropna().unique())
         if not table:
             raise Problem(f"{n} does not hold times of day such as 09:30 or 5.30 pm.")
-        name = free_name(f"{n[:52]}_hours", list(out.columns))
+        name = free_name(f"{n[:52]}_{unit or 'hours'}", list(out.columns))
         late = max(table.values()) >= 24
         out.insert(list(out.columns).index(n) + 1, name, df[n].map(table).astype("float64").round(4))
-        known[name] = {"label": clean_name(f"{v.get('label') or n} (hours after midnight)", 400), "measure": "scale", "decimals": 2}
+        known[name] = {"label": clean_name(f"{v.get('label') or n} ({unit or 'hours after midnight'})", 400), "measure": "scale", "decimals": 2}
+        if unit:
+            said.append(f"{name} made from {n}, in {unit}: 3:45 is 3.75.")
+            continue
         said.append(f"{name} made from {n}, in hours after midnight: 9.5 is 09:30" + (", and as these run through the night, 24.5 is 00:30." if late else "."))
     return {"df": out, "known": known, "say": " ".join(said)}
 

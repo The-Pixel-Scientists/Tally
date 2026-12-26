@@ -11,6 +11,10 @@ The rest of this guide is in the [index](README.md).
 - Decomposition is the classical moving-average method, additive or multiplicative, checked against `decompose`.
 - Exponential smoothing fits models with statsmodels: level only, Holt's trend, a damped trend, and Holt-Winters with an adding or multiplying season. "Choose for me" fits them all and keeps the one with the lowest AIC. It has no R figures to compare with, so its tests check the choice it makes.
 - ARIMA, seasonal or not, is fitted by exact maximum likelihood. Coefficients, standard errors, log likelihood and forecasts with their standard errors are checked against `arima(method = "ML")`.
+- A control chart tells a real change from the ups and downs that any figure has. Its limits are three standard deviations either side of the average, from the average gap between one figure and the next (XmR), or from a count (c), a share (p) or a rate (u). Choose what the counts are out of, such as patients or bed days, and Tally judges which of the last two fits. Where shares or rates vary more than chance alone would have them, their limits are widened to match (Laney's p′ and u′).
+- It points out four things: a figure outside the limits; eight in a row on one side of the average (you can set from 6 to 12); six rises or falls in a row; and two of three close to the same limit. Even with nothing going on, about 1 chart in 8 of 24 points shows one of these, so take one as a reason to ask and not as proof.
+- Where one lasting change is all there was, it says about when it came and what the average was before and since. The date is where the running sum of the gaps from the average is furthest from nought, which is nearer the mark than the start of a run. A figure that climbs or falls the whole way is said to do that: a control chart is for one that should hold steady.
+- When something was done differently, press "Work out new limits from" below the result, or give the period it began under that name in the options, and the time before and the time after are each judged by their own limits.
 - With a weight on, these run unweighted and say so.
 
 ## The analyses
@@ -89,6 +93,27 @@ Its options:
 - **Seasonal moving-average terms (Q)**: a number from 0 to 4; 0 to start with.
 - **Periods in a season (12 for months, 4 for quarters, 7 for days, 24 for hours; 0 or 1 for none)**: a number from 0 to 366; 12 to start with.
 - **Periods to forecast**: a number from 1 to 120; 12 to start with.
+
+It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
+
+### Control chart
+
+*Has it really changed, or is it only going up and down as it always has?*
+
+Limits three standard deviations either side of the average, from the gaps between neighbouring figures (XmR), or from a count, a share or a rate. Where shares or rates vary more than chance alone would have them, their limits are widened to match (Laney).
+
+What goes in its boxes:
+
+- **The series (one value for each period)** (one): ordinal or scale measures, numbers only.
+- **Time order (a date or a period number)** (optional): any measure. Left empty, the file's current order is used.
+- **Out of how many** (optional): any measure, numbers only. Such as patients seen, items checked or bed days, where the series is a count of some of them.
+
+Its options:
+
+- **Kind of chart**: “Judge by the variables” (to start with), “Individual figures (XmR chart)”, “Counts (c chart)”, “Shares (p chart)” or “Rates (u chart)”.
+- **Work out new limits from**: text. A period as the chart has it, such as one when something was done differently. Put a semicolon between two.
+- **Work out the limits from the first so many points (0 for all)**: a number from 0 to 1000; 0 to start with.
+- **Points in a row on one side of the average that count as a change**: a number from 6 to 12; 8 to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 

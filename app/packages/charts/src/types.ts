@@ -81,14 +81,14 @@ export interface LineChart {
   y_label: string;
   x: (number | string)[];
   x_type?: 'number' | 'category';
-  /** lo2 and hi2: an inner band inside lo and hi, shaded darker, as a forecast fan's 80% inside its 95%; bands names the outer and the inner. */
-  series: { name: string; values: (number | null)[]; step?: boolean; dashed?: boolean; lo?: (number | null)[]; hi?: (number | null)[]; lo2?: (number | null)[]; hi2?: (number | null)[]; bands?: [string, string] }[];
+  /** lo2 and hi2: an inner band inside lo and hi, shaded darker, as a forecast fan's 80% inside its 95%; bands names the outer and the inner, or the one there is. */
+  series: { name: string; values: (number | null)[]; step?: boolean; dashed?: boolean; lo?: (number | null)[]; hi?: (number | null)[]; lo2?: (number | null)[]; hi2?: (number | null)[]; bands?: [string, string?] }[];
   suffix: string;
   decimals: number;
   y_min?: number;
   y_max?: number;
   /** Points marked on the curves, such as a chosen cut-off: each in its series' colour with a short label. */
-  points?: { series: string; x: number; y: number; label: string }[];
+  points?: { series: string; x: number | string; y: number; label: string; open?: boolean }[];
   /** A person's notes at points along the axis, matched to x as text (#87). */
   notes?: { at: string; text: string }[];
 }

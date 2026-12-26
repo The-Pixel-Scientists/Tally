@@ -2,6 +2,7 @@
 """Words that come one after another, such as months and waves, in the order
 they come and not the order of the alphabet (ratings.calendar, _in_turn)."""
 
+import datetime as dt
 import random
 
 import numpy as np
@@ -9,7 +10,7 @@ import pandas as pd
 import pytest
 from conftest import run_shown
 
-from tally_engine import transforms
+from tally_engine import textfiles, transforms
 from tally_engine.datasets import build_variables
 from tally_engine.procedures import series
 from tally_engine.procedures.series import future_labels
@@ -156,3 +157,47 @@ def test_office_hours_have_a_season_of_the_working_day():
 
 def test_years_and_numbers_go_on_by_the_same_step():
     assert future_labels(["2018", "2019", "2020"], 2) == ["2021", "2022"] and future_labels(["1", "3", "5"], 2) == ["7", "9"]
+
+
+@pytest.mark.parametrize("said, after", [
+    (["Q3 20/21", "Q4 20/21", "Q1 21/22", "Q2 21/22"], ["Q3 21/22", "Q4 21/22", "Q1 22/23"]),
+    (["2020/21 Q3", "2020/21 Q4", "2021/22 Q1", "2021/22 Q2"], ["2021/22 Q3", "2021/22 Q4", "2022/23 Q1"]),
+    (["Q3 24", "Q4 24", "Q1 25", "Q2 25"], ["Q3 25", "Q4 25", "Q1 26"]),
+])
+def test_the_quarters_of_a_financial_year_come_in_their_order(said, after):
+    assert list(in_order(sorted(said)).steps) == said
+    assert future_labels(said, 3) == after
+
+
+def test_a_week_commencing_is_a_date():
+    from tally_engine.textfiles import dates
+
+    for said in (["w/c 06/01/2025", "w/c 13/01/2025"], ["Week commencing 6 Jan 2025", "Week commencing 13 Jan 2025"], ["W/E Mon 06.01.25", "W/E Mon 13.01.25"], ["wk ending: 2025-01-06", "wk ending: 2025-01-13"]):
+        assert [str(d.date()) for d in dates(pd.Series(said))[0]] == ["2025-01-06", "2025-01-13"], said
+    assert dates(pd.Series(["Week 1", "Week 2"]))[0] is None
+
+
+def test_a_forecast_is_kept_to_what_the_figures_can_be(study):
+    rng = np.random.default_rng(4)
+    df = pd.DataFrame({"Month": pd.date_range("2023-01-01", periods=24, freq="MS"), "Errors": rng.poisson(1.2, 24), "Answered %": rng.integers(80, 101, 24), "Net change": rng.integers(0, 9, 24)})
+    s = study(df)
+    ends = lambda y, proc="smoothing": [(r["lo"], r["hi"]) for t in s.run(proc, {}, series=[y], time=["Month"]).tables() if t["title"] == "Forecast" for r in t["rows"]]
+    for proc in ("smoothing", "arima"):
+        assert min(lo for lo, _ in ends("Errors", proc)) == 0 and max(hi for _, hi in ends("Errors", proc)) > 2
+        assert max(hi for _, hi in ends(s.meta["variables"][2]["name"], proc)) == 100
+    assert min(lo for lo, _ in ends(s.meta["variables"][3]["name"])) < 0, "a net change may well be below nought"
+    out = s.run("smoothing", {}, series=["Errors"], time=["Month"])
+    assert "Cut off at 0, as Errors does not go below that." in str(out.tables())
+
+
+def test_a_day_of_the_week_and_figures_take_the_year_that_fits():
+    days = pd.date_range("2025-01-03", periods=30, freq="3D")
+    for said in ("%a %d/%m", "%a %m/%d", "%a %d.%m"):
+        made, year = textfiles.dates_with_no_year(pd.Series(days.strftime(said)), dt.date(2026, 12, 25))
+        assert year == "2025" and made.tolist() == days.tolist()
+    assert textfiles.dates_with_no_year(pd.Series(["Fri 03/13", "Fri 04/13", "Fri 05/13"]), dt.date(2026, 12, 25)) is None
+
+
+def test_an_age_beside_a_date_of_birth_leaves_the_date():
+    made = textfiles.dates(pd.Series(["28/09/1971 (54)", "03/02/1960 (65)", "14/12/1983 (41 yrs)"]))[0]
+    assert made.tolist() == [pd.Timestamp("1971-09-28"), pd.Timestamp("1960-02-03"), pd.Timestamp("1983-12-14")]

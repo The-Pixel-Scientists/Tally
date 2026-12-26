@@ -340,6 +340,22 @@
   "checked_by": "engine/tests/test_other_families.py::test_cochran_and_mcnemar"
  },
  {
+  "procedure": "control_chart",
+  "file": "series.csv",
+  "known": false,
+  "weight": null,
+  "slots": {
+   "series": [
+    "sales"
+   ],
+   "time": [
+    "month"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_control.py::test_a_series_of_sales_by_month"
+ },
+ {
   "procedure": "correlations",
   "file": "study.csv",
   "known": true,

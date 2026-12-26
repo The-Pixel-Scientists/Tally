@@ -13,6 +13,7 @@ import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
+from ..textfiles import whole_year
 from ..ratings import MOST_IN_TURN
 from ..ratings import in_order as in_turn
 from ..results import (
@@ -174,7 +175,9 @@ def gaps_in_time(res, ctx, slots) -> None:
 
 
 PERIODS = ("%Y-%m-%d", "%Y-%m-%d %H:%M", "%b %Y", "%b-%y", "%b-%Y", "%b %y", "%B %Y", "%Y-%m", "%m/%Y", "%d/%m/%Y")
-QUARTER = re.compile(r"^(?:(?P<y>\d{4})(?P<a>\D*q)(?P<q>[1-4])|(?P<b>q)(?P<r>[1-4])(?P<c>\D+)(?P<z>\d{4}))$", re.I)
+# 2024 Q1, Q1 2024, Q1 24 and Q1 2024/25, a quarter of a year that starts in April or September. The calendar serves to count them, whatever month they start in.
+_Y = r"\d{4}|\d{2}"
+QUARTER = re.compile(rf"^(?:(?P<y>{_Y})(?P<g>[/-](?:{_Y}))?(?P<a>\D*q)(?P<q>[1-4])|(?P<b>q)(?P<r>[1-4])(?P<c>[^\d]+)(?P<z>{_Y})(?P<f>[/-](?:{_Y}))?)$", re.I)
 
 
 def usual_step(dates: pd.Series):
@@ -207,9 +210,11 @@ def written(labels) -> tuple[pd.Series, Callable[[pd.Timestamp], str]] | None:
     found = [QUARTER.match(str(x)) for x in labels]
     if not found or not all(found):
         return None
-    dates = pd.Series([pd.Timestamp(int(q["y"] or q["z"]), 3 * int(q["q"] or q["r"]) - 2, 1) for q in found])
+    dates = pd.Series([pd.Timestamp(whole_year(q["y"] or q["z"]), 3 * int(q["q"] or q["r"]) - 2, 1) for q in found])
     q = found[-1]
-    return dates, lambda d: f"{d.year}{q['a']}{d.quarter}" if q["y"] else f"{q['b']}{d.quarter}{q['c']}{d.year}"
+    as_there = lambda year, like: str(year)[-len(like):]
+    of = lambda d: as_there(d.year, q["y"] or q["z"]) + (f"{over[0]}{as_there(d.year + 1, over[1:])}" if (over := q["g"] or q["f"]) else "")
+    return dates, lambda d: f"{of(d)}{q['a']}{d.quarter}" if q["y"] else f"{q['b']}{d.quarter}{q['c']}{of(d)}"
 
 
 def next_readings(dates: pd.Series, h: int) -> list[pd.Timestamp] | None:
@@ -271,6 +276,19 @@ def in_season(labels: list[str], at: int, period: int) -> str:
 def ahead_in_step(mean, lo):
     """What writes a forecast and its interval, by how wide that is at first."""
     return in_step([float(mean[0] - lo[0]) / 1.96], [float(v) for v in mean])
+
+
+_MAY_BE_BELOW = re.compile(r"\b(profits?|loss(es)?|balance|net|change[sd]?|growth|gain(ed|s)?|difference|gap|margin|surplus|deficit|temp(erature)?s?|min|max|low|high|anomaly|returns?|index|deviation|z)\b|°|\+/-", re.I)
+
+
+def within_reason(ctx, name: str, y: np.ndarray, *made) -> tuple[list[str], list[np.ndarray]]:
+    """Forecasts and their limits kept to what the figures can be: no fewer
+    than no falls, and no more than 100%. (What to say of it, and the figures.)"""
+    said = f"{name} {ctx.label(name)}".replace("_", " ")
+    low = 0.0 if y.min() >= 0 and not _MAY_BE_BELOW.search(said) else -np.inf
+    high = 100.0 if low == 0 and re.search(r"%|per ?cent|\bpct\b", said, re.I) and 1 < y.max() <= 100 else np.inf
+    cut = [f"at {x:g}" for x, over in ((low, any((m < low).any() for m in made)), (high, any((m > high).any() for m in made))) if over]
+    return [f"Cut off {' and '.join(cut)}, as {ctx.short(name, 40)} does not go {'beyond those' if len(cut) > 1 else 'below that' if cut == ['at 0'] else 'above that'}."] if cut else [], [np.clip(m, low, high) for m in made]
 
 
 def when(ctx, slots, label: str) -> str:
@@ -600,15 +618,15 @@ def smoothing(ctx, slots, o):
     nudge = 1e-3 * (float(np.std(y)) or 1.0)
     later = (smoothed(np.r_[y[:-1], y[-1] + nudge], specs[best], x, h)[len(y):] - mean) / nudge
     grow = np.sqrt(1 + np.r_[0.0, np.cumsum(later[:-1] ** 2)])
-    lo, hi = mean - 1.959964 * sigma * grow, mean + 1.959964 * sigma * grow
+    cut, (mean, lo, hi, lo80, hi80) = within_reason(ctx, name, y, mean, *(mean + z * sigma * grow for z in (-1.959964, 1.959964, -1.281552, 1.281552)))
     fl = future_labels(labels, h)
     res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)],
-              ["The intervals allow for how the level, trend and season may move from here on, but take the weights above as if they were known. After a short series the truth can fall outside them more often than one time in 20."])
+              ["The intervals allow for how the level, trend and season may move from here on, but take the weights above as if they were known. After a short series the truth can fall outside them more often than one time in 20.", *cut])
     res.plain(next_plain(ctx, slots, fl, mean, lo, hi, y))
     fig = ahead_in_step(mean, lo)
     res.sentence(f"Exponential smoothing ({titles[best]}) fitted {ctx.short(name, 40)} with a typical error of {fig(acc['rmse'])}" + (f" ({acc['mape']:.1f}%)" if "mape" in acc else "") + f". The forecast for {when(ctx, slots, fl[-1])} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))}).")
     res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, lo, hi, ctx.short(name, 40),
-                             mean - 1.281552 * sigma * grow, mean + 1.281552 * sigma * grow, when(ctx, slots, fl[-1])))
+                             lo80, hi80, when(ctx, slots, fl[-1])))
     args = ", ".join(f"{k}={v!r}" for k, v in specs[best].items() if v is not None)
     res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.holtwinters import ExponentialSmoothing\ny = {in_order(slots)}.to_numpy()\nfit = ExponentialSmoothing(y, initialization_method='estimated'{', ' + args if args else ''}).fit()\nprint(fit.params)\nprint(fit.forecast({h}))\n"
     return res
@@ -689,13 +707,13 @@ def arima(ctx, slots, o):
     res.table(title, [col("term", "", "text"), col("b", "Estimate", "num4"), col("se", "Std. error", "num4"), col("stat", "z"), col("p", "p", "p")], rows, [f"{len(y):,} periods. Log likelihood = {float(r.llf):.3f}; AIC = {float(r.aic):.3f}; BIC = {float(r.bic):.3f}.", f"RMSE = {acc['rmse']:.4g}" + (f"; mean absolute percentage error = {acc['mape']:.1f}%." if "mape" in acc else ".")])
     res.table("Are the errors random?", [col("q", "Ljung-Box Q"), col("df", "df", "int"), col("p", "p", "p")], [{"q": q, "df": dfree, "p": pq}], [f"Over {lags} lags. " + ("The errors still show a pattern (p < .05): the model is missing something." if pq < 0.05 else "No pattern is left in the errors, as a good model should leave.")])
     mean, off = r.ahead(h)
-    lo, hi = mean - 1.959964 * off, mean + 1.959964 * off
+    cut, (mean, lo, hi, lo80, hi80) = within_reason(ctx, name, y, mean, *(mean + z * off for z in (-1.959964, 1.959964, -1.281552, 1.281552)))
     fl = future_labels(labels, h)
-    res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)])
+    res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)], cut)
     res.plain(next_plain(ctx, slots, fl, mean, lo, hi, y))
     fig = ahead_in_step(mean, lo)
     res.sentence(f"{title} fitted {ctx.short(name, 40)} with a typical error of {fig(acc['rmse'])}; its errors {'still show a pattern' if pq < 0.05 else 'look random'} (Ljung-Box {fmt_p(pq)}). The forecast for {when(ctx, slots, fl[-1])} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))}).")
     differences(res, ctx.short(name, 40), r, order, seas, y, pq < 0.05)
-    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, lo, hi, ctx.short(name, 40), mean - 1.281552 * off, mean + 1.281552 * off, when(ctx, slots, fl[-1])))
+    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, lo, hi, ctx.short(name, 40), lo80, hi80, when(ctx, slots, fl[-1])))
     res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.arima.model import ARIMA\ny = {in_order(slots)}.to_numpy()\nfit = ARIMA(y, order={order!r}{', seasonal_order=' + repr(seas + (period,)) if seasonal else ''}).fit()\nprint(fit.summary())\nprint(fit.forecast({h}))\n"
     return res

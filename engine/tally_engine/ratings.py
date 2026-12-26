@@ -123,7 +123,7 @@ RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] fo
     "micro;small;medium|medium-sized|mid-sized;large;enterprise|very large",
     "very rare;rare|scarce|uncommon;occasional;frequent;common;abundant;dominant|very common|superabundant",
     "won't have|won't|would|would have;could have|could;should have|should;must have|must",
-    "trivial|cosmetic;low;minor;normal|medium;major;high;critical;blocker",
+    "trivial|cosmetic|lowest;low;minor;normal|medium;major;high;critical|highest|urgent;blocker|immediate",
     "entry level|entry;level 1;level 2;level 3;level 4;level 5;level 6;level 7;level 8",
     "down|fell|falling;same|the same|no change|level|flat|unchanged|stable;up|rose|rising", "lost|loss|lose|defeat|l;drawn|draw|drew|tie|tied|d;won|win|victory|w",
     "under target|below target;on target|at target;over target|above target", "late;on time|on-time;early", "detractor|detractors;passive|passives;promoter|promoters",
@@ -424,8 +424,9 @@ _YEARS = re.compile(r"^(?:fy ?)?(\d{4})\s*[/–—-]\s*(\d{4}|\d{2})$")         
 _MONTHS_OF = re.compile(rf"^{_MONTH}\s*(?:-|–|—|to)\s*{_MONTH}$")
 _DAY_PART = re.compile(rf"^({'|'.join(DAYS)})\.?,? (am|pm|morning|afternoon|evening|night)$")
 _YEAR_NUMBER = re.compile(r"^(\d{4})(?:[/.-]| ?m)(0?[1-9]|1[0-2])$")
-_QUARTER_YEAR = re.compile(rf"^(?:q|h|quarter |half )([1-4]){_PART}{_YEAR}$")
-_YEAR_QUARTER = re.compile(rf"^(\d{{4}}){_PART}(?:q|h|quarter |half )([1-4])$")
+_OF_YEARS = rf"(?:fy ?)?{_YEAR}(?:\s?[/–—-]\s?(?:\d{{4}}|\d{{2}}))?"                 # 20/21, a financial year
+_QUARTER_YEAR = re.compile(rf"^(?:q|h|quarter |half )([1-4]){_PART}{_OF_YEARS}$")
+_YEAR_QUARTER = re.compile(rf"^{_OF_YEARS}{_PART}(?:q|h|quarter |half )([1-4])$")
 _DAY_MONTH = re.compile(rf"^(\d{{1,2}})(?:st|nd|rd|th)?[\s-]{_MONTH}$")
 _SEASON = r"(spring|summer|autumn|fall)"                  # a winter with one year may be its start or its end, so its place is not known
 _SEASON_YEAR = re.compile(rf"^{_SEASON}{_PART}{_YEAR}$")
@@ -497,7 +498,7 @@ def calendar(words) -> dict[str, float] | None:
     if found := (all_of(_MONTHS_OF, lambda m: month(m[1]) - 12 * (month(m[1]) > month(m[2])))
                  or all_of(_DAY_PART, lambda m: 10 * next(i for i, d in enumerate(DAYS) if re.fullmatch(d, m[1])) + part(m[2]))):
         return found
-    year = _years([m[2] for p in plain.values() if (m := _MONTH_YEAR.match(p) or _QUARTER_YEAR.match(p))])
+    year = _years([m[2] for p in plain.values() if (m := _MONTH_YEAR.match(p) or _QUARTER_YEAR.match(p))] or [m[1] for p in plain.values() if (m := _YEAR_QUARTER.match(p))])
     if got := all_of(_MONTH_YEAR, lambda m: year(m[2]) * 12 + month(m[1])):
         try:
             days = all_of(_MONTH_YEAR, lambda m: date(2000, month(m[1]) + 1, int(m[2])).toordinal())
@@ -505,8 +506,19 @@ def calendar(words) -> dict[str, float] | None:
             return got
         return _months_or_days(got, days)
     return (all_of(_YEAR_MONTH, lambda m: int(m[1]) * 12 + month(m[2])) or all_of(_NUMBER_YEAR, lambda m: int(m[2]) * 12 + int(m[1])) or all_of(_YEAR_NUMBER, lambda m: int(m[1]) * 12 + int(m[2]))
-            or all_of(_QUARTER_YEAR, lambda m: year(m[2]) * 4 + int(m[1])) or all_of(_YEAR_QUARTER, lambda m: int(m[1]) * 4 + int(m[2]))
+            or all_of(_QUARTER_YEAR, lambda m: year(m[2]) * 4 + int(m[1])) or all_of(_YEAR_QUARTER, lambda m: year(m[1]) * 4 + int(m[2]))
             or all_of(_DAY_MONTH, lambda m: month(m[2]) * 100 + int(m[1])))
+
+
+def months(words) -> dict[str, date] | None:
+    """Jan 2024 and 2024-01 as the first day of each month. None for anything else, days of the month among them."""
+    words = [str(w) for w in words]
+    at = calendar(words) if words else None
+    if not at or not all(1800 * 12 <= n < 2200 * 12 for n in at.values()):
+        return None
+    first = text_key(words[0])
+    ahead = 1 if _NUMBER_YEAR.match(first) or _YEAR_NUMBER.match(first) else 0 if _MONTH_YEAR.match(first) or _YEAR_MONTH.match(first) else None          # 01 is January, and so is the first of twelve names
+    return None if ahead is None else {w: date(int(n - ahead) // 12, int(n - ahead) % 12 + 1, 1) for w, n in at.items()}
 
 
 def _seasons(plain: dict[str, str]) -> dict[str, float] | None:

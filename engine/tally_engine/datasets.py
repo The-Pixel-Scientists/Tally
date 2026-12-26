@@ -379,6 +379,9 @@ _WHICH_ONE = re.compile(r"(?:the )?(?:hospital|clinic|cent(?:re|er)|site|region|
 _OR_HOW_MANY = re.compile(r"(?:the )?(?:school|family)(?: ?(?:code|id|no|number))?", re.I)              # 12 years at school, and a family of five
 
 
+_SO_MANY_CASES = re.compile(r"(?<!per )\b(cases|near misses|infections|errors|incidents|complaints|deaths|falls|admissions|referrals|absences|accidents|breaches|rejects|failures|defects)\s*$", re.I | re.M)
+
+
 def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | None = None, said: str = "") -> str:
     """labelled: how many answers have a label. An income with a word for its
     top code alone, or an age with "90 or over", is still a number.
@@ -409,6 +412,8 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
     in_a_row = whole and valid.max() - valid.min() + 1 <= distinct * (1.5 if valid.min() in (0, 1) else 1) or whole and valid.min() >= 1900 and valid.max() <= 2100
     if whole and valid.max() > 10 and distinct >= 0.7 * len(valid) and not in_a_row and not _CODED.search(said.replace("_", " ")):
         return "scale"                  # what ten things cost, or how many live in five towns: hardly two the same, and no codes
+    if whole and valid.max() > 10 and distinct >= 5 and not labelled and _SO_MANY_CASES.search(said.replace("_", " ")):
+        return "scale"                  # C. diff cases and near misses, a row for each quarter
     if whole and valid.max() > 20 and distinct >= 5 and not in_a_row and _ADDED.search(said.replace("_", " ")):
         return "scale"                  # the totals of fourteen teams in a quiz
     if whole and distinct <= 10 and not textfiles.a_count(said) and (valid.max() <= 10 or not re.search("[£$€%]", said) and not textfiles.amounts_to_add(said)):

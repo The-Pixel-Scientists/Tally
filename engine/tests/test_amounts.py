@@ -433,11 +433,11 @@ def test_a_part_of_different_numbers_is_a_share():
 def test_lengths_of_time_in_a_file_are_all_in_one_unit(study):
     s = study(pd.DataFrame({"Estimate": ["2d 4h", "30m", "3h", "1d"] * 5, "Spent": ["1h 20m", "4h", "2d", "3h 5m"] * 5, "Break (mins)": ["1h", "20m", "25 mins", "10m"] * 5, "Load": ["2 secs", "3 secs", "4s", "1 sec"] * 5}))
     found = next(f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"] if f["id"] == "amounts_as_text")
-    assert "read as 1.33 hours" in next(v["note"] for v in found["vars"] if v["name"] == "Spent")
+    assert "read as 1.33 working hours" in next(v["note"] for v in found["vars"] if v["name"] == "Spent")
     meta = transforms.apply(s.files, s.meta["id"], found["fix"]["op"], found["fix"]["args"])["meta"]
     after = s.files.read_frame(meta)
-    assert [v["label"] for v in meta["variables"]] == ["Estimate (hours)", "Spent (hours)", "Break (mins)", "Load (seconds)"]
-    assert after["Spent"].tolist()[:4] == [1.3333, 4, 48, 3.0833] and after.iloc[:4, 2].tolist() == [60, 20, 25, 10] and after["Load"].tolist()[:4] == [2, 3, 4, 1]
+    assert [v["label"] for v in meta["variables"]] == ["Estimate (working hours)", "Spent (working hours)", "Break (mins)", "Load (seconds)"]
+    assert after["Spent"].tolist()[:4] == [1.3333, 4, 16, 3.0833] and after.iloc[:4, 2].tolist() == [60, 20, 25, 10] and after["Load"].tolist()[:4] == [2, 3, 4, 1]
 
 
 def test_grams_beside_kilograms_are_in_what_the_heading_says():
@@ -732,3 +732,122 @@ def test_an_hour_and_more_beside_minutes_and_a_price_for_what():
     assert amounts.read(["1", "2", "3", "4", "5", "1hr 15"], "Door to door") is None              # hours, as likely as not
     assert amounts.read(["£75.00 B&B", "£95.00 B&B", "£66.00 B&B"], "Rate") == ({"£75.00 B&B": 75.0, "£95.00 B&B": 95.0, "£66.00 B&B": 66.0}, "")
     assert amounts.read(["£75 B&B", "£95 half board", "£66 B&B"], "Rate") is None
+
+
+def test_a_price_as_an_estate_agent_has_it(files):
+    said, unit = amounts.read(["OIEO £250,000", "Guide price £180,000", "£1.25m", "Offers in the region of £300,000", "£95,000"], "Asking price")
+    assert unit == "" and list(said.values()) == [250000.0, 180000.0, 1250000.0, 300000.0, 95000.0]
+    s = pd.Series(["OIEO £250,000", "POA", "£95,000", "Guide £110,000", "POA", "£120,000"])
+    assert quality.as_amounts(s, "Asking price")[0].tolist()[0] == 250000.0 and quality.as_amounts(s, "Asking price")[0].isna().sum() == 2
+    assert amounts.read(["£2.50", "From £3.00", "£4.10 pp"], "Price")[0]["From £3.00"] == 3.0
+
+
+def test_how_long_a_call_took_is_in_minutes_and_seconds():
+    said, unit = amounts.read(["05:32", "06:04", "04:59"], "AHT")
+    assert unit == "minutes" and said["05:32"] == pytest.approx(5 + 32 / 60)
+    assert amounts.read(["05:32", "06:04", "04:59"], "Time to answer")[1] == "minutes"
+
+
+def test_no_downtime_is_none_of_it_and_no_reason_is_no_answer():
+    assert quality.none_is_nought(["none", "20m", "1h 5m", "45 mins"], "Downtime")
+    assert quality.none_is_nought(["none", "20", "5", "45", "0"], "Overtime")
+    assert not quality.none_is_nought(["none", "Jam", "Changeover", "No operator"], "Reason for downtime")
+    assert not quality.none_is_nought(["none", "20m", "1h 5m", "45 mins"], "Journey")
+    assert amounts.roughly(["2 pairs", "c. 200", "14", "9", "3", "11", "60", "200+"], "Count")["2 pairs"] == 4.0
+
+
+def test_apgar_scores_are_at_one_minute_and_at_five():
+    typed = ["8/10", "7/9", "9/10", "6/8", "5/9"]
+    assert amounts.two_readings(typed, "Apgar 1/5")["7/9"] == (7.0, 9.0) and amounts.two_names("Apgar 1/5", (), typed) == ("1min", "5min")
+    assert amounts.one_of_the_two("Apgar 1/5", "5min") == "Apgar at 5 minutes"
+    assert amounts.two_readings(["8/10", "7/10", "9/10", "6/10"], "Quiz") is None               # a mark
+
+
+def test_odds_are_what_is_won_for_every_one_staked():
+    said, unit = amounts.read(["5/2", "Evens", "4/6", "10/1", "6/4f"], "Odds")
+    assert unit == "to 1" and said["5/2"] == 2.5 and said["Evens"] == 1.0 and said["6/4f"] == 1.5
+    assert amounts.read(["5/2", "11/4", "4/6"], "Odds ratio") is None
+
+
+def test_sizes_are_of_one_country():
+    said, unit = amounts.read(["UK 7", "UK 6.5", "9", "5½"], "Shoe size")
+    assert unit == "UK size" and list(said.values()) == [7.0, 6.5, 9.0, 5.5]
+    assert amounts.read(["UK 7", "EU 42", "9"], "Shoe size") is None
+
+
+def test_a_party_is_everyone_in_it():
+    said = amounts.roughly(["2", "2+1", "1+1", "4", "2 adults 1 child", "3", "6", "5"], "Party size")
+    assert said["2+1"] == 3.0 and said["2 adults 1 child"] == 3.0 and "4" not in said             # a number already
+
+
+def test_a_year_built_is_a_number_once_and_not_twice(files):
+    df = pd.DataFrame({"Year_built": ["c1975", "1988", "2001", "1994", "c1960", "2010", "1999", "1983"] * 3})
+    meta = Study(files, df).meta
+    said = [x["id"] for x in quality.check(meta, files.read_frame(meta))["findings"]]
+    assert "amounts_as_text" in said and "years_typed" not in said
+
+
+@pytest.mark.parametrize("typed,numbers,unit", [
+    (["512MB", "1.2GB", "3 GB", "200MB", "90MB"], [512, 1200, 3000, 200, 90], "MB"),
+    (["0.4ha", "1.2 ha", "450 sqm", "0.05ha"], [0.4, 1.2, 0.045, 0.05], "ha"),
+    (["500 kW", "1.2 MW", "3 MW"], [0.5, 1.2, 3], "MW"),
+    (["1.6L", "1598cc", "2.0L", "1.4L"], [1.6, 1.6, 2, 1.4], "l"),
+    (["20 mcg", "1 mg", "50 ug"], [20, 1000, 50], "mcg"),
+    (["3 bar", "40 psi", "2.5 bar"], [3, 2.76, 2.5], "bar"),
+    (["20 ppm", "300 ppb", "4 ppm"], [20, 0.3, 4], "ppm"),
+    (["450 sqm", "1200 m2", "300 m²"], [450, 1200, 300], "sqm"),
+    (["27.3 kg/m2", "31 kg/m2", "22.1 kg/m2"], [27.3, 31, 22.1], "kg/m²"),
+])
+def test_two_units_of_one_kind_are_made_one(typed, numbers, unit):
+    said, unit_ = amounts.read(typed, "Reading")
+    assert unit_ == unit and [said[t] for t in typed] == pytest.approx(numbers)
+
+
+def test_a_thousandth_of_a_watt_is_no_million_of_them():
+    assert amounts.read(["5 mW", "2 W", "3 W"], "Laser") is None and amounts.read(["4 W", "3 L", "2 W"], "Record") is None
+
+
+def test_a_call_at_ten_past_nine_did_not_last_nine_minutes():
+    assert amounts.read(["09:10", "14:20", "22:15"], "Call time") is None
+    assert amounts.read(["9:10", "14:20", "22:15"], "Response")[1] == "minutes"
+
+
+def test_a_number_in_brackets_may_be_a_label_and_a_loss_is_not(files):
+    df = pd.DataFrame({"Context": ["(103)", "(107)", "(112)", "(103)"] * 5, "Change": ["(103)", "1,107", "12", "(9)"] * 5, "Gold": ["<0.01", "0.5", "NSS", "1.2", "0.7", "0.9", "2.1", "0.4", "0.3", "0.8", "1.1", "1.3", "1.4", "1.6", "1.7", "1.8", "1.9", "2.2", "2.3", "2.4"]})
+    meta = Study(files, df).meta
+    said = {v["name"]: x["id"] for x in quality.check(meta, files.read_frame(meta))["findings"] for v in x["vars"]}
+    assert "Context" not in said and said["Change"] == "numbers_as_text" and "Gold" in said
+
+
+def test_years_before_the_first_are_below_nought():
+    said, unit = amounts.read(["c. 200 BC", "AD 43-410", "1st C", "Medieval", "AD 150", "50 BC-AD 50", "2nd C BC", "300-200 BC", "Late C3"], "Date")
+    assert list(said.values()) == [-200.0, 226.5, 50.0, 150.0, 0.0, -150.0, -250.0, 285.0] and unit == "AD, with BC below 0"
+    assert amounts.read(["Early 2nd C AD", "AD 43", "Late 1st century AD"], "Period") == ({"Early 2nd C AD": 115.0, "AD 43": 43.0, "Late 1st century AD": 85.0}, "AD")
+    assert amounts.read(["2 BC", "4 AD", "3 CE"], "Grade") is None
+
+
+def test_a_day_of_work_is_eight_hours():
+    said, unit = amounts.read(["3h", "1d", "2d 4h", "1w", "30m"], "Original Estimate")
+    assert unit == "working hours" and list(said.values()) == [3.0, 8.0, 20.0, 40.0, 0.5]
+    assert amounts.read(["2h", "1d 14h", "3d"], "Time spent")[1] == "hours" and amounts.read(["2h", "1d 4h", "3d"], "Stay")[0]["3d"] == 72.0
+
+
+def test_the_same_rate_after_each_and_marks_with_and_without_their_total():
+    assert amounts.read(["80 @ 45p", "33 @ 45p", "12 @ 45p"], "Miles") == ({"80 @ 45p": 80.0, "33 @ 45p": 33.0, "12 @ 45p": 12.0}, "")
+    assert amounts.two_readings(["80 @ 45p", "33 @ 45p", "12 @ 45p"], "Miles") is None and amounts.two_readings(["80 @ 45p", "33 @ 25p", "12 @ 45p"], "Miles")
+    assert amounts.read(["7", "8/10", "9", "6/10", "5"], "Quality") == ({"7": 7.0, "8/10": 8.0, "9": 9.0, "6/10": 6.0, "5": 5.0}, "out of 10")
+    assert amounts.read(["7", "8/10", "9", "6/10", "16"], "Quality") is None or "16" not in amounts.read(["7", "8/10", "9", "6/10", "16"], "Quality")[0]
+    assert amounts.read(["130.4p", "129.9p", "141.2p"], "Unleaded") == ({"130.4p": 130.4, "129.9p": 129.9, "141.2p": 141.2}, "pence")
+    assert amounts.read(["130p", "129p", "141p"], "Extent") is None                # pages
+
+
+def test_minutes_beside_working_hours_are_told_in_hours(study):
+    s = study(pd.DataFrame({"Estimate": ["2d 4h", "30m", "3h", "1d"] * 5, "Spent": ["1h 20m", "45m", "20m", "30m"] * 5}))
+    found = next(f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"] if f["id"] == "amounts_as_text")
+    meta = transforms.apply(s.files, s.meta["id"], found["fix"]["op"], found["fix"]["args"])["meta"]
+    assert [v["label"] for v in meta["variables"]] == ["Estimate (working hours)", "Spent (hours)"] and s.files.read_frame(meta)["Spent"].tolist()[:2] == [1.3333, 0.75]
+
+
+def test_half_an_hour_in_figures():
+    assert amounts.read(["35 min", "1/2 hr", "1 1/2 hours", "3/4 hour"], "Bake time") == ({"35 min": 35.0, "1/2 hr": 30.0, "1 1/2 hours": 90.0, "3/4 hour": 45.0}, "minutes")
+    assert amounts.read(["1/2 day", "1 day", "2 days"], "Off")[0]["1/2 day"] == 0.5 and amounts.read(["1/2", "3/4"], "Part") is None

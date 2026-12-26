@@ -1149,3 +1149,46 @@ def test_many_schools_among_the_predictors_are_allowed_for(files):
     out = s.run("mixed", first["options"], **first["slots"])
     assert next(b for b in out.result["blocks"] if b["type"] == "chart")["chart"]["headline"] == "The coefficient of before was clear of zero"
     assert not [c for c in chooser.cautions(files, s.meta, "predict", {"outcome": ["after"], "predictors": ["before"]}) if c["kind"] == "comes_in_clusters"]
+
+
+def test_two_dates_as_before_and_after_are_so_many_days_apart(files):
+    came = pd.date_range("2025-03-01", periods=60, freq="D")
+    done = pd.Series(came + pd.to_timedelta([40 + 3 * (i % 5) for i in range(60)], unit="D")).where(np.arange(60) % 10 != 0)
+    s = Study(files, pd.DataFrame({"Received": came, "Decided": done, "Ward": ["North", "South", "East"] * 20}))
+    (c,) = chooser.cautions(files, s.meta, "repeated", {"measures": ["Received", "Decided"]})
+    assert c["goal"] == "describe" and c["fills"] == {"vars": ["days_to_Decided"]} and "6 cases have no Decided yet" in c["text"]
+    assert after(files, s.meta, c) is not None
+    (c,) = chooser.cautions(files, s.meta, "repeated", {"measures": ["Received", "Decided"], "groups": ["Ward"]})
+    assert c["goal"] == "groups" and c["fills"] == {"outcome": ["days_to_Decided"], "groups": ["Ward"]}
+
+
+def test_two_times_of_day_as_before_and_after_are_so_many_minutes_apart(files):
+    s = Study(files, pd.DataFrame({"Rang": [f"{8 + i % 10:02}:{i % 40:02}" for i in range(60)], "On_scene": [f"{8 + i % 10:02}:{i % 40 + 5 + i % 9:02}" for i in range(60)]}))
+    (c,) = chooser.cautions(files, s.meta, "repeated", {"measures": ["Rang", "On_scene"]})
+    assert c["goal"] == "describe" and c["fix"]["op"] == "time_between" and c["fix"]["unit"] == "minutes" and "5 to 13" in c["text"]
+
+
+@pytest.mark.parametrize("press, unit, mean", [(0, "minutes", 3.75), (1, "hours", 3.75)])
+def test_how_long_a_song_is_may_be_minutes_or_hours(files, press, unit, mean):
+    s = Study(files, pd.DataFrame({"Length": ["3:45", "4:15", "3:15"] * 20, "Plays": range(60)}))
+    (c,) = chooser.cautions(files, s.meta, "describe", {"vars": ["Length"]})
+    assert c["kind"] == "how_long_it_was" and "4 minutes and 15 seconds, or 4 hours and 15 minutes" in c["text"]
+    c = [c, {**c, "fix": None, **c["or"]}][press]
+    assert c["becomes"] == f"Length_{unit}"
+    made = transforms.apply(files, s.meta["id"], c["fix"]["op"], {k: v for k, v in c["fix"].items() if k != "op"})["meta"]
+    assert files.read_frame(made)[c["becomes"]].mean() == mean
+    assert next(v["label"] for v in made["variables"] if v["name"] == c["becomes"]) == f"Length ({unit})"
+
+
+def test_months_in_words_as_start_and_end_become_dates_and_then_days(files):
+    start = pd.date_range("2022-04-01", periods=30, freq="MS")
+    s = Study(files, pd.DataFrame({"Start": start.strftime("%B %Y"), "End": (start + pd.DateOffset(years=2)).strftime("%B %Y"), "SME": ["Yes", "No"] * 15}))
+    c, *rest = chooser.cautions(files, s.meta, "repeated", {"measures": ["Start", "End"]})
+    assert not rest, rest
+    assert c["fix"] == {"op": "as_dates", "vars": ["Start", "End"]} and "Start and End hold months" in c["text"]
+    meta = transforms.apply(files, s.meta["id"], "as_dates", {"vars": ["Start", "End"]})["meta"]
+    assert files.read_frame(meta)["Start"].tolist() == start.tolist()
+    (c,) = chooser.cautions(files, meta, "repeated", {"measures": ["Start", "End"]})
+    assert c["fix"]["op"] == "time_between" and c["goal"] == "describe"
+    (c,) = chooser.cautions(files, s.meta, "groups", {"outcome": ["Start"], "groups": ["SME"]})
+    assert c["fix"]["vars"] == ["Start"]
