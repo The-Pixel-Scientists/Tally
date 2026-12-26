@@ -913,6 +913,8 @@ def test_a_remark_after_an_amount_is_left_out():
     assert amounts.read(["£400", "£100", "£300", "£50 + rider", "£1k"], "Guarantee")[0]["£50 + rider"] == 50
     table, unit = amounts.read(["20 mins", "35 mins", "1hr", "1 hr 40", "45 min each way", "25 minutes (bus)"], "Time door to door")
     assert unit == "minutes" and (table["45 min each way"], table["25 minutes (bus)"]) == (45, 25)
+    long = [f"£{n}{' + VAT' if n % 9 == 0 else ''}" for n in range(1, 9000)]
+    assert len(amounts.read(long, "Fee")[0]) == len(long) and amounts.read([f"Flat {n} (rear)" for n in range(9000)], "Where") is None
     for said in ("5 (million)", "5 (kg)", "15 (3 late)"):
         assert amounts.read(["12", "14", "30", "22", said], "Size") is None or said not in amounts.read(["12", "14", "30", "22", said], "Size")[0], said
     assert amounts.read(["1 (a)", "2 (b)", "3 (c)", "4 (d)"], "Item") is None, "every one has its remark"

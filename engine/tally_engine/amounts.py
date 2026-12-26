@@ -1332,6 +1332,9 @@ _AND_ON_TOP = re.compile(r"^([£$€]\s?\d[\d,.]*k?)\s?\+\s?[a-z][a-z &]+$", re.
 _NO_REMARK = re.compile(r"\b(hundred|thousand|million|billion|dozen|each|per|of|k|bn|mn?)\b|%", re.I)            # 5 (million) is another number
 
 
+_PLAIN = re.compile(rf"^([£$€]?)\s?{_N}$")
+
+
 def less_the_remark(said: str) -> str:
     """252 (sold out) as 252, 45 mins each way as 45 mins, and £50 + rider as
     £50. What has no remark, or one that says how much it is, comes back as it was."""
@@ -1347,7 +1350,7 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     with a remark after them, where most have none."""
     answers = list(answers)
     first = as_written(answers, label)
-    if len(answers) > 20 * LOOK and first is None:
+    if len(answers) > 20 * LOOK and first is None and read(answers[:: len(answers) // (2 * LOOK)], label) is None:
         return None
     table = first[0] if first else {}
     short = {a: less for a in answers if a not in table and (less := less_the_remark(text := " ".join(str(a).split()))) != text}
@@ -1356,8 +1359,9 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     as_said = {a: short.get(a, a) for a in answers}
     again = as_written(list(dict.fromkeys(as_said.values())), label)
     if again is None and first is None:                     # 252 (sold out) beside 247 and 152
-        bare = {t: _number(str(t)) for t in as_said.values() if _BARE.match(str(t))}
-        again = (bare, "") if len({n for t, n in bare.items()}) >= FEWEST and sum(bool(_BARE.match(str(a))) for a in answers) > len(short) else None
+        plain = {t: m for t in as_said.values() if (m := _PLAIN.match(str(t)))}
+        whole = sum(1 for a in answers if a in plain and a not in short)
+        again = ({t: _number(m[2]) for t, m in plain.items()}, "") if len({m[2] for m in plain.values()}) >= FEWEST and len({m[1] for m in plain.values()}) == 1 and whole > len(short) else None
     if again is None or len(more := {a: again[0][t] for a, t in as_said.items() if t in again[0]}) <= len(table):
         return first
     return more, again[1]
