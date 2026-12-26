@@ -273,6 +273,20 @@ describe('Describing a variable', () => {
 const firstCase = () => within(screen.getByRole('grid')).getAllByRole('rowheader')[0]!.textContent;
 
 describe('Sorting the cases', () => {
+  it('gives a column the room its first cases need, so a date is not cut off before its time', async () => {
+    const engine = recordedEngine(recording as unknown as Recording);
+    const rows = engine.rows.bind(engine);
+    vi.spyOn(engine, 'rows').mockImplementation(async (id, at) => {
+      const w = await rows(id, at);
+      return { ...w, rows: w.rows.map((r) => ['2025-02-03 10:19:00', ...r.slice(1)]) };
+    });
+    render(<App engine={engine} />);
+    await loaded();
+    const [, first, second] = within(screen.getByRole('grid')).getAllByRole('columnheader');
+    await waitFor(() => expect(parseInt(first!.style.width)).toBeGreaterThanOrEqual(170));
+    expect(parseInt(second!.style.left)).toBe(parseInt(first!.style.width));
+  });
+
   it('sorts by a click on a heading, and changes the right case in the sorted view', async () => {
     const user = userEvent.setup();
     const { transform } = start();
