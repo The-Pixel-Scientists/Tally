@@ -128,6 +128,10 @@ nothing in it. In a column of readings, so are the words that say why there is
 none: Refused, DNA, Pending, Sample lost. So are the marks official statistics put for a
 figure that is too small to show, such as `[c]`, `x` and `:`.
 
+One value that keeps coming back, far from all the others, may be what a sensor or a form
+puts where it has no reading: -127 among temperatures, or a blood pressure of 0. Data check
+names it and offers to mark it as missing, and leaves that to you.
+
 `None` may be no answer, or none of something. Under Downtime or Overtime it is 0.
 
 `<0.5` and `>200` are readings past what could be measured. Tally offers half of the
