@@ -37,6 +37,7 @@ from .datasets import Problem
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
 from .ratings import ends_in_words, in_order
 from .ratings import months as ratings_months
+from .worded import names_for, number_and_word
 from .results import in_a_line
 
 
@@ -1315,10 +1316,13 @@ def for_everybody(files, meta: dict, goal: str, names: list[str], grouped: list[
 
 
 def a_row_for_each_pair(files, meta: dict, variables: dict[str, dict]) -> dict | None:
-    """The correlations of a paper, opened as if each row were a person."""
-    from . import pairs
+    """The correlations of a paper, or a plate reader's page, opened as if each row were a person."""
+    from . import pairs, plates
 
     try:
+        if plate := plates.finding(lambda names: files.read_frame(meta, names), int(meta.get("rows") or 0), list(variables.values())):
+            return {"kind": "on_a_plate", "variable": plate["of"], "goal": "describe", "fills": {"vars": ["Reading"]}, "text": f"{plates.said(plate)} {plates.WHAT_FOR}",
+                    "fix": {"op": "restructure", "to": "wells", "id": [plate["of"]]}, "fix_label": "Make a row for each well"}
         found = pairs.finding(lambda names: files.read_frame(meta, names), int(meta.get("rows") or 0), list(variables.values()))
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None
@@ -1710,6 +1714,15 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
         return {"kind": "dates_as_text", "variable": v["name"],
                 "text": f"{label} holds dates, with {' or '.join(f'“{w}”' for w in dated[2][:3])} where some would be, so it is stored as text and each date is a group of its own. Read as dates, they can be grouped by month or counted between.",
                 "fix": {"op": "as_dates", "vars": [v["name"]]}, "fix_label": f"Read {label} as dates"}
+    if not found and distinct <= A_FEW_OF_THEM and (two := number_and_word(answers.dropna().unique().tolist(), f"{label} {v['name']}")):
+        (stem, _), (word, _) = pair = names_for(v["name"], label, two[1])
+        have, use = {x["name"] for x in meta["variables"]}, 0 if measured else 1
+        there = stem in have and word in have
+        into = pair[use][0] if there else free_name(pair[use][0], list(have))
+        like = next(iter(two[0]))
+        return {"kind": "number_and_word", "variable": v["name"], "becomes": into, "fix_label": f"Use {into}" if there else "Give each its own variable",
+                "text": f"{label} holds two things in each answer, such as {like}. " + (f"Each has a variable of its own already, and {into} is the one to use here." if there else f"Give each a variable of its own. {into} is used here, and the other is beside it in the file."),
+                **({} if there else {"fix": {"op": "split_pair", "vars": [v["name"]]}})}
     if not found:
         return None
     return {"kind": "numbers_as_text", "variable": v["name"], "text": f"{label} is stored as text, though its values are numbers. As it is, each different number is a group of its own, and there is no average."
