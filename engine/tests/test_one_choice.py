@@ -111,6 +111,7 @@ def test_the_guide_says_so_where_they_are_chosen_together(files):
     asked = {"outcome": ["score"], "predictors": ["age", "region_north", "region_south", "region_north_east"]}
     said, = chooser.cautions(files, s.meta, "predict", asked)
     assert said["kind"] == "one_choice" and said["fills"] == {"predictors": ["age", "region"]} and "a model can work out" in said["text"]
+    assert said["text"].startswith("region_north, region_south and region_north_east are the answers to one question, and nobody has more than one of them.")
     s.meta = apply(files, s.meta["id"], said["fix"]["op"], {"vars": said["fix"]["vars"]})["meta"]
     again, = chooser.cautions(files, s.meta, "predict", asked)
     assert "fix" not in again and again["fills"] == said["fills"] and again["fix_label"] == "Use region"

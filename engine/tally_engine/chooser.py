@@ -2490,8 +2490,9 @@ def ticks_of_one_answer(files, meta: dict, roles: list[dict], variables: dict[st
             continue
         fills = list(dict.fromkeys(made if g in names else g for g in given))
         said = [variables[n].get("label") or n for n in names]
+        who = "hardly anybody" if one_choice.with_two(two, names, lambda n: frame[n]) else "nobody"  # noqa: B023 (used in this turn only)
         return {"kind": "one_choice", "variable": names[0],
-                "text": f"{', '.join(said[:3])}{' and so on' if len(said) > 3 else ''} are the answers to one question, and everybody has just one of them. "
+                "text": f"{', '.join(said[:3]) + ' and so on' if len(said) > 3 else ', '.join(said[:-1]) + ' and ' + said[-1]} are the answers to one question, and {who} has more than one of them. "
                         + (f"{variables[there].get('label') or there} says the same in one variable" if there else "One variable can say which")
                         + (", and a model can work out the part each answer plays from that, which it cannot from all of these together." if r["id"] == "predictors" else ", so that one table or test covers them all."),
                 **({} if there else {"fix": {"op": "one_choice", "vars": names}}), "fix_label": f"Use {variables[there].get('label') or there}" if there else "Put them together as one variable",
