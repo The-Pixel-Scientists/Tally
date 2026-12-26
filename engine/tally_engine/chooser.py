@@ -2256,7 +2256,12 @@ def mix_differs(files, meta: dict, goal: str, slots: dict) -> dict | None:
 
 def as_rates(found: list[dict], files, meta: dict, goal: str, slots: dict) -> None:
     """A count beside what it is out of is compared as a rate, first of all."""
-    given = set_against(files, meta, goal, slots)
+    given, alone = set_against(files, meta, goal, slots), as_list(slots.get("vars"))
+    if not given and found and goal == "describe" and len(alone) == 1 and not as_list(slots.get("by")) and not meta.get("weight") and (parts := share_of(files, meta, alone[0], [])):
+        some, whole = (next(v.get("label") or v["name"] for v in meta["variables"] if v["name"] == n) for n in parts)
+        proc = load_all()["rates"]
+        found.insert(1, {"procedure": proc.id, "title": proc.title, "slots": {"events": [parts[0]], "base": [parts[1]], "by": []}, "options": {"kind": "once"}, "best": False, "_unweighted": False,
+                         "why": f"The one share for them all, {some} out of {whole}. The average of the percentages is another figure, as it counts a row with few as much as a row with many."})
     if not given:
         return
     named = {v["name"]: v.get("label") or v["name"] for v in meta["variables"]}
