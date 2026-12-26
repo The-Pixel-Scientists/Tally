@@ -21,6 +21,7 @@ _ALIKE = (
     ("fortnightly", "once a fortnight", "every fortnight", "every two weeks", "every 2 weeks"), ("monthly", "once a month", "every month", "each month", "once monthly"),
     ("yearly", "annually", "once a year", "every year", "each year"), ("twice a week", "twice weekly", "2 times a week", "two times a week"), ("twice a day", "twice daily", "2 times a day", "two times a day"),
     ("telephone", "phone", "tel"), ("telephone call", "phone call"), ("northern ireland", "n ireland", "ni"), ("not sure", "unsure"),
+    ("double", "dbl", "dble"), ("single", "sgl", "sngl"), ("manager", "mgr", "mngr"), ("assistant", "asst"), ("standard", "std"), ("executive", "exec"),
     ("small", "sml", "sm"), ("medium", "med"), ("large", "lge", "lrg"), ("extra large", "x large", "xl"), ("extra small", "x small", "xs"),
 )
 _DAYS = {short: day for day, others in {
@@ -48,6 +49,7 @@ _DIGITS = {w: str(i) for i, w in enumerate("zero one two three four five six sev
 IN_WORDS = {*_ORDINALS, *_DIGITS}
 _HALVES = {"am": "morning", "pm": "afternoon"}
 # What adds nothing to the name before it, where the name is there by itself: Castle and Castle ward.
+FEW_KINDS = 30                  # crops, or answers to a question; in a longer list King and Kings are two counties
 MOST_KINDS = 60                 # wards or teams in a list; among more, Night and Night Branch are two paintings
 _ITS_KIND = re.compile(r"(.*[^\W\d_]{2}) (ward|team|department|dept|branch|division)")
 
@@ -97,12 +99,21 @@ def meant(held: set[str]) -> dict[str, str]:
         out |= {k: there[0] for k in there[1:]}
     if held & {"male", "female"} and held & {"man", "woman"} and not any(map(_CHILDREN.search, held)):
         out |= {k: said for k, said in (("man", "male"), ("woman", "female")) if k in held}
+    one = {many: k for k in held for many in _plurals(k) if many in held} if len(held) <= FEW_KINDS else {}
+    out |= {many: k for many, k in one.items() if many not in out}
     loose: dict[str, str] = {}
     for k in sorted(held, key=lambda k: (len(k), k)):
         first = loose.setdefault(_loose(k), k)
         if first != k and k not in out:
             out[k] = first
     return out
+
+
+def _plurals(k: str) -> list[str]:
+    """tomatoes for tomato, and runner beans for runner bean."""
+    if len(k) < 4 or not k.replace(" ", "").isalpha() or k.endswith("s"):
+        return []
+    return [k + "s", k + "es", *([k[:-1] + "ies"] if re.search(r"[^aeiou]y$", k) else [])]
 
 
 def _numbered(held: set[str]) -> dict[str, str]:

@@ -93,6 +93,9 @@ and `1 - 2 years` are one answer each, and Data check offers one spelling for th
 both are in the column. England and the United Kingdom are left apart, and so are a boy and
 a man.
 
+`Year 7`, `Yr 7`, `Y7` and `7` in one column are one answer too, and so are `Castle` and
+`Castle ward`, or `Tomato` and `Tomatoes` in a short list.
+
 `Leds`, once, beside sixty of `Leeds` is likely to be a slip of the keyboard. Tally points it
 out and asks, as only you can say whether it was.
 

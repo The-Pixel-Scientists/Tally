@@ -36,6 +36,9 @@ from tally_engine.transforms import apply
     (["Sales", "Sales team", "Sales department"], []),                  # which of the two is Sales?
     (["Self employed", "Self-employed", "Selfemployed", "Retired"], [{"Self employed", "Self-employed", "Selfemployed"}]),
     (["Phone", "Telephone", "Email", "E-mail"], [{"Phone", "Telephone"}, {"Email", "E-mail"}]),
+    (["Tomato", "Tomatoes", "Runner beans", "Runner Bean", "Beans", "Strawberry", "Strawberries"], [{"Tomato", "Tomatoes"}, {"Runner beans", "Runner Bean"}, {"Strawberry", "Strawberries"}]),
+    (["PAT", "PATS", "Glass", "Bus"], []), ([f"{a}{b}" for a in ("King", "Cole", "Wood", "Andrew") for b in ("", "s")] + [f"Place {chr(97 + i)}x" for i in range(26)], []),      # a long list of counties
+    (["Dbl", "Double", "Twin", "Sgl", "Single"], [{"Dbl", "Double"}, {"Sgl", "Single"}]),
     (["NA-PA", "NA/PA", "CA-SA"], [{"NA-PA", "NA/PA"}]),
 ])
 def test_what_means_one_thing_is_one_answer(answers, together):
