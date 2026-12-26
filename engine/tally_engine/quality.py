@@ -41,7 +41,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 35
+RULES = 36
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -971,10 +971,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     single = [(q, g) for q, g in single if not one_choice.said_already(variables, g, lambda n: df.one(n))]
     if single:
         one = len(single) == 1
+        two = {g[0]: one_choice.with_two(variables, g, lambda n: df.one(n)) for _, g in single}
         out.append(_finding(
             "one_choice", "fix", "One answer spread over several variables",
-            f"{_n(len(single), 'question')} {'has' if one else 'have'} a variable for each answer, and nobody has more than one of them, as a paper form is often typed up or a file is made ready for a model. As one variable of words, {'it' if one else 'each'} can be counted in one table and used to compare groups. The variables as they are stay beside it.",
-            [{"name": g[0], "note": f"{q.rstrip(' .:') or 'headings alone'}: {_n(len(g), 'answer')}, {_list([_show(a) for a in one_choice.told_apart([by_name[n] for n in g])[1][:4]])}{' and more' if len(g) > 4 else ''}"} for q, g in single],
+            f"{_n(len(single), 'question')} {'has' if one else 'have'} a variable for each answer, and {'hardly anybody' if any(two.values()) else 'nobody'} has more than one of them, as a paper form is often typed up or a file is made ready for a model. As one variable of words, {'it' if one else 'each'} can be counted in one table and used to compare groups. The variables as they are stay beside it.",
+            [{"name": g[0], "note": f"{q.rstrip(' .:') or 'headings alone'}: {_n(len(g), 'answer')}, {_list([_show(a) for a in one_choice.told_apart([by_name[n] for n in g])[1][:4]])}{' and more' if len(g) > 4 else ''}{f", with {_n(two[g[0]], 'case')} that {'has' if two[g[0]] == 1 else 'have'} more than one missing" if two[g[0]] else ''}"} for q, g in single],
             fix={"label": "Put it together as one variable" if one else "Put each together as one variable", "op": "one_choice", "args": {"groups": [g for _, g in single]}}))
     boxes = [(q, g) for q, g in columns_of_ticks(variables, only, full) if g[0] not in spoken_for]
     if boxes:
@@ -1275,6 +1276,19 @@ def _in_pairs(df: Columns, variables: list[dict]) -> list[dict]:
         fix={"label": "Make a row for each pair", "op": "restructure", "args": {"to": "pairs", "id": [found["of"]]}})]
 
 
+def _a_row_for_each_thing(df: Columns, variables: list[dict]) -> list[dict]:
+    from . import facts
+
+    found = facts.finding(df.read, len(df), variables)
+    if not found:
+        return []
+    return [_finding(
+        "a_row_each", "fix", "Each row is one thing about somebody, and not a case",
+        f"{facts.said(found, {v['name']: v.get('label') or v['name'] for v in variables})} Tally can lay it out so in a new file, and leave this one as it is.",
+        [{"name": found["of"], "note": _n(found["things"], "different thing")}, {"name": found["found"], "note": "what was found for each"}],
+        fix={"label": "Make a variable for each", "op": "restructure", "args": {"to": "things"}})]
+
+
 def _on_its_side(df: Columns, variables: list[dict]) -> list[dict]:
     from . import sideways
 
@@ -1367,7 +1381,7 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     waiting = (meta.get("source") or {}).get("kind") == "blank" and all((v.get("stats") or {}).get("distinct") == 0 for v in variables)        # started empty, and nothing typed in it yet
     added = [] if waiting else _counted(df, meta, variables)
     timed = [] if waiting or added else _over_time(df, variables)
-    named = [] if waiting else _on_a_plate(df, variables) or _in_pairs(df, variables) or _on_its_side(df, variables) or _named_once(df, variables)
+    named = [] if waiting else _on_a_plate(df, variables) or _in_pairs(df, variables) or _a_row_for_each_thing(df, variables) or _on_its_side(df, variables) or _named_once(df, variables)
     parts = [] if waiting or named else _sections(df, meta, variables)
     apart = {v["name"] for f in added + named for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
     findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting or added else _studies(meta, variables)) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))

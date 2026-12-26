@@ -441,7 +441,7 @@ function useCautions(goal: Goal): Caution[] {
 }
 
 // The finding of the data check that says the same as a caution of the guide's own.
-const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', two_readings: 'two_readings', number_and_word: 'number_and_word', on_a_plate: 'on_a_plate', in_pairs: 'in_pairs', for_everybody: 'for_everybody', period_dates: 'period_dates', years_typed: 'years_typed', no_answer_codes: 'no_answer_codes', order_unused: 'ratings_as_words', studies: 'studies' };
+const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', two_readings: 'two_readings', number_and_word: 'number_and_word', on_a_plate: 'on_a_plate', a_row_each: 'a_row_each', in_pairs: 'in_pairs', for_everybody: 'for_everybody', period_dates: 'period_dates', years_typed: 'years_typed', no_answer_codes: 'no_answer_codes', order_unused: 'ratings_as_words', studies: 'studies' };
 
 const CAUTION_TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
@@ -476,6 +476,7 @@ const CAUTION_TITLES: Record<string, string> = {
   two_readings: msg('Two numbers in one answer'),
   clock_hours: msg('A time of day'),
   in_pairs: msg('A table of pairs, and not of cases'),
+  a_row_each: msg('Each row is one thing about somebody'),
   on_a_plate: msg('A plate, with a reading in each well'),
   number_and_word: msg('A number and a word in one answer'),
   two_currencies: msg('More than one currency'),

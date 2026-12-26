@@ -63,6 +63,18 @@ def test_headings_that_are_the_answers_alone(files):
     assert list(d["Full_time_Part_time_or_Casual"][:3]) == ["Full time", "Casual", "Part time"]
 
 
+def test_a_few_who_ticked_two_are_told_of_first(files):
+    grid = pd.DataFrame(ticks(["Bus", "Car", "Walk", "Car"] * 10, ["Bus", "Car", "Walk"], "x", None))
+    grid.loc[0, "Car"] = "x"
+    s = Study(files, grid.rename(columns=lambda c: f"way_{c}"))
+    assert finding(s) is None                                   # the names alone do not say that it is one question
+    s = Study(files, grid.set_axis(["a", "b", "c"], axis=1), known={n: {"label": f"How did you come? - {w}"} for n, w in zip("abc", grid.columns)})
+    f = finding(s)
+    assert f["vars"][0]["note"].endswith("with 1 case that has more than one missing") and "hardly anybody" in f["detail"]
+    d, say = fixed(s, f)
+    assert d["How_did_you_come"].isna().tolist() == [True] + [False] * 39 and "1 with more than one is missing." in say
+
+
 def test_an_answer_that_nobody_gave(files):
     s = Study(files, pd.DataFrame({**{f"region_{k}": v for k, v in ticks(["n", "s", "s"] * 10, ["n", "w", "s"]).items()}}))
     d, _ = fixed(s)

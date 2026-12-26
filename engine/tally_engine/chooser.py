@@ -1336,13 +1336,16 @@ def for_everybody(files, meta: dict, goal: str, names: list[str], grouped: list[
 
 
 def a_row_for_each_pair(files, meta: dict, variables: dict[str, dict]) -> dict | None:
-    """The correlations of a paper, or a plate reader's page, opened as if each row were a person."""
-    from . import pairs, plates
+    """The correlations of a paper, a plate reader's page or a row for each thing measured, opened as if each row were a person."""
+    from . import facts, pairs, plates
 
     try:
         if plate := plates.finding(lambda names: files.read_frame(meta, names), int(meta.get("rows") or 0), list(variables.values())):
             return {"kind": "on_a_plate", "variable": plate["of"], "goal": "describe", "fills": {"vars": ["Reading"]}, "text": f"{plates.said(plate)} {plates.WHAT_FOR}",
                     "fix": {"op": "restructure", "to": "wells", "id": [plate["of"]]}, "fix_label": "Make a row for each well"}
+        if each := facts.finding(lambda names: files.read_frame(meta, names), int(meta.get("rows") or 0), list(variables.values())):
+            return {"kind": "a_row_each", "variable": each["found"], "goal": "describe", "fills": {"vars": [facts.names_for(each["who"], each["such"])[each["such"][0]]]},
+                    "text": facts.said(each, {n: v.get("label") or n for n, v in variables.items()}), "fix": {"op": "restructure", "to": "things"}, "fix_label": "Make a variable for each"}
         found = pairs.finding(lambda names: files.read_frame(meta, names), int(meta.get("rows") or 0), list(variables.values()))
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None

@@ -140,6 +140,12 @@ def spread(variables: list[dict], held: set[str], read) -> list[tuple[str, list[
     return out
 
 
+def with_two(variables: list[dict], names: list[str], read) -> int:
+    """How many cases have more than one of these answers."""
+    info = {v["name"]: v for v in variables}
+    return int((sum(chosen(read(n), info[n]).astype("int64") for n in names) > 1).sum())
+
+
 def said_already(variables: list[dict], names: list[str], read) -> bool:
     """Whether another variable says the same: the one that the ticks were
     made from, or that was made from them."""
@@ -193,5 +199,5 @@ def one_choice(meta: dict, df: pd.DataFrame, o: dict) -> dict:
         none, several = int((how_many == 0).sum()), int((how_many > 1).sum())
         said.append(f"{new} says which of the {len(names):,} answers each case has."
                     + (f" {none:,} with none {'is' if none == 1 else 'are'} missing." if none else "")
-                    + (f" {several:,} with more than one {'is' if several == 1 else 'are'} missing too." if several else ""))
+                    + (f" {several:,} with more than one {'is' if several == 1 else 'are'} missing{' too' if none else ''}." if several else ""))
     return {"df": out, "known": known, "say": " ".join(said)}
