@@ -785,3 +785,42 @@ def test_a_year_built_is_a_number_once_and_not_twice(files):
     meta = Study(files, df).meta
     said = [x["id"] for x in quality.check(meta, files.read_frame(meta))["findings"]]
     assert "amounts_as_text" in said and "years_typed" not in said
+
+
+@pytest.mark.parametrize("typed,numbers,unit", [
+    (["512MB", "1.2GB", "3 GB", "200MB", "90MB"], [512, 1200, 3000, 200, 90], "MB"),
+    (["0.4ha", "1.2 ha", "450 sqm", "0.05ha"], [0.4, 1.2, 0.045, 0.05], "ha"),
+    (["500 kW", "1.2 MW", "3 MW"], [0.5, 1.2, 3], "MW"),
+    (["1.6L", "1598cc", "2.0L", "1.4L"], [1.6, 1.6, 2, 1.4], "l"),
+    (["20 mcg", "1 mg", "50 ug"], [20, 1000, 50], "mcg"),
+    (["3 bar", "40 psi", "2.5 bar"], [3, 2.76, 2.5], "bar"),
+    (["20 ppm", "300 ppb", "4 ppm"], [20, 0.3, 4], "ppm"),
+    (["450 sqm", "1200 m2", "300 m²"], [450, 1200, 300], "sqm"),
+    (["27.3 kg/m2", "31 kg/m2", "22.1 kg/m2"], [27.3, 31, 22.1], "kg/m²"),
+])
+def test_two_units_of_one_kind_are_made_one(typed, numbers, unit):
+    said, unit_ = amounts.read(typed, "Reading")
+    assert unit_ == unit and [said[t] for t in typed] == pytest.approx(numbers)
+
+
+def test_a_thousandth_of_a_watt_is_no_million_of_them():
+    assert amounts.read(["5 mW", "2 W", "3 W"], "Laser") is None and amounts.read(["4 W", "3 L", "2 W"], "Record") is None
+
+
+def test_a_call_at_ten_past_nine_did_not_last_nine_minutes():
+    assert amounts.read(["09:10", "14:20", "22:15"], "Call time") is None
+    assert amounts.read(["9:10", "14:20", "22:15"], "Response")[1] == "minutes"
+
+
+def test_a_number_in_brackets_may_be_a_label_and_a_loss_is_not(files):
+    df = pd.DataFrame({"Context": ["(103)", "(107)", "(112)", "(103)"] * 5, "Change": ["(103)", "1,107", "12", "(9)"] * 5, "Gold": ["<0.01", "0.5", "NSS", "1.2", "0.7", "0.9", "2.1", "0.4", "0.3", "0.8", "1.1", "1.3", "1.4", "1.6", "1.7", "1.8", "1.9", "2.2", "2.3", "2.4"]})
+    meta = Study(files, df).meta
+    said = {v["name"]: x["id"] for x in quality.check(meta, files.read_frame(meta))["findings"] for v in x["vars"]}
+    assert "Context" not in said and said["Change"] == "numbers_as_text" and "Gold" in said
+
+
+def test_years_before_the_first_are_below_nought():
+    said, unit = amounts.read(["c. 200 BC", "AD 43-410", "1st C", "Medieval", "AD 150", "50 BC-AD 50", "2nd C BC", "300-200 BC", "Late C3"], "Date")
+    assert list(said.values()) == [-200.0, 226.5, 50.0, 150.0, 0.0, -150.0, -250.0, 285.0] and unit == "AD, with BC below 0"
+    assert amounts.read(["Early 2nd C AD", "AD 43", "Late 1st century AD"], "Period") == ({"Early 2nd C AD": 115.0, "AD 43": 43.0, "Late 1st century AD": 85.0}, "AD")
+    assert amounts.read(["2 BC", "4 AD", "3 CE"], "Grade") is None

@@ -53,7 +53,7 @@ NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\b
 # What a spreadsheet leaves in a cell that has no answer.
 NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "n/k", "n.k.", "n/r", "null", "none", "nan", "nil", "-", "--", "---", "\u2013", "\u2014", ".", "..", "?", "missing", "#div/0!", "#value!", "#ref!", "#name?", "#num!", "#null!"}
 # Beside numbers, what says why there is none. As answers to a question they are answers, so they count for nothing elsewhere.
-_WHY_NO_FIGURE = re.compile(r"undetermined|indeterminate|errors?|err|invalid|void|insufficient( sample)?|qns|h[ae]+molysed|failed|lost|broken|spoil(t|ed)|not (done|tested|recorded|measured|taken|available|known|reported|collected|weighed|stated)|"
+_WHY_NO_FIGURE = re.compile(r"undetermined|indeterminate|errors?|err|invalid|void|insufficient( sample)?|qns|nss|lnr|wnl|rip|deceased|died|h[ae]+molysed|failed|lost|broken|spoil(t|ed)|not (done|tested|recorded|measured|taken|available|known|reported|collected|weighed|stated)|"
                             r"(unknown|unk)( ?\d{1,3})?|absent|refused|declined|dna|did not attend|pending|awaiting ?\w*|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|late|exc?|excused?|exempt|not (submitted|handed in|sat)|no show|abs|ill|sick|on leave|holiday|closed|shut|cancell?ed|postponed|abandoned|no (reading|sample|result|data|record)", re.I)
 # In a count of birds or of plants: there, and nobody said how many.
 _NOT_COUNTED = re.compile(r"x|p|\+|present|seen|heard|recorded|some|several|many|lots|numerous|uncounted|not counted|too many", re.I)
@@ -113,6 +113,9 @@ _MAY_BE = re.compile(r"(?!\D{0,3}\d+\s*[-/:A-DF-Za-df-z])\s*[-+\u2212(£$€.,\d
 
 
 _SIGNED = re.compile(r"^([-+(]?)[£$€]")               # -£5.00 as banks write it, and (£5.00) as accountants do
+
+
+_NUMBERED = re.compile(r"\(\d{1,4}\)")               # (103), a layer of a dig or a footnote. A loss has a pound sign, a comma or company that is not one
 
 
 def _bare(text) -> str:
@@ -823,7 +826,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             if real >= 3 and all(amounts.time_of_day(spell[i]) is not None for i in real_at):
                 clocks.append(name)
             free = words_for_nought([spell[i] for i in real_at], about)
-            nums = {i: 0.0 if keys[i] in ("none", "nil") or spell[i] in free else _as_number(spell[i], comma) for i in real_at}
+            labels = all(_NUMBERED.fullmatch(spell[i]) for i in real_at)
+            nums = {i: None if labels else 0.0 if keys[i] in ("none", "nil") or spell[i] in free else _as_number(spell[i], comma) for i in real_at}
             ok = sum(cases[i] for i in real_at if nums[i] is not None)
             how_many = a_count(f"{name}\n{v.get('label') or ''}")
             no_figure = {i for i in real_at if nums[i] is None and (_WHY_NO_FIGURE.fullmatch(keys[i]) or how_many and _NOT_COUNTED.fullmatch(keys[i] or spell[i].strip()))}

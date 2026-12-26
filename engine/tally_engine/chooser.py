@@ -985,8 +985,11 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("outcome", "vars") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables and _numbers_with_ends(files, meta, variables[n])], False)
     if goal in ("groups", "relate", "predict") and not numbered and not (design_of_file(meta)["weight"] and design_of_file(meta)["kind"] == "survey"):
         numbered += order_unused(files, meta, goal, variables, slots)
-    if goal == "repeated" and len(dict.fromkeys(as_list(slots.get("measures")))) == 2 and (since := next((c for c in numbered if c["kind"] == "clock_hours" and c["fix"]["op"] == "time_between"), None)):
+    if goal == "repeated" and len(pair := list(dict.fromkeys(as_list(slots.get("measures"))))) == 2 and any(c["kind"] == "clock_hours" for c in numbered) \
+            and (since := next((c for c in numbered if c["kind"] == "clock_hours" and c["fix"]["op"] == "time_between"), None) or _two_times(files, meta, variables, pair)):
         return [{**since, "goal": "describe", "fills": {"vars": [since["becomes"]]}}]          # how late each was, and not two times of day
+    if goal == "repeated" and (one := one_date_then_another(files, meta, variables, slots)):
+        return [one]
     if goal == "repeated" and not numbered:
         numbered += unlike([variables[n] for n in dict.fromkeys(as_list(slots.get("measures"))) if n in variables])
         if one := taken_again(variables, list(dict.fromkeys(as_list(slots.get("measures"))))):
@@ -1078,24 +1081,34 @@ def begins_with(files, meta: dict, v: dict, role: str) -> dict | None:
             "fix": {"op": "first_part", "vars": [v["name"]]}, "fix_label": f"Use the {what}"}
 
 
+def _two_times(files, meta: dict, variables: dict[str, dict], pair: list[str]) -> dict | None:
+    """Call time and On scene, chosen as the first and the second: the time from the one to the other."""
+    if any(variables[n]["type"] != "text" for n in pair):
+        return None
+    frame = files.read_frame(meta, pair)
+    return _one_time_to_another(meta, frame, (pair[0], pair[1])) if all(amounts.hours_on(frame[n].dropna().unique().tolist()) for n in pair) else None
+
+
 def _since(files, meta: dict, v: dict) -> dict | None:
     """Seen, beside when each arrived: how long it took says more than the
     time of day it happened at."""
-    from .transforms import time_between
-
     said = {x["name"]: f"{x.get('label') or ''} {x['name']}" for x in meta["variables"] if x["type"] == "text"}
     said = {n: s for n, s in said.items() if n == v["name"] or any(one.search(s.replace("_", " ")) for one in (amounts.STARTS, amounts.SETS_OFF, amounts.DUE))}
     frame = files.read_frame(meta, list(said))
     shift = amounts.start_and_finish({n: s for n, s in said.items() if n == v["name"] or amounts.hours_on(frame[n].dropna().unique().tolist())})
-    if not shift or shift[1] != v["name"]:
-        return None
+    return _one_time_to_another(meta, frame, shift) if shift and shift[1] == v["name"] else None
+
+
+def _one_time_to_another(meta: dict, frame, shift: tuple[str, str]) -> dict | None:
+    from .transforms import time_between
+
     made = time_between({**meta, "variables": [x for x in meta["variables"] if x["name"] in shift]}, frame[list(shift)], {"start": shift[0], "end": shift[1]})
     into, = made["known"]
     if into in {x["name"] for x in meta["variables"]}:
         return None
     first, last = (next(x.get("label") or n for x in meta["variables"] if x["name"] == n) for n in shift)
     unit = into.split("_")[0]
-    return {"kind": "clock_hours", "variable": v["name"], "becomes": into,
+    return {"kind": "clock_hours", "variable": shift[1], "becomes": into,
             "text": f"{last} is a time of day, held as words, so there is no average or trend of it. The {unit} from {first} to {last} are a number, {_plain(made['df'][into].min())} to {_plain(made['df'][into].max())} here.",
             "fix": {"op": "time_between", "start": shift[0], "end": shift[1], "unit": unit, "into": into}, "fix_label": f"Work out the {unit} from {first} to {last}"}
 
@@ -1383,11 +1396,40 @@ def two_dates(files, meta: dict, variables: dict[str, dict], slots: dict) -> lis
              "fix": {"op": "time_between", "start": first, "end": last, "into": into, "into_event": over}, "fix_label": f"Work out the days from {said(first)} to {said(last)}"}]
 
 
+def _best_told_in(files, meta: dict, variables: dict[str, dict], fix: dict) -> tuple[str, str, str, str, int]:
+    """From two_dates: the first date and the last, what to call the time
+    between, whether it is told in minutes, hours or days, and for how many
+    cases the last has yet to come."""
+    import pandas as pd
+
+    first, last, into = (fix[k] for k in ("start", "end", "into"))
+    frame = files.read_frame(meta, [first, last])
+    gap = (pd.to_datetime(frame[last]) - pd.to_datetime(frame[first])).dropna()
+    unit = ("minutes" if gap.abs().median() < pd.Timedelta(hours=2) else "hours") if gap.abs().median() < pd.Timedelta(days=3) and any((frame[n].dropna() != frame[n].dropna().dt.normalize()).any() for n in (first, last)) else "days"
+    into = into.replace("days_to_", f"{unit}_to_", 1) if into.replace("days_to_", f"{unit}_to_", 1) not in variables else into
+    return first, last, into, unit, int((frame[first].notna() & frame[last].isna()).sum())
+
+
+def one_date_then_another(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Two dates as the two occasions, such as the day a case came in and the
+    day it was decided: how long the one was after the other."""
+    pair, groups = (list(dict.fromkeys(as_list(slots.get(r)))) for r in ("measures", "groups"))
+    if len(pair) != 2 or any(variables.get(n, {}).get("type") != "date" for n in pair):
+        return None
+    one = two_dates(files, meta, variables, {"time": pair[0], "event": pair[1]})
+    if not one or "fix" not in one[0]:
+        return None
+    first, last, into, unit, open_ = _best_told_in(files, meta, variables, one[0]["fix"])
+    said = lambda n: variables[n].get("label") or n
+    return {"kind": "dates_to_time", "variable": pair[0], "goal": "groups" if groups else "describe", "fills": {"outcome": [into], "groups": groups} if groups else {"vars": [into]},
+            "text": f"{said(first)} and {said(last)} are dates, and an average of dates says little. Tally can work out the {unit} from the one to the other for each case."
+                    + (f" {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet and {'is' if open_ == 1 else 'are'} left out." if open_ else ""),
+            "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": f"Work out the {unit} from {said(first)} to {said(last)}"}
+
+
 def how_long(files, meta: dict, variables: dict[str, dict], slots: dict) -> list[dict]:
     """A date as what is compared or predicted, such as the day each case was
     closed: how long it took is, where another date says when it began."""
-    import pandas as pd
-
     given = [n for n in as_list(slots.get("outcome")) if n in variables and variables[n]["type"] == "date"]
     if not given:
         return []
@@ -1396,13 +1438,8 @@ def how_long(files, meta: dict, variables: dict[str, dict], slots: dict) -> list
     if not (one := two_dates(files, meta, variables, {"time": given[0]})) or "fix" not in one[0]:
         said = variables[given[0]].get("label") or given[0]
         return [{"kind": "dates_to_time", "variable": given[0], "text": f"{said} is a date, and an average of dates says little. Compare something counted or measured, or choose {said} as the groups to compare by month or year."}]
-    first, last, into = (one[0]["fix"][k] for k in ("start", "end", "into"))
+    first, last, into, unit, open_ = _best_told_in(files, meta, variables, one[0]["fix"])
     said = lambda n: variables[n].get("label") or n
-    frame = files.read_frame(meta, [first, last])
-    gap = (pd.to_datetime(frame[last]) - pd.to_datetime(frame[first])).dropna()
-    unit = ("minutes" if gap.abs().median() < pd.Timedelta(hours=2) else "hours") if gap.abs().median() < pd.Timedelta(days=3) and any((frame[n].dropna() != frame[n].dropna().dt.normalize()).any() for n in (first, last)) else "days"
-    into = into.replace("days_to_", f"{unit}_to_", 1) if into.replace("days_to_", f"{unit}_to_", 1) not in variables else into
-    open_ = int((frame[first].notna() & frame[last].isna()).sum())
     return [{"kind": "dates_to_time", "variable": given[0], "fills": {"outcome": [into if n == given[0] else n for n in as_list(slots["outcome"])]},
              "text": f"{said(given[0])} is a date, and an average of dates says little. Tally can work out the {unit} from {said(first)} to {said(last)}, and use that."
                      + (f" {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet and {'is' if open_ == 1 else 'are'} left out. “Time until something happens” can allow for {'it' if open_ == 1 else 'them'}." if open_ else ""),

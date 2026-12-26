@@ -720,12 +720,30 @@ def _two_units(answers: list[str]):
 
 
 # Units of one kind, by the size of each. "m" is kept from km and miles, beside which it may be miles or minutes.
-_KINDS = ({"mm": 0.1, "cm": 1.0, "m": 100.0, "inches": 2.54}, {"km": 1.0, "miles": 1.609344}, {"mg": 0.001, "g": 1.0, "kg": 1000.0, "lb": 453.59237}, {"ml": 1.0, "cl": 10.0, "l": 1000.0, "pints": 568.26125})
+_KINDS = ({"mm": 0.1, "cm": 1.0, "m": 100.0, "inches": 2.54}, {"km": 1.0, "miles": 1.609344}, {"mg": 0.001, "g": 1.0, "kg": 1000.0, "lb": 453.59237, "mcg": 1e-6, "ng": 1e-9},
+          {"ml": 1.0, "cl": 10.0, "l": 1000.0, "pints": 568.26125, "cc": 1.0}, {"m²": 1.0, "ha": 10_000.0, "acres": 4046.8564, "sq ft": 0.09290304, "km²": 1e6},
+          {"KB": 1.0, "MB": 1e3, "GB": 1e6, "TB": 1e9}, {"W": 1.0, "kW": 1e3, "MW": 1e6, "GW": 1e9}, {"Wh": 1.0, "kWh": 1e3, "MWh": 1e6, "GWh": 1e9}, {"kcal": 4.184, "kJ": 1.0},
+          {"bar": 1.0, "mbar": 0.001, "psi": 0.0689476, "kPa": 0.01, "mmHg": 0.00133322}, {"mph": 1.609344, "km/h": 1.0, "knots": 1.852, "m/s": 3.6},
+          {"ppm": 1.0, "ppb": 0.001}, {"mg/l": 1.0, "µg/l": 0.001, "g/l": 1000.0, "ng/l": 1e-6}, {"mmol/l": 1.0, "µmol/l": 0.001, "nmol/l": 1e-6})
+# And how each of those that no heading is asked about is written
+_ALSO_SAID = {unit: re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for unit, words in {
+    "mcg": "mcgs?|[µμu]g|micrograms?", "ng": "ng|nanograms?", "cc": "cc", "m²": "sq\\.? ?m(?:et(?:re|er)s?)?|m²|square met(?:re|er)s?", "ha": "ha|hectares?", "acres": "acres?",
+    "sq ft": "sq\\.? ?(?:ft|feet|foot)|ft²|square (?:feet|foot)", "km²": "sq\\.? ?km|km²|square kilomet(?:re|er)s?", "KB": "kb|kilobytes?", "MB": "mb|megabytes?", "GB": "gb|gigabytes?", "TB": "tb|terabytes?",
+    "W": "w|watts?", "kW": "kw|kilowatts?", "MW": "mw|megawatts?", "GW": "gw|gigawatts?", "Wh": "wh", "kWh": "kwh", "MWh": "mwh", "GWh": "gwh", "kcal": "kcals?|calories|cals?", "kJ": "kj|kilojoules?",
+    "bar": "bar", "mbar": "mbar|hpa|millibars?", "psi": "psi", "kPa": "kpa", "mmHg": "mm ?hg", "mph": "mph|miles (?:per|an) hour", "km/h": "km/?h|kp?mh|kph", "knots": "knots?|kts?|kn", "m/s": "m/s",
+    "ppm": "ppm", "ppb": "ppb", "mg/l": "mg/l|[µμu]g/ml|mg/lit(?:re|er)", "µg/l": "[µμu]g/l|mcg/l|ng/ml", "g/l": "g/l|mg/ml", "ng/l": "ng/l", "mmol/l": "mmols?/l", "µmol/l": "[µμu]mols?/l", "nmol/l": "nmols?/l"}.items()}
 
 
 def _spelt(unit: str) -> str | None:
     """kg for kgs, kilos and kilograms."""
-    return next((u for u, said in _SAID.items() if u not in _LONG and said.fullmatch(unit)), None)
+    if unit in ("mW", "mWh", "Mg"):                 # a thousandth of a watt, and no million of them; a tonne
+        return None
+    return next((u for u, said in (*_SAID.items(), *_ALSO_SAID.items()) if u not in _LONG and said.fullmatch(unit)), None)
+
+
+def _to_two_places(x: float) -> float:
+    """1.79 for 1.7907, and 0.0003 for 0.000301."""
+    return round(x, 2) if abs(x) >= 0.1 or not x else float(f"{x:.3g}")
 
 
 def a_unit(word: str) -> bool:
@@ -752,7 +770,7 @@ def _unlike(answers: list[str]):
         used = [u for u, _ in some.values()]
         if len(set(used)) > 1 and (best is None or len(some) > len(best[0])):
             into = max(dict.fromkeys(u for u in used if kind is not long or u != "m"), key=used.count)
-            best = {a: n if u == into else round(n * kind[u] / kind[into], 2) for a, (u, n) in some.items()}, into
+            best = {a: n if u == into else _to_two_places(n * kind[u] / kind[into]) for a, (u, n) in some.items()}, into
     return best
 
 
@@ -771,7 +789,7 @@ def _degrees(answers: list[str], label: str):
 
 def _in_the_headings(answers: list[str], label: str):
     """3.2, 203g and 1.3kg under Yield (kg): all in kilograms, as the heading says."""
-    said = [u for u, how in _SAID.items() if u not in _LONG and how.search(label)]
+    said = [u for u, how in (*_SAID.items(), *_ALSO_SAID.items()) if u not in _LONG and how.search(label)]
     kind = next((k for k in _KINDS if len(said) == 1 and said[0] in k), None)
     if kind is None:
         return None
@@ -1005,7 +1023,7 @@ def _asking(answers: list[str]):
     return ({a: _number(m[3]) * _TIMES.get((m[4] or "").lower(), 1) for a, m in found.items()}, "") if found and len({m[2] for m in found.values()}) == 1 and not any(m[1] or m[5] for m in found.values()) else None
 
 
-_ON_THE_PHONE = re.compile(r"\b(aht|asa|acw|(handl(e|ing)|talk|hold|wrap|wrap[- ]?up|queue|answer(ing)?|response) times?|call (length|duration|time)s?|time (on hold|to answer|in queue)|speed (of|to) answer)\b", re.I)
+_ON_THE_PHONE = re.compile(r"\b(aht|asa|acw|(handl(e|ing)|talk|hold|wrap|wrap[- ]?up|queue|answer(ing)?|response) times?|call (length|duration)s?|time (on hold|to answer|in queue)|speed (of|to) answer)\b|^\W*response\W*$", re.I)
 
 
 def _on_the_phone(answers: list[str]):
@@ -1063,6 +1081,35 @@ _MADE = re.compile(r"\b(made|built|dates?|dated|period|year|century|constructed|
 _CENTURY = re.compile(r"^(?:(early|mid|late|1st half|first half|2nd half|second half)[ -]?(?:of )?(?:the )?)?(\d{1,2})(?:st|nd|rd|th)[ -]?(?:c\.?|cent\.?|century)(?: ?(?:ad|ce))?$", re.I)
 _PART_OF_IT = {"early": 15, "1st half": 25, "first half": 25, "mid": 50, "late": 85, "2nd half": 75, "second half": 75}
 _ABOUT_THEN = re.compile(r"^(?:c|ca|circa|about|abt|approx)?\.?\s?(1\d{3}|20\d\d)(?:\s?[-\u2013/]\s?(\d{2}|\d{4})|(s))?\s?\??$", re.I)
+
+
+_AN_ERA = r"(?:b\.?c\.?(?:e\.?)?|a\.?d\.?|c\.?e\.?)"
+_IN_AN_ERA = re.compile(rf"^(?:c|ca|circa|about|abt|approx)?\.?\s?({_AN_ERA})?\s?(\d{{1,4}})\s?({_AN_ERA})?(?:\s?(?:[-\u2013]|to)\s?({_AN_ERA})?\s?(\d{{1,4}})\s?({_AN_ERA})?)?\s?\??$", re.I)
+_CENTURY_BC = re.compile(rf"^(early|mid|late)?[ -]?(?:the )?(\d{{1,2}})(?:st|nd|rd|th)[ -]?(?:c\.?|cent\.?|century) ?({_AN_ERA})$", re.I)
+
+_C_AND_WHICH = re.compile(r"^(early|mid|late)?[ -]?C(\d{1,2})(?: ?AD)?$", re.I)              # Late C3
+
+
+def _in_an_era(answers: list[str]):
+    """c. 200 BC, AD 43-410 and 50 BC-AD 50, as a dig has them: the year, or
+    the middle of the years, with those before the first counted below nought."""
+    def year(n: str, era: str | None) -> float:
+        return -float(n) if (era or "").lower().startswith("b") else float(n)
+    found = {}
+    for a in answers:
+        if (m := _IN_AN_ERA.match(a)) and (len(m[2]) > 2 or any(m[i] for i in (1, 3, 4, 6))):
+            ends = m[4] or m[6]
+            first = year(m[2], m[1] or m[3] or ((m[6] or "") if (m[6] or "").lower().startswith("b") else None))
+            last = year(m[5], ends or m[1] or m[3]) if m[5] else first
+            if last < first:
+                return None
+            found[a] = (first + last) / 2
+        elif m := _CENTURY_BC.match(a):
+            middle = 100.0 * (int(m[2]) - 1) + _PART_OF_IT.get((m[1] or "").lower(), 50)
+            found[a] = middle if m[3][0].lower() in "ac" else -(100.0 * int(m[2]) - _PART_OF_IT.get((m[1] or "").lower(), 50))
+        elif m := _CENTURY.match(a) or _C_AND_WHICH.match(a):
+            found[a] = 100.0 * (int(m[2]) - 1) + _PART_OF_IT.get((m[1] or "").lower(), 50)
+    return found, "AD, with BC below 0" if any(x < 0 for x in found.values()) else "AD"
 
 
 def _when_it_was_made(answers: list[str]):
@@ -1140,6 +1187,9 @@ def _with_its_share(plain: list[str]) -> dict[str, float] | None:
     return found if len(found) >= FEWEST and len(found) >= 0.8 * len(plain) else None
 
 
+_SQUARED = re.compile(r"^(-?[\d.,]+\s?(?:[a-z]{1,3}/)?(?:[kcm]?m|ft|in))\^?([23])$", re.I)
+
+
 def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out. label:
@@ -1151,6 +1201,8 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     held = {a: parts_as_decimals(" ".join(times_as_figures(_iso_time(with_signs(str(a)))).replace("\u2212", "-").split())) for a in answers}
     if any(t.startswith("+") for t in held.values()) and not re.search(r"\b(utc|gmt|(time ?)?zone|offset)\b", label, re.I):                 # +0:37 behind the winner is minutes and seconds
         held = {a: f"{int(m[1] or 0)}:{int(m[2]):02}:{m[3]}" if (m := _AFTER_THE_FIRST.match(t)) else t for a, t in held.items()}
+    if any(t[-1:] in "23" for t in held.values()):                     # 1200 m2 and 27.3 kg/m2, and 40 m^3
+        held = {a: _SQUARED.sub(lambda m: m[1] + "²³"[m[2] == "3"], t) for a, t in held.items()}
     if re.search(r"\bmin(ute)?s?\b", label, re.I):                    # 88' under Mins, as a match report has it
         held = {a: re.sub(r"(?<=\d)['’′]$", " min", t) for a, t in held.items()}
     inches = [t for t in held.values() if t[-1:] in ('"', "\u201d", "\u2033")]
@@ -1183,6 +1235,8 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (_asking, *ways)
     if _MADE.search(label):
         ways = (_when_it_was_made, *ways)
+        if sum(bool(re.search(rf"\b{_AN_ERA}(?![a-z])|\d{_AN_ERA}\b", a, re.I)) for a in plain if a[-1:] and any(c.isdigit() for c in a)) >= max(2, len(plain) / 4):
+            ways = (_in_an_era, *ways)
     if any(a.endswith(" ago") for a in plain):
         ways = (_so_long_ago, *ways)
     if any(_BARE.match(a) for a in plain):

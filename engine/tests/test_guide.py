@@ -1149,3 +1149,20 @@ def test_many_schools_among_the_predictors_are_allowed_for(files):
     out = s.run("mixed", first["options"], **first["slots"])
     assert next(b for b in out.result["blocks"] if b["type"] == "chart")["chart"]["headline"] == "The coefficient of before was clear of zero"
     assert not [c for c in chooser.cautions(files, s.meta, "predict", {"outcome": ["after"], "predictors": ["before"]}) if c["kind"] == "comes_in_clusters"]
+
+
+def test_two_dates_as_before_and_after_are_so_many_days_apart(files):
+    came = pd.date_range("2025-03-01", periods=60, freq="D")
+    done = pd.Series(came + pd.to_timedelta([40 + 3 * (i % 5) for i in range(60)], unit="D")).where(np.arange(60) % 10 != 0)
+    s = Study(files, pd.DataFrame({"Received": came, "Decided": done, "Ward": ["North", "South", "East"] * 20}))
+    (c,) = chooser.cautions(files, s.meta, "repeated", {"measures": ["Received", "Decided"]})
+    assert c["goal"] == "describe" and c["fills"] == {"vars": ["days_to_Decided"]} and "6 cases have no Decided yet" in c["text"]
+    assert after(files, s.meta, c) is not None
+    (c,) = chooser.cautions(files, s.meta, "repeated", {"measures": ["Received", "Decided"], "groups": ["Ward"]})
+    assert c["goal"] == "groups" and c["fills"] == {"outcome": ["days_to_Decided"], "groups": ["Ward"]}
+
+
+def test_two_times_of_day_as_before_and_after_are_so_many_minutes_apart(files):
+    s = Study(files, pd.DataFrame({"Rang": [f"{8 + i % 10:02}:{i % 40:02}" for i in range(60)], "On_scene": [f"{8 + i % 10:02}:{i % 40 + 5 + i % 9:02}" for i in range(60)]}))
+    (c,) = chooser.cautions(files, s.meta, "repeated", {"measures": ["Rang", "On_scene"]})
+    assert c["goal"] == "describe" and c["fix"]["op"] == "time_between" and c["fix"]["unit"] == "minutes" and "5 to 13" in c["text"]
