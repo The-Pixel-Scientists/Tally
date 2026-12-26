@@ -254,3 +254,33 @@ def test_a_column_for_each_day_of_the_week(opened):
     long = files.read_meta(done["new_file"]["id"])
     day, value = (next(v for v in long["variables"] if v["name"] == n) for n in ("Day", "Value"))
     assert list(day["values"].values()) == ["Mon", "Tue", "Wed", "Thu", "Fri"] and day["measure"] == "ordinal" and value["measure"] == "scale" and long["rows"] == 40
+
+
+def test_a_rota_of_shifts_by_the_day_of_the_week(opened):
+    files, meta, _ = opened("Name,Mon,Tue,Wed,Thu,Fri,Sat,Sun\n" + "".join(f"N{i},{','.join(('E', 'L', 'N', 'OFF', 'OFF')[(i + d) % 5] for d in range(7))}\n" for i in range(9)), "shifts.csv")
+    kind, names = published.periods(meta["variables"])
+    assert kind == "Weekday" and names == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    ticked = [{"name": d, "label": d, "type": "text", "stats": {"distinct": 1}} for d in names]          # which days do you work?
+    assert published.periods([{"name": "Name", "label": "", "type": "text"}, *ticked]) is None
+
+
+@pytest.mark.parametrize("heading, first, tuesday", [("Week commencing", "06/01/2025", "2025-01-07"), ("Week ending", "12/01/2025", "2025-01-07"), ("w/c", "05/01/2025", "2025-01-07")])
+def test_a_week_and_its_days_give_each_row_its_date(opened, heading, first, tuesday):
+    start = pd.to_datetime(first, dayfirst=True)
+    text = f"{heading},Mon,Tue,Wed,Thu,Fri,Sat,Sun\n" + "".join(f"{start + pd.Timedelta(days=7 * i):%d/%m/%Y},{','.join(str(40 + 3 * i + d * d) for d in range(7))}\n" for i in range(8))
+    files, meta, _ = opened(text, "footfall.csv")
+    found, made, long = laid_out(files, meta)
+    assert "Each row has its own date in it too" in found["detail"] and f"{long['Date'].iloc[1]:%Y-%m-%d}" == tuesday
+    assert long["Date"].is_unique and len(long) == 56 and [v["name"] for v in made["variables"]][1:] == ["Day", "Date", "Value"]
+
+
+def test_dates_on_any_day_are_not_the_start_of_a_week(opened):
+    files, meta, _ = opened("Seen,Mon,Tue,Wed,Thu,Fri\n" + "".join(f"{d:02d}/01/2025,{d + 40},{d * 2 + 40},{d + 53},{d + 61},{d + 70}\n" for d in range(1, 21)), "seen.csv")
+    found, made, _ = laid_out(files, meta)
+    assert "own date" not in found["detail"] and "Date" not in [v["name"] for v in made["variables"]]
+
+
+def test_mornings_and_afternoons(opened):
+    files, meta, _ = opened("Clinic,Tue pm,Mon am,Mon pm,Tue am\n" + "".join(f"C{i},{i + 20},{i + 31},{2 * i + 40},{i + 14}\n" for i in range(9)), "clinics.csv")
+    found, made, _ = laid_out(files, meta)
+    assert found["title"] == "A column for each session" and list(made["variables"][1]["values"].values()) == ["Mon am", "Mon pm", "Tue am", "Tue pm"]

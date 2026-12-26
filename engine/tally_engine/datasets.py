@@ -974,10 +974,31 @@ def _some_names(names: list[str]) -> str:
 LONG_BOOK = 1_000_000            # bytes past which a workbook may hold a long sheet, which calamine reads three times as fast
 
 
+def _days_in_words(cells: list) -> list:
+    """Headings that are dates to Excel, as people read them: Jan 2025 where
+    each is the first of a month, and 2025-01-06 otherwise."""
+    at = [j for j, c in enumerate(cells) if isinstance(c, dt.datetime) and c.time() == dt.time() and c == c]
+    monthly = len(at) > 1 and all(cells[j].day == 1 for j in at)
+    return [(f"{c:%b %Y}" if monthly else f"{c:%Y-%m-%d}") if j in at else c for j, c in enumerate(cells)]
+
+
+def _headed_by_days(rows: list[list]) -> list[list]:
+    """The top of a sheet, with the days in a row of headings in words: three
+    or more, each later than the one before, with no days under them."""
+    out = list(rows)
+    for i, (r, under) in enumerate(zip(rows, rows[1:])):
+        at = [j for j, c in enumerate(r) if isinstance(c, dt.datetime) and c == c]
+        if len(at) > 2 and all(r[a] < r[b] for a, b in zip(at, at[1:])) and not any(isinstance(under[j], dt.datetime) and under[j] == under[j] for j in at):
+            out[i] = _days_in_words(r)
+    return out
+
+
 def _cells(book, **how) -> pd.DataFrame:
     """A sheet as pandas reads it, which makes a number of a cell of text
     where it can. Columns of codes are put back as they were typed."""
     df = pd.read_excel(book, **how)
+    if any(isinstance(c, dt.datetime) for c in df.columns) and len(set(said := _days_in_words(list(df.columns)))) == df.shape[1]:
+        df.columns = said
     whole = [i for i in range(df.shape[1]) if pd.api.types.is_numeric_dtype(df.dtypes.iloc[i]) and not pd.api.types.is_bool_dtype(df.dtypes.iloc[i]) and df.iloc[:, i].min() >= 0]
     if whole:                                                                   # the top of the sheet says which of them are typed as text
         top = pd.read_excel(book, **how, usecols=whole, dtype=object, nrows=textfiles.TITLE_ROWS)
@@ -997,7 +1018,7 @@ def _cells(book, **how) -> pd.DataFrame:
 
 def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
     how = {"sheet_name": sheet, "keep_default_na": False, "na_values": textfiles.NEVER}
-    first = pd.read_excel(book, header=None, nrows=textfiles.TITLE_ROWS + 10, dtype=object, **how).to_numpy(dtype=object).tolist()
+    first = _headed_by_days(pd.read_excel(book, header=None, nrows=textfiles.TITLE_ROWS + 10, dtype=object, **how).to_numpy(dtype=object).tolist())
     above = 0 if textfiles.two_rows(first) else textfiles.headings_at(first)
     if above > 1 and (both := textfiles.two_rows(first[above - 1:])):
         df = _cells(book, skiprows=above, **how)

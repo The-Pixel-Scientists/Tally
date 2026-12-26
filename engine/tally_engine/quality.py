@@ -889,7 +889,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     with_ends.append(name)
                     paired.append({"name": name, "note": f"such as {_show(like)}, {x:g} between {low:g} and {high:g}"})
                 else:
-                    paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g}' + ('' if what in ('figure', 'number', 'bracketed') else {'1min': ' at 1 minute', '5min': ' at 5 minutes'}.get(what, f' {what}')) for x, what in zip(halves[like], amounts.two_names(about, by_name, list(halves))))}"})
+                    paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{what}{x:g}' if what in ('£', '$', '€') else f'{x:g}' + ('' if what in ('figure', 'number', 'bracketed') else {'1min': ' at 1 minute', '5min': ' at 5 minutes'}.get(what, f' {what}')) for x, what in zip(halves[like], amounts.two_names(about, by_name, list(halves))))}"})
             elif real >= 3 and not ok and (halves := number_and_word([spell[i] for i in real_at], about)):
                 like = next(iter(halves[0]))
                 if not all(n in by_name for n, _ in names_for(name, "", halves[1])):
@@ -1279,7 +1279,9 @@ def _for_everybody(df: Columns, meta: dict, variables: list[dict]) -> list[dict]
 
 
 def _over_time(df: Columns, variables: list[dict]) -> list[dict]:
-    found = published.finding(df, variables)
+    from . import spans
+
+    found = published.finding(df, variables) or spans.finding(df, variables)
     if not found:
         return []
     return [_finding("over_time", "look", found["title"], found["detail"], [{"name": n, "note": note} for n, note in found["each"].items()], fix=found["fix"])]
@@ -1433,7 +1435,9 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     added = [] if waiting else _counted(df, meta, variables)
     register = None if waiting or added else _a_register(df, variables)
     kept = register or []
-    timed = kept if register is not None else [] if waiting or added else _over_time(df, variables)         # a row for each mark of a register tells nobody anything
+    timed = kept if register is not None else [] if waiting else _over_time(df, variables)         # a row for each mark of a register tells nobody anything
+    if added and timed and not {v["name"] for f in timed for v in f["vars"]} <= {v["name"] for f in added for v in f["vars"]}:
+        timed = []                          # sales in each region and month can be counts to table and a series to draw
     named = [] if waiting else _on_a_plate(df, variables) or _in_pairs(df, variables) or _a_row_for_each_thing(df, variables) or _on_its_side(df, variables) or _named_once(df, variables)
     parts = [] if waiting or named else _sections(df, meta, variables)
     apart = {v["name"] for f in added + named + kept for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap

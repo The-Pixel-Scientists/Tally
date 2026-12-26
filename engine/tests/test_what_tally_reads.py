@@ -36,3 +36,13 @@ def test_every_date_on_the_page_is_read_as_it_says(row):
 def test_every_pair_on_the_page_is_two_numbers(row):
     answers = row[1].split(", ")
     assert amounts.two_readings(answers, row[0]) and " and ".join(amounts.two_names(row[0], (), answers)) == row[2]
+
+
+@pytest.mark.parametrize("heading, kind", [("Reading 1 Jan", "date"), ("Height wk4 (cm)", "week"), ("sales_2024", "year"), ("Q1: Gas", "quarter")])
+def test_every_heading_on_the_page_says_what_and_when(heading, kind):
+    from tally_engine import spans
+
+    later = {"date": ("1 Apr", "1 Jul"), "week": ("wk5", "wk6"), "year": ("2025", "2026"), "quarter": ("Q2", "Q3")}[kind]
+    first = {"date": "1 Jan", "week": "wk4", "year": "2024", "quarter": "Q1"}[kind]
+    found = spans.held([{"name": f"c{i}", "label": h, "type": "number", "measure": "scale"} for i, h in enumerate((heading, *(heading.replace(first, x) for x in later)))])
+    assert f"`{heading}`" in PAGE and found["kind"].lower() == kind and len(found["times"]) == 3

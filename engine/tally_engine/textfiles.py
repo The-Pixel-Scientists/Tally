@@ -523,7 +523,20 @@ def headings_at(rows: list[list]) -> int:
             under = [[(row[j] if j < len(row) else None) for row in rows[at:at + 3]] for j in range(len(r)) if _is_word(r[j]) or r[j] in years]
             apart = any(have and not any(_is_word(c) and layout.number(c) is None for c in have) for col in under for have in [[c for c in col if not (c is None or c != c or str(c).strip() == "")]])
             alike = 2 * len({_as_heading(h).casefold() for h in heads}) <= width          # conf beside each of several measures is only repeated
-            return i if len(heads) == width and apart and (not alike or i > 1 and two_rows(rows[i - 1:])) else 0
+            return i if len(heads) == width and apart and (not alike or i > 1 and two_rows(rows[i - 1:])) else _under_a_title(rows, full)
+    return _under_a_title(rows, full)
+
+
+def _under_a_title(rows: list[list], full: list[int]) -> int:
+    """The second of two rows of headings under a title: Team, 2024 and 2025,
+    and under the years n, Agree and Disagree. Neither has something in every
+    column. 0 where there are none."""
+    for i in range(1, min(TITLE_ROWS, len(rows) - 3)):
+        if full[i] < 3:
+            continue
+        under = rows[i + 1]
+        numbers = sum(all(_number(r[j]) is not None or layout.number(r[j]) is not None for r in rows[i + 2:i + 5] if j < len(r) and _said(r[j])) and any(j < len(r) and _said(r[j]) for r in rows[i + 2:i + 5]) for j in range(len(under)))
+        return i + 1 if max(full[:i]) <= 2 and 2 * numbers > len(under) and not any(_number(c) is not None for c in under) and two_rows(rows[i:]) else 0
     return 0
 
 
@@ -1004,6 +1017,28 @@ def _laid_out(open_: Callable, sep: str, skip: int, names: list[str] | None = No
     return (lambda: io.StringIO(text.getvalue(), newline="")) if leave else open_, notes, bare, units
 
 
+def _comma_in_heading(rows: list[list[str]]) -> list[str] | None:
+    """The headings, where one with a comma in it was typed with no quotation
+    marks: Rating (1 = poor, 10 = good). Every heading after it would sit
+    over the column to its left. Only where each row is short by just as many
+    cells as the headings have pieces to put back."""
+    head, body = rows[0], rows[1:]
+    short = len(head) - max(map(len, body), default=len(head))
+    if short < 1 or len(body) < 2 or sum(len(r) == len(head) - short for r in body) < 0.9 * len(body):
+        return None
+    apart, inside = [], []
+    for cell in head:
+        if apart and re.match(r" [^\W\d_A-Z]", cell):                  # Would you like tea, or coffee?
+            apart[-1] += "," + cell
+        else:
+            apart.append(cell)
+        if inside and inside[-1].count("(") > inside[-1].count(")"):
+            inside[-1] += "," + cell
+        else:
+            inside.append(cell)
+    return next(([c.strip() for c in made] for made in (inside, apart) if len(made) == len(head) - short and len({c.strip() for c in made}) == len(made)), None)
+
+
 def look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
     """The shape of a typed table. open_() opens it afresh as text.
     laid_out: whether it can have totals and notes in it."""
@@ -1044,11 +1079,16 @@ def look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
         header = [str(c) for c in pd.read_csv(f, sep=sep, engine="c", nrows=0).columns]
     if names:
         header = names
-    table = Table(open_, sep, header, list(header), skip, headed=not names)
+    whole = None if names or sep != "," or two_rows(rows) or len(rows) > 2 and is_qualtrics(rows[2]) else _comma_in_heading(rows)
+    if whole:
+        header, rows, skip = whole, [whole, *rows[1:]], skip + _lines_before(open_, sep, skip, 1)
+    table = Table(open_, sep, header, list(header), skip, headed=not names and not whole)
     if cased:
         table.notes.append(NO_HEADINGS)
     if above:
         table.notes.append(title_note(title))
+    if whole:
+        table.notes.append(f"A heading has a comma in it and no quotation marks round it, so it was put back together: {next((f'“{c}”' for c in whole if ',' in c), '')}.")
     if found:
         table.notes += found[1]
         table.columns = [c for j, c in enumerate(header) if j not in found[2]]

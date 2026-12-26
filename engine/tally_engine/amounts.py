@@ -39,10 +39,10 @@ _EVERY = {"a year": r"p\.?a\.?|per annum|(?:per|a|1|/) ?(?:year|yr)|annually", "
           "a day": r"p/?d|(?:per|a|1|/) ?day", "a night": r"p/?n|(?:per|a|1|/) ?night", "a person": r"p/?p|(?:per|a|1|/) ?(?:person|head)", "a person a night": r"pppn", "each": r"each|ea\.?"}
 _WITH_A_SIGN = {"a day", "a night", "a person", "a person a night", "each"}          # 1,200 pp is a book's pages, and 5 a day is how often
 _MONEY = re.compile(rf"^(-?)([£$€]?)\s*{_N}\s*(k|m|mn|b|bn|thousand|million|billion)?(?:\s*({'|'.join(_EVERY.values())}))?$", re.I)
-_FEET = re.compile(r"^(\d+)\s*(?:'|’|′|ft\.?|feet|foot)\s*(?:(\d+(?:\.\d+)?)\s*(?:\"|”|″|''|’’|ins?\.?|inch(?:es)?)?)?$", re.I)
+_FEET = re.compile(r"^(\d+)\s*(?:'|’|′|ft\.?|feet|foot)(?:,|\s+and\b)?\s*(?:(\d+(?:\.\d+)?)\s*(?:\"|”|″|''|’’|ins?\.?|inch(?:es)?)?)?$", re.I)
 _AND_A_PART = re.compile(r"^(?:(\d{1,3})[ -])?(\d{1,2})/(2|3|4|5|6|8|16|32)((?: ?[a-z\"”″].*)?)$", re.I)
 _METRES = re.compile(r"^(\d{1,3})\s*m(?:et(?:re|er)s?)?\s*(\d{1,2})\s*(?:c\.?ms?\.?|centimet(?:re|er)s?)?$", re.I)
-_STONES = re.compile(r"^(\d+)\s*(?:stones?|st\.?)\s*(?:(\d+(?:\.\d+)?)\s*(?:lbs?\.?|pounds?)?)?$", re.I)
+_STONES = re.compile(r"^(\d+)\s*(?:stones?|st\.?)(?:,|\s+and\b)?\s*(?:(\d+(?:\.\d+)?)\s*(?:lbs?\.?|pounds?)?)?$", re.I)
 _POUNDS = re.compile(r"^(?:(\d+)\s*(?:lbs?\.?|pounds?)\s*(?:(?:,|and|&)?\s*(\d{1,2}(?:\.\d+)?)\s*(?:ozs?\.?|ounces?)?)?|(\d+(?:\.\d+)?)\s*(?:ozs?\.?|ounces?))$", re.I)
 _UNIT = re.compile(rf"^(-?){_N}\s*([^\W\d_°µ][^\d,;:]{{0,28}}|[°µ][a-z]{{1,2}}|°|[a-z]{{1,4}}[²³])$", re.I)
 _NO_UNIT = re.compile(r"^(st|nd|rd|th|am|pm|a|b|c|d|e|x|or|to|and|plus|up|less|more|under|over|below|above|upwards|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b", re.I)
@@ -307,6 +307,28 @@ def multiplied(answers, label: str = "") -> tuple[dict[str, tuple[float, ...]], 
     return {a: tuple(float(m[2 * i + 1]) for i in range(many)) for a, m in said.items()}, tuple(names)
 
 
+_A_UNIT = r"(?:°\s?[a-z]|[a-z]+[23²³]?|\"|')"
+_TWICE = re.compile(rf"([£$€]?)\s?(-?\d[\d,]*(?:\.\d+)?)\s?({_A_UNIT}?)\s*[/|(,=]\s*([£$€]?)\s?(-?\d[\d,]*(?:\.\d+)?)\s?({_A_UNIT}?)\s*\)?", re.I)
+
+
+def in_two_units(answers) -> tuple[dict[str, tuple[float, float]], tuple[str, str]] | None:
+    """1484kJ / 413kcal and 10 miles (16 km): one amount told twice, or two
+    amounts, each with a unit of its own that is the same all the way down."""
+    if not _likely(_TWICE, answers):
+        return None
+    said = {a: m for a in answers if (m := _TWICE.fullmatch(" ".join(str(a).split())))}
+    if len(said) < FEWEST or len(said) < 0.9 * len(answers):
+        return None
+    plain = lambda u: re.sub(r"(?<=[a-z]{3})s$", "", u.casefold())          # 1 mile and 5 miles
+    units = [{plain(m[i] or m[i + 2]): m[i] or m[i + 2] for m in sorted(said.values(), key=lambda m: len(m[0]))} for i in (1, 4)]
+    if any(len(u) != 1 or "" in u for u in units) or units[0].keys() == units[1].keys():
+        return None
+    first, second = (next(iter(u.values())) for u in units)
+    if first.casefold() in ("st", "ft", "h", "hr", "hrs", "m", "min", "mins", "lb", "lbs", "'") and second.casefold() in ("lb", "lbs", "in", "ins", "m", "min", "mins", "s", "sec", "secs", "oz", '"'):
+        return None                         # 5 ft, 10 in is one height
+    return {a: (float(m[2].replace(",", "")), float(m[5].replace(",", ""))) for a, m in said.items()}, (first, second)
+
+
 _APGAR = re.compile(r"(?<![a-z])apgars?(?![a-z])", re.I)
 
 
@@ -315,7 +337,7 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
     Or 2-1, under a heading that says it is a score.
     None for anything that may be a date (25/12), a fraction (30/50) or a mark
     (45/60, where the second is the same or no less every time)."""
-    if times := multiplied(answers, label):
+    if times := multiplied(answers, label) or in_two_units(answers):
         return times[0]
     two = {a: (float(m[1]), float(m[3])) for a in answers if (m := _ANY_TWO.match(str(a).strip())) and m[2] in "/|"} if not _PRESSURE.search(label.replace("_", " ")) else {}
     if (both := _headed(label)) and ":" in both[0]:                  # 24:13 under GF:GA, and 12:3 under Win:Loss
@@ -350,6 +372,11 @@ def two_names(label: str, others=(), answers=()) -> tuple[str, str]:
         return "estimate", "low", "high"
     if times := multiplied(answers, label):
         return times[1]
+    if each := in_two_units(answers):
+        both = _headed(label)                           # 170cm/72kg under Height/Weight, and 900kJ / 215kcal under Energy kJ/kcal
+        if both and both[1] and {both[1].lower(), both[2].lower()} != {u.lower() for u in each[1]}:
+            return tuple(f"{w if w.isupper() else w.lower()} in {u}" for w, u in zip(both.groups(), each[1]))
+        return each[1]
     if _APGAR.search(label):
         return "1min", "5min"
     if beside := _beside_brackets(answers):
@@ -374,8 +401,10 @@ def half_named(name: str, label: str, what: str) -> str:
     """What the variable of one half is called: Score_home for the home half
     of Score, and SBP and Temp_max where the heading, SBP/DBP or Temp
     max/min, names the two itself."""
+    what = what.split(" in ")[0]                    # height in cm
     alone = re.sub(r"\W+", "_", one_of_the_two(label, what)).strip("_")
     named = _headed(label) and alone.lower().endswith(what.lower()) and not alone.lower().startswith(re.sub(r"\W+", "_", label.lower()).strip("_"))
+    what = {"£": "pounds", "$": "dollars", "€": "euros", "%": "percent"}.get(what, re.sub(r"[^\w\s]", "", what))         # Temp_C and Price_pounds, for °C and £
     return alone if named and re.fullmatch(r"[A-Za-z]\w{1,49}", alone) else f"{name[:50]}_{what.split()[0]}"
 
 
@@ -742,7 +771,7 @@ def _both_ways(answers: list[str]):
     """1046kJ / 250kcal and 5 miles (8 km): one amount said in two units, as
     the second goes up in step with the first. In the metric one, or kcal."""
     found = {a: m for a in answers if (m := _BOTH_WAYS.match(a))}
-    units = {(m[3].lower().strip(), m[6].lower().strip()) for m in found.values()}
+    units = {tuple(re.sub(r"(?<=[a-z]{3})s$", "", m[i].lower().strip()) for i in (3, 6)) for m in found.values()}               # 1 mile and 5 miles
     if len(found) < FEWEST or len(units) != 1 or len({*next(iter(units))}) < 2:
         return None
     first, second = ({a: (-1 if m[at] else 1) * _number(m[at + 1]) for a, m in found.items()} for at in (1, 4))

@@ -571,7 +571,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   }
   marks.push(
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
-    Plot.tip(rows, Plot.pointer({ x: called('x', 'At'), y: called('y', 'Value'), channels: { Group: 'series' }, format: { y: (v: number) => `${figure(v, Math.max(1, c.decimals))}${c.suffix}`, x: days ? longDay : true } })),
+    Plot.tip(rows, Plot.pointer({ x: called('x', 'At'), y: called('y', 'Value'), ...(c.series.length > 1 ? { channels: { Group: 'series' } } : {}), format: { y: (v: number) => `${figure(v, Math.max(1, c.decimals))}${c.suffix}`, x: days ? longDay : true } })),
   );
   const plot = render({
     width,
