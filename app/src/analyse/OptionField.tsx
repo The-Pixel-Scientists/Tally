@@ -16,13 +16,14 @@ export function OptionField({ option, value, onChange, levels }: { option: Proce
   const described = option.hint ? `${id}-hint` : undefined;
 
   if (option.type === 'check') {
+    // One tick box after another reads as a list, so they stand close together.
     return (
-      <div className="flex flex-col gap-0.5">
-        <label className="flex min-h-target cursor-pointer items-start gap-2.5 py-0.5 text-body">
-          <input type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked)} aria-describedby={described} className="mt-1 size-4 shrink-0 accent-(--color-accent)" />
+      <div data-tick="" className="flex flex-col gap-0.5 [[data-tick]+&]:-mt-2.5">
+        <label className="flex min-h-target cursor-pointer items-start gap-2 py-0.5 text-body">
+          <input type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked)} aria-describedby={described} className="mt-0.5 size-4 shrink-0 accent-(--color-accent)" />
           {tr(option.label)}
         </label>
-        {hint && <div className="pl-6.5">{hint}</div>}
+        {hint && <div className="pl-6">{hint}</div>}
       </div>
     );
   }
