@@ -363,7 +363,7 @@ def ttest_one(ctx, slots, o):
             continue
         d = describe_numbers(x, ctx.w(df) if ctx.weighted else None)
         t = (d["mean"] - mu) / d["se"]
-        dfree = d["dof"]
+        dfree = int(d["dof"])
         p = float(2 * stats.t.sf(abs(t), dfree))
         h = stats.t.ppf(0.975, dfree) * d["se"]
         dz = (d["mean"] - mu) / d["sd"]
@@ -373,7 +373,7 @@ def ttest_one(ctx, slots, o):
         res.sentence(f"The mean of {ctx.short(name)} (M = {fig(d['mean'])}, SD = {fig(d['sd'])}) was " + (f"significantly {direction(d['mean'], mu)}" if significant(p) else "not significantly different from")
                      + f" {as_named(mu)}, t({dfree}) = {fmt_num(t)}, {fmt_p(p)}, d = {fmt_num(dz)}.")
         res.plain(f"On average, {ctx.short(name)} was {fig(d['mean'])}, against the {as_named(mu)} you named. {chance(p, slight=abs(dz) < D_CUTS[0])}")
-    res.blocks[0:0] = Result("").table("Statistics", [col("variable", "", "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error")], rows, [weights_note(ctx, 0) if ctx.weighted else ""]).table(
+    res.blocks[0:0] = Result("").table("Statistics", [col("variable", "", "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error")], rows, [weights_note(ctx, max((r["n"] for r in rows), default=0))]).table(
         f"Test against {as_named(mu)}", [col("variable", "", "text"), col("t", "t"), col("df", "df", "int"), col("p", "p (two-sided)", "p"), col("diff", "Mean difference"), col("lo", "95% CI from"), col("hi", "to"), col("d", "Cohen's d", "num3")], tests,
         ["With a weight on, the mean and its standard error are the survey estimates." if ctx.weighted else ""]).blocks
     if o["chart"] and tests:
@@ -517,7 +517,7 @@ def ttest_paired(ctx, slots, o):
               [{"variable": ctx.short(a), **da}, {"variable": ctx.short(b), **db}], [weights_note(ctx, len(df))])
     r, rp = stats.pearsonr(x, y)
     t = dd["mean"] / dd["se"]
-    dfree = dd["dof"]
+    dfree = int(dd["dof"])
     p = float(2 * stats.t.sf(abs(t), dfree))
     dz = dd["mean"] / dd["sd"]
     res.table("Paired differences", [col("pair", "", "text"), col("mean", "Mean difference"), col("sd", "Std. deviation"), col("se", "Std. error"), col("ci_lo", "95% CI from"), col("ci_hi", "to"), col("t", "t"), col("df", "df", "int"), col("p", "p (two-sided)", "p"), col("d", "Cohen's d", "num3")],
