@@ -68,6 +68,36 @@ test('what was undone comes back, by its message, its keys and in Steps', async 
   await expect(steps).toHaveText('Steps (3)');
 });
 
+test('the keyboard keeps its place when it is quicker than the engine', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'expert'));
+  await page.goto('/');
+  await expect(page.getByText('Engine ready')).toBeVisible();
+  const text = ['age,site', ...Array.from({ length: 30 }, (_, i) => `${20 + i},${'ab'[i % 2]}`)].join('\n');
+  const id = await page.evaluate(
+    async ({ token, text }) => {
+      const engine = async (to: string, body: unknown) => (await fetch(`/engine${to}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+      const { file } = await engine('/files/paste', { text, name: 'e2e quick keys' });
+      for (const target of ['one', 'two']) await engine(`/files/${file.id}/transform`, { op: 'compute', target, expr: 'age + 1' });
+      return file.id as string;
+    },
+    { token: TOKEN, text },
+  );
+  await page.reload();
+  await page.getByRole('button', { name: /^e2e quick keys \d/ }).click();
+  await page.getByRole('tab', { name: /^Steps/ }).click();
+  // Both presses are made before the first is done.
+  await page.route(`**/files/${id}/undo`, async (route) => {
+    await new Promise((done) => setTimeout(done, 700));
+    await route.continue();
+  });
+  const undo = page.getByRole('tabpanel').getByRole('button', { name: 'Undo', exact: true });
+  await undo.press('Enter');
+  await page.waitForTimeout(200);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: /^Steps/ })).toHaveText('Steps');
+  await expect(page.getByRole('tabpanel').getByRole('button', { name: 'Redo' })).toBeFocused();
+});
+
 test('a result taken out of the Report comes back with the key after its message has gone', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('tally.mode', 'expert'));
   await page.goto('/');
