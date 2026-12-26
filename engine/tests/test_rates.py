@@ -163,3 +163,10 @@ def test_so_is_one_along_time(study):
     top = chooser.suggest_tried(s.files, s.meta, "series", {"series": ["Share"], "time": ["Period"]})[0]
     assert (top["procedure"], top["slots"], top["options"]) == ("control_chart", {"series": ["Seen"], "time": ["Period"], "base": ["Referrals"]}, {"kind": "p"})
     assert "Share is Seen out of Referrals" in top["why"]
+
+
+def test_a_rate_for_every_thousand_is_told_so(study):
+    s = study(MISSED.assign(Rate=(1000 * MISSED.Missed / MISSED.Appointments).round(1)), known={"Rate": {"label": "Missed (per 1,000)"}})
+    top = chooser.suggest_tried(s.files, s.meta, "groups", {"outcome": ["Rate"], "groups": ["Region"]})[0]
+    assert (top["procedure"], top["slots"], top["options"]) == ("rates", {"events": ["Missed"], "base": ["Appointments"], "by": ["Region"]}, {"per": "1000"}) and "average of several rates" in top["why"]
+    assert "per 1,000" in s.run("rates", top["options"], **top["slots"]).plain()[0]

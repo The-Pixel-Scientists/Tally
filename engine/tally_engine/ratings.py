@@ -676,6 +676,18 @@ def in_order(words) -> Order | None:
     return Order(spread(found.steps), spread(found.beside), found.rating, found.listed, found.ranked)
 
 
+_HOW_HARD = re.compile(r"(?<![a-z])difficult(?:y|ies)(?![a-z])|\bhow (?:hard|difficult|tricky)\b", re.IGNORECASE)
+
+
+def as_asked(order: Order, asked: str) -> Order:
+    """The order from the least of what was asked about: Difficulty runs from
+    Easy to Hard, though easy is the good end of most questions."""
+    steps = [text_key(w) for w in order.steps]
+    if steps and "easy" in steps[-1] and re.search("hard|difficult", steps[0]) and _HOW_HARD.search(asked.replace("_", " ")):
+        return replace(order, steps=order.steps[::-1])
+    return order
+
+
 _OTHER = re.compile(r"^other\b(?!.*\d)", re.IGNORECASE)
 
 

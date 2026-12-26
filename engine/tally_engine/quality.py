@@ -33,7 +33,7 @@ from . import amounts, counted, dated, one_choice, personal, published, same_wor
 from .datasets import TICK_BOX, apply_missing, best_spelling, clean_name, code_key, json_value, one_answer, text_key
 from .expressions import FormulaError, names_used
 from .opentext import made_from
-from .ratings import in_letters, in_order
+from .ratings import as_asked, in_letters, in_order
 from .survey import kish_n
 from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes, days_of_no_year, span_of, two_dates, years_typed
 from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, so_many, split_cells
@@ -41,7 +41,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 40
+RULES = 41
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -927,7 +927,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     blanks.append({"name": name, "note": f"{', '.join(_show(x) for x in blank[:4])} ({_n(hit, 'case')})", "_cases": hit})
                     blank_fix.append({"name": name, "codes": blank})
                 if distinct <= RATED and name not in spoken_for and (order := in_order(tuple(spell))) and order.rating:
-                    steps = list(dict.fromkeys(text_key(x) for x in order.steps))
+                    steps = list(dict.fromkeys(text_key(x) for x in as_asked(order, about).steps))
                     ends = [next(x for x in spell if text_key(x) == k) for k in (steps[0], steps[-1])]
                     rated.append({"name": name, "note": f"{' '.join(ends[0].split())} to {' '.join(ends[1].split())}"})
                     if in_letters(spell):
@@ -1247,6 +1247,42 @@ def _date_in_parts(df: Columns, variables: list[dict]) -> list[dict]:
                      [{"name": n, "note": f"the {part}"} for part, n in found.items()], fix={"label": "Make one date of them", "op": "one_date", "args": found})]
 
 
+def _from_one_day_to_another(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
+    """The day a case was opened and the day it was closed, and nothing that
+    says how long it took. Only where one heading alone says that something
+    began and one that it ended, and hardly any case ends before it begins."""
+    from .chooser import _BEGAN, _ENDED, _PLANNED
+
+    of = {v["name"]: str(v.get("label") or v["name"]) for v in variables}
+    days = {v["name"]: re.sub(r"([a-z])([A-Z])", r"\1 \2", of[v["name"]].replace("_", " ")) for v in variables if v["type"] == "date"}
+    first, last = ([n for n, said in days.items() if way.search(said) and not _PLANNED.search(said)] for way in (_BEGAN, _ENDED))
+    if len(first) != 1 or len(last) != 1 or first == last or any(re.fullmatch(r"(days|hours|minutes|weeks|months|years)_(to|from|since)_.*", n, re.I) for n in of) or any(_LASTED.search(said) for said in of.values()):
+        return []
+    a, b = first[0], last[0]
+    both = df.read([a, b])
+    gap = (both[b] - both[a]).dropna()
+    if len(gap) < 3 or (gap < pd.Timedelta(0)).mean() > 0.05 or gap.nunique() < 3:
+        return []
+    into, unit = _told_in(both[a], both[b], f"days_to_{b}"[:60])
+    still = int((both[a].notna() & both[b].isna()).sum())
+    return [_finding("how_long_it_took", "note", "How long it was from one date to another",
+                     f"{of[a]} and {of[b]} are dates, and nothing in the file says how long it was from one to the other. The {unit} between them can be averaged, and compared between groups."
+                     + (f" {_n(still, 'case')} with no {of[b]} yet {'is' if still == 1 else 'are'} left out of it." if still else ""),
+                     [{"name": n, "note": note} for n, note in ((a, "the first"), (b, "the last"))],
+                     fix={"label": f"Work out the {unit}", "op": "time_between", "args": {"start": a, "end": b, "unit": unit, "open": "leave", "into": into}})]
+
+
+_LASTED = re.compile(r"(?<![a-z])(duration|length of|how long|elapsed|days|hours|nights|turnaround|lead time|los|tenure)(?![a-z])", re.I)
+
+
+def _told_in(first: pd.Series, last: pd.Series, into: str) -> tuple[str, str]:
+    """What to call the time from one to the other, and whether it is told in minutes, hours or days."""
+    gap = (pd.to_datetime(last) - pd.to_datetime(first)).dropna()
+    timed = any((x.dropna() != x.dropna().dt.normalize()).any() for x in (first, last))
+    unit = ("minutes" if gap.abs().median() < pd.Timedelta(hours=2) else "hours") if gap.abs().median() < pd.Timedelta(days=3) and timed else "days"
+    return into.replace("days_to_", f"{unit}_to_", 1), unit
+
+
 def _studies(meta: dict, variables: list[dict]) -> list[dict]:
     """A row for each study, as a review sets them out, before the one figure of each that a meta-analysis takes is worked out."""
     if not 3 <= int(meta.get("rows") or 0) <= 2000:
@@ -1441,7 +1477,7 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     named = [] if waiting else _on_a_plate(df, variables) or _in_pairs(df, variables) or _a_row_for_each_thing(df, variables) or _on_its_side(df, variables) or _named_once(df, variables)
     parts = [] if waiting or named else _sections(df, meta, variables)
     apart = {v["name"] for f in added + named + kept for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
-    findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting or added else _studies(meta, variables)) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
+    findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting else _from_one_day_to_another(df, meta, variables)) + ([] if waiting or added else _studies(meta, variables)) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))
     counts = {level: sum(1 for f in findings if f["level"] == level) for level in LEVELS}
     return {"signature": signature(meta), "rules": RULES, "cases": int(len(df)), "variables": len(variables), "counts": counts, "findings": findings}
