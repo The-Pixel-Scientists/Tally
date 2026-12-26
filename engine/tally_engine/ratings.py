@@ -123,7 +123,7 @@ RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] fo
     "micro;small;medium|medium-sized|mid-sized;large;enterprise|very large",
     "very rare;rare|scarce|uncommon;occasional;frequent;common;abundant;dominant|very common|superabundant",
     "won't have|won't|would|would have;could have|could;should have|should;must have|must",
-    "trivial|cosmetic;low;minor;normal|medium;major;high;critical;blocker",
+    "trivial|cosmetic|lowest;low;minor;normal|medium;major;high;critical|highest|urgent;blocker|immediate",
     "entry level|entry;level 1;level 2;level 3;level 4;level 5;level 6;level 7;level 8",
     "down|fell|falling;same|the same|no change|level|flat|unchanged|stable;up|rose|rising", "lost|loss|lose|defeat|l;drawn|draw|drew|tie|tied|d;won|win|victory|w",
     "under target|below target;on target|at target;over target|above target", "late;on time|on-time;early", "detractor|detractors;passive|passives;promoter|promoters",

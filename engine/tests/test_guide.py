@@ -1166,3 +1166,15 @@ def test_two_times_of_day_as_before_and_after_are_so_many_minutes_apart(files):
     s = Study(files, pd.DataFrame({"Rang": [f"{8 + i % 10:02}:{i % 40:02}" for i in range(60)], "On_scene": [f"{8 + i % 10:02}:{i % 40 + 5 + i % 9:02}" for i in range(60)]}))
     (c,) = chooser.cautions(files, s.meta, "repeated", {"measures": ["Rang", "On_scene"]})
     assert c["goal"] == "describe" and c["fix"]["op"] == "time_between" and c["fix"]["unit"] == "minutes" and "5 to 13" in c["text"]
+
+
+@pytest.mark.parametrize("press, unit, mean", [(0, "minutes", 3.75), (1, "hours", 3.75)])
+def test_how_long_a_song_is_may_be_minutes_or_hours(files, press, unit, mean):
+    s = Study(files, pd.DataFrame({"Length": ["3:45", "4:15", "3:15"] * 20, "Plays": range(60)}))
+    (c,) = chooser.cautions(files, s.meta, "describe", {"vars": ["Length"]})
+    assert c["kind"] == "how_long_it_was" and "4 minutes and 15 seconds, or 4 hours and 15 minutes" in c["text"]
+    c = [c, {**c, "fix": None, **c["or"]}][press]
+    assert c["becomes"] == f"Length_{unit}"
+    made = transforms.apply(files, s.meta["id"], c["fix"]["op"], {k: v for k, v in c["fix"].items() if k != "op"})["meta"]
+    assert files.read_frame(made)[c["becomes"]].mean() == mean
+    assert next(v["label"] for v in made["variables"] if v["name"] == c["becomes"]) == f"Length ({unit})"

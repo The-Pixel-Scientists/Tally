@@ -269,6 +269,8 @@ def multiplied(answers, label: str = "") -> tuple[dict[str, tuple[float, ...]], 
     said = {a: m for a, m in said.items() if (m[5] is not None) == (many == 3)}
     if len(said) < 0.9 * len(answers):
         return None
+    if many == 2 and all("@" in a for a in said) and len({m[3] for m in said.values()}) == 1:           # 80 @ 45p, of every journey claimed for
+        return None
     units = []
     for i in range(many):
         spelt = {u.lower().rstrip("s"): u for m in said.values() if (u := m[2 * i + 2])}
@@ -391,6 +393,15 @@ def _worked(answers: list[str]):
     return (found, "hours") if found else None
 
 
+HOW_LONG_IT_WAS = re.compile(r"(?<![a-z])(duration|length|running time|run ?time|elapsed|took|time taken|(?:track|song|lap|film|call|session) (?:time|length))(?![a-z])", re.I)
+
+
+def as_a_length(answers) -> dict[str, float]:
+    """3:45 as 3.75, of minutes or of hours. {} where any of them is no such thing."""
+    found = {a: int(m[1]) + float(m[2]) / 60 for a in answers if (m := _MINUTES.match(str(a).strip()))}
+    return found if len(found) == len(list(answers)) else {}
+
+
 STARTS, _FINISHES = (re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for words in ("start(?:s|ed|ing)?|beg[ai]n|from|arriv(?:es?|ed|al|ing)|received|called|logged|reported|booked in|checked in|triaged|in|on|opens?|opening|bed ?time|(?:went |go )?to (?:bed|sleep)|asleep|lights out", "finish(?:es|ed|ing)?|end(?:s|ed|ing)?|until|till?|to|left|depart(?:s|ed|ure|ing)?|leaves?|out|off|close[sd]?|closing|w[ao]ke(?:n|s)?|(?:got|get) up|wake ?up|awake|seen|discharged|served|answered|treated|resolved|delivered|collected|admitted"))
 
 
@@ -471,7 +482,10 @@ def _out_of(answers: list[str]):
     whole = {of for _, of in found.values()}
     if len(whole) != 1 or (of := whole.pop()) < 3 or any(n > of for n, _ in found.values()):
         return None
-    return {a: n for a, (n, _) in found.items()}, f"out of {of:g}"
+    bare = {a: _number(a) for a in answers if _BARE.match(a)}
+    if len(found) < FEWEST - 1 or 3 * len(found) < len(bare) or max(bare.values(), default=0) > of:
+        bare = {}
+    return {a: n for a, (n, _) in found.items()} | bare, f"out of {of:g}"             # 7 beside 8/10
 
 
 _DONE = re.compile(r"(?<![a-z])(scores?|marks?|attend(?:ed|ance)|present|correct|right|completed?|done|passed|answered|hits?|made|achieved|taken|used)(?![a-z])", re.I)
@@ -547,6 +561,11 @@ _AFTER_THE_FIRST = re.compile(r"^\+(?:(\d{1,2}):)?([0-5]?\d):([0-5]\d(?:\.\d+)?)
 
 
 _PENCE = re.compile(rf"^(-?){_N}\s?(?:p|pence)$", re.I)
+
+
+def _in_pence(answers: list[str]) -> bool:
+    """149.9p, as a litre of petrol is: no book has nine tenths of a page."""
+    return 2 * sum(bool(_PENCE.match(a)) and "." in a for a in answers) > len(answers)
 
 
 def _pence(answers: list[str]):
@@ -868,6 +887,8 @@ def in_one_unit(found: dict[str, tuple[str, float]], labels: dict[str, str]) -> 
     size = {f"{unit}s": n for unit, n in _SECONDS.items() if unit != "week"}
     times = {n for n, (unit, _) in found.items() if unit in size and not _asked_in(labels.get(n, "").replace("_", " "))}
     into = max((found[n][0] for n in times), key=size.get, default="")
+    if into in ("minutes", "seconds") and any(unit == "working hours" for unit, _ in found.values()):          # beside an estimate that has days of eight of them
+        into = "hours"
     by = {n: size[found[n][0]] / size[into] for n in times}
     return {n: (into, by[n]) if n in times and abs(middle) * by[n] >= 0.1 else (unit, 1.0) for n, (unit, middle) in found.items()}
 
@@ -1032,6 +1053,22 @@ def _on_the_phone(answers: list[str]):
     found = {a: int(m[1]) + int(m[2]) / 60 for a in answers if (m := _MINUTES.match(a))}
     return (found, "minutes") if found and max(found.values()) <= 60 else None
 
+_TO_BE_WORKED = re.compile(r"\b(estimates?|estimated|effort|logged|spent|work ?log)\b", re.I)
+
+
+def _days_of_work(answers: list[str]):
+    """2d 4h and 1w as a list of tasks has them: a day is eight hours of
+    work and a week five days. None where 1d 14h or 20h says that it is not."""
+    held = {}
+    for a in answers:
+        parts = [(_number(m[1]), _part(m[2])) for m in _SPAN.finditer(a)]
+        if parts and "".join(m[0] for m in _SPAN.finditer(a)) == a and {u for _, u in parts} <= {"minute", "hour", "day", "week"}:
+            held[a] = dict((u, n) for n, u in parts)
+    used = {u for x in held.values() for u in x}
+    if not used & {"day", "week"} or not used & {"minute", "hour"} or any(x.get("hour", 0) >= 8 or x.get("day", 0) >= 5 and "week" in x for x in held.values()):
+        return None
+    return {a: round(sum(n * {"minute": 1 / 60, "hour": 1, "day": 8, "week": 40}[u] for u, n in x.items()), 4) for a, x in held.items()}, "working hours"
+
 
 _ODDS = re.compile(r"(?<![a-z])(odds|sp|starting price)(?![a-z])(?!\W*ratio)", re.I)
 _FRACTION_ODDS = re.compile(r"^(\d{1,4})\s?[/-]\s?(\d{1,3})\s?(?:[cj]?f(?:av)?)?$", re.I)
@@ -1190,6 +1227,9 @@ def _with_its_share(plain: list[str]) -> dict[str, float] | None:
 _SQUARED = re.compile(r"^(-?[\d.,]+\s?(?:[a-z]{1,3}/)?(?:[kcm]?m|ft|in))\^?([23])$", re.I)
 
 
+_AT_A_RATE = re.compile(r"^([\d,.]+(?:\s?[a-z]+)?)\s?@\s?(£?\d+(?:\.\d+)?p?(?:\s?(?:/|per|a)\s?[a-z]+)?)$", re.I)
+
+
 def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out. label:
@@ -1210,6 +1250,10 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         held = {a: re.sub(r"(?<=\d)\s?[\"\u201d\u2033]$", " inches", t) for a, t in held.items()}
     asked = {a: _ASKED.sub("", t) for a, t in held.items()} if any(c in t for t in held.values() for c in "£$€") else held
     offers, held = asked != held, asked
+    if len(rates := {m[2] for t in held.values() if (m := _AT_A_RATE.match(t))}) == 1:             # 80 @ 45p, the same for each
+        held = {a: m[1] if (m := _AT_A_RATE.match(t)) else t for a, t in held.items()}
+        if all(_BARE.match(t) for t in held.values()):
+            return {a: _number(t) for a, t in held.items()}, ""
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() or c in "★⭐🌟✓✔" for a in plain[:50] for c in a):
         return None
@@ -1219,7 +1263,7 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
     if _FAR.search(label) and not FOR_MONEY.search(label) and not any(c in a for a in plain for c in "£$€"):
         ways = (_kilometres, *(w for w in ways if w is not _money))
-    if any("£" in a for a in plain) or FOR_MONEY.search(label) or re.search(r"\b(charges?|tariffs?|bills?)\b", label, re.I):         # 120p may be a book's pages
+    if any("£" in a for a in plain) or FOR_MONEY.search(label) or re.search(r"\b(charges?|tariffs?|bills?)\b", label, re.I) or _in_pence(plain):         # 120p may be a book's pages
         ways = (_pence, *ways)
     if any("£" in a or "$" in a or "€" in a for a in plain):
         ways = (*ways, _money_for)
@@ -1227,6 +1271,8 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (*ways, lambda some: _past_the_hour(some, label))
     if _ON_THE_PHONE.search(label):
         ways = (_on_the_phone, *ways)
+    if _TO_BE_WORKED.search(label):
+        ways = (_days_of_work, *ways)
     if _ODDS.search(label):
         ways = (_odds, *ways)
     if _A_SIZE.search(label):

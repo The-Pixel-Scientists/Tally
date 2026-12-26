@@ -1612,6 +1612,13 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
         if since := _since(files, meta, v):
             return since
         like = max(clock, key=clock.get)
+        if amounts.HOW_LONG_IT_WAS.search(label.replace("_", " ")) and (lengths := amounts.as_a_length(clock)):
+            like = max(lengths, key=lengths.get)
+            first, second = (int(x) for x in like.split(":"))
+            one = lambda unit, small: {"becomes": free_name(f"{v['name'][:52]}_{unit}", [x["name"] for x in meta["variables"]]),
+                                       "fix": {"op": "clock_hours", "vars": [v["name"]], "unit": unit}, "fix_label": f"They are {unit} and {small}"}
+            return {"kind": "how_long_it_was", "variable": v["name"], **one("minutes", "seconds"), "or": one("hours", "minutes"),
+                    "text": f"{label} is held as words, so there is no average or trend of it. {like} may be {first} minutes and {second} seconds, or {first} hours and {second} minutes, and the file does not say which. Choose one, and it is a number."}
         return {"kind": "clock_hours", "variable": v["name"], "becomes": free_name(f"{v['name'][:52]}_hours", [x["name"] for x in meta["variables"]]),
                 "text": f"{label} is a time of day, held as words, so there is no average or trend of it. As hours after midnight it is a number: {like} is {f'{clock[like]:.2f}'.rstrip('0').rstrip('.')}.",
                 "fix": {"op": "clock_hours", "vars": [v["name"]]}, "fix_label": f"Make {label} a number of hours"}
