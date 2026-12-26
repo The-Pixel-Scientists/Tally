@@ -16,7 +16,7 @@ from .. import survey
 from ..datasets import Problem
 from ..happened import control_of, told_of
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, left_by, must_leave_some, must_vary, roc_points, vif
-from ..results import Result, a_step, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, few_pct, forest_chart, format_value, histogram, in_a_line, line_chart, residual_check, scatter_chart, significant, size_word, told
+from ..results import Result, a_step, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, few_pct, forest_chart, format_value, histogram, in_a_line, in_step, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, cut_short, procedure
 from .sketch import clustered, clustered_sketch, literal, target, terms
 from .describe import weights_note
@@ -1355,7 +1355,7 @@ def mediation(ctx, slots, o):
                f"and cases higher on {ctx.short(m, 40)} tended to be {run(b)} on {ctx.short(y, 40)}. That fits one thing leading to the next, and does not prove it.") if real
               else f"There is no clear sign that a link between {ctx.short(x, 40)} and {ctx.short(y, 40)} runs through {ctx.short(m, 40)}.")
     res.sentence(f"The indirect effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} through {ctx.short(m, 40)} was {'significant' if real else 'not significant'}, a × b = {fmt_effect(ind, 3)}, 95% bootstrap CI [{fmt_effect(lo, 3)}, {fmt_effect(hi, 3)}]. "
-                 + (f"The direct effect {'remained significant' if significant(pc) else 'was no longer significant'} (c′ = {fmt_num(cp, 3)}, {fmt_p(pc)}), a pattern of {kind} mediation." if real else "There is no evidence of mediation."))
+                 + (f"The direct effect {'remained significant' if significant(pc) else 'was no longer significant'} (c′ = {fmt_effect(cp, 3)}, {fmt_p(pc)}), a pattern of {kind} mediation." if real else "There is no evidence of mediation."))
     if o["chart"]:
         pa, pb, pcc, pcp = path_rows
         edge = lambda name, r, frm, to: {"name": name, "from": frm, "to": to, "b": r["b"], "lo": r["lo"], "hi": r["hi"], "p": r["p"]}
@@ -1367,8 +1367,8 @@ def mediation(ctx, slots, o):
                        headline=(f"{ctx.short(x, 40)} worked on {ctx.short(y, 40)} partly through {ctx.short(m, 40)}" if real and kind == "partial"
                                  else f"{ctx.short(x, 40)} worked on {ctx.short(y, 40)} through {ctx.short(m, 40)}" if real
                                  else f"No sign that {ctx.short(x, 40)} worked on {ctx.short(y, 40)} through {ctx.short(m, 40)}"),
-                       description=(f"A path diagram: {ctx.short(x, 40)} to {ctx.short(m, 40)} (a = {fmt_num(pa['b'], 3)}, {fmt_p(pa['p'])}), {ctx.short(m, 40)} to {ctx.short(y, 40)} allowing for {ctx.short(x, 40)} "
-                                    f"(b = {fmt_num(pb['b'], 3)}, {fmt_p(pb['p'])}), and the direct effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} (c′ = {fmt_num(pcp['b'], 3)}, {fmt_p(pcp['p'])}). "
+                       description=(f"A path diagram: {ctx.short(x, 40)} to {ctx.short(m, 40)} (a = {fmt_effect(pa['b'], 3)}, {fmt_p(pa['p'])}), {ctx.short(m, 40)} to {ctx.short(y, 40)} allowing for {ctx.short(x, 40)} "
+                                    f"(b = {fmt_effect(pb['b'], 3)}, {fmt_p(pb['p'])}), and the direct effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} (c′ = {fmt_effect(pcp['b'], 3)}, {fmt_p(pcp['p'])}). "
                                     f"The indirect effect a × b is {fmt_effect(ind, 3)}, 95% bootstrap interval {fmt_effect(lo, 3)} to {fmt_effect(hi, 3)}; the total effect c is {fmt_effect(pcc['b'], 3)}."),
                        n=n))
     res.code = ctx.code_intro([x, m, y] + covs) + (f"import statsmodels.formula.api as smf\nd = df[{[x, m, y] + covs!r}].dropna()\na = smf.ols('{m} ~ {' + '.join([x] + covs)}', d).fit().params[{x!r}]\nb = smf.ols('{y} ~ {' + '.join([x, m] + covs)}', d).fit().params[{m!r}]\nprint('indirect effect', a * b)\n")
@@ -1463,8 +1463,9 @@ def moderation(ctx, slots, o):
                 (g0, _, l0, h0), (g1, _, l1, h1) = eff[i - 1], eff[i]
                 a, b = (l0, l1) if (l0 > 0) != (l1 > 0) else (h0, h1)
                 bounds.append(g0 + (g1 - g0) * (0 - a) / (b - a) if b != a else g1)
+        along = in_step([float(np.std(wv))])
         region = ("everywhere in the range of the data" if all(sig) else "nowhere in the range of the data" if not any(sig) else
-                  "; ".join(f"{fmt_num(eff[a_][0])} to {fmt_num(eff[b_][0])}" for a_, b_ in _runs(sig)))
+                  "; ".join(f"{along(eff[a_][0])} to {along(eff[b_][0])}" for a_, b_ in _runs(sig)))
         res.table("Johnson-Neyman", [col("what", "", "text"), col("value", ctx.short(mod, 30), "auto")],
                   [{"what": "The interval leaves zero at", "value": b} for b in bounds] or [{"what": "The interval never crosses zero in the range of the data", "value": None}],
                   [f"The effect of {ctx.short(x, 30)} is clear of zero (p < .05) where {ctx.short(mod, 30)} is {region}."])
@@ -1475,7 +1476,7 @@ def moderation(ctx, slots, o):
                        headline=(f"The effect of {ctx.short(x, 40)} was clear of zero where {ctx.short(mod, 40)} was {region}" if any(sig) and not all(sig)
                                  else f"The effect of {ctx.short(x, 40)} was clear of zero {region}"),
                        description=(f"The effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} (its B) at each value of {ctx.short(mod, 40)}, with a shaded 95% confidence band and a dashed line at zero. "
-                                    + (f"The band leaves zero at {', '.join(fmt_num(b) for b in bounds)}." if bounds else "")),
+                                    + (f"The band leaves zero at {', '.join(along(b) for b in bounds)}." if bounds else "")),
                        n=n))
     if o["chart"]:
         xs = [float(np.percentile(xv, 5)), float(np.percentile(xv, 95))]
@@ -1505,7 +1506,7 @@ def coefficient_chart(rows: list[dict], outcome: str, n: int, *, beta: bool = Fa
                              x_label="Beta (standard deviations)" if beta else f"B (change in {cut_short(unit or outcome, 40)})", ref=0.0),
                 headline=(f"The coefficient of {clear[0]['term']} was clear of zero" if len(clear) == len(shown) == 1 else f"{len(clear)} of the {len(shown)} coefficients {'was' if len(clear) == 1 else 'were'} clear of zero" if clear else "No coefficient was clearly away from zero"),
                 description=(f"Each predictor's {what}, with the others held steady, as a dot with its 95% confidence interval, against a line at zero. "
-                             + (("Clear of zero: " + ", ".join(f"{r['term']} {fmt_num(r[k])} ({fmt_num(r[lo])} to {fmt_num(r[hi])})" for r in clear[:6]) + (" and more" if len(clear) > 6 else "") + ".") if clear else "Every interval crosses zero.")),
+                             + (("Clear of zero: " + ", ".join(f"{r['term']} {fmt_effect(r[k])} ({fmt_effect(r[lo])} to {fmt_effect(r[hi])})" for r in clear[:6]) + (" and more" if len(clear) > 6 else "") + ".") if clear else "Every interval crosses zero.")),
                 n=n)
 
 

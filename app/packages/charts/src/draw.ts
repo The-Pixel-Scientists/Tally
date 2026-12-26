@@ -62,7 +62,7 @@ const render = (options: Plot.PlotOptions) => {
 
 const A_FIGURE = /^[-−]?[\d.,]+\D{0,3}$/;
 /** About how wide a figure under or beside an axis is, in pixels, in the widest of the fonts it is drawn in. */
-const figureWidth = (said: string) => [...said].length * 6.6;
+const figureWidth = (said: string) => [...said].length * 6.8;
 
 /**
  * What a drawing needs for the figures along its axes to be read whole: more
@@ -77,7 +77,7 @@ function roomForFigures(plot: Element, o: Plot.PlotOptions): Plot.PlotOptions | 
       .map((t) => ({ said: t.textContent ?? '', at: /translate\(([-\d.]+)/.exec(t.getAttribute('transform') ?? ''), leans: /rotate/.test(t.getAttribute('transform') ?? ''), of: t.parentElement }))
       .filter((t) => A_FIGURE.test(t.said) && t.at && !t.leans)
       .map((t) => ({ said: t.said, at: Number(t.at![1]), of: t.of }));
-  const beside = Math.ceil(10 + Math.max(0, ...figures('y').map((t) => figureWidth(t.said))));
+  const beside = Math.ceil(11 + Math.max(0, ...figures('y').map((t) => figureWidth(t.said))));
   if (o.marginLeft !== undefined && beside > o.marginLeft) more.marginLeft = beside;
 
   const under = figures('x');
@@ -1271,8 +1271,8 @@ function paths(c: PathsChart, p: ChartTheme, width: number): Built {
   out.append(defs);
   const g = el('g', {});
   out.append(g);
-  // Pence say nothing beside thousands: 23,854, not 23,854.297.
-  const fmt = (v: number) => figure(v, Math.abs(v) >= 1000 ? 0 : c.decimals);
+  // Pence say nothing beside thousands: 23,854, not 23,854.297. A very small figure is not nought.
+  const fmt = (v: number) => (v !== 0 && Math.abs(v) < 10 ** -c.decimals ? v.toPrecision(2) : figure(v, Math.abs(v) >= 1000 ? 0 : c.decimals));
   const star = (pv: number) => (pv < 0.001 ? 'p < .001' : `p = ${figure(pv, 3).replace(/^0/, '')}`);
   // Where a line from one box's centre towards another leaves the box's edge.
   const edge = (from: { cx: number; cy: number }, to: { cx: number; cy: number }) => {

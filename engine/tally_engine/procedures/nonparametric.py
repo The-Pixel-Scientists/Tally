@@ -265,7 +265,7 @@ def runs_test(ctx, slots, o):
                                       x_label="Case, in the file's order", y_label=ctx.short(name, 40), numeric_x=True, studio=False),
                            headline=(f"{ctx.short(name)} {'stayed on one side of' if runs < mean else 'crossed'} its {o['cut']} {'for longer' if runs < mean else 'more often'} than chance would give" if significant(p)
                                      else f"{ctx.short(name)} crossed its {o['cut']} about as often as chance would give"),
-                           description=f"The values of {ctx.short(name)} joined by a line in the order of the cases{part}, with a dashed line at the {o['cut']}, {fmt_num(cut)}. "
+                           description=f"The values of {ctx.short(name)} joined by a line in the order of the cases{part}, with a dashed line at the {o['cut']}, {in_step([float(np.std(x))])(cut)}. "
                                        f"All {fmt_n(len(x))} cases make {runs:,} runs above or below it, where {mean:,.1f} would be expected by chance.",
                            n=len(x)))
     res.blocks.insert(0, Result("").table("Runs test", [col("variable", "", "text"), col("cut", f"Cut point ({o['cut']})"), col("below", "Cases below", "int"), col("above", "Cases at or above", "int"), col("runs", "Runs", "int"), col("expected", "Expected runs", "num1"), col("z", "z"), col("p", "p (two-sided)", "p")], rows,
