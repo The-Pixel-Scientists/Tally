@@ -35,7 +35,7 @@ from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
-from .ratings import ends_in_words, in_order
+from .ratings import as_asked, ends_in_words, grades, in_order
 from .ratings import months as ratings_months
 from .worded import names_for, number_and_word, yes_and_how_many
 from .results import in_a_line
@@ -1070,7 +1070,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
     if goal in ("groups", "relate", "predict") and not numbered:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("outcome", "vars") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables and _numbers_with_ends(files, meta, variables[n])], False)
-    if goal in ("groups", "relate", "predict") and not numbered and not (design_of_file(meta)["weight"] and design_of_file(meta)["kind"] == "survey"):
+    if goal in ("groups", "relate", "predict", "repeated") and not numbered and not (design_of_file(meta)["weight"] and design_of_file(meta)["kind"] == "survey"):
         numbered += order_unused(files, meta, goal, variables, slots)
     if goal == "repeated" and len(pair := list(dict.fromkeys(as_list(slots.get("measures"))))) == 2 and any(c["kind"] == "clock_hours" for c in numbered) \
             and (since := next((c for c in numbered if c["kind"] == "clock_hours" and c["fix"]["op"] == "time_between"), None) or _two_times(files, meta, variables, pair)):
@@ -2753,17 +2753,34 @@ def order_unused(files, meta: dict, goal: str, variables: dict, slots: dict) -> 
     """Dissatisfied to Satisfied, typed as words, are compared as if they were
     so many brands: a table of percentages takes no notice of their order, and
     can miss what a test that does would find."""
-    given = [variables[n] for r in ("outcome", "vars") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables]
+    given = [variables[n] for r in ("outcome", "vars", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables]
     words = [v for v in given if v["type"] == "text" and 3 <= groups_in(v) <= 12]
     if not words or goal == "relate" and any(v["type"] == "text" and v not in words for v in given):
         return []
     found = ratings_in_words(files, meta, words, False)
     named = as_list(found[0]["fix"].get("vars")) if found else []
+    graded = [] if named else grades_in_letters(files, meta, words)
+    if graded and (goal != "relate" or len(graded) == len(words)):
+        called, one = in_a_line([variables[n].get("label") or n for n, _ in graded]), len(graded) == 1
+        ends = " ".join(graded[0][1][0].split()), " ".join(graded[0][1][-1].split())
+        return [{"kind": "order_unused", "text": f"{called} {'holds' if one else 'hold'} grades as text, so the test here would take no notice of which is higher. "
+                 + f"Number them from the lowest, {ends[0]}, to the highest, {ends[1]}, with the grades kept as labels, and a test that uses their order is recommended, which is likelier to find a real {'difference' if goal in ('groups', 'repeated') else 'link'}.",
+                 "fix": {"op": "autorecode", "vars": [n for n, _ in graded], "replace": True}, "fix_label": "Number the grades, lowest first"}]
     if not named or goal == "relate" and len(named) < len(words):          # beside brands, a table of percentages is the test
         return []
     called = in_a_line([variables[n].get("label") or n for n in named])
     return [{**found[0], "kind": "order_unused", "text": f"The answers to {called} run from low to high, and are held as words, so the test here would take no notice of that order. "
                                  f"Number them, with the words kept as labels, and a test that uses it is recommended, which is likelier to find a real {'difference' if goal == 'groups' else 'link'}."}]
+
+
+def grades_in_letters(files, meta: dict, these: list[dict]) -> list[tuple[str, tuple[str, ...]]]:
+    """Those that hold school grades, each with its grades from the lowest up."""
+    found = []
+    for v in these:
+        asked = f"{v.get('label') or ''} {v['name']}"
+        if order := grades(tuple(str(a) for a in files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique()), asked):
+            found.append((v["name"], as_asked(order, asked).steps))
+    return found
 
 
 def ratings_in_words(files, meta: dict, these: list[dict], scale: bool) -> list[dict]:

@@ -85,7 +85,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "none|nil|no harm;negligible|insignificant|trivial;minor|slight;moderate|medium|significant;major|serious;severe|critical;catastrophic|extreme|fatal",
     "rare|remote|very unlikely|highly unlikely;unlikely;possible|occasional;likely|probable;almost certain|very likely|highly likely|certain|frequent",
     "reject|rejected|decline;resubmit|revise and resubmit|reject and resubmit;major revisions|major revision|major corrections;minor revisions|minor revision|minor corrections;accept|accepted|accept as is|no corrections",
-    "fail|failed|ungraded|unclassified|refer;pass|passed;merit|credit;distinction;distinction*|starred distinction|high distinction",
+    "fail|failed|ungraded|unclassified|refer|u;pass|passed;merit|credit;distinction;distinction*|starred distinction|high distinction",
     "inadequate|special measures;requires improvement|satisfactory|ri;good;outstanding",
     "well below|well below expected|pre-key stage;below|below expected|working below|working towards|working towards expected|towards|emerging|developing;expected|at expected|as expected|at|met|meeting|secure|working at;"
     "above|above expected|working above|exceeding|exceeded|greater depth|mastered;well above|well above expected",
@@ -149,6 +149,9 @@ RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] fo
 )]
 _LETTER = re.compile(r"^([a-gu])(\*{1,2}|[+-])?$")
 _CREDIT = re.compile(r"^([a-d])\1{0,2}([+-])?$")
+_AWARD = re.compile(r"(?:[pmd]\*?)+")               # P, M, D and D*, or DDM for a course worth three
+_IS_A_GRADE = re.compile(r"(?<![a-z])(?:grades?|graded|gcses?|a[ -]?levels?|as[ -]?levels?|btec)(?![a-z])", re.I)
+_NOT_SAT = {"x", "q", "abs", "absent", "w", "not entered", "did not sit"}
 _STEPPED = re.compile(r"^(\d{1,2})([-=+])?$")
 _ROMAN = re.compile(r"^(?:([a-z]+) )?(x|ix|iv|v?i{0,3})([a-d])?$")
 
@@ -169,12 +172,15 @@ class Order:
     answer to the question, such as "Don't know". rating: words that say how
     much, and not bands of a number. ranked: words that say neither how much
     nor when, such as school grades and sizes. listed: only the numbers in front give
-    the order ("1. North", "2. South"), which may count nothing at all."""
+    the order ("1. North", "2. South"), which may count nothing at all.
+    best_first: school grades and credit ratings, shown from A* down, and
+    numbered from the bottom up (as_asked)."""
     steps: tuple[str, ...]
     beside: tuple[str, ...]
     rating: bool = True
     listed: bool = False
     ranked: bool = False
+    best_first: bool = False
 
 
 # Words cut short in front of others, as people type them: "v good", "Str. agree", "Dissat".
@@ -365,6 +371,33 @@ def _marks(said: dict[str, str]) -> dict[str, float] | None:
     if all(got := [_STEPPED.match(p) for p in said.values()]) and len({m[2] for m in got} - {None}) > 1:
         return {w: int(m[1]) * 10.0 - sign[m[2]] for w, m in zip(said, got)}
     return None
+
+
+def _awards(said: dict[str, str]) -> dict[str, float] | None:
+    """Distinction, Merit and Pass by their letters: D*, D, M, P and U, or
+    D*D* to PP for a course worth two. DDP and DMM add up to the same, and
+    where both are there, neither comes first."""
+    marks = {w: p for w, p in said.items() if p != "u"}
+    if len(said) < 4 and not any("*" in p for p in marks.values()) or len(marks) < 3 or not all(_AWARD.fullmatch(p) and "*" not in p.replace("d*", "") for p in marks.values()) or not {"p", "m", "d"} <= set("".join(marks.values())):
+        return None
+    at = {w: -sum({"p": 1.0, "m": 2.0, "d": 3.0}[c] for c in p if c != "*") - p.count("*") / 2 for w, p in marks.items()}
+    return {w: at.get(w, 0.0) for w in said} if len({len(p.replace("*", "")) for p in marks.values()}) == 1 and len(set(at.values())) == len(at) else None
+
+
+def _best_first(plain: dict[str, str], at: dict[str, float]) -> bool:
+    """Grades run from the best down, where 3- to 4+ and a floor run up."""
+    return at == _marks(plain) and not any(_STEPPED.match(p) for p in plain.values()) or at == _awards(plain) or {"2:1", "2.1", "2i", "upper second", "upper second class"} & set(plain.values()) != set()
+
+
+def grades(words, asked: str) -> Order | None:
+    """School grades, best first: by their signs (A*, A+), or by letters
+    alone where what was asked says that they are grades. An X, for an exam
+    not sat, is no grade."""
+    marks = [w for w in words if text_key(w) not in _NOT_SAT]
+    found = in_order(tuple(marks)) if len(marks) >= 3 else None
+    if found is None and len({text_key(w) for w in marks}) >= 4 and _IS_A_GRADE.search(asked.replace("_", " ")) and all(_LETTER.match(text_key(w)) for w in marks):
+        found = Order(tuple(sorted(marks, key=lambda w: (text_key(w), w))), (), False, False, True, True)
+    return replace(found, beside=(*found.beside, *(w for w in words if w not in marks))) if found and found.best_first else None
 
 
 def _romans(said: dict[str, str]) -> dict[str, float] | None:
@@ -600,9 +633,9 @@ def _order(words: tuple[str, ...]) -> Order | None:
     if at is None:
         plain = {w: text_key(w) for w in steps}
         turn = _in_turn(steps)
-        rank = None if turn or len(steps) > MOST else (len(steps) > 2 or max(map(len, plain.values())) > 1) and _on_a_list(plain, RANKS) or _dafor(plain) or _cover(plain) or _between_ends(plain) or _marks(plain) or _romans(plain)
+        rank = None if turn or len(steps) > MOST else (len(steps) > 2 or max(map(len, plain.values())) > 1) and _on_a_list(plain, RANKS) or _dafor(plain) or _cover(plain) or _between_ends(plain) or _marks(plain) or _awards(plain) or _romans(plain)
         turn = turn or rank
-        return Order(tuple(sorted(steps, key=turn.get)), beside, False, all(_LED.match(text_key(w)) for w in steps), bool(rank)) if turn and len(set(turn.values())) == len(steps) else None
+        return Order(tuple(sorted(steps, key=turn.get)), beside, False, all(_LED.match(text_key(w)) for w in steps), bool(rank), bool(rank) and _best_first(plain, rank)) if turn and len(set(turn.values())) == len(steps) else None
     if len(set(at.values())) < len(steps) or steps_say_little(steps, bands):
         return None
     return Order(tuple(sorted(steps, key=at.get)), beside, bands is None)
@@ -674,7 +707,7 @@ def in_order(words) -> Order | None:
     if found is None:
         return None
     spread = lambda some: tuple(w for s in some for w in groups[text_key(s)])
-    return Order(spread(found.steps), spread(found.beside), found.rating, found.listed, found.ranked)
+    return Order(spread(found.steps), spread(found.beside), found.rating, found.listed, found.ranked, found.best_first)
 
 
 _HOW_HARD = re.compile(r"(?<![a-z])difficult(?:y|ies)(?![a-z])|\bhow (?:hard|difficult|tricky)\b", re.IGNORECASE)
@@ -682,7 +715,10 @@ _HOW_HARD = re.compile(r"(?<![a-z])difficult(?:y|ies)(?![a-z])|\bhow (?:hard|dif
 
 def as_asked(order: Order, asked: str) -> Order:
     """The order from the least of what was asked about: Difficulty runs from
-    Easy to Hard, though easy is the good end of most questions."""
+    Easy to Hard, though easy is the good end of most questions. Grades run
+    from the lowest."""
+    if order.best_first:
+        return replace(order, steps=order.steps[::-1])
     steps = [text_key(w) for w in order.steps]
     if steps and "easy" in steps[-1] and re.search("hard|difficult", steps[0]) and _HOW_HARD.search(asked.replace("_", " ")):
         return replace(order, steps=order.steps[::-1])

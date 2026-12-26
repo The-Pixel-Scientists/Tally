@@ -24,7 +24,7 @@ from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_mis
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, past_limits, text_key, to_numbers, words_for_nought
-from .ratings import as_asked, in_order, months
+from .ratings import as_asked, grades, in_order, months
 from .worded import names_for, number_and_word
 
 
@@ -408,16 +408,17 @@ def autorecode(meta, df, o):
         return {v: str(labels.get(code_key(v)) or code_key(v)) for v in held[n] if v not in marked[n]}
 
     asked = lambda n: f"{info[n].get('label') or ''} {n}"
+    said_order = lambda said, asked: in_order(tuple(said)) or grades(tuple(said), asked) if len(said) else None
     alone = []
     for n in names:                         # those whose own answers say the order go first, and the others join them where they can
         if info[n]["type"] != "text":
             continue
         said = set(words(n).values())
-        (scales.append({"vars": [n], "words": said}) if in_order(tuple(said)) else alone.append(n))
+        (scales.append({"vars": [n], "words": said}) if said_order(said, asked(n)) else alone.append(n))
     together = []
     for g in scales:
         for t in together:
-            if (both := in_order(tuple(t["words"] | g["words"]))) and len({as_asked(both, asked(x["vars"][0])).steps for x in (t, g)}) == 1:           # Difficulty and Ease are numbered from different ends
+            if (both := said_order(t["words"] | g["words"], asked(g["vars"][0]))) and len({as_asked(both, asked(x["vars"][0])).steps for x in (t, g)}) == 1:           # Difficulty and Ease are numbered from different ends
                 t["vars"], t["words"] = t["vars"] + g["vars"], t["words"] | g["words"]
                 break
         else:
@@ -425,14 +426,14 @@ def autorecode(meta, df, o):
     for n in alone:
         said = set(words(n).values())
         for t in together:
-            if said and (both := in_order(tuple(t["words"] | said))) and as_asked(both, asked(n)).steps == as_asked(both, asked(t["vars"][0])).steps:
+            if said and (both := said_order(t["words"] | said, asked(n))) and as_asked(both, asked(n)).steps == as_asked(both, asked(t["vars"][0])).steps:
                 t["vars"], t["words"] = t["vars"] + [n], t["words"] | said
                 break
 
     out, known, say, unsaid, beside, listed = df.copy(), {}, [], [], [], []
     ordered = {n: t for t in together for n in t["vars"]}
     for t in together:
-        order = as_asked(in_order(tuple(t["words"])), asked(t["vars"][0]))
+        order = as_asked(said_order(t["words"], asked(t["vars"][0])), asked(t["vars"][0]))
         steps = list(dict.fromkeys(text_key(w) for w in order.steps))
         t["codes"] = {k: float(i + 1) for i, k in enumerate(steps + [k for k in dict.fromkeys(text_key(w) for w in order.beside) if k not in steps])}
         t["steps"], t["listed"], t["scored"] = len(steps), order.listed, False
