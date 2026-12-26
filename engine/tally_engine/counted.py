@@ -27,7 +27,7 @@ MOST_IN_NOTE = 40           # and shorter still where its column headings do not
 MOST_COLUMNS = 40
 COUNT_WORDS = r"counts?|n|freq|frequency|frequencies|tally|people|persons|respondents|responses|participants|patients|customers|clients|users|voters|votes|students|pupils|employees|staff|members|households"
 IS_COUNT = re.compile(rf"^\s*(?:(?:number|no\.?|num|nr|total|count)[ _]?(?:of)?[ _]?)?(?:{COUNT_WORDS})\s*(?:\(n\))?\s*$|^n[ _](?:{COUNT_WORDS}|cases)$|^(?:number|count)[ _]of[ _]\w+$", re.I)
-OUT_OF = re.compile(r"^\s*(?:(?:number|no\.?|total|count)[ _]?(?:of)?[ _]?)?(?:totals?|all|n|base|visitors|visits|sessions|sent|delivered|invited|asked|sample(?:[ _]size)?|trials|tested|screened|enrolled|randomi[sz]ed|exposed|impressions|"
+OUT_OF = re.compile(r"^\s*(?:(?:number|no\.?|total|count)[ _]?(?:of)?[ _]?)?(?:totals?|all|n|base|visitors|visits|sessions|sent|delivered|invited|asked|sample(?:[ _]size)?|trials|tested|screened|enrolled|randomi[sz]ed|exposed|impressions|shown|views|opens|mailed|contacted|approached|eligible|(?:emails|letters|leaflets|texts)(?: (?:sent|delivered))?|"
                     r"people|persons|respondents|participants|patients|customers|users|students|pupils|households|size)\s*$", re.I)
 NOT_COUNTS = re.compile(r"%|percent|per[ _]?cent|\bpct\b|average|\bmean\b|median|\bsd\b|rate|ratio|score|index|price|cost|revenue|income|salary|£|\$|€|\bage\b|year|height|weight|\bkg\b|\bcm\b|minutes|hours|days|rank|\bid\b|code|population", re.I)
 

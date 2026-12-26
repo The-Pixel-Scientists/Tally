@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 
+from conftest import Study
 from tally_engine import counted, transforms
 from tally_engine.datasets import Problem
 from tally_engine.quality import check
@@ -164,3 +165,9 @@ def test_marks_that_add_up_to_a_total_are_no_counts(study, columns):
     table["Total"] = table.iloc[:, 1] + table.iloc[:, 2]
     s = study(table)
     assert not [f for f in check(s.meta, s.files.read_frame(s.meta))["findings"] if f["id"] == "counted_up"]
+
+
+@pytest.mark.parametrize("out_of, some", [("Shown", "Clicked"), ("Emails sent", "Opened"), ("Views", "Clicks"), ("Approached", "Agreed")])
+def test_an_advert_or_an_email_shown_to_so_many(files, out_of, some):
+    s = Study(files, pd.DataFrame({"Page": ["Old", "New"], out_of: [1200, 1180], some: [84, 113]}))
+    assert [f["id"] for f in check(s.meta, files.read_frame(s.meta))["findings"]] == ["counted_up"]

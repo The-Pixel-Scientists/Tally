@@ -93,6 +93,7 @@ CHANGES = {
     "scale": ("One score from several questions, some turned round: score mean, sum or percent (0 to 100); least is how many must be answered", {"vars": ["q1", "q2", "q3"], "into": "content", "reverse": ["q3"], "score": "mean", "least": 2}),
     "dummies": ("A 0 or 1 variable for each category", {"var": "gender"}),
     "split_answers": ("Several answers in one cell, such as Email;Phone, to a 0 or 1 variable for each answer and a set of them for multiple_response; sep, one of ; , |, is worked out when left out. Where each says how many (2 adults, 1 child), a number for each and one for all", {"vars": ["contact"]}),
+    "one_choice": ("A question with one answer each that has a variable of ticks or of 0 and 1 for each answer (region_north, region_south), put together as one variable of words", {"vars": ["region_north", "region_south"], "into": "region"}),
     "as_numbers": ("Text that holds numbers, read as numbers", {"vars": ["word"]}),
     "as_dates": ("Text that is dates but for a word or two (On loan, Ongoing), read as dates, with a second variable that keeps the words", {"vars": ["returned"]}),
     "tidy_text": ("Trim spaces and tidy the case of text answers", {"vars": ["transport"]}),

@@ -35,6 +35,7 @@ it holds.
 | Quality | 7, 8/10, 9, 6/10 | 7, 8, 9, 6 | out of 10 |
 | Attended | 42/69 (61%), 30/60 (50%), 12/48 (25%) | 60.87, 50, 25 | % |
 | Recall | 3/12, 6/12, 24/12 | 3, 6, 24 | months |
+| Cups | 1 1/2, 3/4, 2, ½ | 1.5, 0.75, 2, 0.5 | |
 | Odds | 5/2, Evens, 4/6, 10/1 | 2.5, 1, 0.67, 10 | to 1 |
 | Shoe size | UK 7, UK 6.5, 9 | 7, 6.5, 9 | UK size |
 | Date | c. 200 BC, AD 43-410, 50 BC-AD 50 | -200, 226.5, 0 | AD, with BC below 0 |
@@ -84,6 +85,19 @@ one place to another, is left alone.
 A plate reader's page, with rows A to H down the side and columns 1 to 12 along the top,
 gets a row for each well: which it is, its row, its column and its reading. Plates of 24
 and 384 wells are read too.
+
+## A question spread over several columns
+
+A paper form where people tick one box is often typed up with a column for each box, and a
+file made for a model has `region_north` and `region_south` of 0 and 1. Where nobody has
+two of them and nearly everybody has one, Data check offers one variable that says which.
+Where people could choose several, it makes a tick for each answer and keeps them together
+for Multiple response.
+
+A database or a laboratory may send a row for each thing it measured: `Patient`, `Test` and
+`Result`, with Height, Weight and Smoker one under another. Tally offers a new file with a
+row for each patient and a variable for each test. A unit in a column beside them goes into
+the label.
 
 ## No answer
 

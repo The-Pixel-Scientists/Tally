@@ -30,8 +30,13 @@ export function StepsView({ file }: { file: DataFile }) {
     const was = pressed.current.does;
     pressed.current = null;
     if (!box.current || document.activeElement !== document.body) return;
-    const button = (which: string) => box.current?.querySelector<HTMLElement>(`[data-does="${which}"]`);
-    (button(was) ?? button(was === 'undo' ? 'redo' : 'undo'))?.focus();
+    const button = (which: 'undo' | 'redo') => box.current?.querySelector<HTMLElement>(`[data-does="${which}"]`);
+    const does = button(was) ? was : was === 'undo' ? 'redo' : 'undo';
+    const next = button(does);
+    if (!next) return;
+    next.focus();
+    // A second press may have been made before this one was done: that button goes in its turn.
+    pressed.current = { does, button: next };
   }, [steps, file.redo]);
   const undo = (button: HTMLElement, to?: string) => {
     pressed.current = { does: 'undo', button };

@@ -938,6 +938,12 @@ def test_a_fahrenheit_among_celsius():
     assert amounts.read(["18", "20", "95", "99F"], "Oven") is None
 
 
+def test_mixed_fractions():
+    assert amounts.read(["1 1/2", "3/4", "250", "2", "½", "1"], "Qty")[0] == {"1 1/2": 1.5, "3/4": 0.75, "250": 250, "2": 2, "½": 0.5, "1": 1}
+    assert amounts.read(['1-1/2"', '2"', '3/4"', '1 1/4"'], "Pipe") == ({'1-1/2"': 1.5, '2"': 2, '3/4"': 0.75, '1 1/4"': 1.25}, "inches")
+    assert amounts.read(["1/2", "3/4", "2/4"], "Score") is None          # one of two, or a date
+
+
 def test_a_jump_in_metres_and_centimetres():
     assert amounts.read(["3m 29cm", "2m 5cm", "1m 90cm", "85cm", "3m"], "Long jump") == ({"3m 29cm": 329, "2m 5cm": 205, "1m 90cm": 190, "85cm": 85, "3m": 300}, "cm")
     assert amounts.read(["5m 30s", "4m 10s", "6m 2s"], "Lap")[1] in ("minutes", "seconds")
