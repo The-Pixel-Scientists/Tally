@@ -111,7 +111,7 @@ def correlations(ctx, slots, o):
     flat = [n for n in names if not df[n].nunique() > 1]
     if flat:
         res.notice(f"{', '.join(ctx.short(n, 40) for n in flat)} {'is' if len(flat) == 1 else 'are'} the same for every case, so {'it has' if len(flat) == 1 else 'they have'} no correlation with anything.", "warn")
-    labels = {n: ctx.short(n, 30) for n in names}
+    labels = {n: ctx.short(n, 30 if len(names) > 3 else 60) for n in names}       # a matrix of two or three has room for a whole question
     rows = []
     for a in names:
         for stat, key, fmt in ((NAMES[method], "r", "num3"), ("p (two-sided)", "p", "p"), ("N", "n", "int")):

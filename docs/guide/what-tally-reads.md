@@ -117,7 +117,9 @@ the label.
 A register has a row for each person and a column for each day or session, with P and A, a
 tick and a cross, or a school's `/`, `L` and `N`. Data check offers how often each person came,
 as a number and as a percentage, and says which marks it counted as there. Those can then be
-compared between classes, or set beside anything else in the file.
+compared between classes, or set beside anything else in the file. Once that is done, it
+offers the same marks added up by the day: a new file with a row for each, how many were
+there and out of how many, to see how the numbers go over time.
 
 ## No answer
 
@@ -125,6 +127,10 @@ N/A, n/k, a dash, a question mark, `#DIV/0!` and the like are gaps, as is a cell
 nothing in it. In a column of readings, so are the words that say why there is
 none: Refused, DNA, Pending, Sample lost. So are the marks official statistics put for a
 figure that is too small to show, such as `[c]`, `x` and `:`.
+
+One value that keeps coming back, far from all the others, may be what a sensor or a form
+puts where it has no reading: -127 among temperatures, or a blood pressure of 0. Data check
+names it and offers to mark it as missing, and leaves that to you.
 
 `None` may be no answer, or none of something. Under Downtime or Overtime it is 0.
 

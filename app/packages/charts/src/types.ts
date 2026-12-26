@@ -100,6 +100,8 @@ export interface ScatterChart {
   y_label: string;
   /** [x, y] or [x, y, group index]. */
   points: number[][];
+  /** x is a date, as the days since the start of 1970. */
+  x_days?: boolean;
   groups?: string[];
   lines?: { name: string; points: [number, number][] }[];
   /** A band around the first line, such as its 95% confidence band: [x, low, high] points. */

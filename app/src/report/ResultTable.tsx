@@ -21,6 +21,9 @@ import { ENGINE_LANGUAGE, t } from '../i18n/index.ts';
 /** Long words wrap at these widths, so a question asked in full, or a heading such as "High: Agree or Strongly agree", does not push the figures out of sight. */
 const WRAP = {
   first: 'inline-block w-max max-w-60 whitespace-normal',
+  /** Where two columns name the rows, they share about the same room, or a crosstab of two long questions shows one column of figures. */
+  firstOfTwo: 'inline-block w-max max-w-44 whitespace-normal',
+  second: 'inline-block w-max max-w-36 whitespace-normal',
   heading: 'inline-block w-max max-w-24 whitespace-normal',
   section: 'inline-block w-max max-w-xl whitespace-normal',
 };
@@ -59,9 +62,9 @@ export function ResultTable({ block }: { block: TableBlock }) {
   return (
     <figure className="flex flex-col gap-2">
       {/* The title sits outside the scroller, so it stays in view when the columns scroll. */}
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+      <div className="flex items-baseline justify-between gap-x-4">
         {block.title ? (
-          <p id={titleId} lang={ENGINE_LANGUAGE} className="text-sm font-semibold text-ink">
+          <p id={titleId} lang={ENGINE_LANGUAGE} className="min-w-0 text-sm font-semibold wrap-anywhere text-ink">
             {block.title}
           </p>
         ) : (
@@ -92,16 +95,17 @@ export function ResultTable({ block }: { block: TableBlock }) {
                     scope="col"
                     aria-sort={ariaSort(sort, c.key)}
                     className={cx(
-                      'border-b-2 border-ink/80 px-4 py-1.5 align-bottom text-xs font-semibold whitespace-nowrap text-muted first:pl-0',
+                      'border-b-2 border-ink/80 py-1.5 align-bottom text-xs font-semibold whitespace-nowrap text-muted first:pl-0',
+                      names > 1 ? 'px-3' : 'px-4',
                       numeric[i] ? 'text-right' : 'text-left',
                       // The first column names the rows, so it stays put while the rest scroll.
                       i === 0 ? 'sticky left-0 z-10 bg-surface' : held(i) && 'sticky z-10 bg-surface',
                     )}
                   >
                     {sortable ? (
-                      <SortButton label={c.label} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={numeric[i]} wrap={WRAP[i ? 'heading' : 'first']} />
+                      <SortButton label={c.label} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={numeric[i]} wrap={WRAP[i ? 'heading' : names > 1 ? 'firstOfTwo' : 'first']} />
                     ) : (
-                      <span className={cx('relative', WRAP[i ? 'heading' : 'first'])}>{c.label || (i < names && <span className="sr-only">{t('What the row holds')}</span>)}</span>
+                      <span className={cx('relative', WRAP[i ? 'heading' : names > 1 ? 'firstOfTwo' : 'first'])}>{c.label || (i < names && <span className="sr-only">{t('What the row holds')}</span>)}</span>
                     )}
                   </th>
                 );
@@ -132,14 +136,20 @@ export function ResultTable({ block }: { block: TableBlock }) {
                         style={held(i)}
                         {...(i < names ? { scope: 'row' } : {})}
                         className={cx(
-                          'px-4 py-1.5 whitespace-nowrap first:pl-0',
+                          names > 1 ? 'px-3 py-1.5 align-top whitespace-nowrap first:pl-0' : 'px-4 py-1.5 whitespace-nowrap first:pl-0',
                           i === 0 ? 'sticky left-0 z-10 bg-surface text-left font-medium group-hover:bg-canvas' : i < names && !total ? 'font-normal' : '',
                           held(i) && 'sticky z-10 bg-surface group-hover:bg-canvas',
                           numeric[i] ? 'text-right' : 'text-left',
                           firstTotal ? 'border-t border-ink/60' : groupStart ? 'border-t border-divider' : '',
                         )}
                       >
-                        {i === 0 ? <span className={WRAP.first}>{text || (group[r] && <span className="sr-only">{group[r]}</span>)}</span> : text}
+                        {i === 0 ? (
+                          <span className={WRAP[names > 1 ? 'firstOfTwo' : 'first']}>{text || (group[r] && <span className="sr-only">{group[r]}</span>)}</span>
+                        ) : i < names ? (
+                          <span className={WRAP.second}>{text}</span>
+                        ) : (
+                          text
+                        )}
                       </Cell>
                     );
                   })}
@@ -171,7 +181,7 @@ function CopyTable({ block }: { block: TableBlock }) {
       }}
       // The name starts with the words shown, as speech recognition users say them.
       aria-label={copied ? t('Copied table: {name}', { name: block.title || t('the table') }) : t('Copy table: {name}', { name: block.title || t('the table') })}
-      className="inline-flex min-h-target items-center gap-1.5 rounded-md px-1 text-xs text-muted hover:text-ink"
+      className="inline-flex min-h-target shrink-0 items-center gap-1.5 rounded-md px-1 text-xs text-muted hover:text-ink"
     >
       <Icon name={copied ? 'check' : 'copy'} className="size-3.5" />
       <span aria-live="polite">{copied ? t('Copied') : t('Copy table')}</span>

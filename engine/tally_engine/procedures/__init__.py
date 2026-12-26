@@ -231,13 +231,26 @@ def short_decimal(value) -> str:
     return min(code_key(value), f"{value:.{max(7, whole + 3)}g}", key=len)
 
 
+def cut_short(text: str, limit: int) -> str:
+    """Words cut to `limit` characters, after a whole word: "How likely are
+    you to…", not "How likely are you to recomme…". One that is long itself
+    is cut inside, as leaving it out would leave little to know it by."""
+    if len(text) <= limit:
+        return text
+    kept = text[: limit - 1]
+    if text[limit - 1] != " ":
+        whole = kept.rfind(" ")
+        kept = kept[:whole] if whole >= limit * 0.6 else kept
+    return kept.rstrip(" ,;:([") + "…"
+
+
 def cut_apart(text: str, others: list[str], limit: int = 60) -> str:
     """A label cut to `limit` characters. Survey questions often differ only
     at the end, so where the plain cut would lose or break the word that
     tells this one from another, the middle goes instead: "How confident do
     you feel BEFORE the workshop?" and "...AFTER..." become "How confident…
     BEFORE the workshop?" and "How confident… AFTER the workshop?"."""
-    plain = text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+    plain = cut_short(text, limit)
     if plain == text:
         return text
 
@@ -271,7 +284,7 @@ def cut_apart(text: str, others: list[str], limit: int = 60) -> str:
     whole = f"{head}… {text[apart[0]:]}"
     if len(whole) > limit and len(apart) > 1:       # only the words that differ, and what follows the last of them
         whole = "… ".join([head, *(text[at:word_end(text, at)] for at in apart[:-1]), text[apart[-1]:]])
-    return whole if len(whole) <= limit else whole[: limit - 1].rstrip() + "…"
+    return cut_short(whole, limit)
 
 
 NUMBER_THEM = "If its answers run from low to high, give them numbers first (Data, Change, Number the categories)."
@@ -987,10 +1000,16 @@ def save_variables(files, meta: dict, items: list[dict]) -> dict:
 _ASKED = re.compile(r"(?:.*[,:.]\s+)?(?:(?:how|what|which|who|where|when|why)\b(?:\s+\S+){0,6}?\s+(?:is|are|was|were|do|does|did|have|has|would|will|can|could|should)\s+(?:you|your|the|this|there|they|it|we)\b"
                     r"|(?:is|are|was|were|do|does|did|have|has|would|will|can|could|should)\s+(?:you|your|there|they|we)\b)", re.I | re.S)
 
+# "Please say how far you agree [The course was clear]", "I feel valued at work", "My manager listens to me", "The pace was right": what people were
+# asked to do, or a statement they were asked about. "The rest" and "My score" are names.
+_PUT_TO_THEM = re.compile(r"[Pp]lease\s+\w+\s+\S|[Tt]o what extent\b|(?:[Hh]ow|[Tt]hinking)\s+(?:satisfied|likely|often|much|far|important|easy|about)\b(?:\s+\S+){2}"
+                          r"|I(?:['’](?:m|ve|d|ll))?\s+[a-z]\S*\s+\S|(?:We|You|They)\s+[a-z]\S*\s+\S|(?:My|Our|Your|People)\s+(?:[a-z]\S*\s+){1,3}(?:[a-z]+[^s\W]s|have|are|can|do|will)\s+\S"
+                          r"|(?:The|This|It|There)\s+(?:[a-z]\S*\s+){0,4}(?:is|are|was|were|has|have|does|did|should|made|helped|met)\s+\S")
+
 
 def a_question(said: str) -> bool:
-    """Whether a label is a question somebody was asked, which needs quotation marks in a sentence."""
-    return "?" in said or bool(_ASKED.match(said))
+    """Whether a label is a question somebody was asked, or a statement put to them, which needs quotation marks in a sentence."""
+    return "?" in said or bool(_ASKED.match(said)) or bool(_PUT_TO_THEM.match(said))
 
 
 def quoted(text: str, questions) -> str:

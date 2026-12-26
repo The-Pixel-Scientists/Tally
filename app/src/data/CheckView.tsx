@@ -92,6 +92,7 @@ export function CheckView({ check, error }: { check: Check | null; error: string
                       <span className="font-semibold">{v.name}</span> <span lang={ENGINE_LANGUAGE} className="text-muted">{v.note}</span>
                     </li>
                   ))}
+                  {f.more > 0 && <li className="px-1 py-0.5 text-muted">{t('and {n} more', { n: f.more })}</li>}
                 </ul>
               )}
               {f.fix && (

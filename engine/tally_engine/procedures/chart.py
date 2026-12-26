@@ -100,15 +100,19 @@ def _groups(ctx, df: pd.DataFrame, by: str, most: int, what: str) -> list[tuple]
 def _points(ctx, res, show, along, colour) -> None:
     if not along:
         raise Problem("Points need two measures: add one along the bottom.")
-    for name in (show, along):
+    dated = ctx.var(along)["type"] == "date"
+    for name in (show, *([] if dated else [along])):
         _need_measure(ctx, name, "a chart of points")
-    df = ctx.frame([show, along, *([colour] if colour else [])], numeric=[show, along])
+    df = ctx.frame([show, along, *([colour] if colour else [])], numeric=[show, *([] if dated else [along])])
     if not len(df):
         raise Problem("No case has a value for all of these.")
     groups = _groups(ctx, df, colour, MOST_COLOURS, "colours") if colour else []
     place = {v: i for i, (v, _) in enumerate(groups)}
-    c = scatter_chart(f"{ctx.short(show)} by {ctx.short(along)}", df[along], df[show], x_label=ctx.short(along), y_label=ctx.short(show),
+    across = (df[along] - pd.Timestamp(0)) / pd.Timedelta(days=1) if dated else df[along]
+    c = scatter_chart(f"{ctx.short(show)} by {ctx.short(along)}", across, df[show], x_label=ctx.short(along), y_label=ctx.short(show),
                       groups=[place[v] for v in df[colour]] if colour else None, group_names=[l for _, l in groups] or None)
+    if dated:
+        c["x_days"] = True
     res.chart(told(c, f"{ctx.short(show)} and {ctx.short(along)}" + (f", with {ctx.short(colour)} in colour" if colour else ""),
                    f"A point for each of {fmt_n(len(df))} cases, by {ctx.short(along)} along the bottom and {ctx.short(show)} up the side" + (f", coloured by {ctx.short(colour)}" if colour else "")
                    + "." + (" Each case is one point, whatever its weight." if ctx.weighted else ""), n=len(df)))

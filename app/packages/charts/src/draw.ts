@@ -9,7 +9,8 @@
 import * as Plot from '@observablehq/plot';
 
 import { describeChart } from './describe.ts';
-import { figure, withYears } from './number.ts';
+import { figure, withYears, isoDay } from './number.ts';
+import { shared } from './places.ts';
 import type { ChartTheme } from './theme.ts';
 import { clearSpot, flowLayout, throughPoints } from './flow.ts';
 import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, FactorsChart, FlowChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, SurvivalChart, PanelsChart, MissingnessChart, TreeChart, TreeNode, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart, Words } from './types.ts';
@@ -154,13 +155,19 @@ const onAxis = (v: number, suffix: string) => `${Math.abs(v) >= 1000 ? v.toLocal
  * that are not evenly spaced. Gives the axis options, and how far below the
  * chart they reach.
  */
-export function under(names: readonly string[], step: number, places?: readonly { x: number; size: number }[]): { tickFormat: (name: string) => string; tickRotate: number; room: number } {
+export function under(names: readonly string[], step: number, places?: readonly { x: number; size: number }[], short = false): { tickFormat: (name: string) => string; tickRotate: number; room: number } {
+  const days = short ? null : asDays(names);
+  if (days) {
+    const below = under([...days.values()], step, places, true);
+    return { ...below, tickFormat: (n) => below.tickFormat(days.get(n) ?? n) };
+  }
   const most = Math.floor((step - 8) / LETTER);
   const longest = Math.max(0, ...names.map((n) => n.length));
   if (longest <= most) return { tickFormat: (n) => n, tickRotate: 0, room: 0 };
   // A word is broken only where leaning the names over would lose some of them.
   const word = Math.max(0, ...names.flatMap((n) => n.split(' ').map((w) => w.length)));
-  if (most >= NARROWEST && (word <= most || longest > LEANT)) {
+  // short: the names are days, 16 over Sep, which read well however narrow.
+  if ((short ? word <= most : most >= NARROWEST) && (word <= most || longest > LEANT)) {
     const said = apart(names, (n, at) => onLines(n, most, 5, at));
     return { tickFormat: (n) => said.get(n) ?? n, tickRotate: 0, room: (Math.max(...[...said.values()].map((x) => x.split('\n').length)) - 1) * 11 };
   }
@@ -177,6 +184,8 @@ export function under(names: readonly string[], step: number, places?: readonly 
 
 /** Labels beside the rows of a chart: the margin they need, and each on as many lines as a row has room for. */
 export function beside(names: readonly string[], lines = 2): { margin: number; label: (name: string) => string } {
+  const days = asDays(names);
+  if (days) return { margin: 16 + Math.max(...[...days.values()].map((n) => n.length)) * 6.5, label: (n) => days.get(n) ?? n };
   const most = Math.min(Math.max(4, ...names.map((n) => n.length)), 31);
   const said = apart(names, (n, at) => onLines(n, most, lines, at));
   return { margin: 16 + most * 6.5, label: (n) => said.get(n) ?? n };
@@ -473,6 +482,19 @@ function heat(c: HeatChart, p: ChartTheme, width: number): Built {
 
 const CLOCK = /^(\d{4}-\d\d-\d\d) \d\d:\d\d(:\d\d)?$/;
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAY = /^(\d{4})-(\d\d)-(\d\d)( \d\d:\d\d)?$/;
+
+/** 2024-09-02 as 2 Sep 2024, and anything but a day as it is. */
+const longDay = (label: string): string => label.replace(DAY, (_, y: string, m: string, d: string, at = '') => `${+d} ${MONTHS[+m - 1]} ${y}${at}`);
+
+/** Days along an axis as people write them, 2 Sep, with the year on the first of each, or on every one where they are not in order. Null where they are not all days. */
+export function asDays(labels: readonly string[]): Map<string, string> | null {
+  if (labels.length < 2 || !labels.every((label) => DAY.test(label))) return null;
+  const inOrder = labels.every((label, i) => !i || labels[i - 1]! < label);
+  return new Map(labels.map((label, i) => [label, inOrder && i && labels[i - 1]!.slice(0, 4) === label.slice(0, 4) ? longDay(label).replace(/ \d{4}(?= |$)/, '') : longDay(label)]));
+}
+
 /** The labels an axis of many periods has room for, and how each is written: a day without its clock where no two are of one day. */
 function spread(x: string[], width: number): { every: number; ticks: string[]; say: (label: string) => string } {
   const pick = (room: number) => {
@@ -499,8 +521,11 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   const spaced = category && c.x.length <= 24;
   const { every, ticks, say } = category && !spaced ? spread(c.x.map(String), width) : { every: 1, ticks: [], say: String };
   const step = (width - 72) / (c.x.length - 1 + (spaced ? 0.6 : 0.2));
-  // The last label is centred under a point near the edge, so it has less room than the gap between two.
-  const { room, ...named } = category ? under(c.x.map((x) => say(String(x))), Math.min(step * every, (spaced ? 0.6 : 0.2) * step + 40)) : { room: 0 };
+  const days = category ? asDays((every > 1 ? ticks : c.x.map(String)).map(say)) : null;
+  const written = (x: string) => days?.get(say(x)) ?? say(x);
+  // The last label is centred under a point that may be near the edge, and then has less room than the gap between two.
+  const after = (c.x.length - 1) % every;
+  const { room, ...named } = category ? under(days ? [...days.values()] : c.x.map((x) => say(String(x))), Math.min(step * every, (2 * after + (spaced ? 0.6 : 0.2)) * step + 40), undefined, days !== null) : { room: 0 };
   const rows = series.flatMap((s) =>
     c.x.map((x, i) => ({ x, y: s.values[i] ?? null, lo: s.lo?.[i] ?? null, hi: s.hi?.[i] ?? null, lo2: s.lo2?.[i] ?? null, hi2: s.hi2?.[i] ?? null, series: s.name })),
   );
@@ -546,7 +571,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   }
   marks.push(
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
-    Plot.tip(rows, Plot.pointer({ x: called('x', 'At'), y: called('y', 'Value'), channels: { Group: 'series' }, format: { y: (v: number) => `${figure(v, Math.max(1, c.decimals))}${c.suffix}`, x: true } })),
+    Plot.tip(rows, Plot.pointer({ x: called('x', 'At'), y: called('y', 'Value'), channels: { Group: 'series' }, format: { y: (v: number) => `${figure(v, Math.max(1, c.decimals))}${c.suffix}`, x: days ? longDay : true } })),
   );
   const plot = render({
     width,
@@ -554,7 +579,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     marginLeft: 52,
     marginBottom: 40 + room,
     style: { color: p.muted, background: 'transparent' },
-    x: category ? { type: 'point', label: axisLabel(c.x_label), domain: c.x.map(String), padding: spaced ? 0.3 : 0.1, ...named, ...(every > 1 ? { ticks, tickFormat: (x: string) => ('tickFormat' in named ? named.tickFormat(say(x)) : say(x)) } : {}) } : { label: axisLabel(c.x_label) },
+    x: category ? { type: 'point', label: axisLabel(c.x_label), domain: c.x.map(String), padding: spaced ? 0.3 : 0.1, ...named, ...(every > 1 || days ? { ...(every > 1 ? { ticks } : {}), tickFormat: (x: string) => ('tickFormat' in named ? named.tickFormat(written(x)) : written(x)) } : {}) } : { label: axisLabel(c.x_label) },
     y: { label: axisLabel(c.y_label), domain: c.y_min !== undefined && c.y_max !== undefined ? [c.y_min, c.y_max] : undefined, nice: c.y_min === undefined && series.some((s) => s.lo), tickFormat: (v: number) => onAxis(v, c.suffix) },
     marks,
   });
@@ -600,6 +625,7 @@ function panels(c: PanelsChart, p: ChartTheme, width: number): Built {
   const axis = 34;
   const head = 20;
   const { ticks, say } = spread(c.x, width);
+  const days = asDays(ticks.map(say));
   const out = doc.createElementNS(NS, 'svg') as SVGSVGElement;
   const h = c.panels.length * (tall + head) + axis;
   out.setAttribute('width', String(width));
@@ -622,7 +648,7 @@ function panels(c: PanelsChart, p: ChartTheme, width: number): Built {
       marginTop: 6,
       marginBottom: last ? axis : 6,
       style: { color: p.muted, background: 'transparent' },
-      x: { type: 'point', domain: c.x, ticks, tickFormat: say, axis: last ? 'bottom' : null, label: last ? axisLabel(c.x_label ?? '') : null },
+      x: { type: 'point', domain: c.x, ticks, tickFormat: (x: string) => days?.get(say(x)) ?? say(x), axis: last ? 'bottom' : null, label: last ? axisLabel(c.x_label ?? '') : null },
       y: { label: null, ticks: 3, nice: true, zero: false },
       marks,
     });
@@ -658,39 +684,72 @@ export function arrowLabels(arrows: { name: string; x: number; y: number }[]): {
   });
 }
 
+/** Ticks at each whole number, where that is all there is and they are few, as on a scale of 1 to 5: none at 1.5. */
+function wholeTicks(values: number[]): number[] | undefined {
+  const [lo, hi] = [Math.min(...values), Math.max(...values)];
+  if (!(hi > lo) || hi - lo > 10 || !values.every(Number.isInteger)) return undefined;
+  return Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+}
+
+/** The least room between two values beside each other. */
+const leastGap = (values: number[]) => {
+  const each = [...new Set(values)].sort((a, b) => a - b);
+  return Math.min(...each.slice(1).map((v, i) => v - each[i]!));
+};
+
 function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
   const groups = (c.groups ?? []).slice(0, MAX_SERIES);
   const grouped = groups.length > 0;
-  const pts = c.points.map(([x, y, g], i) => ({ x, y, group: grouped ? (groups[g ?? 0] ?? 'Other') : '', label: c.labels?.[i] }));
+  const places = shared(c);
+  const onDay = (x: number): number | Date => (c.x_days ? new Date(Math.round(x * 86_400_000)) : x);
+  const pts = places
+    ? places.map((a) => ({ x: onDay(a.x), y: a.y, group: grouped ? (groups[a.g] ?? 'Other') : '', label: undefined, n: a.n }))
+    : c.points.map(([x, y, g], i) => ({ x: onDay(x!), y: y!, group: grouped ? (groups[g ?? 0] ?? 'Other') : '', label: c.labels?.[i], n: 1 }));
   const dense = pts.length > 400;
+  const [across, up] = [c.points.map((d) => d[0]!), pts.map((d) => d.y)];
+  const wide = Math.min(width, 640);
+  const high = Math.min(420, Math.max(280, wide * 0.66));
+  // The biggest dot just clears its neighbours, and the smallest can still be seen.
+  const room = (values: number[], pixels: number) => (new Set(values).size > 1 ? (leastGap(values) / (Math.max(...values) - Math.min(...values))) * pixels * 0.46 : 16);
+  const biggest = places ? Math.max(4, Math.min(16, room(across, wide - 120), room(up, high - 90))) : 0;
+  const most = places?.[0]?.n ?? 1;
+  const size = (d: { n: number }) => Math.max(2, biggest * Math.sqrt(d.n / most));
+  const inset = places ? Math.ceil(biggest) : 0;
+  const [wholeX, wholeY] = [c.x_days ? undefined : wholeTicks(across), wholeTicks(up)];
+  // The axis has the days and months, and gives the year only where a new one begins.
+  const years = new Set(c.x_days ? across.map((x) => isoDay(onDay(x) as Date).slice(0, 4)) : []);
+  // Over a few days there would be a mark at noon too.
+  const ticksX = c.x_days && Math.max(...across) - Math.min(...across) <= 10 ? 'day' : wholeX;
   const colour = (name: string) => (grouped ? (p.series[groups.indexOf(name)] ?? p.muted) : p.mark);
-  const lines = (c.lines ?? []).flatMap((l) => l.points.map(([x, y]) => ({ x, y, name: l.name })));
+  const lines = (c.lines ?? []).flatMap((l) => l.points.map(([x, y]) => ({ x: onDay(x), y, name: l.name })));
   const channels: Record<string, string | { value: string; label: string }> = { Across: calledBy('x', c.x_label || 'Across'), Up: calledBy('y', c.y_label || 'Up') };
   if (grouped) channels.Group = 'group';
   if (c.labels) channels.Case = 'label';
+  if (places) channels['Points here'] = 'n';
   const plot = render({
-    width: Math.min(width, 640),
-    height: Math.min(420, Math.max(280, Math.min(width, 640) * 0.66)),
+    width: wide,
+    height: high,
     marginLeft: 56,
     style: { color: p.muted, background: 'transparent' },
-    x: { label: axisLabel(c.x_label), nice: true },
-    y: { label: axisLabel(c.y_label), nice: true, reverse: c.flip_y ?? false },
+    x: { label: axisLabel(c.x_days && years.size === 1 ? `${c.x_label}, ${[...years][0]}`.replace(/^, /, '') : c.x_label), nice: true, inset: Math.max(inset, wholeX ? 6 : 0), ticks: ticksX, ...(c.x_days ? { type: 'utc' as const } : wholeX ? { tickFormat: 'd' } : {}) },
+    y: { label: axisLabel(c.y_label), nice: true, reverse: c.flip_y ?? false, inset, ticks: wholeY, ...(wholeY ? { tickFormat: 'd' } : {}) },
     marks: [
-      Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
-      Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }),
+      Plot.gridX({ stroke: p.grid, strokeOpacity: 1, ticks: ticksX }),
+      Plot.gridY({ stroke: p.grid, strokeOpacity: 1, ticks: wholeY }),
       Plot.dot(pts, {
         x: 'x',
         y: 'y',
-        r: dense ? 2.5 : 4,
+        // Already in pixels, not to be put to a scale of Plot's own.
+        r: places ? { value: size, scale: null } : dense ? 2.5 : 4,
         fill: (d: (typeof pts)[number]) => colour(d.group),
-        fillOpacity: dense ? 0.55 : 0.85,
-        stroke: dense ? 'none' : p.surface,
+        fillOpacity: dense && !places ? 0.55 : 0.85,
+        stroke: dense && !places ? 'none' : p.surface,
         strokeWidth: 1,
         channels,
-        tip: { format: { x: false, y: false, Across: true, Up: true } },
+        tip: { format: { x: false, y: false, r: false, Across: c.x_days ? (d: Date) => longDay(isoDay(d)) : true, Up: true } },
       }),
       // A confidence band sits over the cases, light enough to see them through it.
-      ...(c.band ? [Plot.areaY(c.band.points, { x: '0', y1: '1', y2: '2', fill: p.series[0], fillOpacity: BAND_OPACITY })] : []),
+      ...(c.band ? [Plot.areaY(c.band.points.map(([x, lo, hi]) => [onDay(x), lo, hi]), { x: '0', y1: '1', y2: '2', fill: p.series[0], fillOpacity: BAND_OPACITY })] : []),
       // Arrows sit over the cases in ink, each named just beyond its tip on the side it points to.
       ...(c.arrows?.length
         ? [
@@ -712,6 +771,7 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
   });
   const legend = [
     ...groups.map((g) => ({ name: g, colour: colour(g) })),
+    ...(places ? [{ name: 'A larger dot is more points', colour: grouped ? p.muted : p.mark }] : []),
     ...(c.lines ?? []).map((l, i) => ({ name: l.name, colour: p.ink, line: i === 0 ? ('solid' as const) : ('dashed' as const) })),
     ...(c.band ? [{ name: c.band.name, colour: p.series[0]!, opacity: BAND_OPACITY }] : []),
   ];

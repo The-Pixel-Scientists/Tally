@@ -927,7 +927,6 @@ def chart_table_docx(doc, table: dict, Pt, face: str = "Calibri") -> None:
 SLIDE_W, SLIDE_H = 12_192_000, 6_858_000      # 16:9, in EMU (33.867 cm by 19.05 cm)
 SLIDE_ROWS = 12                                # table rows on one slide before it carries on
 SLIDE_TABLE_SLIDES = 3                         # a table carries on over at most this many slides
-SLIDE_SHARED_ROWS = 10                         # rows' worth of room for short tables to share a slide in, their captions counted
 SLIDE_ROW = 370_000                            # a table row's height
 SLIDE_CHARS = 900                              # words on one slide before they carry on
 SLIDE_FOOT_CHARS, SLIDE_FOOT_LINES = 150, 4    # small print at the foot of a slide: characters to a line, and the most lines
@@ -939,20 +938,57 @@ def foot_lines(words: str) -> int:
     return math.ceil(len(words) / SLIDE_FOOT_CHARS) if words else 0
 
 
-def rows_of_room(tables: list[dict]) -> float:
-    """The room these tables take on one slide, in rows: each has its headings, and each after the first its caption."""
-    return sum(len(t["rows"]) + bool(t.get("over")) + 7 / 3 for t in tables) - 4 / 3
+def lines_taken(text: str, points: float, size: float, face: str) -> int:
+    """How many lines a cell's words take in a column this wide."""
+    lines, used, space = 1, 0.0, size * word_width(" ", face)
+    for w in str(text).split():
+        wide = size * word_width(w, face)
+        if used and used + space + wide > points:
+            lines, used = lines + 1, wide
+        else:
+            used += wide + (space if used else 0)
+    return lines
 
 
-def slide_rows(rows: list[list[str]], sections=()) -> list[list[list[str]]]:
+def slide_table(b: dict, room: float, face: str) -> tuple[float, list[float], list[float]]:
+    """A table as a slide has it: the size of its type, which gets smaller
+    before a word is cut in two; how wide its columns are, in points; and
+    how tall each of its rows must be for its words, headings first, in EMU."""
+    named = set(b.get("sections") or [])
+    lines = [b["columns"], *(r for i, r in enumerate(b["rows"]) if i not in named)]
+    most = 14 if len(b["columns"]) <= 5 else 12 if len(b["columns"]) <= 8 else 10
+    size = next((x for x in (14, 12, 11, 10, 9, 8) if x <= most and sum(least_widths(lines, x, face, SLIDE_MARGINS)) <= room), 8)
+    widths = column_widths(lines, room, size, face, SLIDE_MARGINS)
+
+    def tall(line: list[str], across: bool = False, wide: float = 0.9) -> float:         # word_width is for bold: plain words are a tenth narrower
+        most = 1 if across else max((lines_taken(w, x - SLIDE_MARGINS + 0.5, size * wide, face) for w, x in zip(line, widths)), default=1)
+        return (most * size * 1.22 + 7.5) * 12_700         # 7.5 points: the margins above and below a cell's words
+    return size, widths, [*([tall([])] if b.get("over") else []), tall(b["columns"], wide=1.0), *(tall(r, i in named) for i, r in enumerate(b["rows"]))]
+
+
+def spread_out(heights: list[float], room: float) -> list[float]:
+    """Rows as tall as a slide's usually are, or as near that as there is room for."""
+    more = [max(SLIDE_ROW - h, 0.0) for h in heights]
+    share = min(1.0, max(room - sum(heights), 0.0) / (sum(more) or 1))
+    return [h + share * m for h, m in zip(heights, more)]
+
+
+def slide_rows(rows: list[list[str]], sections=(), heights: list[float] | None = None, room: float = 0.0) -> list[list[list[str]]]:
     """A table's rows a slide at a time. A group of rows, named on its first
     one alone, starts the next slide rather than being cut in two, unless
-    that would leave a slide half empty."""
+    that would leave a slide half empty. heights, room: how tall each row is
+    and how much a slide has for them, so that rows of several lines do not
+    run off it. The last two rows go closer together on the slide before
+    where they fit, as a slide of the total alone tells nobody anything."""
+    heights, room = heights or [1.0] * len(rows), room or float(SLIDE_ROWS)
     out, at = [], 0
     while at < len(rows):
-        end = at + SLIDE_ROWS
+        fits = at + 1
+        while fits < len(rows) and sum(heights[at: fits + 1]) <= room:
+            fits += 1
+        end = len(rows) if fits == len(rows) <= at + SLIDE_ROWS + 2 else min(fits, at + SLIDE_ROWS)
         if end < len(rows):
-            end = next((i for i in range(end, at + SLIDE_ROWS // 2, -1) if rows[i][:1] != [""] and i - 1 not in sections), end)
+            end = next((i for i in range(end, at + (end - at) // 2, -1) if rows[i][:1] != [""] and i - 1 not in sections), end)
         out.append(rows[at:end])
         at = end
     return out or [[]]
@@ -1040,6 +1076,7 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     from pptx import Presentation
     from pptx.dml.color import RGBColor
     from pptx.enum.text import PP_ALIGN
+    from pptx.oxml.ns import qn
     from pptx.util import Emu, Pt
 
     report = to_blocks(items, meta, charts, figure=figure, marked=True)
@@ -1123,15 +1160,15 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
             text_box(s, [(under, 12, False)], low, bottom - low)
         notes(s, b["description"], *b["say"], rest)
 
-    def draw_table(s, b: dict, rows: list, y, height) -> None:
+    def draw_table(s, b: dict, rows: list, y, size: float, widths: list[float], heights: list[float]) -> None:
         columns, over = b["columns"], b.get("over")
-        top, room, lines = int(bool(over)), width / 12_700, [columns, *(r for i, r in enumerate(b["rows"]) if i not in (b.get("sections") or []))]
-        most = 14 if len(columns) <= 5 else 12 if len(columns) <= 8 else 10
-        size = next((x for x in (14, 12, 11, 10, 9, 8) if x <= most and sum(least_widths(lines, x, face, SLIDE_MARGINS)) <= room), 8)        # no word is cut in two
-        shape = s.shapes.add_table(len(rows) + 1 + top, max(len(columns), 1), margin, Emu(int(y)), width, Emu(int(height)))
+        top = int(bool(over))
+        shape = s.shapes.add_table(len(rows) + 1 + top, max(len(columns), 1), margin, Emu(int(y)), width, Emu(int(sum(heights))))
         grid = shape.table
-        for column, points in zip(grid.columns, column_widths(lines, room, size, face, SLIDE_MARGINS)):
+        for column, points in zip(grid.columns, widths):
             column.width = Emu(int(points * 12_700))
+        for row, tall in zip(grid.rows, heights):
+            row.height = Emu(int(tall))
         if over:
             if over[0]["from"] > 1:
                 grid.cell(0, 0).merge(grid.cell(0, over[0]["from"] - 1))
@@ -1157,32 +1194,57 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                     p.alignment = PP_ALIGN.LEFT if align[c] == "start" else PP_ALIGN.RIGHT
                     for run in p.runs:
                         run.font.size, run.font.bold = Pt(size), r == 0 or across
+        for p in shape._element.iter(qn("a:p")):          # an empty cell is as tall as its type too, which is 18 points unless it says
+            if p.find(qn("a:r")) is None:
+                p.get_or_add_endParaRPr().set("sz", str(size * 100))
         if theme:
             table_pptx(shape, theme, 1 + top)
         elif over:
             second_heading_pptx(grid)
 
+    def caption_room(t: dict) -> float:
+        return SLIDE_ROW / 3 + SLIDE_ROW * lines_taken(t["caption"], width / 12_700 - SLIDE_MARGINS, 16, face)
+
+    def share_a_slide(tables: list[dict], foot: list[str]) -> bool:
+        """Whether these tables, each after the first with its caption, go on one slide with their small print."""
+        if any(len(t["rows"]) > SLIDE_ROWS for t in tables):
+            return False
+        small = list(dict.fromkeys(x for x in (*(t["note"] for t in tables), *foot) if x))
+        taken = sum(sum(spread_out(slide_table(t, width / 12_700, face)[2], SLIDE_H)) for t in tables) + sum(caption_room(t) for t in tables[1:])
+        return taken <= bottom - top - SLIDE_LINE * foot_lines(foot_of(small)[0])
+
     def table_slides(tables: list[dict], heading: str, foot: list[str]) -> None:
         """One table over as many slides as it needs, or a few short ones on one."""
-        b = tables[0]
+        b, across = tables[0], width / 12_700
+        size, widths, heights = slide_table(b, across, face)
+        heads = 1 + bool(b.get("over"))
         small = list(dict.fromkeys(x for x in (*(t["note"] for t in tables), *foot) if x))
-        pages = slide_rows(b["rows"], b.get("sections") or ())
+
+        def paged(lines: int) -> list[list[list[str]]]:
+            """The rows a slide at a time, with this many lines of small print under them."""
+            return slide_rows(b["rows"], b.get("sections") or (), heights[heads:], bottom - top - SLIDE_LINE * lines - sum(heights[:heads]))
+
+        pages = paged(foot_lines(foot_of(small)[0]))
         if len(pages) > SLIDE_TABLE_SLIDES:            # nobody presents seven slides of one table: the rest is in the other downloads
-            pages = pages[:SLIDE_TABLE_SLIDES]
+            pages = paged(min(foot_lines(foot_of(small)[0]) + 1, SLIDE_FOOT_LINES))[:SLIDE_TABLE_SLIDES]
             small = [f"The first {sum(map(len, pages))} of {len(b['rows'])} rows: the whole table is in the Word and Excel downloads.", *small]
         under, rest = foot_of(small)
+        at = heads
         for n, part in enumerate(pages):
             last = n == len(pages) - 1
             s = slide(b["caption"] + (" (continued)" if n else "") if b["caption"] else heading)
             low = bottom - (SLIDE_LINE * foot_lines(under) if last else 0)
-            tall = SLIDE_ROW * (len(part) + 1 + bool(b.get("over")))
-            draw_table(s, b, part, top, min(low - top, tall))
-            y = top + tall
+            tall = spread_out([*heights[:heads], *heights[at: at + len(part)]], low - top)
+            at += len(part)
+            draw_table(s, b, part, top, size, widths, tall)
+            y = top + sum(tall)
             for t in tables[1:]:
-                text_box(s, [(t["caption"], 16, False)], y + SLIDE_ROW / 3, SLIDE_ROW, bold=True)
-                heads = 1 + bool(t.get("over"))
-                draw_table(s, t, t["rows"], y + SLIDE_ROW * 4 / 3, SLIDE_ROW * (len(t["rows"]) + heads))
-                y += SLIDE_ROW * (len(t["rows"]) + heads + 4 / 3)
+                text_box(s, [(t["caption"], 16, False)], y + SLIDE_ROW / 3, caption_room(t) - SLIDE_ROW / 3, bold=True)
+                its_size, its_widths, tall = slide_table(t, across, face)
+                y += caption_room(t)
+                tall = spread_out(tall, SLIDE_H)
+                draw_table(s, t, t["rows"], y, its_size, its_widths, tall)
+                y += sum(tall)
             if last:
                 if under:
                     text_box(s, [(under, 12, True)], low, bottom - low)
@@ -1206,7 +1268,7 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                 chart_slide(b, name, [] if seen else p["foot"])
                 continue
             together = [b]
-            while seen and seen[0]["kind"] == "table" and seen[0]["caption"] and rows_of_room([*together, seen[0]]) <= SLIDE_SHARED_ROWS:
+            while seen and seen[0]["kind"] == "table" and seen[0]["caption"] and share_a_slide([*together, seen[0]], p["foot"]):
                 together.append(seen.pop(0))
             table_slides(together, name, [] if seen else p["foot"])
     out = io.BytesIO()

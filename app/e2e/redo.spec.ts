@@ -66,6 +66,16 @@ test('what was undone comes back, by its message, its keys and in Steps', async 
     await page.waitForTimeout(150);
   }
   await expect(steps).toHaveText('Steps (3)');
+
+  // A file that is removed takes the offer of its last change with it.
+  await undo.press('Enter');
+  const offer = page.getByRole('status').getByRole('button', { name: 'Redo' });
+  await expect(offer).toBeVisible();
+  const listed = page.getByRole('complementary').getByRole('button', { name: /^e2e redo/ });
+  await listed.focus();
+  await page.keyboard.press('Delete');
+  await expect(page.getByText(/^Removed e2e redo and its results/)).toBeVisible();
+  await expect(offer).toHaveCount(0);
 });
 
 test('the keyboard keeps its place when it is quicker than the engine', async ({ page }) => {

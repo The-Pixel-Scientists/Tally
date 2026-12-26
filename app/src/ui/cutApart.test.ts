@@ -12,7 +12,14 @@ describe('cutApart', () => {
   });
 
   it('cuts the end when nothing else begins the same way', () => {
-    expect(cutApart(before, ['age', 'income'], 20)).toBe('How_confident_do_yo…');
+    expect(cutApart(before, ['age', 'income'], 20)).toBe('How_confident_do…');
+  });
+
+  it('cuts after a whole word, and a long word inside', () => {
+    expect(cutApart('How likely are you to recommend us to a friend?', [], 32)).toBe('How likely are you to recommend…');
+    expect(cutApart('How likely are you to recommend us to a friend?', [], 31)).toBe('How likely are you to…');
+    expect(cutApart('Pay (per month, before tax)', [], 6)).toBe('Pay…');
+    expect(cutApart('Unternehmensverantwortung heute', [], 20)).toBe('Unternehmensverantw…');
   });
 
   it('cuts the middle to keep the word that differs', () => {
@@ -21,7 +28,7 @@ describe('cutApart', () => {
     // More of the beginning where there is room, and the same amount in both.
     expect(cutApart(before, ['age', after], 40)).toBe('How_confident_do_you…before_the_workshop');
     expect(cutApart(after, ['age', before], 40)).toBe('How_confident_do_you…after_the_workshop');
-    expect(cutApart(before, [after], 20)).toBe('How…before_the_work…');
+    expect(cutApart(before, [after], 20)).toBe('How…before_the…');
   });
 
   it('keeps each word that differs when there is more than one', () => {

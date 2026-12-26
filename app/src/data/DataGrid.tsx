@@ -44,12 +44,13 @@ const plain = (text: string) => /^\s*-?(\d+\.?\d*|\.\d+)?\s*$/.test(text);
 /** The case numbers' column: room for the longest, at 12 pixels a figure is about 7.5 wide. */
 const numberCol = (rows: number) => Math.max(64, Math.ceil(String(rows).length * 7.5) + 28);
 
-function widthOf(file: DataFile, name: string): number {
+/** seen: the longest thing in the column's first cases, in characters. */
+function widthOf(file: DataFile, name: string, seen = 0): number {
   const v = file.variables.find((x) => x.name === name);
   if (!v) return 120;
   const longest = Math.max(v.name.length, ...Object.values(v.values).map((l) => l.length * 0.8), v.type === 'text' ? 14 : 8);
   // Room for the measure icon and the sort mark as well as the name (#277).
-  return Math.min(264, Math.max(112, Math.round(longest * 8 + 76)));
+  return Math.min(264, Math.max(112, Math.round(longest * 8 + 76), seen * 8 + 26));
 }
 
 export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) {
@@ -62,6 +63,8 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   // The order the cases are shown in (#154): a view only, which the engine works out.
   const [sort, setSort] = useState<Sort | null>(null);
   const asked = useRef(new Set<string>());
+  /** The longest thing in each column's first cases, once they are here, so that a date is not cut off before its time. A column only ever grows for it. */
+  const [longest, setLongest] = useState<Map<string, number>>(new Map());
   const [active, setActive] = useState<[number, number]>([0, 0]);
   const [editing, setEditing] = useState<{ text: string; /** Come to by Tab: what is typed takes its place. */ whole?: boolean } | null>(null);
   /** Whether what was chosen from a heading's menu takes the keyboard itself. */
@@ -85,7 +88,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   const shownRows = file.rows + (sort ? 0 : blank ? Math.max(1, SHEET.rows - file.rows) : 1);
   const shownCols = cols.length + (sort ? 0 : blank ? Math.max(1, SHEET.cols - cols.length) : 1);
   const isNew = (r: number, c: number) => r >= file.rows || c >= cols.length;
-  const widths = [...cols.map((c) => widthOf(file, c)), ...Array.from({ length: shownCols - cols.length }, () => NEW_COLUMN)];
+  const widths = [...cols.map((c) => widthOf(file, c, longest.get(c))), ...Array.from({ length: shownCols - cols.length }, () => NEW_COLUMN)];
   const numbers = numberCol(shownRows);
   const total = numbers + widths.reduce((a, b) => a + b, 0);
   const { rows, height, show, toTop } = useLongList(scroller, shownRows, ROW, ROW + 1);
@@ -98,6 +101,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     setTyped(new Map());
     setPages(new Map());
     setCases(new Map());
+    setLongest(new Map());
     toTop();
     scroller.current?.scrollTo({ left: 0 });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only for another file
@@ -150,6 +154,10 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
           }
           if (asked.current !== now) return; // the file has changed again since
           setPages((m) => new Map(m).set(key, w.rows));
+          if (page === 0) {
+            const here = file.variables.slice(block * BLOCK, (block + 1) * BLOCK);
+            setLongest((m) => new Map([...m, ...here.map((v, i): [string, number] => [v.name, w.rows.reduce((most, row) => Math.max(most, v.values[String(row[i])] === undefined ? cellText(row[i] ?? null, v, false).length : 0), m.get(v.name) ?? 0)])]));
+          }
           if (sending.current.left === 0) setTyped((m) => (m.size ? new Map() : m));
           if (w.case) setCases((m) => new Map(m).set(page, w.case!));
         },

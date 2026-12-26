@@ -305,7 +305,8 @@ export function ReportWorkspace() {
           {items}
         </div>
       </div>
-      <nav ref={outline} tabIndex={-1} aria-label={t('Results')} className="hidden outline-none w-60 shrink-0 flex-col gap-1 overflow-y-auto border-l border-divider px-3 py-5 xl:flex">
+      {/* Below this width the tables need the room more: a crosstab of three groups was cut short beside it. */}
+      <nav ref={outline} tabIndex={-1} aria-label={t('Results')} className="hidden outline-none w-60 shrink-0 flex-col gap-1 overflow-y-auto border-l border-divider px-3 py-5 min-[90rem]:flex">
         <h2 className="px-2 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">{t('Outline')}</h2>
         <ol className="flex flex-col gap-px">
           {output.map((r) => {

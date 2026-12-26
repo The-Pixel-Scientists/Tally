@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { renderHook, waitFor } from '@testing-library/react';
+import { render, renderHook, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { usePreview } from '../analyse/usePreview.ts';
 import type { Engine } from '../engine/client.ts';
-import type { DataFile } from '../engine/types.ts';
-import { useCheck } from './CheckView.tsx';
+import type { Check, DataFile } from '../engine/types.ts';
+import { CheckView, useCheck } from './CheckView.tsx';
 
 // The engine's changed_at says when the data changed. Marking codes as missing changes the description of the data alone.
 const before = { id: 'f', rows: 10, changed_at: '2026-12-24T12:00:00Z', weight: null, variables: [{ name: 'Age', missing: [] }] } as unknown as DataFile;
@@ -15,6 +15,17 @@ const after = { ...before, variables: [{ name: 'Age', missing: [999] }] } as unk
 const check = vi.fn(async () => ({ findings: [], counts: { fix: 0, look: 0, note: 0 } }));
 const store = { engine: { check } };
 vi.mock('../app/store.tsx', () => ({ useStore: () => store }));
+
+describe('a finding about more variables than it names', () => {
+  it('says how many more', () => {
+    const found = { id: 'a_register', level: 'look', title: 'A register', detail: 'Marks.', vars: [{ name: 'd1', note: '' }], more: 2 } as const;
+    const whole: Check = { cases: 10, variables: 3, counts: { fix: 0, look: 1, note: 0 }, findings: [{ ...found, vars: [...found.vars] }] };
+    const { rerender } = render(<CheckView check={whole} error={null} />);
+    expect(screen.getByText('and 2 more')).toBeTruthy();
+    rerender(<CheckView check={{ ...whole, findings: [{ ...whole.findings[0]!, more: 0 }] }} error={null} />);
+    expect(screen.queryByText(/more$/)).toBeNull();
+  });
+});
 
 describe('a change to the labels, missing codes or measures of a file', () => {
   it('has the data check made again', async () => {

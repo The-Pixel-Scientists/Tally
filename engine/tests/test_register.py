@@ -122,3 +122,42 @@ def test_a_day_chosen_in_the_guide_gives_way_to_how_often_each_came(files):
     assert "fix" not in said and said["fills"] == {"outcome": ["Attendance"]}
     assert not [c for c in chooser.cautions(files, s.meta, "groups", {"outcome": ["Attendance"], "groups": ["group"]}) if c["kind"] == "a_register"]
     assert not [f for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if f["id"] in ("a_register", "over_time")]
+
+
+@pytest.mark.parametrize("marks, heads, column, first", [
+    (["P", "P", "A", "P", "L", "P", "P"], DAYS, "Day", pd.Timestamp(2024, 9, 2)),
+    (["P", "A", "P", "P", "A"], [f"Week {i}" for i in range(8, 16)], "Week", 8),
+    (["✓", "✗", "✓", "✓", "✗"], [f"Session {i}" for i in range(1, 9)], "Session", 1),
+    (["P", "A", "P"], ["2 Sep", "3 Sep", "4 Sep", "5 Sep", "30 Sep"], "Day", None),
+])
+def test_how_many_came_each_day(files, marks, heads, column, first):
+    s, grid = kept(files, marks, heads)
+    made(s)
+    said = next(f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"] if f["id"] == "each_day")
+    assert said["level"] == "note" and said["fix"]["args"] == {"to": "days"}
+    done = apply(files, s.meta["id"], said["fix"]["op"], said["fix"]["args"])
+    new = files.read_frame(files.read_meta(done["new_file"]["id"]))
+    came = grid.isin({"P", "L", "✓"}).sum()
+    assert list(new.columns)[:4] == [column, "Number_there", "Out_of", "Attendance"] and len(new) == len(heads)
+    assert new["Number_there"].tolist() == came.tolist() and new["Out_of"].tolist() == [12] * len(heads)
+    assert np.allclose(new["Attendance"], 100 * came / 12)
+    assert ("Number_late" in new) == ("L" in marks) and (first is None or new[column].iloc[0] == first)
+
+
+def test_a_short_series_is_told_as_one(files):
+    s, _ = kept(files, ["P", "P", "A", "P", "L", "P", "P"])
+    new = files.read_meta(apply(files, s.meta["id"], "restructure", {"to": "days"})["new_file"]["id"])
+    said, = chooser.cautions(files, new, "series", {"series": ["Attendance"], "time": ["Day"]})
+    assert said["kind"] == "few_periods" and said["text"].startswith("There are only 10 periods") and "difference" not in said["text"]
+    weeks = Study(files, pd.DataFrame({"day": pd.date_range("2024-09-02", periods=14, freq="7D"), "sold": np.arange(14) + 0.5}))
+    apply(files, weeks.meta["id"], "select", {"expr": "sold > 3"})
+    said, = chooser.cautions(files, files.read_meta(weeks.meta["id"]), "series", {"series": ["sold"], "time": ["day"]})
+    assert said["text"].startswith("There are only 11 periods"), "the ones in use"
+
+
+def test_a_day_when_it_was_closed_has_nothing_to_count(files):
+    s, grid = kept(files, ["P", "A", "P", "P", "#", "P", "P", "P", "A", "P"])          # the same mark for everybody on each of the ten days
+    new = files.read_frame(files.read_meta(apply(files, s.meta["id"], "restructure", {"to": "days"})["new_file"]["id"]))
+    assert new["Number_there"].isna().tolist() == [i == 4 for i in range(10)] and new["Attendance"].iloc[0] == 100
+    with pytest.raises(Problem, match="not a register"):
+        apply(files, Study(files, pd.DataFrame({"a": range(9), "b": range(9)})).meta["id"], "restructure", {"to": "days"})

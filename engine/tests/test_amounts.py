@@ -406,6 +406,8 @@ def test_an_overspend_in_brackets_is_below_nought():
 
 def test_a_heading_that_names_two_numbers():
     assert amounts.two_readings(["6/5", "20/-1", "11/2"], "Temp max/min") == {"6/5": (6, 5), "20/-1": (20, -1), "11/2": (11, 2)}
+    assert [amounts.half_named("x", label, what) for label, what in (("SBP/DBP", "SBP"), ("Temp max/min", "min"), ("High/Low", "low"), ("BP", "systolic"), ("Score", "home"), ("OR (95% CI)", "low"))] \
+        == ["SBP", "Temp_min", "Low", "x_systolic", "x_home", "x_low"]
     assert amounts.two_names("Temp max/min") == ("max", "min") and amounts.one_of_the_two("Temp max/min", "min") == "Temp min"
     assert amounts.two_readings(["30 x 40", "20x25cm", "11 x 2"], "Size (L x W)")["20x25cm"] == (20, 25) and amounts.two_names("Size (L x W)") == ("length", "width")
     assert amounts.two_readings(["3/10", "4/8", "5/12"], "Exercise") is None is amounts.two_readings(["3/10", "4/8", "5/12"], "Day/month")

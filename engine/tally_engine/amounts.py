@@ -370,11 +370,22 @@ def _like_pressures(answers) -> bool:
     return len(two) >= FEWEST and len(two) >= 0.9 * len(answers) and all(80 <= a <= 260 and 40 <= b <= 150 and 15 <= a - b <= 130 for a, b in two)
 
 
+def half_named(name: str, label: str, what: str) -> str:
+    """What the variable of one half is called: Score_home for the home half
+    of Score, and SBP and Temp_max where the heading, SBP/DBP or Temp
+    max/min, names the two itself."""
+    alone = re.sub(r"\W+", "_", one_of_the_two(label, what)).strip("_")
+    named = _headed(label) and alone.lower().endswith(what.lower()) and not alone.lower().startswith(re.sub(r"\W+", "_", label.lower()).strip("_"))
+    return alone if named and re.fullmatch(r"[A-Za-z]\w{1,49}", alone) else f"{name[:50]}_{what.split()[0]}"
+
+
 _OF_BOTH = re.compile(r"(.*?)((?:n|no|number|count|freq|frequency|mean|median|average|m))[,.]?\s*\((%|sd|se|iqr|percent|range)\)", re.I)
 
 
 def one_of_the_two(label: str, what: str) -> str:
     """Temp max for the first of Temp max/min, and Drug n and Drug (%) for the two of Drug n (%)."""
+    if what in ("low", "high") and re.fullmatch(r"\W*(high\W+low|low\W+high)\W*", label, re.I):
+        return what.capitalize()
     if what in ("estimate", "low", "high"):
         said = label.strip()
         bare = _INTERVAL_SAID.sub("", said).strip() or said

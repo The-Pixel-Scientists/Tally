@@ -448,6 +448,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       if (!gone) return;
       const wasOpen = file?.id === id;
       const rest = files.filter((f) => f.id !== id);
+      setShown(shown.current.filter((toast) => toast.change !== id)); // nothing to undo or redo in a file that is not here
       setFiles(rest);
       if (wasOpen) {
         const next = rest[Math.min(at, rest.length - 1)];
@@ -484,7 +485,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       });
       removing.current.set(id, { toast });
     },
-    [engine, files, file, openFile, say, fail, removedFiles.days, showRemoved],
+    [engine, files, file, openFile, say, fail, removedFiles.days, showRemoved, setShown],
   );
 
   const bringBack = useCallback(

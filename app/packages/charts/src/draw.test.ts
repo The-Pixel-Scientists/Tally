@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { flowLayout } from './flow.ts';
 import type { Chart, DotChart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
-import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, pointsAxis, reachOf, slopeWay, calledBy, factorLayout, twoLines, onLines, under, beside, clearerOn } from './draw.ts';
+import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, pointsAxis, reachOf, slopeWay, calledBy, factorLayout, twoLines, onLines, under, beside, clearerOn, asDays } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
 const palette: ChartTheme = {
@@ -370,21 +370,44 @@ describe('charts', () => {
     expect(chartTable(c)?.rows).toEqual([['a', '1.00', '', '0.50'], ['b', '2.00', '2.00', '-0.50'], ['c', '3.00', '', '0.00']]);
   });
 
+  it('puts points along a date', () => {
+    const c: Chart = { kind: 'scatter', title: 'S', x_label: 'Date', y_label: 'Reading', x_days: true, points: [[19783, 1], [19783.5, 2], [19790, 3], [19850, 2.5]] };
+    const { plot } = build(c, palette, 640);
+    expect(plot!.querySelectorAll('circle')).toHaveLength(4);
+    expect(plot!.textContent).toMatch(/Mar/);
+    expect(plot!.textContent).toMatch(/Date, 2024/);
+    expect(plot!.textContent).not.toMatch(/19,?783/);
+    expect(chartTable(c)?.rows.map((r) => r[0])).toEqual(['2024-03-01', '2024-03-01 12:00', '2024-03-08', '2024-05-07']);
+  });
+
+  it('writes days as people do, with the year on the first of each', () => {
+    expect([...asDays(['2024-09-02', '2024-12-30', '2025-01-06', '2025-01-13'])!.values()]).toEqual(['2 Sep 2024', '30 Dec', '6 Jan 2025', '13 Jan']);
+    expect([...asDays(['2024-09-02 09:00', '2024-09-02 17:30'])!.values()]).toEqual(['2 Sep 2024 09:00', '2 Sep 17:30']);
+    expect(asDays(['2024-09-02', 'Week 2'])).toBeNull();
+    expect([...asDays(['2024-12-30', '2024-09-02'])!.values()]).toEqual(['30 Dec 2024', '2 Sep 2024']);
+    expect(beside(['2024-12-30', '2025-01-06']).label('2025-01-06')).toBe('6 Jan 2025');
+    expect(under(['2024-09-02', '2024-09-09'], 100).tickFormat('2024-09-09')).toBe('9 Sep');
+    const below = under(['2 Sep 2024', '16 Sep'], 38, undefined, true);
+    expect([below.tickRotate, below.tickFormat('16 Sep')]).toEqual([0, '16\nSep']);
+  });
+
   it('writes days without their clock along a long series, and never one label over another', () => {
     const hours = Array.from({ length: 2000 }, (_, i) => new Date(Date.UTC(2020, 0, 1, i)).toISOString().slice(0, 16).replace('T', ' '));
     const drawn = (x: string[]) => {
       const values = x.map((_, i) => i);
       const one: Chart = { kind: 'panels', title: 'P', x, panels: [{ name: 'Observed', y_label: 'y', series: [{ name: 'Observed', values }] }] };
       const other: Chart = { kind: 'line', title: 'L', x_label: '', y_label: '', x, x_type: 'category', suffix: '', decimals: 0, series: [{ name: 'Observed', values }] };
-      return [one, other].map((c) => [...build(c, palette, 640).plot!.querySelectorAll('text')].map((e) => e.textContent!).filter((s) => s.startsWith('2020')));
+      return [one, other].map((c) => [...build(c, palette, 640).plot!.querySelectorAll('text')].map((e) => e.textContent!).filter((s) => /^\d+ [A-Z][a-z]{2}\b/.test(s)));
     };
     for (const labels of drawn(hours)) {
       expect(labels.length).toBeGreaterThan(3);
-      expect(labels.every((s) => /^2020-\d\d-\d\d$/.test(s))).toBe(true);
+      expect(labels.every((s) => /^\d+ [A-Z][a-z]{2}(\s2020)?$/.test(s))).toBe(true);
+      expect(labels[0]).toMatch(/^1 Jan\s2020$/);
+      expect(labels.filter((s) => s.includes('2020'))).toHaveLength(1);
     }
     // Two days: the clock is what tells them apart, and there is room for each.
     for (const labels of drawn(hours.slice(0, 48))) {
-      expect(labels.every((s) => /^2020-\d\d-\d\d \d\d:\d\d$/.test(s))).toBe(true);
+      expect(labels.every((s) => /^\d Jan( 2020)? \d\d:\d\d$/.test(s))).toBe(true);
       expect(labels.length).toBeLessThanOrEqual(5);
     }
   });
@@ -485,6 +508,25 @@ describe('charts', () => {
     const said = [...plot!.querySelectorAll('[aria-label="y-axis tick label"] text')].map((t) => t.textContent);
     expect(new Set(said).size).toBe(20);
     expect(Number(build({ ...long, rows: rows.slice(0, 5) } as Chart, palette, 600).plot!.getAttribute('height'))).toBeGreaterThan(320);
+  });
+
+  it('draws points that share a place as one dot, larger for more, with ticks at whole numbers', () => {
+    // Two ratings from 1 to 5: 60 people at 6 places.
+    const at = [[1, 1, 25], [2, 2, 15], [3, 3, 10], [4, 4, 5], [5, 5, 4], [5, 1, 1]] as const;
+    const c = { kind: 'scatter', title: 'Two ratings', x_label: 'Calm', y_label: 'Content', points: at.flatMap(([x, y, n]) => Array.from({ length: n }, () => [x, y])) } as Chart;
+    const { plot, legend } = build(c, palette, 600);
+    const dots = [...plot!.querySelectorAll('g[aria-label="dot"] circle')].map((d) => Number(d.getAttribute('r')));
+    expect(dots).toHaveLength(6);
+    expect(dots[0]! / dots[3]!).toBeCloseTo(Math.sqrt(5), 1);
+    expect(Math.max(...dots)).toBeLessThanOrEqual(16);
+    expect(legend.map((l) => l.name)).toContain('A larger dot is more points');
+    expect([...plot!.querySelectorAll('g[aria-label="x-axis tick label"] text')].map((t) => t.textContent)).toEqual(['1', '2', '3', '4', '5']);
+    expect(chartTable(c)!.rows[0]).toEqual(['1', '1', '25']);
+    expect(describeChart(c)).toMatch(/60 points.*the larger the dot, the more there are/);
+    // Hardly any share a place, or each has a name: a dot each, as before.
+    const apart = { ...c, points: Array.from({ length: 60 }, (_, i) => [i / 7, (i * i) % 41]) } as Chart;
+    expect(build(apart, palette, 600).plot!.querySelectorAll('g[aria-label="dot"] circle')).toHaveLength(60);
+    expect(build({ ...c, labels: Array.from({ length: 60 }, (_, i) => `Case ${i}`) } as Chart, palette, 600).plot!.querySelectorAll('g[aria-label="dot"] circle')).toHaveLength(60);
   });
 
   it('colours scatter groups in the fixed series order', () => {

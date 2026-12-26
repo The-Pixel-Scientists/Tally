@@ -20,9 +20,16 @@ function wordEnd(text: string, start: number): number {
   return i;
 }
 
+/** Words cut after a whole word, as the engine's cut_short does; one that is long itself is cut inside. */
+function cutShort(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const end = gap.test(text[limit - 1]!) ? limit - 1 : wordStart(text, limit - 2) - 1;
+  return `${text.slice(0, end >= limit * 0.6 ? end : limit - 1).replace(/[\s_,;:([]+$/, '')}…`;
+}
+
 export function cutApart(text: string, others: readonly string[], limit: number): string {
   if (text.length <= limit) return text;
-  const plain = `${text.slice(0, limit - 1).trimEnd()}…`;
+  const plain = cutShort(text, limit);
   const starts = new Map<number, number>();
   let lost = false;
   for (const other of others) {
@@ -49,5 +56,5 @@ export function cutApart(text: string, others: readonly string[], limit: number)
   if (further > head.length) head = text.slice(0, further);
   let whole = head + cut + text.slice(apart[0]);
   if (whole.length > limit && apart.length > 1) whole = [head, ...apart.slice(0, -1).map((at) => text.slice(at, wordEnd(text, at))), text.slice(last)].join(cut);
-  return whole.length <= limit ? whole : `${whole.slice(0, limit - 1).trimEnd()}…`;
+  return cutShort(whole, limit);
 }
