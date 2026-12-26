@@ -13,7 +13,7 @@ from scipy import stats
 from ..datasets import Problem
 from ..happened import told_of
 from ..ratings import side_by_side
-from ..results import Result, bar_chart, chance, box_chart, col, diverging_chart, dot_chart, fmt_n, fmt_num, in_a_line, in_step, fmt_p, higher_or_lower, histogram, line_chart, listed, significant, size_word, slope_chart, told
+from ..results import Result, as_named, bar_chart, chance, box_chart, col, diverging_chart, dot_chart, fmt_n, fmt_num, in_a_line, in_step, fmt_p, higher_or_lower, histogram, line_chart, listed, significant, size_word, slope_chart, told
 from . import Opt, Slot, plain_code, procedure
 from .compare import two_groups
 from .describe import proportion_ci, shape
@@ -167,11 +167,12 @@ def chisquare_gof(ctx, slots, o):
         res.plain(f"For {ctx.short(name)}, each of the {len(levels)} answers came up equally often, {fmt_n(most['obs'])} times." if not share and most["obs"] == least["obs"] else
                   f"For {ctx.short(name)}, “{most['cat']}” came up most often ({100 * most['obs'] / obs.sum():.0f}%) and “{least['cat']}” least ({100 * least['obs'] / obs.sum():.0f}%), "
                   + (f"against the shares you gave. {chance(p)}" if share else f"where an even split would give each {100 / len(levels):.0f}%. {chance(p)}"))
-        res.sentence(f"The categories of {ctx.short(name)} {'did not occur' if significant(p) else 'occurred'} {'as expected' if share else 'equally often'}"
-                     + (f"{'' if significant(p) else ' (no significant departure)'}, χ²({dfree}, N = {int(obs.sum()):,}) = {fmt_num(chi)}, {fmt_p(p)}.")
+        res.sentence((f"The categories of {ctx.short(name)} did not occur {'as expected' if share else 'equally often'}" if significant(p) else
+                      f"The categories of {ctx.short(name)} showed no significant departure from {'the shares expected' if share else 'occurring equally often'}")
+                     + (f", χ²({dfree}, N = {int(obs.sum()):,}) = {fmt_num(chi)}, {fmt_p(p)}.")
                      + (f" “{big['cat']}” was the furthest from expected ({int(big['obs']):,} against {big['exp']:,.1f})." if significant(p) else ""))
         res.chart(told(bar_chart(f"{ctx.short(name)}: observed and expected", [r["cat"] for r in rows[:-1]], [{"name": "Observed", "values": [r["obs"] for r in rows[:-1]]}, {"name": "Expected", "values": [r["exp"] for r in rows[:-1]]}], y_label="Count", decimals=0),
-                       headline=(f"“{big['cat']}” was furthest from what was expected for {ctx.short(name)}" if significant(p) else f"{ctx.short(name)} occurred {'as expected' if share else 'about equally often'}"),
+                       headline=(f"“{big['cat']}” was furthest from what was expected for {ctx.short(name)}" if significant(p) else f"No clear sign that the answers to {ctx.short(name)} {'differ from the shares expected' if share else 'are not equally common'}"),
                        description=f"Pairs of bars for each of {len(rows) - 1} categories of {ctx.short(name)}: the count observed beside the count expected ({fmt_p(p)}).",
                        n=float(obs.sum())))
     n0 = slots["vars"][0]
@@ -265,7 +266,7 @@ def runs_test(ctx, slots, o):
                                       x_label="Case, in the file's order", y_label=ctx.short(name, 40), numeric_x=True, studio=False),
                            headline=(f"{ctx.short(name)} {'stayed on one side of' if runs < mean else 'crossed'} its {o['cut']} {'for longer' if runs < mean else 'more often'} than chance would give" if significant(p)
                                      else f"{ctx.short(name)} crossed its {o['cut']} about as often as chance would give"),
-                           description=f"The values of {ctx.short(name)} joined by a line in the order of the cases{part}, with a dashed line at the {o['cut']}, {fmt_num(cut)}. "
+                           description=f"The values of {ctx.short(name)} joined by a line in the order of the cases{part}, with a dashed line at the {o['cut']}, {in_step([float(np.std(x))])(cut)}. "
                                        f"All {fmt_n(len(x))} cases make {runs:,} runs above or below it, where {mean:,.1f} would be expected by chance.",
                            n=len(x)))
     res.blocks.insert(0, Result("").table("Runs test", [col("variable", "", "text"), col("cut", f"Cut point ({o['cut']})"), col("below", "Cases below", "int"), col("above", "Cases at or above", "int"), col("runs", "Runs", "int"), col("expected", "Expected runs", "num1"), col("z", "z"), col("p", "p (two-sided)", "p")], rows,
@@ -497,7 +498,7 @@ def median_test(ctx, slots, o):
             raise Problem("Every value is on one side of the overall median.")
         chi, p, dfree, _ = stats.chi2_contingency(np.vstack([above, below]), correction=False)
         res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("median", "Median"), col("above", "Above the overall median", "int"), col("below", "At or below it", "int")],
-                  [{"group": labels[i], "n": len(g), "median": float(np.median(g)), "above": above[i], "below": below[i]} for i, g in enumerate(groups)], [f"Overall median = {grand:g}."])
+                  [{"group": labels[i], "n": len(g), "median": float(np.median(g)), "above": above[i], "below": below[i]} for i, g in enumerate(groups)], [f"Overall median = {as_named(grand)}."])
         res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p")], [{"chi": float(chi), "df": int(dfree), "p": float(p)}])
         middles = sorted(((float(np.median(g)), labels[i]) for i, g in enumerate(groups)), key=lambda m: m[0])
         res.plain(f"The middle value of {ctx.short(name)} is {fmt_num(grand)} in every group." if middles[0][0] == middles[-1][0] else
@@ -507,11 +508,11 @@ def median_test(ctx, slots, o):
             over = [100 * float(a / (a + b)) for a, b in zip(above, below)]
             top, low = int(np.argmax(over)), int(np.argmin(over))
             res.chart(told(bar_chart(f"{ctx.short(name)}: share of each group above the overall median", labels,
-                                     [{"name": f"Above {grand:g}", "values": over}],
-                                     x_label="" if len(labels) > 6 else ctx.short(by), y_label=f"% above {grand:g}", suffix="%", horizontal=len(labels) > 6),
+                                     [{"name": f"Above {as_named(grand)}", "values": over}],
+                                     x_label="" if len(labels) > 6 else ctx.short(by), y_label=f"% above {as_named(grand)}", suffix="%", horizontal=len(labels) > 6),
                            headline=(f"“{labels[top]}” had the largest share of cases above the overall median of {ctx.short(name)}" if significant(float(p))
                                      else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by)}"),
-                           description=f"A bar for each group of {ctx.short(by)}: the share of its cases above the overall median of {ctx.short(name)}, {grand:g}. "
+                           description=f"A bar for each group of {ctx.short(by)}: the share of its cases above the overall median of {ctx.short(name)}, {as_named(grand)}. "
                                        f"It runs from {over[low]:.1f}% (“{labels[low]}”) to {over[top]:.1f}% (“{labels[top]}”).",
                            n=int(above.sum() + below.sum())))
     n0 = slots["vars"][0]

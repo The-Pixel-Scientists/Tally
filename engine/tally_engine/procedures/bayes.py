@@ -19,7 +19,7 @@ from .. import bayes
 from ..datasets import Problem
 from ..models import made_of_the_rest, the_repeat
 from ..ratings import side_by_side
-from ..results import Result, a_step, bar_chart, col, dot_chart, fmt_effect, fmt_n, fmt_num, format_value, higher_or_lower, in_step, line_chart, of_which, rare_chart, rare_gap, rare_in_words, told
+from ..results import Result, as_named, a_step, bar_chart, col, dot_chart, fmt_effect, fmt_n, fmt_num, format_value, higher_or_lower, in_step, line_chart, of_which, rare_chart, rare_gap, rare_in_words, told
 from . import Opt, Slot, plain_code, procedure
 from .compare import without_ones
 from .describe import small_base_notice
@@ -227,13 +227,13 @@ def bayes_ttest_one(ctx, slots, o):
         fig = in_step([s["sd"]], [s["mean"]])
         res.table(ctx.label(name), [col("variable", "", "text")] + GROUP_COLS, [{"variable": label, **s}])
         one_difference(res, o, lambda w: bayes.one_mean(x, mu, w), {
-            "title": label, "none": f"a true average of exactly {mu:g}", "if_none": f"it is {mu:g}", "mean": "Average", "gap": f"Difference from {mu:g}", "n": len(x),
-            "either": {"row": f"The average is not {mu:g}", "claim": f"that the average of {label} differs from {mu:g}", "against": f"that the average of {label} is {mu:g}", "if": f"it is not {mu:g}", "short": "a difference"},
-            "higher": {"row": f"The average is above {mu:g}", "claim": f"that the average of {label} is above {mu:g}", "against": f"against the average of {label} being above {mu:g}", "if": f"it is above {mu:g}", "short": "an average above it"},
-            "lower": {"row": f"The average is below {mu:g}", "claim": f"that the average of {label} is below {mu:g}", "against": f"against the average of {label} being below {mu:g}", "if": f"it is below {mu:g}", "short": "an average below it"},
-            "plain": f"On average, {label} was {fig(s['mean'])} across the {fmt_n(len(x))} cases, against the {mu:g} you named.",
-            "found": f"The average here is {fig(s['mean'])}" + (f", {way(s['mean'] - mu, fig=fig)} than {mu:g}." if s["mean"] != mu else "."),
-            "headline": headline(f"Evidence that the average of {label} is not {mu:g}", f"Evidence that the average of {label} is {mu:g}", f"Too little evidence to say whether the average of {label} is {mu:g}"),
+            "title": label, "none": f"a true average of exactly {as_named(mu)}", "if_none": f"it is {as_named(mu)}", "mean": "Average", "gap": f"Difference from {as_named(mu)}", "n": len(x),
+            "either": {"row": f"The average is not {as_named(mu)}", "claim": f"that the average of {label} differs from {as_named(mu)}", "against": f"that the average of {label} is {as_named(mu)}", "if": f"it is not {as_named(mu)}", "short": "a difference"},
+            "higher": {"row": f"The average is above {as_named(mu)}", "claim": f"that the average of {label} is above {as_named(mu)}", "against": f"against the average of {label} being above {as_named(mu)}", "if": f"it is above {as_named(mu)}", "short": "an average above it"},
+            "lower": {"row": f"The average is below {as_named(mu)}", "claim": f"that the average of {label} is below {as_named(mu)}", "against": f"against the average of {label} being below {as_named(mu)}", "if": f"it is below {as_named(mu)}", "short": "an average below it"},
+            "plain": f"On average, {label} was {fig(s['mean'])} across the {fmt_n(len(x))} cases, against the {as_named(mu)} you named.",
+            "found": f"The average here is {fig(s['mean'])}" + (f", {way(s['mean'] - mu, fig=fig)} than {as_named(mu)}." if s["mean"] != mu else "."),
+            "headline": headline(f"Evidence that the average of {label} is not {as_named(mu)}", f"Evidence that the average of {label} is {as_named(mu)}", f"Too little evidence to say whether the average of {label} is {as_named(mu)}"),
         }, plus=mu)
     n0 = slots["vars"][0]
     either_way(res, o)
@@ -496,7 +496,7 @@ def bayes_correlation(ctx, slots, o):
             res.table("Does the prior matter?", [col("a", "Measure", "text", merge=True), col("b", "with", "text")] + [col(k, f"{w} prior: BF10", "bf") for k, w in WIDTHS.items()],
                       [{"a": r["a"], "b": r["b"], **{k: factor((lambda p: p.log_bf if side == "either" else p.one_way(side == "higher"))(bayes.correlation(r["r"], r["n"], w))) for k, w in R_WIDTHS.items()}} for r in done])
         if o["chart"] and len(done) <= 30:
-            res.chart(told(dot_chart("Correlation of each pair", [{"label": f"{r['a']} and {r['b']}", "est": r["mid"], "lo": r["lo"], "hi": r["hi"], "n": r["n"]} for r in done], x_label="Correlation") | {"credible": True},
+            res.chart(told(dot_chart("Correlation of each pair", [{"label": " and ".join(ctx.short(x, 28) for x in r["_pair"]), "est": r["mid"], "lo": r["lo"], "hi": r["hi"], "n": r["n"]} for r in done], x_label="Correlation") | {"credible": True},
                            headline=f"{len(yes)} of {len(done)} pairs have evidence for {says}",
                            description="The likely correlation of each pair, with a 95% credible interval: " + ", ".join(f"{r['a']} and {r['b']} {fmt_num(r['mid'])} ({fmt_num(r['lo'])} to {fmt_num(r['hi'])})" for r in done[:6]) + (" and more" if len(done) > 6 else "") + "."))
     either_way(res, o)

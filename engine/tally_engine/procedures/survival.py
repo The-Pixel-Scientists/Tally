@@ -13,10 +13,10 @@ from scipy import stats
 from ..datasets import Problem
 from ..happened import happened_of
 from ..models import build_design, check_settled
-from ..results import Result, chance, col, fmt_n, fmt_num, fmt_p, forest_chart, in_a_line, in_step, significant, told
+from ..results import Result, chance, col, fmt_n, fmt_num, fmt_p, in_a_line, in_step, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
 from .sketch import target, terms
-from .predict import fmt_ratio, large_units, ratios, reference_note
+from .predict import by_steps, fmt_ratio, large_units, ratios, ratios_chart, reference_note, steps_note
 
 NUM = ("scale", "ordinal")
 CAT = dict(measures=("nominal", "ordinal", "scale"), types=("number", "text"))
@@ -255,18 +255,15 @@ def cox(ctx, slots, o):
         z = beta[j] / se[j]
         rows.append({"term": name, "b": beta[j], "se": se[j], "stat": z, "p": float(2 * stats.norm.sf(abs(z))), **ratios(name, beta[j], beta[j] - 1.959964 * se[j], beta[j] + 1.959964 * se[j])})
     res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "z"), col("p", "p", "p"), col("exp", "Hazard ratio"), col("exp_lo", "95% CI from"), col("exp_hi", "to")], rows,
-              ["A hazard ratio above 1 means the event comes sooner as the predictor rises; below 1, later.", reference_note(d)])
-    sig = [f"{x['term']} (hazard ratio {fmt_ratio(x['exp'])}, {fmt_p(x['p'])})" for x in rows if significant(x["p"])]
+              ["A hazard ratio above 1 means the event comes sooner as the predictor rises; below 1, later.", reference_note(d), steps_note(d, rows, "Hazard ratio")])
+    sig = [f"{x['term']} (hazard ratio {fmt_ratio(x['exp'])}{' for ' + x['more'] if x.get('more') else ''}, {fmt_p(x['p'])})" for x in by_steps(d, rows) if significant(x["p"])]
     plr = float(stats.chi2.sf(lr, p))
     from .predict import plain_link
 
     res.plain(plain_link(rows, "", d=d, leans=("tended to have the event sooner", "tended to have the event later")))
     res.sentence(f"The model was {'significant' if significant(plr) else 'not significant'}, likelihood-ratio χ²({p}) = {fmt_num(lr)}, {fmt_p(plr)}, concordance = {fmt_num(conc, 3)}. " + ("Significant predictors: " + "; ".join(sig[:6]) + "." if sig else "No single predictor was significant on its own."))
     if o["chart"]:
-        from .predict import ratio_words
-
-        res.chart(told(forest_chart("Hazard ratios with 95% confidence intervals", [{"label": x["term"], "est": x["exp"], "lo": x["exp_lo"], "hi": x["exp_hi"]} for x in rows if x["exp_hi"] < 1e6], x_label="Hazard ratio (log scale)", ref=1.0, log=True),
-                       **ratio_words(rows, "Hazard ratio", "the hazard of the event", n)))
+        res.chart(ratios_chart(d, rows, "Hazard ratio", "the hazard of the event", n))
     res.code = ctx.code_intro([t_name, e_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df[{[t_name, e_name] + covs + factors!r}].dropna()\nstatus = (d[{e_name!r}] == {target(df[e_name], event)}).astype(int)\n{large_units(df, covs)}print(smf.phreg('{t_name} ~ {terms(covs, factors, ctx.against)}', d, status=status, ties='efron').fit().summary())\n"
     return res
 

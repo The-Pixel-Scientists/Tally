@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import data
+from conftest import Study, data
 from test_compare import KNOWN, close
 from tally_engine import chooser
 from tally_engine.datasets import Problem
@@ -128,3 +128,15 @@ def test_basic_asks_for_the_margin_and_offers_a_start_in_words(s, study):
     assert got["ask"]["start"] > 0 and "spread of the changes" in got["ask"]["text"]
     got = pick(s, "groups", "equivalence_independent", {"outcome": ["score1", "score2"], "groups": ["gender"]})
     assert got["options"] == {"units": "sd"} and got["ask"]["start"] == 0.5 and "in standard deviations" in got["ask"]["text"]
+
+
+def test_a_margin_wider_than_a_large_difference_is_warned_of(files):
+    """Three where everything is near a ten-thousandth: nothing could fail."""
+    rng = np.random.default_rng(2)
+    f = pd.DataFrame({"dose": (rng.normal(1.8e-5, 2.6e-6, 80)).round(9), "again": (rng.normal(1.8e-5, 2.6e-6, 80)).round(9), "arm": np.repeat([1.0, 2.0], 40)})
+    study = Study(files, f, arm="nominal")
+    for said in (study.run("equivalence_independent", {"margin": 3.0, "units": "raw"}, vars=["dose"], by=["arm"]), study.run("equivalence_paired", {"margin": 3.0, "units": "raw"}, first=["dose"], second=["again"])):
+        assert any("over 100 standard deviations wide" in n for n in said.notices())
+        assert "M = 0.0000" in said.sentences()[0] and "= 0.00," not in said.sentences()[0]
+    said = study.run("equivalence_independent", {"margin": 0.5, "units": "sd"}, vars=["dose"], by=["arm"])
+    assert not any("wide" in n for n in said.notices())

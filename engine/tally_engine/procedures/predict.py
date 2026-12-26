@@ -16,8 +16,8 @@ from .. import survey
 from ..datasets import Problem
 from ..happened import control_of, told_of
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, left_by, must_leave_some, must_vary, roc_points, vif
-from ..results import Result, a_step, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, few_pct, forest_chart, format_value, histogram, in_a_line, line_chart, residual_check, scatter_chart, significant, size_word, told
-from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
+from ..results import Result, a_step, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, few_pct, forest_chart, format_value, histogram, in_a_line, in_step, line_chart, residual_check, scatter_chart, significant, size_word, told
+from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, cut_short, procedure
 from .sketch import clustered, clustered_sketch, literal, target, terms
 from .describe import weights_note
 
@@ -248,16 +248,45 @@ def changed(ratio: float) -> str:
     return f"{fmt_effect(abs(ratio - 1) * 100, 0, small=1.0)}% {'higher' if ratio >= 1 else 'lower'}"
 
 
+def by_steps(d, rows) -> list[dict]:
+    """The rows of a model of ratios, with the ratio of a predictor in large
+    or small units told for a step anybody could speak of. One pound more of
+    turnover multiplies the odds by 1.00000010, which a table and a chart
+    show as 1.000, no matter how clear the link is; each 1,000,000 more
+    multiplies them by 1.10. "more" says the step; a group, and a predictor
+    of which one more is something, stay as they are."""
+    out = []
+    for r in rows:
+        x = taken(d, r["term"]) if r.get("exp") else None
+        step, more = a_step(x) if x is not None and r["term"] != "(Intercept)" else (1.0, "")
+        out.append(r if step == 1 else {**r, "more": more, **{k: math.exp(max(-700.0, min(700.0, step * (r["b"] if k == "exp" else math.log(r[k]))))) if r.get(k) else r.get(k) for k in ("exp", "exp_lo", "exp_hi")}})
+    return out
+
+
+def steps_note(d, rows, ratio_name: str) -> str:
+    """What the ratios of predictors in large units come to, under a table that has them for one more unit."""
+    told_of = [f"{r['term']}, {r['more']}: {fmt_ratio(r['exp'])}" + (f" (95% CI {fmt_ratio(r['exp_lo'])} to {fmt_ratio(r['exp_hi'])})" if r.get("exp_lo") and r.get("exp_hi") else "")
+               for r in by_steps(d, rows) if r.get("more")]
+    return f"One more unit is very little here, so the {ratio_name.lower()} is also given for more of it. " + ". ".join(told_of) + "." if told_of else ""
+
+
+def ratios_chart(d, rows, ratio_name: str, what: str, n: int, *, of: str = "") -> dict:
+    """A forest plot of a model's ratios, and what it shows in words."""
+    rows = by_steps(d, rows)
+    return told(forest_chart(f"{ratio_name}s with 95% confidence intervals", [{"label": f"{r['term']}, {r['more']}" if r.get("more") else r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6],
+                             x_label=f"{ratio_name}{of} (log scale)", ref=1.0, log=True), **ratio_words(rows, ratio_name, what, n))
+
+
 def effects_sentence(d, rows, key="b", outcome="", exp=False, limit=6) -> str:
     """Which predictors matter, in plain words."""
     said = []
-    for r in rows:
+    for r in by_steps(d, rows) if exp else rows:
         if r["term"] == "(Intercept)" or not significant(r["p"]):
             continue
         if exp:
             ratio = r["exp"]
             change = changed(ratio)
-            said.append(f"{r['term']} ({change}, ratio {fmt_ratio(ratio)}, {fmt_p(r['p'])})")
+            said.append(f"{r['term']} ({change}{' for ' + r['more'] if r.get('more') else ''}, ratio {fmt_ratio(ratio)}, {fmt_p(r['p'])})")
         else:
             said.append(f"{r['term']} (B = {fmt_effect(r['b'])}, {fmt_p(r['p'])})")
     if not said:
@@ -648,7 +677,7 @@ def regression_logistic(ctx, slots, o):
         fit_text = f"The model was {'significant' if significant(pchi) else 'not significant'}, Wald χ²({q}) = {fmt_num(chi)}, {fmt_p(pchi)}"
     rows = coefficient_rows(listed, f, exp=True)
     res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t" if ctx.weighted else "z"), col("p", "p", "p"), col("exp", "Odds ratio"), col("exp_lo", "95% CI from"), col("exp_hi", "to")], rows,
-              [f"Predicting {ctx.short(y_name)} = {yes}. An odds ratio above 1 means the odds of “{yes}” rise with the predictor; below 1, they fall.", reference_note(d, fixed), fixed_note(ctx, df, fixed),
+              [f"Predicting {ctx.short(y_name)} = {yes}. An odds ratio above 1 means the odds of “{yes}” rise with the predictor; below 1, they fall.", reference_note(d, fixed), steps_note(d, rows, "Odds ratio"), fixed_note(ctx, df, fixed),
                "With only a few cases in each group, fixed effects push a logistic model's odds ratios away from 1; they are safest with many cases in each group." if fixed else "", se_note])
     pred = f.mu >= 0.5
     ww = w if w is not None else np.ones(n)
@@ -665,8 +694,7 @@ def regression_logistic(ctx, slots, o):
                f"{f'On its own, {alone} puts' if alone else 'Together, these put'} {right:.0f}% of cases on the right side of “{yes}” or not, {'against' if right > most + 0.5 else 'no better than the'} {most:.0f}% {'by' if right > most + 0.5 else 'that come of'} always guessing “{usual}”. ") + plain_link(rows, ctx.short(y_name), odds_of=str(yes), d=d, held=bool(fixed), whole=whole))
     res.sentence(fit_text + f", and it classified {100 * (tp + tn) / ww.sum():.1f}% of cases correctly (AUC = {fmt_num(area, 3)}). " + effects_sentence(d, rows, exp=True).replace("Significant predictors:", f"Significant predictors of “{yes}” (change in the odds):"))
     if o["chart"]:
-        res.chart(told(forest_chart("Odds ratios with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label="Odds ratio (log scale)", ref=1.0, log=True),
-                       **ratio_words(rows, "Odds ratio", f"the odds of “{yes}”", int(n))))
+        res.chart(ratios_chart(d, rows, "Odds ratio", f"the odds of “{yes}”", int(n)))
         pts = roc_points(y, f.mu)
         res.chart(told(line_chart("ROC curve", [pt[0] for pt in pts], [{"name": "Model", "values": [pt[1] for pt in pts]}, {"name": "Chance", "values": [pt[0] for pt in pts], "dashed": True}], x_label="1 − specificity", y_label="Sensitivity", numeric_x=True, studio=False, y_min=0, y_max=1),
                        headline=f"How well the model told “{yes}” from “{no}”: AUC {fmt_num(area, 3)}",
@@ -792,13 +820,12 @@ def glm(ctx, slots, o):
             test_text = f"Wald χ²({q}) = {fmt_num(stat)}, {fmt_p(pm)}"
     rows = coefficient_rows(listed, f, exp=ratio, hidden=hidden)
     ccols = [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t" if f.uses_t else "z"), col("p", "p", "p")] + ([col("exp", ratio_name), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if ratio else [col("lo", "95% CI from"), col("hi", "to")])
-    res.table("Coefficients", ccols, rows, [reference_note(d, fixed), f"{ratio_name}s multiply: 1.10 means 10% more for one more unit of the predictor." if ratio else "", f"Rates per unit of {ctx.short(exposure)}." if exposure else "",
+    res.table("Coefficients", ccols, rows, [reference_note(d, fixed), f"{ratio_name}s multiply: 1.10 means 10% more for one more unit of the predictor." if ratio else "", steps_note(d, rows, ratio_name) if ratio else "", f"Rates per unit of {ctx.short(exposure)}." if exposure else "",
                                             fixed_note(ctx, df, fixed), left_out, se_note])
     res.plain(plain_link(rows, ctx.short(y_name), d=d, held=bool(fixed), **({"odds_of": "1"} if fam == "logit" else {"times": True} if ratio else {"leans": (f"“1” on {ctx.short(y_name, 40)} was likelier", f"“1” on {ctx.short(y_name, 40)} was less likely")} if fam == "probit" else {})))
     res.sentence(f"The model of {ctx.short(y_name)} was {'significant' if significant(pm) else 'not significant'}, {test_text}. " + effects_sentence(d, rows, exp=ratio))
     if o["chart"] and ratio and p <= 40:
-        res.chart(told(forest_chart(f"{ratio_name}s with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label=f"{ratio_name} (log scale)", ref=1.0, log=True),
-                       **ratio_words(rows, ratio_name, ctx.short(y_name), int(n))))
+        res.chart(ratios_chart(d, rows, ratio_name, ctx.short(y_name), int(n)))
     elif o["chart"] and p <= 40:
         res.chart(coefficient_chart(rows, ctx.short(y_name), int(n), unit="the probit index" if fam == "probit" else ""))
     if o["predicted"] and not fixed:
@@ -889,14 +916,15 @@ def regression_multinomial(ctx, slots, o):
                 lo, hi = f.ci(at)
                 row.update(ratios(name, f.beta[at], lo, hi))
             rows.append(row)
+    stepped = by_steps(d, rows)
     res.table("Coefficients", [col("outcome", ctx.short(y_name, 30), "text", merge=True), col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t" if f.uses_t else "z"), col("p", "p", "p"), col("exp", "Relative risk ratio"), col("exp_lo", "95% CI from"), col("exp_hi", "to")], rows,
-              [f"Each category is compared with “{ctx.vlabel(y_name, refl)}”.", reference_note(d)])
+              [f"Each category is compared with “{ctx.vlabel(y_name, refl)}”.", reference_note(d), "" if not any(r.get("more") for r in stepped) else "The chart and the sentence give the ratios of predictors in large units for more than one unit of them."])
     if o["chart"] and dfm <= 40:
         base = ctx.vlabel(y_name, refl)
-        shown = sorted((r for r in rows if "exp" in r and r["exp_hi"] < 1e6), key=lambda r: d.names.index(r["term"]))      # each term's categories side by side
+        shown = sorted((r for r in stepped if "exp" in r and r["exp_hi"] < 1e6), key=lambda r: d.names.index(r["term"]))      # each term's categories side by side
         clear = [r for r in shown if r["exp_lo"] > 1 or r["exp_hi"] < 1]
         if shown:
-            res.chart(told(forest_chart("Relative risk ratios with 95% confidence intervals", [{"label": f"{r['term']}: “{r['outcome']}”", "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in shown],
+            res.chart(told(forest_chart("Relative risk ratios with 95% confidence intervals", [{"label": f"{r['term']}{', ' + r['more'] if r.get('more') else ''}: “{r['outcome']}”", "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in shown],
                                     x_label="Relative risk ratio (log scale)", ref=1.0, log=True),
                        headline=(f"{len(clear)} of the {len(shown)} ratios against “{base}” {'was' if len(clear) == 1 else 'were'} clear of 1" if clear else f"No ratio against “{base}” was clearly away from 1"),
                        description=f"A forest plot of the relative risk ratio of each category of {ctx.short(y_name)} against “{base}”, for each term in the model, with 95% confidence intervals on a log scale and a line at 1, where a term makes no difference. "
@@ -914,7 +942,7 @@ def regression_multinomial(ctx, slots, o):
             res.chart(predicted_shares(ctx, d, f, df, w, c, y_name, [ctx.vlabel(y_name, l) for l in order], chances, n))
     hit = f.mu.argmax(axis=1) == codes
     right = float(np.average(hit, weights=None if w is None else np.asarray(w)) * 100)
-    sig = [f"{x['term']} for “{x['outcome']}” (ratio {fmt_ratio(x['exp'])}, {fmt_p(x['p'])})" for x in rows if "exp" in x and significant(x["p"])]
+    sig = [f"{x['term']} for “{x['outcome']}” (ratio {fmt_ratio(x['exp'])}{' for ' + x['more'] if x.get('more') else ''}, {fmt_p(x['p'])})" for x in stepped if "exp" in x and significant(x["p"])]
     ww = np.ones(len(codes)) if w is None else np.asarray(w)
     common = 100 * max(float(ww[codes == c].sum()) for c in np.unique(codes)) / float(ww.sum())
     linked = list(dict.fromkeys(x["term"].split(": ", 1)[0] for x in sorted(rows, key=lambda x: x["p"]) if "exp" in x and significant(x["p"])))
@@ -982,11 +1010,10 @@ def regression_ordinal(ctx, slots, o):
             row.update(ratios(name, row["b"], row["lo"], row["hi"]))
         rows.append(row)
     ccols = [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t" if f.uses_t else "z"), col("p", "p", "p")] + ([col("exp", "Odds ratio"), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if o["link"] == "logit" else [col("lo", "95% CI from"), col("hi", "to")])
-    res.table("Coefficients", ccols, rows, ["An odds ratio above 1 means higher categories become more likely as the predictor rises." if o["link"] == "logit" else "A positive B means higher categories become more likely as the predictor rises.", reference_note(d)])
+    res.table("Coefficients", ccols, rows, ["An odds ratio above 1 means higher categories become more likely as the predictor rises." if o["link"] == "logit" else "A positive B means higher categories become more likely as the predictor rises.", reference_note(d), steps_note(d, rows, "Odds ratio")])
     if o["chart"] and p <= 40:
         if o["link"] == "logit":
-            res.chart(told(forest_chart("Odds ratios with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label="Odds ratio for a higher category (log scale)", ref=1.0, log=True),
-                           **ratio_words(rows, "Odds ratio", f"the odds of a higher {ctx.short(y_name)}", n)))
+            res.chart(ratios_chart(d, rows, "Odds ratio", f"the odds of a higher {ctx.short(y_name)}", n, of=" for a higher category"))
         else:
             res.chart(coefficient_chart(rows, ctx.short(y_name), n, unit="the probit index"))
     if o["predicted"] and K <= 8:
@@ -1126,7 +1153,7 @@ def _mixed_ratios(ctx, res, df, y_name, covs, factors, cluster, slope, fam, o):
         z, lo, hi = f.beta[j] / se[j], f.beta[j] - 1.959964 * se[j], f.beta[j] + 1.959964 * se[j]
         rows.append({"term": name, "b": f.beta[j], "se": se[j], "stat": z, "p": float(2 * stats.norm.sf(abs(z))), **(ratios(name, f.beta[j], lo, hi) if j else {})})
     res.table("Fixed effects", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "z"), col("p", "p", "p"), col("exp", ratio_name), col("exp_lo", "95% CI from"), col("exp_hi", "to")], rows,
-              [f"Predicting {ctx.short(y_name)} = {yes}." if fam == "logit" else "", f"{ratio_name}s compare cases from the same cluster of {short}. For the average across the whole population, use Generalised estimating equations.", reference_note(d), "p values use the normal distribution (Wald z)."])
+              [f"Predicting {ctx.short(y_name)} = {yes}." if fam == "logit" else "", f"{ratio_name}s compare cases from the same cluster of {short}. For the average across the whole population, use Generalised estimating equations.", reference_note(d), steps_note(d, rows, ratio_name), "p values use the normal distribution (Wald z)."])
     own = f.between
     size = math.sqrt(own[0, 0])
     parts = [{"part": "Between clusters: intercept", "var": float(own[0, 0]), "sd": size}]
@@ -1159,8 +1186,7 @@ def _mixed_ratios(ctx, res, df, y_name, covs, factors, cluster, slope, fam, o):
     res.plain(plain_link(rows, ctx.short(y_name), d=d, **({"odds_of": yes} if fam == "logit" else {"times": True})) + alike_said(ctx, cluster))
     res.sentence(f"With {codes.max() + 1} clusters of {short} allowed for{alike}, " + words[0].lower() + words[1:])
     if o["chart"] and 1 < d.p <= 41:
-        res.chart(told(forest_chart(f"{ratio_name}s with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label=f"{ratio_name} (log scale)", ref=1.0, log=True),
-                       **ratio_words(rows, ratio_name, f"the odds of “{yes}”" if fam == "logit" else outcome, n)))
+        res.chart(ratios_chart(d, rows, ratio_name, f"the odds of “{yes}”" if fam == "logit" else outcome, n))
     if o["save"]:
         res.save = to_save(df, outcome, f.mu, y, "Predicted chance that" if fam == "logit" else "Predicted")
     res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + clustered_sketch(y_name, target(df[y_name], y == 1) if fam == "logit" else None, covs, factors, cluster, slope, "poisson" if fam == "negbin" and f.spread is None else fam, ctx.against)
@@ -1243,13 +1269,12 @@ def gee(ctx, slots, o):
     res.table("Model", [col("what", "", "text"), col("value", "Value", "auto")], info)
     ratio_name = "Odds ratio" if fam == "logit" else "Rate ratio"
     res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Robust std. error"), col("stat", "z"), col("p", "p", "p")] + ([col("exp", ratio_name), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if ratio else [col("lo", "95% CI from"), col("hi", "to")]), rows,
-              [reference_note(d), "Standard errors are the robust (sandwich) ones, which hold even if the working correlation is wrong."])
+              [reference_note(d), steps_note(d, rows, ratio_name) if ratio else "", "Standard errors are the robust (sandwich) ones, which hold even if the working correlation is wrong."])
     res.plain(plain_link(rows, ctx.short(y_name), d=d, **({"odds_of": "1"} if fam == "logit" else {"times": True} if ratio else {})) + alike_said(ctx, cluster))
     res.sentence(f"Allowing for cases in the same cluster of {ctx.short(cluster, 30)} being alike, " + effects_sentence(d, rows, exp=ratio)[0].lower() + effects_sentence(d, rows, exp=ratio)[1:])
     if o["chart"] and d.p <= 41:
         if ratio:
-            res.chart(told(forest_chart(f"{ratio_name}s with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label=f"{ratio_name} (log scale)", ref=1.0, log=True),
-                           **ratio_words(rows, ratio_name, ctx.short(y_name), len(df))))
+            res.chart(ratios_chart(d, rows, ratio_name, ctx.short(y_name), len(df)))
         else:
             res.chart(coefficient_chart(rows, ctx.short(y_name), len(df)))
     res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r}).sort_values({cluster!r}, kind='stable')\nmodel = smf.gee('{y_name} ~ {terms(covs, factors, ctx.against)}', groups={cluster!r}, data=d, family=sm.families.{type(family).__name__}(), cov_struct=sm.cov_struct.{type(struct).__name__}({'grid=True' if o['structure'] == 'ar1' else ''})).fit(maxiter=200)\nprint(model.summary())\n"
@@ -1330,20 +1355,20 @@ def mediation(ctx, slots, o):
                f"and cases higher on {ctx.short(m, 40)} tended to be {run(b)} on {ctx.short(y, 40)}. That fits one thing leading to the next, and does not prove it.") if real
               else f"There is no clear sign that a link between {ctx.short(x, 40)} and {ctx.short(y, 40)} runs through {ctx.short(m, 40)}.")
     res.sentence(f"The indirect effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} through {ctx.short(m, 40)} was {'significant' if real else 'not significant'}, a × b = {fmt_effect(ind, 3)}, 95% bootstrap CI [{fmt_effect(lo, 3)}, {fmt_effect(hi, 3)}]. "
-                 + (f"The direct effect {'remained significant' if significant(pc) else 'was no longer significant'} (c′ = {fmt_num(cp, 3)}, {fmt_p(pc)}), a pattern of {kind} mediation." if real else "There is no evidence of mediation."))
+                 + (f"The direct effect {'remained significant' if significant(pc) else 'was no longer significant'} (c′ = {fmt_effect(cp, 3)}, {fmt_p(pc)}), a pattern of {kind} mediation." if real else "There is no evidence of mediation."))
     if o["chart"]:
         pa, pb, pcc, pcp = path_rows
         edge = lambda name, r, frm, to: {"name": name, "from": frm, "to": to, "b": r["b"], "lo": r["lo"], "hi": r["hi"], "p": r["p"]}
         res.chart(told({"kind": "paths", "title": f"{ctx.short(x, 30)} → {ctx.short(m, 30)} → {ctx.short(y, 30)}",
-                        "nodes": {"x": ctx.short(x, 30), "m": ctx.short(m, 30), "y": ctx.short(y, 30)},
+                        "nodes": {"x": ctx.short(x), "m": ctx.short(m), "y": ctx.short(y)},
                         "paths": [edge("a", pa, "x", "m"), edge("b", pb, "m", "y"), edge("c′", pcp, "x", "y")],
                         "total": {"b": pcc["b"], "lo": pcc["lo"], "hi": pcc["hi"], "p": pcc["p"]},
                         "indirect": {"b": ind, "lo": float(lo), "hi": float(hi)}, "decimals": 3},
                        headline=(f"{ctx.short(x, 40)} worked on {ctx.short(y, 40)} partly through {ctx.short(m, 40)}" if real and kind == "partial"
                                  else f"{ctx.short(x, 40)} worked on {ctx.short(y, 40)} through {ctx.short(m, 40)}" if real
                                  else f"No sign that {ctx.short(x, 40)} worked on {ctx.short(y, 40)} through {ctx.short(m, 40)}"),
-                       description=(f"A path diagram: {ctx.short(x, 40)} to {ctx.short(m, 40)} (a = {fmt_num(pa['b'], 3)}, {fmt_p(pa['p'])}), {ctx.short(m, 40)} to {ctx.short(y, 40)} allowing for {ctx.short(x, 40)} "
-                                    f"(b = {fmt_num(pb['b'], 3)}, {fmt_p(pb['p'])}), and the direct effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} (c′ = {fmt_num(pcp['b'], 3)}, {fmt_p(pcp['p'])}). "
+                       description=(f"A path diagram: {ctx.short(x, 40)} to {ctx.short(m, 40)} (a = {fmt_effect(pa['b'], 3)}, {fmt_p(pa['p'])}), {ctx.short(m, 40)} to {ctx.short(y, 40)} allowing for {ctx.short(x, 40)} "
+                                    f"(b = {fmt_effect(pb['b'], 3)}, {fmt_p(pb['p'])}), and the direct effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} (c′ = {fmt_effect(pcp['b'], 3)}, {fmt_p(pcp['p'])}). "
                                     f"The indirect effect a × b is {fmt_effect(ind, 3)}, 95% bootstrap interval {fmt_effect(lo, 3)} to {fmt_effect(hi, 3)}; the total effect c is {fmt_effect(pcc['b'], 3)}."),
                        n=n))
     res.code = ctx.code_intro([x, m, y] + covs) + (f"import statsmodels.formula.api as smf\nd = df[{[x, m, y] + covs!r}].dropna()\na = smf.ols('{m} ~ {' + '.join([x] + covs)}', d).fit().params[{x!r}]\nb = smf.ols('{y} ~ {' + '.join([x, m] + covs)}', d).fit().params[{m!r}]\nprint('indirect effect', a * b)\n")
@@ -1438,11 +1463,12 @@ def moderation(ctx, slots, o):
                 (g0, _, l0, h0), (g1, _, l1, h1) = eff[i - 1], eff[i]
                 a, b = (l0, l1) if (l0 > 0) != (l1 > 0) else (h0, h1)
                 bounds.append(g0 + (g1 - g0) * (0 - a) / (b - a) if b != a else g1)
+        along = in_step([float(np.std(wv))])
         region = ("everywhere in the range of the data" if all(sig) else "nowhere in the range of the data" if not any(sig) else
-                  "; ".join(f"{fmt_num(eff[a_][0])} to {fmt_num(eff[b_][0])}" for a_, b_ in _runs(sig)))
+                  "; ".join(f"{along(eff[a_][0])} to {along(eff[b_][0])}" for a_, b_ in _runs(sig)))
         res.table("Johnson-Neyman", [col("what", "", "text"), col("value", ctx.short(mod, 30), "auto")],
                   [{"what": "The interval leaves zero at", "value": b} for b in bounds] or [{"what": "The interval never crosses zero in the range of the data", "value": None}],
-                  [f"The effect of {ctx.short(x, 30)} is clear of zero (p < .05) where {ctx.short(mod, 30)} is {region}."])
+                  [f"The effect of {ctx.short(x, 30)} is clear of zero (p < .05) {region if all(sig) or not any(sig) else f'where {ctx.short(mod, 30)} is {region}'}."])
         res.chart(told(line_chart(f"Effect of {ctx.short(x, 40)} across {ctx.short(mod, 40)}", [e[0] for e in eff[::4]],
                                   [{"name": f"Effect of {ctx.short(x, 30)}", "values": [e[1] for e in eff[::4]], "lo": [e[2] for e in eff[::4]], "hi": [e[3] for e in eff[::4]]},
                                    {"name": "No effect", "values": [0.0] * len(eff[::4]), "dashed": True}],
@@ -1450,7 +1476,7 @@ def moderation(ctx, slots, o):
                        headline=(f"The effect of {ctx.short(x, 40)} was clear of zero where {ctx.short(mod, 40)} was {region}" if any(sig) and not all(sig)
                                  else f"The effect of {ctx.short(x, 40)} was clear of zero {region}"),
                        description=(f"The effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} (its B) at each value of {ctx.short(mod, 40)}, with a shaded 95% confidence band and a dashed line at zero. "
-                                    + (f"The band leaves zero at {', '.join(fmt_num(b) for b in bounds)}." if bounds else "")),
+                                    + (f"The band leaves zero at {', '.join(along(b) for b in bounds)}." if bounds else "")),
                        n=n))
     if o["chart"]:
         xs = [float(np.percentile(xv, 5)), float(np.percentile(xv, 95))]
@@ -1477,10 +1503,10 @@ def coefficient_chart(rows: list[dict], outcome: str, n: int, *, beta: bool = Fa
     clear = [r for r in shown if r[lo] > 0 or r[hi] < 0]
     what = f"Beta, the change in {outcome} in standard deviations for one standard deviation more of it" if beta else f"B, the change in {unit or outcome} for one more unit of it"
     return told(forest_chart("Coefficients with 95% confidence intervals", [{"label": r["term"], "est": r[k], "lo": r[lo], "hi": r[hi]} for r in shown],
-                             x_label="Beta (standard deviations)" if beta else f"B (change in {unit or outcome[:30]})", ref=0.0),
+                             x_label="Beta (standard deviations)" if beta else f"B (change in {cut_short(unit or outcome, 40)})", ref=0.0),
                 headline=(f"The coefficient of {clear[0]['term']} was clear of zero" if len(clear) == len(shown) == 1 else f"{len(clear)} of the {len(shown)} coefficients {'was' if len(clear) == 1 else 'were'} clear of zero" if clear else "No coefficient was clearly away from zero"),
                 description=(f"Each predictor's {what}, with the others held steady, as a dot with its 95% confidence interval, against a line at zero. "
-                             + (("Clear of zero: " + ", ".join(f"{r['term']} {fmt_num(r[k])} ({fmt_num(r[lo])} to {fmt_num(r[hi])})" for r in clear[:6]) + (" and more" if len(clear) > 6 else "") + ".") if clear else "Every interval crosses zero.")),
+                             + (("Clear of zero: " + ", ".join(f"{r['term']} {fmt_effect(r[k])} ({fmt_effect(r[lo])} to {fmt_effect(r[hi])})" for r in clear[:6]) + (" and more" if len(clear) > 6 else "") + ".") if clear else "Every interval crosses zero.")),
                 n=n)
 
 
@@ -1495,7 +1521,7 @@ def ratio_words(rows: list[dict], ratio_name: str, what: str, n: int) -> dict:
                                   f"and a line at 1, where a term makes no difference. {len(found)} of the {terms.split()[0]} intervals miss 1."}
     if len(found) == 1:
         r = found[0]
-        out["headline"] = f"{r['term']} {'raised' if r['exp'] > 1 else 'lowered'} {what} ({ratio_name.lower()} {fmt_ratio(r['exp'])})"
+        out["headline"] = f"{r['term']} {'raised' if r['exp'] > 1 else 'lowered'} {what} ({ratio_name.lower()} {fmt_ratio(r['exp'])}{' for ' + r['more'] if r.get('more') else ''})"
     elif found:
         up = [r["term"] for r in found if r["exp"] > 1]
         down = [r["term"] for r in found if r["exp"] < 1]

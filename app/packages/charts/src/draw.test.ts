@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { flowLayout } from './flow.ts';
 import type { Chart, DotChart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
-import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, pointsAxis, reachOf, slopeWay, calledBy, factorLayout, twoLines, onLines, under, beside, clearerOn, asDays } from './draw.ts';
+import { build, branch, middleOut, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, pointsAxis, reachOf, slopeWay, calledBy, factorLayout, twoLines, onLines, under, beside, clearerOn, asDays } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
 const palette: ChartTheme = {
@@ -121,7 +121,7 @@ describe('charts', () => {
     // Too many for words to be read level: leant over, and cut in the middle, since names that begin alike differ at the end.
     const many = under(Array.from({ length: 20 }, (_, i) => `How satisfied were you with day ${i + 1}`), 28);
     expect(many.tickRotate).toBe(-65);
-    expect(many.tickFormat('How satisfied were you with day 7')).toBe('How satisf…ith day 7');
+    expect(many.tickFormat('How satisfied were you with day 7')).toBe('How satisf…day 7');
     // More than can be named even so: every other one, not all of them on top of each other.
     const crowd = Array.from({ length: 60 }, (_, i) => `Item ${i}`);
     expect(crowd.map(under(crowd, 9).tickFormat).filter(Boolean)).toHaveLength(30);
@@ -442,6 +442,29 @@ describe('charts', () => {
     expect(arrowLabels([{ name: 'a', x: 1, y: 0 }, { name: 'b', x: 2, y: 0.1 }, { name: 'c', x: 0, y: 1 }])).toEqual([{ name: 'a, b', x: 2, y: 0.1 }, { name: 'c', x: 0, y: 1 }]);
   });
 
+  it('cuts a long name between words, once, and keeps the answer after a question', () => {
+    expect(middleOut('Turnover of the organisation in the first year', 30)).toBe('Turnover of the…the first year');
+    // One that was cut before is cut in the same place, not twice.
+    expect(middleOut('Which part of the country do you live…', 26)).toBe('Which part of the country…');
+    expect(middleOut('Overall, were you satisfied with the…: No, not at all', 40)).toBe('Overall, were you…: No, not at all');
+    expect(middleOut('Turnover… first year of the… and Household income before tax…', 56)).toBe('Turnover… first year of the… and Household income…');
+    for (let most = 8; most < 60; most += 1) expect(middleOut('Overall, were you satisfied with the…: No, not at all', most).length).toBeLessThanOrEqual(most);
+  });
+
+  it('tells the branches of a tree by their answers, under the question', () => {
+    expect(branch('Age ≤ 46.5', 20)).toEqual(['Age ≤ 46.5']);
+    expect(branch('Which part of the country do you… = East Midlands', 24)).toEqual(['Which part of the…', '= East Midlands']);
+  });
+
+  it('writes long names inside the boxes of a mediation, on lines of their own', () => {
+    const m = charts.find((c) => c.kind === 'paths')!;
+    if (m.kind !== 'paths') throw new Error('no path diagram');
+    const long = { ...m, nodes: { ...m.nodes, x: 'Turnover of the organisation in the first year of the programme' } };
+    const said = [...build(long, palette, 600).plot!.querySelectorAll('text')].map((t) => t.textContent!);
+    expect(said).toContain('Turnover of the');
+    expect(Math.max(...said.filter((t) => /Turnover|year/.test(t)).map((t) => t.length))).toBeLessThanOrEqual(24);
+  });
+
   it('marks a point on a line and writes it into the words', () => {
     const c: Chart = { kind: 'line', title: 'ROC', x_label: 'FPR', y_label: 'TPR', x: [0, 0.5, 1], x_type: 'number', series: [{ name: 'Score', values: [0, 0.8, 1] }], suffix: '', decimals: 2, points: [{ series: 'Score', x: 0.5, y: 0.8, label: 'Cut-off 12' }] };
     const svg = build(c, palette, 500).plot!;
@@ -617,6 +640,19 @@ describe('Table figures', () => {
     };
     expect(left(30_000_000)).toBeGreaterThan(left(800) + 15);
     expect(left(800)).toBe(left(90_000));
+  });
+
+  it('puts fewer figures under a chart where they would run into each other', () => {
+    const under = (most: number) => {
+      const points = Array.from({ length: 12 }, (_, i) => [(most * i) / 11, i] as [number, number]);
+      const said = [...build({ kind: 'scatter', title: '', x_label: 'Cost', y_label: 'Score', points }, palette, 420).plot!.querySelectorAll('[aria-label="x-axis tick label"] text')];
+      return said.map((t) => Number(/translate\(([\d.]+)/.exec(t.getAttribute('transform')!)![1]));
+    };
+    const at = under(190_000_000);
+    expect(at.length).toBeGreaterThan(1);
+    at.slice(1).forEach((x, i) => expect(x - at[i]!).toBeGreaterThan(66));
+    expect(Math.max(...at)).toBeLessThan(420 - 30);
+    expect(under(19).length).toBeGreaterThanOrEqual(at.length);
   });
 
   it('leaves room for the figure in the box that names a point, and over the tallest bar', () => {

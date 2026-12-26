@@ -15,7 +15,7 @@ from ..counted import got_through
 from ..datasets import Problem
 from ..ratings import calendar, in_order, side_by_side
 from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
-from ..results import Result, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, higher_or_lower, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
+from ..results import Result, as_named, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, higher_or_lower, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
 from .describe import describe_numbers, scale_words, small_base_notice, weights_note
 
@@ -363,7 +363,7 @@ def ttest_one(ctx, slots, o):
             continue
         d = describe_numbers(x, ctx.w(df) if ctx.weighted else None)
         t = (d["mean"] - mu) / d["se"]
-        dfree = d["dof"]
+        dfree = int(d["dof"])
         p = float(2 * stats.t.sf(abs(t), dfree))
         h = stats.t.ppf(0.975, dfree) * d["se"]
         dz = (d["mean"] - mu) / d["sd"]
@@ -371,20 +371,20 @@ def ttest_one(ctx, slots, o):
         tests.append({"variable": ctx.short(name), "t": t, "df": dfree, "p": p, "diff": d["mean"] - mu, "lo": d["mean"] - mu - h, "hi": d["mean"] - mu + h, "d": dz})
         fig = in_step([d["sd"]])
         res.sentence(f"The mean of {ctx.short(name)} (M = {fig(d['mean'])}, SD = {fig(d['sd'])}) was " + (f"significantly {direction(d['mean'], mu)}" if significant(p) else "not significantly different from")
-                     + f" {mu:g}, t({dfree}) = {fmt_num(t)}, {fmt_p(p)}, d = {fmt_num(dz)}.")
-        res.plain(f"On average, {ctx.short(name)} was {fig(d['mean'])}, against the {mu:g} you named. {chance(p, slight=abs(dz) < D_CUTS[0])}")
-    res.blocks[0:0] = Result("").table("Statistics", [col("variable", "", "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error")], rows, [weights_note(ctx, 0) if ctx.weighted else ""]).table(
-        f"Test against {mu:g}", [col("variable", "", "text"), col("t", "t"), col("df", "df", "int"), col("p", "p (two-sided)", "p"), col("diff", "Mean difference"), col("lo", "95% CI from"), col("hi", "to"), col("d", "Cohen's d", "num3")], tests,
+                     + f" {as_named(mu)}, t({dfree}) = {fmt_num(t)}, {fmt_p(p)}, d = {fmt_num(dz)}.")
+        res.plain(f"On average, {ctx.short(name)} was {fig(d['mean'])}, against the {as_named(mu)} you named. {chance(p, slight=abs(dz) < D_CUTS[0])}")
+    res.blocks[0:0] = Result("").table("Statistics", [col("variable", "", "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error")], rows, [weights_note(ctx, max((r["n"] for r in rows), default=0))]).table(
+        f"Test against {as_named(mu)}", [col("variable", "", "text"), col("t", "t"), col("df", "df", "int"), col("p", "p (two-sided)", "p"), col("diff", "Mean difference"), col("lo", "95% CI from"), col("hi", "to"), col("d", "Cohen's d", "num3")], tests,
         ["With a weight on, the mean and its standard error are the survey estimates." if ctx.weighted else ""]).blocks
     if o["chart"] and tests:
         shown = [{"label": r["variable"], "est": r["mean"], "lo": mu + t["lo"], "hi": mu + t["hi"], "n": r["n"]} for r, t in zip(rows, tests)]
         apart = [(r, t) for r, t in zip(rows, tests) if significant(t["p"])]
-        res.chart(told(dot_chart(f"Mean{'s' if len(shown) > 1 else ''} against {mu:g}", shown, x_label="Mean", ref={"value": mu, "label": f"{mu:g}, the value tested against"}),
-                       headline=(f"The mean of {rows[0]['variable']} was {direction(rows[0]['mean'], mu)} {mu:g}" if len(shown) == 1 and apart
-                                 else f"The mean of {rows[0]['variable']} was not clearly different from {mu:g}" if len(shown) == 1
-                                 else f"{len(apart)} of the {len(shown)} means {'was' if len(apart) == 1 else 'were'} clearly different from {mu:g}" if apart
-                                 else f"No mean was clearly different from {mu:g}"),
-                       description=f"Each mean as a dot with its 95% confidence interval, beside a dashed line at {mu:g}: "
+        res.chart(told(dot_chart(f"Mean{'s' if len(shown) > 1 else ''} against {as_named(mu)}", shown, x_label="Mean", ref={"value": mu, "label": f"{as_named(mu)}, the value tested against"}),
+                       headline=(f"The mean of {rows[0]['variable']} was {direction(rows[0]['mean'], mu)} {as_named(mu)}" if len(shown) == 1 and apart
+                                 else f"The mean of {rows[0]['variable']} was not clearly different from {as_named(mu)}" if len(shown) == 1
+                                 else f"{len(apart)} of the {len(shown)} means {'was' if len(apart) == 1 else 'were'} clearly different from {as_named(mu)}" if apart
+                                 else f"No mean was clearly different from {as_named(mu)}"),
+                       description=f"Each mean as a dot with its 95% confidence interval, beside a dashed line at {as_named(mu)}: "
                                    + ", ".join("{} {} ({} to {})".format(r["label"], *map(in_step([d["sd"]]), (r["est"], r["lo"], r["hi"]))) for r, d in zip(shown[:6], rows)) + (" and more" if len(shown) > 6 else "") + ".",
                        n=rows[0]["n"] if len(shown) == 1 else None))
     n0 = slots["vars"][0]
@@ -517,7 +517,7 @@ def ttest_paired(ctx, slots, o):
               [{"variable": ctx.short(a), **da}, {"variable": ctx.short(b), **db}], [weights_note(ctx, len(df))])
     r, rp = stats.pearsonr(x, y)
     t = dd["mean"] / dd["se"]
-    dfree = dd["dof"]
+    dfree = int(dd["dof"])
     p = float(2 * stats.t.sf(abs(t), dfree))
     dz = dd["mean"] / dd["sd"]
     res.table("Paired differences", [col("pair", "", "text"), col("mean", "Mean difference"), col("sd", "Std. deviation"), col("se", "Std. error"), col("ci_lo", "95% CI from"), col("ci_hi", "to"), col("t", "t"), col("df", "df", "int"), col("p", "p (two-sided)", "p"), col("d", "Cohen's d", "num3")],

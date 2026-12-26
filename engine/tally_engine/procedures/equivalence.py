@@ -18,7 +18,7 @@ from ..datasets import Problem
 from ..models import fit_ols
 from ..results import Result, col, dot_chart, fmt_n, fmt_num, fmt_p, significant, told
 from . import Opt, Slot, plain_code, procedure
-from .compare import CAT, MEASURE, cohens_d, group_table, two_groups
+from .compare import CAT, D_CUTS, MEASURE, cohens_d, group_table, two_groups
 from .describe import describe_numbers, weights_note
 
 NO_MARGIN = "Say how big a difference would still count as the same: a number above zero."
@@ -56,6 +56,7 @@ class Judged:
         low = self.side == "lower" or (self.side == "both" and self.p_low >= self.p_high)
         self.t_main, self.p_main = (self.t_low, self.p_low) if low else (self.t_high, self.p_high)
         self.shown = significant(self.p_main, self.alpha)
+        self.wide = self.m / sd
         self.beyond = (self.side != "lower" and self.lo > self.m) or (self.side != "higher" and self.hi < -self.m)
 
     def enough_places(self, exact: bool) -> int:
@@ -64,6 +65,8 @@ class Judged:
         to tell it from an end of the interval. A gap that "could be as big
         as 0.50" is no answer to a margin of 0.50."""
         places = 2 if self.m >= 0.1 else min(8, 1 - math.floor(math.log10(self.m)))      # a margin of 0.002 is not "0.00"
+        while places < 12 and 0.6 * 10 ** -places > self.hi - self.lo:                   # nor is a difference beside which the margin is far too wide
+            places += 1
         while places < 8 and (exact and round(self.m, places) != self.m
                               or any(end != self.m and fmt_num(end, places) == fmt_num(self.m, places) for end in (abs(self.lo), abs(self.hi)))):
             places += 1
@@ -86,6 +89,14 @@ class Judged:
         res.table("Tests against the margin", [col("test", "", "text"), col("t", "t"), col("df", "df", "num1" if self.df % 1 else "int"), col("p", "p", "p")], self.rows(),
                   [(f"The two count as the same when both of the first two tests give p below {level}, which is when the {self.percent} interval lies inside the margin." if self.side == "both"
                     else f"The first test answers the question: p below {level} means that the {self.percent} interval stays on the right side of the margin."), *notes])
+
+    def caution(self) -> str:
+        """Said where the margin is wider than what is usually called a large
+        difference, as nearly anything would count as the same."""
+        if self.wide <= D_CUTS[2]:
+            return ""
+        return (f"The margin is {fmt_num(self.wide, 1) if self.wide < 100 else 'over 100'} standard deviations wide, and a difference of {D_CUTS[2]:g} is usually called large, so even things that are far apart would count as the same. "
+                "Choose the smallest difference that would matter in practice.")
 
     def answer(self, a: str, b: str) -> str:
         """In everyday words. a and b: the two, as the sentence names them."""
@@ -177,6 +188,8 @@ def equivalence_independent(ctx, slots, o):
         diff_label = f"{la} minus {lb}"
         j.tables(res, diff_label, d, "Cohen's d is the difference divided by the two groups' pooled standard deviation.", [note])
         res.plain(f"On average, {ctx.short(name)} was {j.num(m1)} for {la} and {j.num(m2)} for {lb}. {j.answer(la, lb)}")
+        if j.caution():
+            res.notice(j.caution(), "warn")
         res.sentence(f"On {ctx.short(name)}, " + j.formal(f"{la} (M = {j.num(m1)}, SD = {j.num(s1)})", f"{lb} (M = {j.num(m2)}, SD = {j.num(s2)})"))
         if o["chart"]:
             res.chart(j.chart(f"{ctx.short(name)}: the difference against the margin", diff_label, la, lb, f"mean {ctx.short(name, 40)}", len(df), on=f" on {ctx.short(name, 40)}"))
@@ -214,6 +227,8 @@ def equivalence_paired(ctx, slots, o):
     j.tables(res, f"{sa} − {sb}", dd["mean"] / dd["sd"], "Cohen's d here is the mean difference divided by the standard deviation of the differences, and so is a margin in standard deviations.",
              ["With a weight on, the mean difference and its standard error are the survey estimates." if ctx.weighted else ""])
     res.plain(f"For the same {fmt_n(len(diff))} cases, the average was {j.num(da['mean'])} for {first} and {j.num(db['mean'])} for {second}. {j.answer(first, second)}")
+    if j.caution():
+        res.notice(j.caution(), "warn")
     res.sentence(j.formal(f"{first} (M = {j.num(da['mean'])}, SD = {j.num(da['sd'])})", f"{second} (M = {j.num(db['mean'])}, SD = {j.num(db['sd'])})"))
     if o["chart"]:
         res.chart(j.chart(f"{sa} and {sb}: the difference against the margin", " minus ".join(ctx.short_pair(a, b, 24)), sa, sb, "means", len(diff)))
