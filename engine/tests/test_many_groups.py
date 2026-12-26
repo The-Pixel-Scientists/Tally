@@ -70,7 +70,7 @@ def test_a_group_for_nearly_every_case_does_not_take_long(files, weight):
     began = time.perf_counter()
     transforms.apply(files, s.meta["id"], "aggregate", {"by": ["who"], "measures": [{"var": "score", "fn": fn} for fn in ALONE]})
     # Half a second here; a minute when each group was worked out by itself.
-    assert time.perf_counter() - began < 10
+    assert time.perf_counter() - began < 20             # a slow Windows machine has taken 10.4
 
 
 @pytest.mark.parametrize("ties", ["average", "min", "max", "dense"])
@@ -102,7 +102,7 @@ def test_ranks_and_tidied_text_do_not_take_long(files):
     transforms.apply(files, fid, "rank", {"var": "score", "into": "place", "by": ["who"]})
     transforms.apply(files, fid, "tidy_text", {"vars": ["said"]})
     # A second here; half a minute when each group was worked out by itself.
-    assert time.perf_counter() - began < 10
+    assert time.perf_counter() - began < 20             # a slow Windows machine has taken 10.4
     out = files.read_frame(files.read_meta(fid))
     assert out["said"].nunique() == 50_000
 
