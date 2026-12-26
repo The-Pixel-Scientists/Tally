@@ -28,6 +28,9 @@ export const SIZES: { value: ReadingSize; label: string }[] = [
   { value: 'largest', label: msg('Largest') },
 ];
 
+/** How much larger each size is than the first (reading.css). A chart is drawn in its own units, so it is told. */
+export const TIMES: Record<ReadingSize, number> = { standard: 1, large: 1.125, larger: 1.25, largest: 1.375 };
+
 export const FONTS: { value: ReadingFont; label: string; about: string }[] = [
   { value: 'tally', label: 'Atkinson Hyperlegible', about: msg("Tally's own, drawn so letters are hard to mistake.") },
   { value: 'system', label: msg('Your system font'), about: msg('The one your computer uses everywhere else.') },

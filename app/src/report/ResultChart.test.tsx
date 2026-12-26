@@ -8,6 +8,7 @@ import { beforeAll, expect, it, vi } from 'vitest';
 
 import recording from '../../fixtures/recorded-engine.json';
 import type { Chart } from '@tally/charts';
+import { setReading } from '../app/reading.ts';
 import { StoreProvider } from '../app/store.tsx';
 import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
@@ -102,6 +103,39 @@ it('draws a chart only once it comes near the window', async () => {
     act(() => seen?.([{ isIntersecting: true }]));
     expect(container.querySelector('.tally-chart svg')).not.toBeNull();
   } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('grows the words of a chart with the text size', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private report: (entries: { contentRect: { width: number } }[]) => void) {}
+      observe() {
+        this.report([{ contentRect: { width: 660 } }]);
+      }
+      disconnect() {}
+    },
+  );
+  try {
+    const { container } = render(
+      <StoreProvider engine={recordedEngine(recording as unknown as Recording)}>
+        <ResultChart chart={bar} />
+      </StoreProvider>,
+    );
+    const drawn = () => {
+      const svg = container.querySelector('.tally-chart svg')!;
+      return [Number(svg.getAttribute('width')), Number(svg.getAttribute('viewBox')!.split(' ')[2])];
+    };
+    const [shown, wide] = drawn();
+    expect(shown).toBe(wide);
+    act(() => setReading({ size: 'largest' }));
+    const [now, drawnFor] = drawn();
+    expect(now! / drawnFor!).toBeCloseTo(1.375);
+    expect(now).toBeLessThanOrEqual(660);
+  } finally {
+    act(() => setReading({ size: 'standard' }));
     vi.unstubAllGlobals();
   }
 });
