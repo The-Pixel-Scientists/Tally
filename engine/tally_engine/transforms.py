@@ -312,6 +312,8 @@ def recode(meta, df, o):
             taken.add(name)
             out[name], done[name] = got["values"], got
             known[name] = {"label": clean_name(dict(enumerate(o.get("labels") or [])).get(i) or f"{info[n].get('label') or n} (recoded)", 400), "values": _in_order(labels), "missing": got["missing"][:MOST_MISSING]}
+            if info[n].get("measure") == "nominal" and any(r.get("to") == "copy" for r in rules if isinstance(r, dict)):         # some groups put together are groups still
+                known[name]["measure"] = "nominal"
     return {"df": out, "known": known, "say": " ".join([f"{_plural(len(names), 'variable')} recoded."] + _recode_said(done, new_labels, not into))}
 
 

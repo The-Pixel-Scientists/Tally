@@ -956,6 +956,36 @@ describe('Tally', () => {
     await waitFor(() => expect(screen.getAllByRole('article').length).toBe(7));
   });
 
+  it('puts what a change made in the place of the variable a warning in Expert was about', async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const fix = { op: 'recode', vars: ['region'], into: ['region_grouped'], rules: [{ from: 'East', to: 'Other' }] };
+    const check = vi.spyOn(engine, 'checkSpec').mockImplementation(async (_, __, slots) =>
+      slots['vars']?.includes('region') ? [
+        { kind: 'few_in_group', slot: 'vars', variable: 'region', text: 'Two groups are very small.', fix, fix_label: 'Put the 2 smaller ones together as Other', becomes: 'region_grouped' },
+        { kind: 'measure', slot: 'vars', variable: 'score1', text: 'Score 1 is marked as scale.', change: 'bins', values: { var: ['score1'], into: 'score1_band', method: 'cutpoints', cuts: '24, 34' }, fix_label: 'Cut score1 into bands' },
+      ] : [],
+    );
+    const real = await engine.file((await engine.files())[0]!.id);
+    const region = real.variables.find((v) => v.name === 'region')!;
+    let now = real;
+    const made = (name: string) => (now = { ...now, variables: [...now.variables, { ...region, name, label: name }] });
+    const transform = vi.spyOn(engine, 'transform').mockImplementation(async (_, body) => ({ file: made(body['op'] === 'bins' ? 'score1_band' : 'region_grouped'), say: 'Done.' }));
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(within(screen.getByRole('navigation', { name: 'Analyses' })).getByRole('button', { name: /^Frequencies/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to Variables' }));
+    await user.keyboard('region{Enter}score1{Enter}{Escape}');
+    await user.click(await screen.findByRole('button', { name: 'Cut score1 into bands' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Cut into bands' });
+    await user.click(within(dialog).getByRole('button', { name: 'Make bands' }));
+    await waitFor(() => expect(check).toHaveBeenLastCalledWith(expect.any(String), 'frequencies', { vars: ['region', 'score1_band'] }));
+    await user.click(await screen.findByRole('button', { name: 'Put the 2 smaller ones together as Other' }));
+    expect(transform).toHaveBeenLastCalledWith(expect.any(String), fix);
+    await waitFor(() => expect(check).toHaveBeenLastCalledWith(expect.any(String), 'frequencies', { vars: ['region_grouped', 'score1_band'] }));
+  });
+
   it('says a series with no time order is taken in file order, and stops once one is given', async () => {
     const user = userEvent.setup();
     localStorage.setItem('tally.mode', 'basic');

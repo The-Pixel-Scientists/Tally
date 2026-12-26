@@ -315,7 +315,11 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
               {procedure.slots.map((slot) => (
                 <SlotPicker key={slot.id} slot={slot} variables={variables} sets={file?.sets} elsewhere={Object.entries(slots).flatMap(([id, names]) => (id === slot.id ? [] : names))} chosen={slots[slot.id] ?? []} onChange={(names) => setSlots((s) => ({ ...s, [slot.id]: names }))} />
               ))}
-              <SpecWarnings procedure={procedure.id} slots={slots} />
+              <SpecWarnings
+                procedure={procedure.id}
+                slots={slots}
+                onBecomes={(was, now) => setSlots((s) => Object.fromEntries(Object.entries(s).map(([id, names]) => [id, names.map((n) => (n === was ? now : n))])))}
+              />
             </section>
           )}
           {visible.length > 0 && (
