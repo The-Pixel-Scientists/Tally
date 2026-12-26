@@ -447,6 +447,7 @@ describe('charts', () => {
     // One that was cut before is cut in the same place, not twice.
     expect(middleOut('Which part of the country do you live…', 26)).toBe('Which part of the country…');
     expect(middleOut('Overall, were you satisfied with the…: No, not at all', 40)).toBe('Overall, were you…: No, not at all');
+    expect(middleOut('Turnover… first year of the… and Household income before tax…', 56)).toBe('Turnover… first year of the… and Household income…');
     for (let most = 8; most < 60; most += 1) expect(middleOut('Overall, were you satisfied with the…: No, not at all', most).length).toBeLessThanOrEqual(most);
   });
 

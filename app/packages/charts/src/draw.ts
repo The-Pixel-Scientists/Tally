@@ -146,7 +146,8 @@ function wrap(name: string, most: number): string[] {
 export function middleOut(name: string, most: number): string {
   if (name.length <= most) return name;
   const room = most - 1;
-  const cut = name.indexOf('…');
+  // One that ends where it was cut goes on losing its end: what is before it may be two names, the second worth keeping.
+  const cut = name.endsWith('…') ? name.length - 1 : name.indexOf('…');
   const first = cut < 0 ? name : name.slice(0, cut);
   const last = cut < 0 ? name : name.slice(name.lastIndexOf('…') + 1);
   // An answer after a question that was cut is worth more than the question's own words.
@@ -1270,7 +1271,8 @@ function paths(c: PathsChart, p: ChartTheme, width: number): Built {
   out.append(defs);
   const g = el('g', {});
   out.append(g);
-  const fmt = (v: number) => figure(v, c.decimals);
+  // Pence say nothing beside thousands: 23,854, not 23,854.297.
+  const fmt = (v: number) => figure(v, Math.abs(v) >= 1000 ? 0 : c.decimals);
   const star = (pv: number) => (pv < 0.001 ? 'p < .001' : `p = ${figure(pv, 3).replace(/^0/, '')}`);
   // Where a line from one box's centre towards another leaves the box's edge.
   const edge = (from: { cx: number; cy: number }, to: { cx: number; cy: number }) => {

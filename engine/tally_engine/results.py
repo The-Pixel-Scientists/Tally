@@ -133,6 +133,8 @@ def a_step(x) -> tuple[float, str]:
     if not np.isfinite(sd) or sd <= 0 or 0.1 <= sd < 100:
         return 1.0, "each one more"
     size = math.floor(math.log10(sd))
+    if size < 0 and (np.asarray(x, dtype="float64") % 1 == 0).all():       # a rare yes or no: a hundredth of one is nothing anybody has
+        return 1.0, "each one more"
     step = 10.0 ** size
     return step, f"each {fmt_num(step, max(0, -size))} more"
 
