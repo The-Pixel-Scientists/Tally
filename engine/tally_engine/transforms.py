@@ -1436,7 +1436,7 @@ def _as_read(meta, df) -> pd.DataFrame:
     return clean
 
 
-EVERY = {"week": "W-SUN", "month": "M", "quarter": "Q", "year": "Y"}
+EVERY = {"hour": "h", "day": "D", "week": "W-SUN", "month": "M", "quarter": "Q", "year": "Y"}
 
 
 def aggregate(meta, df, o):
@@ -1447,10 +1447,11 @@ def aggregate(meta, df, o):
     are weighted (minimum, maximum, first, last and the counts of cases are
     not); with a frequency weight, each case counts that many times.
 
-    every: "week", "month", "quarter" or "year" puts the dates grouped by in
+    every: "hour", "day", "week", "month", "quarter" or "year" puts the dates grouped by in
     that long a period, known by its first day. Grouped by one date alone,
     a period with no case has a row too, with a sum of nought, so that a
-    series made this way skips no month."""
+    series made this way skips no month. A day of the week that never has a
+    case, such as a shop's Sundays, is one it is closed, and has none."""
     by = _need(meta, o.get("by"))
     if not by:
         raise Problem("Choose at least one variable to group by.")
@@ -1460,7 +1461,7 @@ def aggregate(meta, df, o):
     said = []
     every = o.get("every") or None
     if every and every not in EVERY:
-        raise Problem("Dates go by week, month, quarter or year.")
+        raise Problem("Dates go by hour, day, week, month, quarter or year.")
     dated = [n for n in by if info[n]["type"] == "date"] if every else []
     if every and not dated:
         raise Problem("Choose a date to group by.")
@@ -1520,6 +1521,8 @@ def aggregate(meta, df, o):
         out[name] = col
     if dated and len(by) == 1:
         whole = pd.period_range(out[by[0]].min(), out[by[0]].max(), freq=EVERY[every])
+        if every == "day" and len(whole) >= 14:
+            whole = whole[whole.dayofweek.isin(out[by[0]].dt.dayofweek.unique())]
         if len(out) < len(whole) <= MOST_PERIODS:
             said.append(f"{len(whole) - len(out):,} {every}{'s' if len(whole) - len(out) != 1 else ''} had no case, and {'have rows' if len(whole) - len(out) != 1 else 'has a row'} of {'their' if len(whole) - len(out) != 1 else 'its'} own.")
             out = out.set_index(by[0]).reindex(whole.start_time).rename_axis(by[0]).reset_index()

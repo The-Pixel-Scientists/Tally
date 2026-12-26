@@ -2544,6 +2544,19 @@ def _one_each(files, meta: dict, of: str, name: str, time: str) -> bool:
     return len(d) > 0 and not d.duplicated([of, time]).any()
 
 
+def _at_no_set_time(when) -> str:
+    """"day" for a till's sales, each at a minute of its own, on eight days or
+    more ("hour" for fewer days), and "" for readings taken on the hour, or
+    for days with no time of day."""
+    days, times = when.dt.normalize(), when.sort_values()
+    if not (when != days).any() or len(when) < 1.5 * days.nunique():
+        return ""
+    apart = times.diff().dropna()
+    if len(when) > 1.5 * when.nunique() or (apart == apart.mode().iloc[0]).mean() > 0.4:             # a few sensors on the hour, or one
+        return ""
+    return "day" if days.nunique() >= 8 else "hour" if when.dt.floor("h").nunique() >= 8 else ""
+
+
 def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
     """A series with more than one row for a period, such as a line for each
     branch each month: one press adds them up, or averages them."""
@@ -2559,18 +2572,19 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
         periods = int(d[time].nunique())
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None
-    if periods == len(d) or periods < FEW_PERIODS:
+    by_the_clock = _at_no_set_time(pd.to_datetime(d[time])) if variables[time]["type"] == "date" else ""
+    if periods == len(d) and not by_the_clock or periods < FEW_PERIODS:
         return None
     what, when = (variables[n].get("label") or n for n in (name, time))
     every = ""
     if variables[time]["type"] == "date":           # visits and sales come on any day, so what goes up and down is a week or a month of them
         days = pd.Series(pd.to_datetime(d[time]).dt.normalize().unique()).sort_values()
         span, apart = (days.max() - days.min()).days, days.diff().dt.days.dropna()
-        every = "month" if span >= 8 * 30 else "week" if span >= 8 * 7 else ""
-        if every and (apart.median() >= (28 if every == "month" else 7) or (apart == 7).mean() > 0.8):
+        every = "month" if span >= 8 * 30 else "week" if span >= 8 * 7 else by_the_clock
+        if every in ("month", "week") and (apart.median() >= (28 if every == "month" else 7) or (apart == 7).mean() > 0.8):
             every = ""                              # one date a week, a month or a quarter already: those are the periods, and any between would be made up
     one = lambda fn: {"fix": {"op": "aggregate", "by": [time], "measures": [{"var": name, "fn": fn}], **({"every": every} if every else {})}, "fills": {"series": f"{name}_{fn}", "time": time}}
-    rows = f"There are {len(d):,} rows on {periods:,} different days, and a series has one figure for each {every}" if every else f"There are {len(d):,} rows for {periods:,} different values of {when}, and a series has one figure for each"
+    rows = f"There are {len(d):,} rows at {periods:,} different times, and a series has one figure for each {every}" if every and by_the_clock else f"There are {len(d):,} rows on {periods:,} different days, and a series has one figure for each {every}" if every else f"There are {len(d):,} rows for {periods:,} different values of {when}, and a series has one figure for each"
     of = f" for each {every}" if every else ""
     ways = [{**one("sum"), "fix_label": f"Add up {what}{of}"}, {**one("mean"), "fix_label": f"Average {what}{of}"}]
     each = None if every else next((v for v in variables.values() if v["type"] == "text" and 2 <= (v.get("stats") or {}).get("distinct", 0) <= len(d) / FEW_PERIODS and (v.get("stats") or {}).get("valid", 0) >= 0.9 * len(d) and _one_each(files, meta, v["name"], name, time)), None)
