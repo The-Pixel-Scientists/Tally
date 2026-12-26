@@ -1289,6 +1289,8 @@ def test_the_output_as_slides_gives_each_chart_a_slide_that_reads_in_order(clien
     for sl in slides:
         assert sl.slide_layout.name == "Title Only"
         assert {sh.shape_type for sh in sl.shapes} <= {14, 17, 13, 19}, "placeholder, text box, picture, table: nothing PowerPoint alone draws"
+    empty = [p for sl in slides for sh in sl.shapes if sh.has_table for row in sh.table.rows for c in row.cells for p in c._tc.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}p") if not c.text]
+    assert empty and all(int(p.endParaRPr.get("sz")) <= 1400 for p in empty), "an empty cell does not make its row taller than the others"
 
     def said(sl):
         words = []
@@ -1383,8 +1385,42 @@ def test_a_long_table_carries_on_at_the_start_of_a_group():
     assert [len(p) for p in slide_rows(grouped)] == [10, 10, 10]
     assert [len(p) for p in slide_rows([["", "x"]] * 30)] == [12, 12, 6], "one long group is cut where the slide ends"
     assert [len(p) for p in slide_rows([[str(i)] for i in range(25)])] == [12, 12, 1] and slide_rows([]) == [[]]
-    assert [len(p) for p in slide_rows([[str(i)] for i in range(26)], spare=2)] == [12, 14], "no slide of the last two rows alone"
-    assert [len(p) for p in slide_rows([[str(i)] for i in range(27)], spare=2)] == [12, 12, 3]
+    assert [len(p) for p in slide_rows([[str(i)] for i in range(26)], (), [1.0] * 26, 14)] == [12, 14], "no slide of the last two rows alone"
+    assert [len(p) for p in slide_rows([[str(i)] for i in range(27)], (), [1.0] * 27, 14)] == [12, 12, 3]
+    assert [len(p) for p in slide_rows([[str(i)] for i in range(9)], (), [3.0] * 9, 14)] == [4, 4, 1], "rows of three lines each"
+
+
+def test_rows_of_several_lines_stay_on_their_slide():
+    """Long questions take two lines or more in a slide's table: no table
+    runs into the caption or the small print under it, or off the slide."""
+    from pptx import Presentation
+
+    from tally_engine.export import export, lines_taken
+
+    asked = "How satisfied were you with the information you were given before the course began, and with the way it was sent to you?"
+
+    def table(title, rows, first="Item"):
+        return {"type": "table", "title": title, "columns": [{"key": "a", "label": first, "format": "text"}, {"key": "b", "label": "Mean", "format": "num"}],
+                "rows": [{"a": words, "b": 1.5} for words in rows], "footnotes": ["A note."]}
+    items = [{"id": "a", "title": "Items", "blocks": [table("Nine", [asked] * 9), table("Two", ["x", "y"])]},
+             {"id": "b", "title": "Short", "blocks": [table("One", [asked]), table("Another", ["x"]), table("A third", [asked, "y"])]},
+             {"id": "c", "title": "Said", "blocks": [table("Answers", [(asked + " ") * (1 + i % 4) for i in range(12)])]}]
+    deck = Presentation(io.BytesIO(export(items, {"name": "made up"}, "pptx")[0]))
+    told = 0
+    for sl in deck.slides:
+        shapes = sorted(sl.shapes, key=lambda sh: sh.top)
+        for above, below in zip(shapes[1:], shapes[2:]):
+            assert above.top + above.height <= below.top + 1
+        assert all(sh.top + sh.height <= deck.slide_height for sh in shapes)
+        for sh in shapes:
+            if sh.has_table:
+                size = sh.table.cell(1, 0).text_frame.paragraphs[0].runs[0].font.size.pt
+                told += len(sh.table.rows) - 1
+                for row in list(sh.table.rows)[1:]:
+                    lines = lines_taken(row.cells[0].text, sh.table.columns[0].width.pt - 14.5, size * 0.9, "Calibri")
+                    assert row.height.pt >= lines * size * 1.2 + 7
+    assert told == 9 + 2 + 1 + 1 + 2 + 12
+    assert len(deck.slides) < 10, "and the short ones share a slide"
 
 
 def test_the_output_as_latex_source_compiles_with_any_engine_and_keeps_its_figures(client):
