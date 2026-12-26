@@ -117,7 +117,9 @@ the label.
 A register has a row for each person and a column for each day or session, with P and A, a
 tick and a cross, or a school's `/`, `L` and `N`. Data check offers how often each person came,
 as a number and as a percentage, and says which marks it counted as there. Those can then be
-compared between classes, or set beside anything else in the file.
+compared between classes, or set beside anything else in the file. Once that is done, it
+offers the same marks added up by the day: a new file with a row for each, how many were
+there and out of how many, to see how the numbers go over time.
 
 ## No answer
 
