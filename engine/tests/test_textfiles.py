@@ -864,3 +864,21 @@ def test_the_check_makes_the_year_of_them(files):
     assert made["Joined_year"].dropna().unique().tolist() == [2019, 2022, 2021] and made["Born_year"].min() == 1845
     assert [v["measure"] for v in meta["variables"] if v["name"].endswith("_year")] == ["scale"] * 2
     assert not [f for f in quality.check(meta, made)["findings"] if f["id"] == "years_typed"]
+
+
+@pytest.mark.parametrize("line, headings", [
+    ("Name,How was it? (1 = poor, 10 = good),Again?", ["Name", "How was it? (1 = poor, 10 = good)", "Again?"]),
+    ("Name,Would you like tea, or coffee?,Again?", ["Name", "Would you like tea, or coffee?", "Again?"]),
+    ("Name,Best (a, b, or c),Again?", ["Name", "Best (a, b, or c)", "Again?"]),
+])
+def test_a_heading_with_a_comma_and_no_quotation_marks(line, headings):
+    table = textfiles.look_at_text(line + "\nAnn,3,Yes\nBo,7,No\nCy,9,Yes\n")
+    df = table.read()
+    assert table.header == headings and any("put back together" in n for n in table.notes)
+    assert df.iloc[:, 1].astype(float).tolist() == [3, 7, 9] and df.iloc[:, 2].tolist() == ["Yes", "No", "Yes"]
+
+
+@pytest.mark.parametrize("text", ["Name,Age, Comments\nAnn,34\nBo,56\nCy,28\n", "Name,Age,Town\nAnn,34\nBo,56\nCy,28\n", "Name,Tea, or coffee\nAnn,3,4\nBo,5,6\nCy,7,8\n"])
+def test_headings_that_are_as_they_should_be(text):
+    table = textfiles.look_at_text(text)
+    assert len(table.header) == 3 and not any("put back together" in n for n in table.notes)

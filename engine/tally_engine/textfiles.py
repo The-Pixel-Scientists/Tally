@@ -1004,6 +1004,28 @@ def _laid_out(open_: Callable, sep: str, skip: int, names: list[str] | None = No
     return (lambda: io.StringIO(text.getvalue(), newline="")) if leave else open_, notes, bare, units
 
 
+def _comma_in_heading(rows: list[list[str]]) -> list[str] | None:
+    """The headings, where one with a comma in it was typed with no quotation
+    marks: Rating (1 = poor, 10 = good). Every heading after it would sit
+    over the column to its left. Only where each row is short by just as many
+    cells as the headings have pieces to put back."""
+    head, body = rows[0], rows[1:]
+    short = len(head) - max(map(len, body), default=len(head))
+    if short < 1 or len(body) < 2 or sum(len(r) == len(head) - short for r in body) < 0.9 * len(body):
+        return None
+    apart, inside = [], []
+    for cell in head:
+        if apart and re.match(r" [^\W\d_A-Z]", cell):                  # Would you like tea, or coffee?
+            apart[-1] += "," + cell
+        else:
+            apart.append(cell)
+        if inside and inside[-1].count("(") > inside[-1].count(")"):
+            inside[-1] += "," + cell
+        else:
+            inside.append(cell)
+    return next(([c.strip() for c in made] for made in (inside, apart) if len(made) == len(head) - short and len({c.strip() for c in made}) == len(made)), None)
+
+
 def look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
     """The shape of a typed table. open_() opens it afresh as text.
     laid_out: whether it can have totals and notes in it."""
@@ -1044,11 +1066,16 @@ def look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
         header = [str(c) for c in pd.read_csv(f, sep=sep, engine="c", nrows=0).columns]
     if names:
         header = names
-    table = Table(open_, sep, header, list(header), skip, headed=not names)
+    whole = None if names or sep != "," or two_rows(rows) or len(rows) > 2 and is_qualtrics(rows[2]) else _comma_in_heading(rows)
+    if whole:
+        header, rows, skip = whole, [whole, *rows[1:]], skip + _lines_before(open_, sep, skip, 1)
+    table = Table(open_, sep, header, list(header), skip, headed=not names and not whole)
     if cased:
         table.notes.append(NO_HEADINGS)
     if above:
         table.notes.append(title_note(title))
+    if whole:
+        table.notes.append(f"A heading has a comma in it and no quotation marks round it, so it was put back together: {next((f'“{c}”' for c in whole if ',' in c), '')}.")
     if found:
         table.notes += found[1]
         table.columns = [c for j, c in enumerate(header) if j not in found[2]]
