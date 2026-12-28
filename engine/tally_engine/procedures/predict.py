@@ -1551,7 +1551,7 @@ def told_apart(ctx, res, df, w, vifs: dict[str, float]) -> None:
     them, so each one's own figure is unsure: said of the pair, as a VIF of
     16 in a table tells most people nothing."""
     much = [v for v, by in vifs.items() if by > 5]
-    if not much:
+    if not much or len(vifs) < 2:           # one measure alone overlaps with a group, and not with another measure
         return
     X = df[[*vifs]].to_numpy(dtype="float64")
     r = np.cov(X, rowvar=False, aweights=w if ctx.weighted else None)

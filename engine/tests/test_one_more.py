@@ -77,3 +77,12 @@ def test_a_line_over_time_is_told_with_its_unit(files):
     meta = files.adopt("prices", df, {"price": {"label": "Price paid (£)"}}, {"kind": "upload"}, dates=True)
     told = said("chart", files, meta, {"kind": "line", "figure": "mean"}, show=["price"], along=["when"])
     assert "Price paid rose from £150,000" in told, told
+
+
+def test_one_measure_that_goes_with_the_groups_has_no_other_to_be_named_with(files):
+    r = np.random.default_rng(6)
+    kind = np.repeat(["a", "b", "c"], 40)
+    x = np.select([kind == "a", kind == "b"], [0.0, 50.0], 100.0) + r.normal(0, 3, 120)
+    meta = files.adopt("apart", pd.DataFrame({"y": x + r.normal(0, 5, 120), "x": x, "kind": kind}), {}, {"kind": "upload"})
+    blocks = run("regression_linear", {"slots": {"dependent": ["y"], "covariates": ["x"], "factors": ["kind"]}, "options": {}}, files, meta)["blocks"]
+    assert not any("go closely together" in b.get("text", "") for b in blocks)
