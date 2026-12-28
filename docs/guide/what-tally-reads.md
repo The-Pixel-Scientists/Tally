@@ -166,6 +166,9 @@ keeps its name in tables and charts, so an average is a little low.
 Where a bank statement has money in and money out in a column each, Tally offers
 one amount: what came in, less what went out.
 
+Where one date says when something was due and another when it came, Tally offers how
+late each one was. Early is below 0.
+
 ## What it does not do
 
 - Nothing is exchanged. Where some amounts are in pounds and some in euros, a
