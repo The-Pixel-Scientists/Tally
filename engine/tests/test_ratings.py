@@ -395,6 +395,7 @@ def test_what_a_reviewer_recommends_is_in_order():
 def test_visits_are_a_count_and_a_visit_is_a_time():
     from tally_engine.ratings import side_by_side
 
+    assert side_by_side(["Aged 16-24", "Aged 25-49", "Aged 50+"]) and side_by_side(["Under 25s", "Over 50s"]) and not side_by_side(["Age 7", "Age 11"]) and not side_by_side(["0-3 months", "3-6 months"])
     assert side_by_side(["Loans", "Visits"]) and not side_by_side(["First visit", "Discharge"])
 
 

@@ -1137,6 +1137,46 @@ def test_two_things_that_both_rise_over_the_years(files, when):
     assert not chooser.cautions(s.files, meta, "relate", {"vars": ["Cheese", "Rain"]})
 
 
+def test_a_part_is_not_set_beside_the_whole_it_is_in(files):
+    """All out of work and those out of work under 25 go together because the
+    one is in the other. Taken out of it, what is left can be asked about."""
+    rng = np.random.default_rng(8)
+    young, mid, old = (rng.poisson(m, 40) for m in (300, 500, 250))
+    s = Study(files, pd.DataFrame({"Area": [f"Area {i}" for i in range(40)], "All": young + mid + old, "Under 25": young, "25 to 49": mid, "50 and over": old, "Rain": rng.normal(80, 9, 40)}))
+    all_, under, middle, over, rain = (v["name"] for v in s.meta["variables"][1:])
+    (one,) = chooser.cautions(s.files, s.meta, "relate", {"vars": [all_, under]})
+    assert one["kind"] == "a_part_of_it" and one["variable"] == all_ and "added up, so Under 25 is a part of it" in one["text"]
+    meta = transforms.apply(s.files, s.meta["id"], "compute", {k: v for k, v in one["fix"].items() if k != "op"})["meta"]
+    assert (s.files.read_frame(meta, [one["becomes"]])[one["becomes"]] == mid + old).all()
+    assert not chooser.cautions(s.files, meta, "relate", {"vars": [one["becomes"], under]}) and not chooser.cautions(s.files, meta, "relate", {"vars": [all_, rain]})
+    assert not chooser.cautions(s.files, meta, "relate", {"vars": [middle, under]})
+    for outcome, predictor in ((all_, over), (over, all_)):
+        assert "a_part_of_it" in [c["kind"] for c in chooser.cautions(s.files, meta, "predict", {"outcome": [outcome], "predictors": [predictor, rain]})]
+    assert "a_part_of_it" not in [c["kind"] for c in chooser.cautions(s.files, meta, "predict", {"outcome": [rain], "predictors": [all_, over]})]
+
+
+@pytest.mark.parametrize("average", [False, True])
+def test_a_scale_beside_one_of_its_questions(files, average):
+    rng = np.random.default_rng(3)
+    q = np.clip(np.round(3 + rng.normal(0, 0.8, 80)[:, None] + rng.normal(0, 0.9, (80, 5))), 1, 5)
+    s = Study(files, pd.DataFrame({**{f"q{i + 1}": q[:, i] for i in range(5)}, "score": q.mean(axis=1).round(2) if average else q.sum(axis=1)}))
+    (one,) = [c for c in chooser.cautions(s.files, s.meta, "relate", {"vars": ["score", "q2"]}) if c["kind"] == "a_part_of_it"]
+    meta = transforms.apply(s.files, s.meta["id"], "compute", {k: v for k, v in one["fix"].items() if k != "op"})["meta"]
+    rest = np.delete(q, 1, axis=1)
+    assert np.allclose(s.files.read_frame(meta, [one["becomes"]])[one["becomes"]], rest.mean(axis=1) if average else rest.sum(axis=1), atol=0.02)
+
+
+def test_of_two_parts_the_other_is_all_that_is_left(files):
+    rng = np.random.default_rng(4)
+    brown, rainbow = rng.poisson(20, 30), rng.poisson(35, 30)
+    s = Study(files, pd.DataFrame({"brown": brown, "rainbow": rainbow, "fish": brown + rainbow}))
+    (one,) = chooser.cautions(s.files, s.meta, "relate", {"vars": ["fish", "brown"]})
+    assert one["becomes"] == "rainbow" and "fix" not in one
+    # Shares of a fund that hardly move are all within a penny of one another, and are not made of each other.
+    moves = Study(files, pd.DataFrame(rng.normal(0, 0.002, (60, 4)), columns=["SPI", "LPP25", "LPP40", "LPP60"]))
+    assert not chooser.cautions(moves.files, moves.meta, "relate", {"vars": ["SPI", "LPP25"]})
+
+
 def test_many_schools_among_the_predictors_are_allowed_for(files):
 
     rng = np.random.default_rng(5)

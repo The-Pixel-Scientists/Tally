@@ -1143,6 +1143,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [*dates, one]
     if goal in ("relate", "predict") and not numbered and (one := goes_up_in_multiples(files, meta, variables, slots)):
         numbered.append(one)
+    if goal in ("relate", "predict") and not numbered and (one := a_part_of_it(files, meta, goal, variables, slots)):
+        numbered.append(one)
     if goal == "relate" and not numbered and (one := both_climb(files, meta, variables, slots)):
         numbered.append(one)
     if goal in ("relate", "predict") and not numbered and (one := told_twice(files, meta, goal, variables, slots)):
@@ -1315,6 +1317,74 @@ def told_twice(files, meta: dict, goal: str, variables: dict, slots: dict) -> di
     way = "" if r.loc[pairs[0]] > 0 else ", one falling as the other rises"
     return {"kind": "told_twice", "variable": pairs[0][1], "text": f"{a} and {b} go together almost exactly{way}. If one was worked out from the other, as a percentage is from a count, or they are one thing in two units, "
                                                                    f"a test of the two says nothing new, and {'one of them is enough' if goal == 'relate' else f'{b} leaves the other predictors nothing to explain'}."}
+
+
+MOST_ADDED = 60             # columns beside a total that it may be made of
+
+
+def _made_up_of(y, beside) -> tuple[int, int, bool] | None:
+    """The fewest columns next to one another that a number is the sum of in
+    every row, or the average of: where they start and end, and whether it is
+    the average."""
+    import numpy as np
+
+    here = ~np.isnan(y)
+    if here.sum() < 10 or len(np.unique(y[here])) < 5:
+        return None
+    near = 0.02 * float(np.std(y[here]))                   # a rounded figure is a hair off. Returns of 0.003 are all within a penny of one another
+    y, some, gaps = y[here], np.nan_to_num(beside[here]), np.isnan(beside[here])
+    width, telling = some.shape[1], np.unique(np.linspace(0, len(y) - 1, 60).astype(int))
+    def up_to(m):
+        return np.concatenate([np.zeros((len(m), 1)), np.cumsum(m, axis=1)], axis=1)
+    sums, missing = up_to(some[telling]), up_to(gaps[telling])
+    for k in range(2, width + 1):                          # how many of them
+        added, whole = sums[:, k:] - sums[:, :-k], missing[:, k:] == missing[:, :-k]
+        for average in (False, True):
+            most = min(near, 0.006 * (1 if average else k)) + 1e-9
+            fits = ((np.abs(added / (k if average else 1) - y[telling, None]) <= most) | ~whole).all(axis=0) & whole.any(axis=0)
+            for start in np.flatnonzero(fits).tolist():
+                full = ~gaps[:, start:start + k].any(axis=1)
+                parts, of = some[full, start:start + k], y[full]
+                if len(of) < 10 or len(np.unique(of)) < 5 or not (np.abs(parts.sum(axis=1) / (k if average else 1) - of) <= most).all():
+                    continue
+                if ((parts != 0).sum(axis=0) >= 2).sum() >= 2 and (np.abs(parts - of[:, None]) > most).any(axis=0).all():       # nobody walked at 3 in the morning. None of them is the whole of it
+                    return start, start + k, average
+    return None
+
+
+def a_part_of_it(files, meta: dict, goal: str, variables: dict, slots: dict) -> dict | None:
+    """Everybody out of work beside those out of work under 25, or a scale's
+    total beside one of its questions: the one is in the other, so the two go
+    together whatever is behind them. A total, or an average, is found by its
+    being so in every row, from columns next to one another."""
+    from .transforms import free_name
+
+    names = [n for n in dict.fromkeys(as_list(slots.get("vars" if goal == "relate" else "outcome")) + as_list(slots.get("predictors"))) if variables.get(n, {}).get("type") == "number"]
+    if not 2 <= len(names) <= 12 or not int(meta.get("rows") or 0) >= 10 or meta.get("filter"):
+        return None
+    number = [v["name"] for v in meta["variables"] if v["type"] == "number"]
+    at = {n: number.index(n) for n in names}
+    label = lambda n: variables[n].get("label") or n
+    told = names if goal == "relate" else as_list(slots.get("outcome"))         # two predictors that say the same are told of by the model
+    for whole in names:
+        for side in (number[max(0, at[whole] - MOST_ADDED):at[whole]], number[at[whole] + 1:at[whole] + 1 + MOST_ADDED]):
+            if len(side) < 2 or not (picked := [n for n in names if n in side and (whole in told or n in told)]):
+                continue
+            d = files.read_frame(meta, [whole, *side]).head(20_000).astype("float64")
+            if not (found := _made_up_of(d[whole].to_numpy(), d[side].to_numpy())):
+                continue
+            of, average = side[found[0]:found[1]], found[2]
+            if not (part := next((n for n in picked if n in of), None)):
+                continue
+            said = f"{label(whole)} is {in_a_line([label(n) for n in of], 4)} {'averaged' if average else 'added up'}, so {label(part)} is a part of it, and the two would go together whatever is behind them."
+            if len(of) == 2:                                # all that is left of it is there already
+                other = next(n for n in of if n != part)
+                return {"kind": "a_part_of_it", "variable": whole, "text": f"{said} {label(other)} is what is left of it.", **({} if other in names else {"becomes": other, "fix_label": f"Use {label(other)} in its place"})}
+            into, k = free_name(f"{whole[:28]}_without_{part[:24]}", list(variables)), len(of)
+            return {"kind": "a_part_of_it", "variable": whole, "becomes": into, "text": f"{said} Taken out of it, what is left can be set beside {label(part)}.",
+                    "fix": {"op": "compute", "target": into, "expr": f"({k} * {whole} - {part}) / {k - 1}" if average else f"{whole} - {part}", "label": f"{label(whole)} without {label(part)}"[:200]},
+                    "fix_label": f"Take {label(part)} out of it"}
+    return None
 
 
 def both_climb(files, meta: dict, variables: dict, slots: dict) -> dict | None:

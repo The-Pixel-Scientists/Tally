@@ -832,12 +832,18 @@ def of_one_thing(labels: list[str]) -> tuple[str, list[str]]:
     return "", list(labels)
 
 
+_AGED_BETWEEN = re.compile(r"\bage[ds]?\b\W*(?:\d{1,3} ?(?:-|–|to|and) ?\d{1,3}\b|\d{1,3} ?(?:\+|plus\b|(?:and|or) (?:over|older|above|under|younger|below)\b)|(?:under|over|below|above) \d{1,3}\b)"
+                           r"|\b(?:under|over)[ -]\d{1,3}s\b", re.I)
+
+
 def side_by_side(words: list[str]) -> bool:
     """Red and Blue, or Labour, Conservative and Green: things set beside one
     another for the same cases, where nothing in the names says when."""
     if len({m[0] if (m := _IN_UNITS.search(w)) else "" for w in words}) == 1:                  # Right (logMAR) and Left (logMAR), which is no March
         words = [_IN_UNITS.sub("", w) for w in words]
     said = [re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w).replace("_", " ") for w in words]
+    if len(set(said)) > 1 and all(_AGED_BETWEEN.search(w) for w in said):                      # Aged 16-24 and Aged 25-49 are other people. Age 7 and Age 11 are the same ones, later
+        return True
     if found := taken_again(words):                             # WT 1 to WT 3 beside KO 1 to KO 3
         return side_by_side(list(found))
     # H4K12ac is a name with figures in it. T1 and T2, 3m and 6m, or Score 1 and Score 2 may be times.

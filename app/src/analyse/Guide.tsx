@@ -477,6 +477,7 @@ const CAUTION_TITLES: Record<string, string> = {
   date_of_birth: msg('A date of birth, not an age'),
   dates_apart: msg('A date, day by day'),
   told_twice: msg('Perhaps one thing told twice'),
+  a_part_of_it: msg('One of these is a part of the other'),
   times_apart: msg('Every time by itself'),
   in_blocks: msg('Laid out in blocks'),
   several_kinds: msg('Different things in one column'),
