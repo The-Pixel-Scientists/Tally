@@ -111,7 +111,7 @@ def test_frequencies_hide_the_count_and_what_gives_it_away(study):
     assert "cum_pct" not in [c["key"] for c in out.tables()[0]["columns"]]
     assert out.charts()[0]["series"][0]["values"][:2] == [None, None] and "Small numbers are hidden" in out.charts()[0]["description"]
     assert len(out.tables()) == 1 and "The statistics of" in " ".join(out.notices())          # the mean would give the two away
-    untouched = study(data("study"), known=KNOWN).run("frequencies", {"hide": 5}, vars=["region"])
+    untouched = study(data("study"), known={**KNOWN, "q1": {"measure": "ordinal"}}).run("frequencies", {"hide": 5}, vars=["q1"])
     assert "cum_pct" in [c["key"] for c in untouched.tables()[0]["columns"]] and STAR not in str(untouched.tables())
 
 

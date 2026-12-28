@@ -474,7 +474,7 @@ def test_a_group_is_told_against_its_comparison_group_with_fixed_effects_too(stu
 def test_a_forecast_of_millions_has_no_pence(study):
     rng = np.random.default_rng(6)
     said = study(pd.DataFrame({"when": pd.date_range("2020-01-01", periods=60, freq="MS"), "sales": (3e7 + rng.normal(0, 2e6, 60)).round(2)})).run("smoothing", {}, series=["sales"], time=["when"])
-    assert re.search(r"comes to about \d\d,\d{3},\d{3} for", said.plain()[0]) and not re.search(r"\d,\d{3}\.\d", said.plain()[0] + said.sentences()[0])
+    assert re.search(r"comes to about \d\d,\d{3},\d{3} (?:for|each time)", said.plain()[0]) and not re.search(r"\d,\d{3}\.\d", said.plain()[0] + said.sentences()[0])
 
 
 def test_medians_and_odds_are_written_in_step_too(study):
@@ -598,7 +598,7 @@ def test_answers_that_come_up_alike_have_no_most_and_least(study):
 def test_a_series_with_no_dates_counts_its_periods(study):
     """The 2,001st of 2,000 values was forecast "for 2001", as if that were a year."""
     out = study(pd.DataFrame({"y": np.random.default_rng(2).normal(50, 4, 1200)})).run("smoothing", series=["y"])
-    assert " for period 1201, " in out.plain()[0] and "The forecast for period 1212 is " in out.sentences()[0]
+    assert " from period 1201 to " in out.plain()[0] and "The forecast for period 1212 is " in out.sentences()[0]
 
 
 def test_a_small_figure_in_a_table_is_written_out_on_the_page_and_in_excel():
@@ -703,3 +703,18 @@ def test_a_register_counts_those_who_came(files):
 @pytest.mark.parametrize("value, said", [(3.5, "3.5"), (0, "0"), (-12.25, "-12.25"), (2015, "2015"), (18677500.0, "18,677,500"), (123456.5, "123,456.5"), (1e-05, "1e-05")])
 def test_a_figure_somebody_named_is_written_as_they_would(value, said):
     assert as_named(value) == said
+
+
+def test_a_level_forecast_is_told_once(files):
+    """The same three figures for January and for April are said for both."""
+    import numpy as np
+    import pandas as pd
+
+    from tally_engine.procedures import run
+
+    made = np.random.default_rng(3).normal(2500, 400, 12).round(2)
+    df = pd.DataFrame({"month": pd.date_range("2025-01-01", periods=12, freq="MS"), "raised": made})
+    meta = files.adopt("t", df.copy(), {}, {"kind": "upload"}, dates=True)
+    out = run("smoothing", {"slots": {"series": ["raised"], "time": ["month"]}, "options": {}}, files, meta)
+    said = next(b["text"] for b in out["blocks"] if b.get("plain"))
+    assert "each time from Jan 2026 to " in said and said.count("between") == 1, said

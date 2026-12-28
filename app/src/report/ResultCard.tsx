@@ -77,21 +77,47 @@ const unbroken = (text: string) => text.replace(/ ([=<>≤≥]) (?=[-+−.\d])/g
 /**
  * Basic reads a result answer first (#275): the sentence that answers the
  * question, any warning, then the chart, and the statistics after them. The
- * blocks keep their own numbers, so a chart's edits still find it.
+ * blocks keep their own numbers, so a chart's edits still find it. Several
+ * measures taken in turn are read one after another, each with its own chart.
  */
 export function answerFirst(blocks: readonly Block[]): number[] {
   // Each group of a split file has a heading, and its answer stays under it.
   const starts = blocks.flatMap((b, i) => (b.type === 'heading' ? [i] : []));
-  return [0, ...starts].flatMap((from, k) => answerFirstIn(blocks, from, starts[k] ?? blocks.length));
+  return [0, ...starts].flatMap((from, k) => inParts(blocks, from, starts[k] ?? blocks.length));
 }
 
-function answerFirstIn(blocks: readonly Block[], from: number, to: number): number[] {
+const aboutOf = (block: Block) => block.about ?? '';
+
+/** What is said of all the measures, then each of several measures (export.py's in_parts keeps the same order). */
+function inParts(blocks: readonly Block[], from: number, to: number): number[] {
   const all = blocks.map((_, i) => i).slice(from, to);
+  if (new Set(all.map((i) => aboutOf(blocks[i]!)).filter(Boolean)).size < 2) return answerFirstIn(blocks, all, false);
+  const parts = new Map<string, number[]>([['', []]]);
+  const shared = all.some((i) => ['table', 'chart'].includes(blocks[i]!.type) && !blocks[i]!.about);
+  const isPlain = (block: Block) => block.type === 'sentence' && block.plain === true;
+  const after: number[] = [];
+  let now = '';
+  for (const i of all) {
+    const { type } = blocks[i]!;
+    let of = shared && isPlain(blocks[i]!) ? '' : aboutOf(blocks[i]!); // one chart of them all has every answer over it
+    if (of) now = of;
+    else if (now && (type === 'text' || type === 'notice')) of = now; // words written on the way go with what they stand beside
+    else if (now && type !== 'chart') {
+      after.push(i);
+      continue;
+    }
+    parts.set(of, [...(parts.get(of) ?? []), i]);
+  }
+  const answered = all.some((i) => isPlain(blocks[i]!));
+  return [...parts.values(), after].flatMap((part) => answerFirstIn(blocks, part, answered));
+}
+
+function answerFirstIn(blocks: readonly Block[], all: readonly number[], answered: boolean): number[] {
   const plain = (i: number) => {
     const b = blocks[i]!;
     return b.type === 'sentence' && b.plain === true;
   };
-  const lead = all.find(plain) ?? all.find((i) => blocks[i]!.type === 'sentence');
+  const lead = all.find(plain) ?? (answered ? undefined : all.find((i) => blocks[i]!.type === 'sentence'));
   const first = [...all.filter((i) => blocks[i]!.type === 'heading'), ...(lead === undefined ? [] : [lead]), ...all.filter((i) => blocks[i]!.type === 'notice' || blocks[i]!.type === 'chart')];
   return [...first, ...all.filter((i) => !first.includes(i))];
 }

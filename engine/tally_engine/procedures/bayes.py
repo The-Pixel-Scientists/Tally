@@ -19,10 +19,10 @@ from .. import bayes
 from ..datasets import Problem
 from ..models import made_of_the_rest, the_repeat
 from ..ratings import side_by_side
-from ..results import Result, as_named, a_step, bar_chart, col, dot_chart, fmt_effect, fmt_n, fmt_num, format_value, higher_or_lower, in_step, line_chart, of_which, rare_chart, rare_gap, rare_in_words, told
+from ..results import Result, as_named, a_step, bar_chart, col, dot_chart, fmt_effect, fmt_n, fmt_num, format_value, higher_or_lower, in_step, line_chart, of_which, rare_chart, yes_chart, rare_gap, rare_in_words, told
 from . import Opt, Slot, plain_code, procedure
 from .compare import without_ones
-from .describe import small_base_notice
+from .describe import small_base_notice, the_yes
 from .relate import together
 
 CAT = ("nominal", "ordinal")
@@ -578,7 +578,8 @@ def bayes_crosstab(ctx, slots, o):
                            headline=headline(f"Evidence that {lr} differs between the groups of {lc}", f"Evidence that {lr} does not differ between the groups of {lc}", f"Too little evidence to say whether {lr} differs between the groups of {lc}")(v),
                            description=f"Bars for the percentage of each group of {lc} giving each answer to {lr}, with 95% credible intervals.{widest}",
                          n=int(n.sum()))
-            res.chart(rare_chart(chart, ra[rare[0]], ca, [float(x) for x in pct[rare[0]]], [[lo[rare[0], j], hi[rare[0], j]] for j in range(len(cl))]) if rare and len(rl) == 2 else chart)
+            one, draw = (rare[0], rare_chart) if rare and len(rl) == 2 else (the_yes(ra), yes_chart)
+            res.chart(chart if one is None else draw(chart, ra[one], ca, [float(x) for x in pct[one]], [[lo[one, j], hi[one, j]] for j in range(len(cl))]))
     r0 = slots["rows"][0]
     sample = {"total": 'sampleType = "jointMulti"', "cols": 'sampleType = "indepMulti", fixedMargin = "cols"', "rows": 'sampleType = "indepMulti", fixedMargin = "rows"'}[o["fixed"]]
     res.code = ctx.code_intro([r0, c]) + f"# The same Bayes factor in R:\n#   library(BayesFactor)\n#   contingencyTableBF(table(df${r0}, df${c}), {sample}, priorConcentration = {a:g})\nprint(pd.crosstab(df[{r0!r}], df[{c!r}], normalize='columns'))\n"
@@ -590,7 +591,7 @@ def bayes_crosstab(ctx, slots, o):
 @procedure(
     "bayes_proportion", "bayes", "Bayesian test of a share", "How strong is the evidence that a share differs from one you name, or that it does not?",
     slots=[Slot("vars", "Variable with two categories", **ANY, max=None)],
-    options=[Opt("proportion", "Expected share (0 to 1)", "number", 0.5, min=0.0001, max=0.9999), Opt("category", "Category to count (empty: the first)", "text", "", levels_of="vars"),
+    options=[Opt("proportion", "Expected share", "number", 0.5, min=0.0001, max=99.99, share=True, hint="0.08 and 8 both mean 8%"), Opt("category", "Category to count (empty: the first)", "text", "", levels_of="vars"),
              sides("A difference either way", "A share above it", "A share below it"), PRIOR, ROBUST, CHART],
     weights="ignored",
     about="The Bayesian form of the binomial test.",

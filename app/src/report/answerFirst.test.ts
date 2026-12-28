@@ -43,3 +43,39 @@ it('keeps the answer for each group of a split file under its heading', () => {
   ] as unknown as Block[];
   expect(answerFirst(blocks)).toEqual([0, 2, 3, 1, 4, 6, 5]);
 });
+
+it('reads several measures one after another, each with its own chart and tables', () => {
+  const ofEach = [
+    { type: 'table', about: 'Reason' },
+    { type: 'sentence', text: 'Most resigned.', about: 'Reason' },
+    { type: 'chart', about: 'Reason' },
+    { type: 'table', about: 'Grade' },
+    { type: 'notice', level: 'info', text: 'Few cases.' },
+    { type: 'sentence', text: 'Most were G5.', about: 'Grade' },
+    { type: 'chart', about: 'Grade' },
+  ] as unknown as Block[];
+  expect(answerFirst(ofEach)).toEqual([1, 2, 0, 5, 4, 6, 3]);
+  // With an everyday answer for them all, that leads, and what is of them all goes with it.
+  const all = [
+    { type: 'sentence', text: 'Pay and age were higher in Finance.', plain: true },
+    { type: 'table', about: 'Pay' },
+    { type: 'sentence', text: 'F = 9.1', about: 'Pay' },
+    { type: 'table', about: 'Age' },
+    { type: 'sentence', text: 'F = 7.2', about: 'Age' },
+    { type: 'chart', about: 'Pay' },
+    { type: 'chart' },
+    { type: 'table' },
+  ] as unknown as Block[];
+  expect(answerFirst(all)).toEqual([0, 6, 5, 1, 2, 3, 4, 7]);
+  // Each with an everyday answer of its own has that over its own chart, unless one chart is of them all.
+  const answers = [
+    { type: 'sentence', text: 'Pay was higher.', plain: true, about: 'Pay' },
+    { type: 'sentence', text: 'Age was higher.', plain: true, about: 'Age' },
+    { type: 'table', about: 'Pay' },
+    { type: 'chart', about: 'Pay' },
+    { type: 'table', about: 'Age' },
+    { type: 'chart', about: 'Age' },
+  ] as unknown as Block[];
+  expect(answerFirst(answers)).toEqual([0, 3, 2, 1, 5, 4]);
+  expect(answerFirst([...answers, { type: 'chart' } as unknown as Block])).toEqual([0, 6, 1, 3, 2, 5, 4]);
+});

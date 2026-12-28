@@ -98,3 +98,23 @@ def test_a_time_below_zero_says_how_many_and_why(study):
     for run in (lambda: s.run("kaplan_meier", time=["Months"], event=["Outcome"]), lambda: s.run("cox", time=["Months"], event=["Outcome"], covariates=["Age"])):
         with pytest.raises(Problem, match="below zero for 2 cases, down to -12.*before the start.*leave them out"):
             run()
+
+
+def test_a_yes_or_no_is_drawn_as_the_yes_alone(files):
+    """A bar for each group, and not two sets of bars that say the same thing."""
+    import pandas as pd
+
+    from tally_engine.procedures import run
+
+    df = pd.DataFrame({"site": ["A", "B", "C"] * 40, "late": (["Y"] * 3 + ["N", "N", "Y"] * 2 + ["N"] * 3) * 10, "by": ["Car", "Van"] * 60})
+    meta = files.adopt("t", df.copy(), {}, {"kind": "upload"})
+
+    def chart(proc, row, **options):
+        blocks = run(proc, {"slots": {"rows": [row], "cols": ["site"]}, "options": options}, files, meta)["blocks"]
+        return next(b["chart"] for b in blocks if b["type"] == "chart")
+
+    of_yes = chart("crosstabs", "late")
+    assert [s["name"] for s in of_yes["series"]] == ["Y"] and of_yes["categories"] == ["A", "B", "C"]
+    assert of_yes["y_label"] == "% answering “Y”" and "A bar for each of 3 groups" in of_yes["description"]
+    assert [s["name"] for s in chart("bayes_crosstab", "late")["series"]] == ["Y"]
+    assert len(chart("crosstabs", "by")["series"]) == 3, "neither a car nor a van is the yes"

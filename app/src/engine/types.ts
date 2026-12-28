@@ -296,14 +296,15 @@ export type { BarChart, BoxChart, Chart, ForestChart, HeatChart, HistChart, Line
 import type { Chart, ChartEdits } from '@tally/charts';
 
 
-export type Block =
+export type Block = (
   | { type: 'sentence'; text: string; /** Everyday words for Basic (#275); Expert and the exports leave it out. */ plain?: boolean }
   | TableBlock
   | { type: 'chart'; chart: Chart }
   | { type: 'heading'; text: string }
   | { type: 'text'; text: string }
   /** Something the person should know about how the result was worked out: a warning, or a plain note. */
-  | { type: 'notice'; level: 'info' | 'warn'; text: string };
+  | { type: 'notice'; level: 'info' | 'warn'; text: string }
+) & { /** The measure it is of, where an analysis takes several in turn. */ about?: string };
 
 /** How the file was set when the result was worked out. */
 export interface ResultContext {

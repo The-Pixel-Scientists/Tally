@@ -102,12 +102,15 @@ def in_reading_order(result: dict) -> list[tuple[int, dict]]:
         return answer_first(result.get("blocks") or [])
     out: list[tuple[int, dict]] = []
     seen = None                 # where this part's first table or chart is, until a sentence is found
+    of = None                   # and what it is of, where an analysis takes several measures in turn
     for i, block in enumerate(result.get("blocks") or []):
         if block.get("plain"):
             continue
         kind = block.get("type")
+        if block.get("about") and block["about"] != of:
+            of, seen = block["about"], None
         if kind == "heading":
-            seen = None
+            of = seen = None
         elif kind in ("table", "chart") and seen is None:
             seen = len(out)
         elif kind == "sentence":
@@ -125,16 +128,45 @@ def for_basic(items: list[dict]) -> list[dict]:
     return [item if own(item) else {**item, "_basic": True} for item in items]
 
 
+def in_parts(blocks: list[dict]) -> list[tuple[list[tuple[int, dict]], bool]]:
+    """The parts of a result that are read one after another, as inParts has
+    them in ResultCard.tsx: each group of a split file, and in it what is
+    said of all the measures and then each of several measures. With each,
+    whether an everyday sentence has answered for it already."""
+    out: list[tuple[list[tuple[int, dict]], bool]] = []
+    starts = [0, *(i for i, b in enumerate(blocks) if b.get("type") == "heading"), len(blocks)]
+    for start, end in zip(starts, starts[1:]):
+        group = [(i, blocks[i]) for i in range(start, end)]
+        if len({b["about"] for _, b in group if b.get("about")}) < 2:
+            out.append((group, False))
+            continue
+        parts: dict[str, list[tuple[int, dict]]] = {"": []}           # "" for what is of them all
+        shared = any(b.get("type") in ("table", "chart") and not b.get("about") for _, b in group)
+        now, after = "", []
+        for i, b in group:
+            of = "" if shared and b.get("plain") else b.get("about") or ""          # one chart of them all has every answer over it
+            if of:
+                now = of
+            elif now and b.get("type") in ("text", "notice"):
+                of = now                # words written on the way go with what they stand beside
+            elif now and b.get("type") != "chart":
+                after.append((i, b))
+                continue
+            parts.setdefault(of, []).append((i, b))
+        answered = any(b.get("plain") for _, b in group)
+        out += [(part, answered) for part in (*parts.values(), after) if part]
+    return out
+
+
 def answer_first(blocks: list[dict]) -> list[tuple[int, dict]]:
     """Basic's order, as answerFirst has it in the page's ResultCard.tsx: the
     sentence that answers the question, any warning, the chart, and the
-    statistics after them, under each group's heading."""
+    statistics after them, under each group's heading. Several measures
+    taken in turn are read one after another, each with its own chart."""
     out: list[tuple[int, dict]] = []
-    starts = [0, *(i for i, b in enumerate(blocks) if b.get("type") == "heading"), len(blocks)]
-    for start, end in zip(starts, starts[1:]):
-        part = [(i, blocks[i]) for i in range(start, end)]
+    for part, answered in in_parts(blocks):
         said = [n for n, b in part if b.get("type") == "sentence"]
-        lead = next((n for n in said if blocks[n].get("plain")), said[0] if said else None)
+        lead = next((n for n in said if blocks[n].get("plain")), said[0] if said and not answered else None)
 
         def turn(n: int, kind) -> int:
             return 0 if kind == "heading" else 1 if n == lead else 2 if kind in ("notice", "chart") else 3
@@ -231,11 +263,20 @@ def figure_in(text) -> tuple[float, int, bool] | None:
     return -v if m[1] else v, len(m[2].partition(".")[2]), bool(m[3])
 
 
+_WITH_ENDS = re.compile(r"(\S+) \((\S+) to (\S+)\)")
+
+
+def _its_figures(cell) -> list[str]:
+    """66.37 (49.15 to 83.58), a mean with its interval in one cell, is three figures."""
+    m = _WITH_ENDS.fullmatch(str(cell).strip())
+    return list(m.groups()) if m and all(map(figure_in, m.groups())) else [cell]
+
+
 def told_in(table: dict, result: dict) -> str | None:
     """The title of the result's own table that holds every row of the data
     behind a chart; None when none does. A report that prints both gives the
     same figures twice, under two numbers (#388)."""
-    rows = [[c for c in row if str(c).strip()] for row in table["rows"]]
+    rows = [[c for cell in row if str(cell).strip() for c in _its_figures(cell)] for row in table["rows"]]
     if not rows or any(len(row) < 2 for row in rows):
         return None
     for block in result.get("blocks") or []:
@@ -253,6 +294,12 @@ def told_in(table: dict, result: dict) -> str | None:
     return None
 
 
+def _apart(places: int, more: int) -> float:
+    """How far one number can be from itself, given to so many places and to
+    more: 40.5649 is 40.56, and 40.565 which would itself round to 40.57."""
+    return (0 if places == more else (10 ** -places + 10 ** -more) / 2) + 1e-9
+
+
 def _holding(line: list[str], heads: list[str]):
     """Whether a row of a table says something: a name in it or over it, or a
     figure in it, to as many places as it is asked for."""
@@ -264,18 +311,21 @@ def _holding(line: list[str], heads: list[str]):
         if wanted is None:
             return str(cell).strip().casefold() in names
         v, places, _ = wanted
-        return str(cell).strip() in heads or any(places <= p and abs(round(x, places) - v) < 10 ** -(places + 3) for x, p, _ in figures)
+        return str(cell).strip() in heads or any(places <= p and abs(x - v) <= _apart(places, p) for x, p, _ in figures)
     return has
 
 
-def printed_data(table: dict | None, result: dict) -> tuple[dict | None, str]:
+def printed_data(table: dict | None, result: dict, then: dict | None = None) -> tuple[dict | None, str]:
     """The data behind a chart as a printed report (PDF, Word, slides)
     shows it: the table when it is short, and otherwise a line saying where
     it is. A scatter plot's points fill pages that nobody reads, while the
     chart and its description say what they show; the web page keeps them
     folded away and Excel keeps them all. Nor is it printed when the
-    result's own table has the same figures."""
+    result's own table has the same figures. then: the block that comes
+    after the chart, which needs no line to say where it is."""
     if not table:
+        return None, ""
+    if then and told_in(table, {"blocks": [then]}) is not None:
         return None, ""
     told = told_in(table, result)
     if told is not None:
@@ -448,7 +498,8 @@ def to_blocks(items, meta, charts, pictures=None, figure=None, marked=False) -> 
         stamp = when_words(result)
         if note or stamp:
             blocks.append({"kind": "note", "text": "; ".join(x for x in (stamp, note) if x), **whose("context")})
-        for i, block in in_reading_order(result):
+        reading = in_reading_order(result)
+        for at, (i, block) in enumerate(reading):
             kind = block.get("type")
             if kind == "heading":
                 blocks.append({"kind": "heading", "level": 2 + under, "text": block["text"]})
@@ -470,7 +521,7 @@ def to_blocks(items, meta, charts, pictures=None, figure=None, marked=False) -> 
                     blocks.append({"kind": "note", "text": chart["subtitle"], **whose("subtitle")})
                 blocks.append({"kind": "chart", "key": key, "svg": ((pictures or {}).get(key) or {}).get("light", ""), "description": (said or {}).get("description") or "",
                                "caption": chart.get("headline") or "", "source": source_line(chart)})
-                t, instead = printed_data(said and said["table"], result)
+                t, instead = printed_data(said and said["table"], result, reading[at + 1][1] if at + 1 < len(reading) else None)
                 if instead:
                     blocks.append({"kind": "note", "text": instead, **whose("chart")})
                 if t:
@@ -538,7 +589,11 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                 doc.add_heading(block["text"], level=2 + under)
             elif kind in ("sentence", "text"):
                 para = doc.add_paragraph(unbroken(block["text"]))
-                if before in ("heading", "") and reading[at + 1: at + 2] and reading[at + 1][1].get("type") in ("table", "chart"):
+                then = reading[at + 1][1] if at + 1 < len(reading) else {}
+                turns = bool(block.get("about")) and at > 0 and reading[at - 1][1].get("about") not in (None, block["about"])       # to the next of several measures
+                if turns:
+                    para.paragraph_format.space_before = Pt(18)
+                if (before in ("heading", "") or turns) and then.get("type") in ("table", "chart"):
                     para.paragraph_format.keep_with_next = True      # the line that introduces a table stays with it (#350)
             elif kind == "notice":
                 run = doc.add_paragraph().add_run(block["text"])
@@ -566,7 +621,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                 name_sections(table, [r_i + top + 1 for r_i in sections])
                 if over:
                     over_docx(table, over, size)
-                keep_rows(table)
+                keep_rows(table, noted=bool(block.get("footnotes")))
                 for f in block.get("footnotes") or []:
                     run = doc.add_paragraph().add_run(f)
                     run.italic = True
@@ -603,7 +658,9 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                     except Exception:
                         pass
                 if said and said["description"]:
-                    run = doc.add_paragraph().add_run(said["description"])
+                    words = doc.add_paragraph()
+                    words.paragraph_format.keep_with_next = bool(source_line(chart)) or None
+                    run = words.add_run(said["description"])
                     run.italic = True
                     run.font.size = Pt(9 if drawn else 10.5)
                 elif not drawn:
@@ -613,7 +670,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                     run = doc.add_paragraph().add_run(source_line(chart))
                     run.font.size = Pt(8.5)
                     run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
-                shown, instead = printed_data(said and said["table"], result)
+                shown, instead = printed_data(said and said["table"], result, reading[at + 1][1] if at + 1 < len(reading) else None)
                 if shown:
                     chart_table_docx(doc, shown, Pt, face)
                 elif instead:
@@ -647,7 +704,8 @@ def room_docx(doc) -> None:
         if after is None or after.tag != qn("w:p"):         # Word wants a paragraph after the last table
             doc.add_paragraph()
         elif not Paragraph(after, doc).style.name.startswith(("Heading", "Caption")):       # these have room of their own
-            Paragraph(after, doc).paragraph_format.space_before = Pt(6)
+            room = Paragraph(after, doc).paragraph_format
+            room.space_before = room.space_before or Pt(6)
 
 
 def readable_docx(doc, title: str) -> None:
@@ -871,15 +929,17 @@ def name_sections(table, rows: list[int]) -> None:
                 para.paragraph_format.keep_with_next = True
 
 
-def keep_rows(table) -> None:
+def keep_rows(table, noted: bool = False) -> None:
     """A short table moves to the next page whole; a longer one keeps its
-    header with its first rows (#350). No row is cut in two."""
+    header with its first rows (#350). No row is cut in two, and the last
+    stays with the note under it, if noted."""
     from docx.oxml import OxmlElement
 
     rows = list(table.rows)
     for row in rows:
         row._tr.get_or_add_trPr().insert(0, OxmlElement("w:cantSplit"))
-    for row in rows[:-1] if len(rows) <= SHORT_TABLE + 1 else rows[:3]:
+    short = len(rows) <= SHORT_TABLE + 1
+    for row in [*(rows[:-1] if short else rows[:3]), *(rows[-1:] if noted else [])]:
         for cell in row._tr.tc_lst:
             for para in cell.p_lst:
                 para.get_or_add_pPr().keepNext_val = True

@@ -184,7 +184,7 @@ def chisquare_gof(ctx, slots, o):
 @procedure(
     "binomial_test", "nonparametric", "Binomial test", "Is the share in one of two categories different from a share you name?",
     slots=[Slot("vars", "Variable with two categories", **ANY_CAT, max=None)],
-    options=[Opt("proportion", "Expected share (0 to 1)", "number", 0.5, min=0.0001, max=0.9999), Opt("category", "Category to count (empty: the first)", "text", "", levels_of="vars"),
+    options=[Opt("proportion", "Expected share", "number", 0.5, min=0.0001, max=99.99, share=True, hint="0.08 and 8 both mean 8%"), Opt("category", "Category to count (empty: the first)", "text", "", levels_of="vars"),
              Opt("chart", "Chart of the share with its 95% interval, beside the expected one", "check", True)],
     weights="ignored",
 )

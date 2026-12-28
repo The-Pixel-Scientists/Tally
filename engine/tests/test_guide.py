@@ -318,7 +318,7 @@ def test_shares_and_effect_sizes_keep_three_places():
 def test_a_test_against_a_figure_asks_for_the_figure(files):
     """It ran against nought, and then said "against the 0 you named" to a person who had named nothing."""
     rng = np.random.default_rng(11)
-    df = pd.DataFrame({"score": rng.normal(6, 1, 60).round(2), "came": rng.choice(["Yes", "No"], 60), "ticked": rng.integers(0, 2, 60).astype(float), "side": rng.choice(["Left", "Right"], 60)})
+    df = pd.DataFrame({"score": rng.normal(6, 1, 60).round(2), "came": rng.choice(["Yes", "No"], 60), "ticked": rng.integers(0, 2, 60).astype(float), "side": rng.choice(["Left", "Right"], 60), "late": rng.choice(["N", "Y"], 60)})
     s = Study(files, df, known={"ticked": {"measure": "nominal"}})
 
     def asked(name):
@@ -331,11 +331,13 @@ def test_a_test_against_a_figure_asks_for_the_figure(files):
     assert "ask" not in score["normality"]
     # A share is of one answer, so the words say which, and it is the yes of a yes and no.
     for p in ("binomial_test", "bayes_proportion"):
-        for name, answer in (("came", "Yes"), ("ticked", "1"), ("side", "Left")):
+        for name, answer in (("came", "Yes"), ("ticked", "1"), ("side", "Left"), ("late", "Y")):
             s_ = asked(name)[p]
             assert f"who answered “{answer}”" in s_["ask"]["text"] and s_["ask"]["start"] == 0.5, (p, name)
             said = next(b["text"] for b in run(p, {"slots": s_["slots"], "options": {**s_["options"], "proportion": 0.4}}, s.files, s.meta)["blocks"] if b.get("plain"))
             assert f"“{answer}”" in said and "the 40% you named" in said
+            as_a_percentage = run(p, {"slots": s_["slots"], "options": {**s_["options"], "proportion": 40}}, s.files, s.meta)["blocks"]
+            assert next(b["text"] for b in as_a_percentage if b.get("plain")) == said, "40 is 40%"
 
 
 def test_what_a_test_leaves_out_is_said(files):
@@ -1271,3 +1273,20 @@ def test_what_a_filter_left_of_the_row_numbers_is_no_measure(files):
         assert "case_number" in [c["kind"] for c in chooser.cautions(files, s.meta, "relate", {"vars": [name, "Rate"]})], name
     years = Study(files, pd.DataFrame({"Unnamed: 0": [y for y in range(1950, 2000) if y % 5], "Rate": [i % 7 + 0.5 for i in range(40)]}))
     assert years.meta["variables"][0]["label"] != "Row number"
+
+
+def test_expert_is_given_the_step_that_numbers_words(files):
+    """The question grid refused Agree and Disagree as words, and named a menu where one button would do."""
+    said = ["Strongly disagree", "Disagree", "Neither agree nor disagree", "Agree", "Strongly agree"]
+    rng = np.random.default_rng(5)
+    df = pd.DataFrame({**{f"q{i}": rng.choice(said, 60) for i in range(1, 5)}, "team": rng.choice(["A", "B"], 60)})
+    meta = files.adopt("t", df.copy(), {}, {"kind": "upload"})
+    slots = {"vars": ["q1", "q2", "q3", "q4"], "by": ["team"]}
+    one = next(w for w in chooser.check_spec(files, meta, "question_grid", slots) if w["kind"] == "ratings_as_words")
+    assert one["text"].startswith("4 of these hold words") and set(one["fix"]["vars"]) == set(slots["vars"])
+    fix = {k: v for k, v in one["fix"].items() if k != "op"}
+    meta = transforms.apply(files, meta["id"], one["fix"]["op"], fix)["meta"]
+    assert not any(w["kind"] == "ratings_as_words" for w in chooser.check_spec(files, meta, "question_grid", slots))
+    assert run("question_grid", {"slots": slots, "options": {}}, files, meta)["blocks"]
+    teams = chooser.check_spec(files, meta, "question_grid", {"vars": ["team"], "by": []})
+    assert not any(w["kind"] == "ratings_as_words" for w in teams), "teams have no order"

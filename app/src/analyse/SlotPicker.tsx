@@ -24,6 +24,14 @@ const TYPE_WORDS = { number: msg('Number'), text: msg('Text'), date: msg('Date')
 /** "nominal, ordinal or scale". Not Intl.ListFormat: Chromium lacks it for some languages. */
 const orList = (words: string[]) => (words.length < 2 ? words.join('') : t('{list} or {last}', { list: words.slice(0, -1).join(', '), last: words.at(-1)! }));
 
+const wordsOf = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const LONG_NAME = 30;
+/** Length_of_service beside Length of service: a name made from its label, or cut short from it, is not worth saying twice. */
+export function saysTheSame(name: string, label: string): boolean {
+  const [short, long] = [wordsOf(name), wordsOf(label)];
+  return short === long || (short.length >= LONG_NAME && long.startsWith(short));
+}
+
 interface OptionProps {
   v: Variable;
   at: number;
@@ -49,7 +57,7 @@ const Option = memo(function Option({ v, at, id, active, onReach, onAdd }: Optio
       {v.label && v.label !== v.name ? (
         <span className="flex min-w-0 flex-1 flex-col" title={`${v.label} (${v.name})`}>
           <span className="line-clamp-2 font-medium">{v.label}</span>
-          <span className="truncate text-xs text-muted">{v.name}</span>
+          {!saysTheSame(v.name, v.label) && <span className="truncate text-xs text-muted">{v.name}</span>}
         </span>
       ) : (
         <span className="min-w-0 flex-1 truncate font-medium" title={v.name}>
@@ -191,7 +199,7 @@ export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], ch
               {basic && v?.label ? (
                 <>
                   <span className="max-w-80 min-w-0 truncate font-medium" title={`${v.label} (${name})`}>{shortLabel.get(name)}</span>
-                  {v.label !== name && <span className="max-w-32 min-w-0 shrink-99 truncate text-xs text-muted">{name}</span>}
+                  {!saysTheSame(name, v.label) && <span className="max-w-32 min-w-0 shrink-99 truncate text-xs text-muted">{name}</span>}
                 </>
               ) : (
                 <>
@@ -204,7 +212,7 @@ export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], ch
                       </Fragment>
                     ))}
                   </span>
-                  {v?.label && <span className="max-w-64 min-w-0 shrink-99 truncate text-muted" title={v.label}>{shortLabel.get(name)}</span>}
+                  {v?.label && !saysTheSame(name, v.label) && <span className="max-w-64 min-w-0 shrink-99 truncate text-muted" title={v.label}>{shortLabel.get(name)}</span>}
                 </>
               )}
               <button type="button" data-remove onClick={() => remove(at, [name])} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">

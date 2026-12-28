@@ -9,7 +9,7 @@ import { expect, it, vi } from 'vitest';
 
 import type { Mode } from '../app/store.tsx';
 import type { Slot, Variable } from '../engine/types.ts';
-import { SlotPicker } from './SlotPicker.tsx';
+import { saysTheSame, SlotPicker } from './SlotPicker.tsx';
 
 const now = vi.hoisted(() => ({ mode: null as Mode | null }));
 vi.mock('../app/store.tsx', async (real) => ({ ...(await real<typeof import('../app/store.tsx')>()), useMode: () => now.mode }));
@@ -190,4 +190,11 @@ it('adds all that a search finds at once, and never by Enter alone', async () =>
   await user.click(screen.getByRole('option', { name: 'Every variable here Add all 5' }));
   expect(screen.getByRole('status').textContent!.split(' ')).toHaveLength(5);
   await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+});
+
+it('does not say a name again that is only its label with underscores', () => {
+  expect(saysTheSame('Length_of_service', 'Length of service')).toBe(true);
+  expect(saysTheSame('Q2_I_understand_how_my_work_contributes_', 'Q2. I understand how my work contributes to our goals')).toBe(true);
+  expect(saysTheSame('q2', 'Q2. I understand how my work contributes')).toBe(false);
+  expect(saysTheSame('wt', 'Survey weight')).toBe(false);
 });

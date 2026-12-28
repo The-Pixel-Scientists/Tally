@@ -33,7 +33,7 @@ from collections import OrderedDict
 from . import amounts, beginnings, counted, dated, studies, worked_out
 from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
-from .datasets import Problem, a_questions_mark
+from .datasets import Problem, a_questions_mark, code_key
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
 from .occasions import a_score_each, one_time_only
 from .ratings import as_asked, ends_in_words, grades, in_bands, in_order
@@ -41,6 +41,12 @@ from .ratings import months as ratings_months
 from .ratings import one_question as said_of_one_question
 from .worded import names_for, number_and_word, yes_and_how_many
 from .results import in_a_line
+
+
+def _from_to(unit: str, first: str, last: str) -> str:
+    """What the button says. The words beside it name both, so long names are not said again."""
+    label = f"Work out the {unit} from {first} to {last}"
+    return label if len(label) <= 52 else f"Work out the {unit} between them"
 
 
 def role(id, label, min=1, max=None, hint="", unless=""):
@@ -484,7 +490,7 @@ def _try_each(key: str, found: list[dict], files, meta: dict, enough: threading.
                 if s.get("ask", {}).get("option") == "margin":
                     s["ask"].update(starting_margin(run(p.id, {"slots": s["slots"], "options": {**s["options"], "margin": 0.5, "units": "sd"}}, files, meta), s))
                 elif s.get("ask", {}).get("option") == "proportion":
-                    counted_as_yes(s, lambda category: run(p.id, {"slots": s["slots"], "options": {**s["options"], "category": category}}, files, meta))
+                    counted_as_yes(s, _yes_said(files, meta, s), lambda category: run(p.id, {"slots": s["slots"], "options": {**s["options"], "category": category}}, files, meta))
                 else:
                     run(p.id, {"slots": s["slots"], "options": s["options"]}, files, meta)
             except Problem as e:
@@ -523,12 +529,26 @@ def starting_margin(result: dict, s: dict) -> dict:
     return {"start": start, "text": f"{MARGIN_ASKED} As a guide, {start:g} would be half the usual spread of {'the changes' if 'first' in s['slots'] else 'the answers'} (half a standard deviation), where people often start when they know nothing better."}
 
 
-def counted_as_yes(s: dict, tried) -> None:
+def _yes_said(files, meta: dict, s: dict) -> str:
+    """The yes of the two answers a test of a share is of, as they are said: Y, or Cancer beside No cancer."""
+    from .procedures.describe import the_yes
+
+    names = s["slots"].get("vars") or []
+    v = next((x for x in meta["variables"] if x["name"] in names[:1]), None)
+    if not v or len(names) != 1:
+        return ""
+    said = {str(k): str(label) for k, label in (v.get("values") or {}).items()}
+    answers = [said.get(code_key(x), code_key(x)) for x in files.read_frame(meta, names)[names[0]].dropna().unique()]
+    yes = the_yes(answers)
+    return "" if yes is None else answers[yes]
+
+
+def counted_as_yes(s: dict, yes: str, tried) -> None:
     """For a test of a share, which of the two answers is counted: the yes of
     a yes and no, or the 1 of a 0 and 1, and the first otherwise. The words
     that ask for the share have to say which it is, or the person cannot know
-    whose share to give. tried: runs the test counting an answer."""
-    for category in ("yes", "true", "1", ""):
+    whose share to give. yes: what that answer is, if known. tried: runs the test counting an answer."""
+    for category in dict.fromkeys((*([yes] if yes else []), "yes", "true", "1", "")):
         try:
             result = tried(category)
         except Problem:
@@ -543,7 +563,7 @@ def counted_as_yes(s: dict, tried) -> None:
 
 
 def share_asked(answer: str) -> str:
-    return f"The share {f'who answered “{answer}”' if answer else 'who gave the first of the two answers'} to compare yours with, from 0 to 1: 0.5 is half of them. It might be a target, last year's share or a published one."
+    return f"The share {f'who answered “{answer}”' if answer else 'who gave the first of the two answers'} to compare yours with: 0.08 and 8 both mean 8%. It might be a target, last year's share or a published one."
 
 
 VALUE_ASKED = "The figure to compare your average with. It might be a target, last year's average or a published one."
@@ -1305,7 +1325,7 @@ def _one_time_to_another(meta: dict, frame, shift: tuple[str, str]) -> dict | No
     unit = into.split("_")[0]
     return {"kind": "clock_hours", "variable": shift[1], "becomes": into,
             "text": f"{last} is a time of day, held as words, so there is no average or trend of it. The {unit} from {first} to {last} are a number, {_plain(made['df'][into].min())} to {_plain(made['df'][into].max())} here.",
-            "fix": {"op": "time_between", "start": shift[0], "end": shift[1], "unit": unit, "into": into}, "fix_label": f"Work out the {unit} from {first} to {last}"}
+            "fix": {"op": "time_between", "start": shift[0], "end": shift[1], "unit": unit, "into": into}, "fix_label": _from_to(unit, first, last)}
 
 
 def _plain(x: float) -> str:
@@ -1724,7 +1744,7 @@ def two_dates(files, meta: dict, variables: dict[str, dict], slots: dict) -> lis
     return [{"kind": "dates_to_time", "variable": given[0], "fills": fills,
              "text": f"{said(given[0])} is a date, and this needs how long it took. Tally can work out the days from {said(first)} to {said(last)}"
                      + (f". {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet, and {'counts' if open_ == 1 else 'count'} as not over." if open_ else ", which every case has." if not frame[last].isna().any() else "."),
-             "fix": {"op": "time_between", "start": first, "end": last, "into": into, "into_event": over}, "fix_label": f"Work out the days from {said(first)} to {said(last)}"}]
+             "fix": {"op": "time_between", "start": first, "end": last, "into": into, "into_event": over}, "fix_label": _from_to("days", said(first), said(last))}]
 
 
 def _best_told_in(files, meta: dict, variables: dict[str, dict], fix: dict) -> tuple[str, str, str, str, int]:
@@ -1775,7 +1795,7 @@ def one_date_then_another(files, meta: dict, variables: dict[str, dict], slots: 
     return {"kind": "dates_to_time", "variable": pair[0], "goal": "groups" if groups else "describe", "fills": {"outcome": [into], "groups": groups} if groups else {"vars": [into]},
             "text": f"{said(first)} and {said(last)} are dates, and an average of dates says little. Tally can work out {f'how many {unit} after {said(first)} each came, below 0 for early' if late else f'the {unit} from the one to the other for each case'}."
                     + (f" {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet and {'is' if open_ == 1 else 'are'} left out." if open_ else ""),
-            "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": f"Work out the {unit} from {said(first)} to {said(last)}"}
+            "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": _from_to(unit, said(first), said(last))}
 
 
 def how_long(files, meta: dict, variables: dict[str, dict], slots: dict) -> list[dict]:
@@ -1794,7 +1814,7 @@ def how_long(files, meta: dict, variables: dict[str, dict], slots: dict) -> list
     return [{"kind": "dates_to_time", "variable": given[0], "fills": {"outcome": [into if n == given[0] else n for n in as_list(slots["outcome"])]},
              "text": f"{said(given[0])} is a date, and an average of dates says little. Tally can work out the {unit} from {said(first)} to {said(last)}, and use that."
                      + (f" {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet and {'is' if open_ == 1 else 'are'} left out. “Time until something happens” can allow for {'it' if open_ == 1 else 'them'}." if open_ else ""),
-             "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": f"Work out the {unit} from {said(first)} to {said(last)}"}]
+             "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": _from_to(unit, said(first), said(last))}]
 
 
 DATED = ("vars", "groups", "by", "predictors", "cluster")          # places where a date is wanted by its month or its year, and not as so many days
@@ -3578,6 +3598,13 @@ def check_spec(files, meta: dict, procedure: str, slots: dict) -> list[dict]:
 
     at = {s: [n for n in names if placed[n] == s] for s in dict.fromkeys(placed.values())}
     sets = read_together(proc.id, at)
+    # Agree and Disagree as words, where only their numbers will do: the one step that puts it right goes with the warning
+    words = [variables[n] for s in proc.slots for n in at.get(s.id, []) if variables[n]["type"] == "text" and (s.types and "text" not in s.types or (proc.id, s.id) == ("question_grid", "vars"))]
+    if found := ratings_in_words(files, meta, words, False):
+        named = as_list(found[0]["fix"].get("vars"))
+        out = [w for w in out if w["kind"] != "type" or w["variable"] not in named]
+        out.append({**found[0], "text": f"{in_a_line([label(n) for n in named]) if len(named) < 4 else f'{len(named)} of these'} {'holds' if len(named) == 1 else 'hold'} words, and this needs numbers that run from low to high. "
+                                        "Numbering the answers keeps the words as their labels."})
     for slot_id, n, said in crowded(proc, at, variables, counter(files, meta)):
         out.append({"kind": "many_groups", "slot": slot_id, "variable": n, "text": f"{said}, so the analysis will say it cannot use it. {COMBINE}",
                     **largest_kept(files, meta, proc, slot_id, n, at)})

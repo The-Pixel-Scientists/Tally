@@ -14,8 +14,8 @@ from scipy import stats
 from .. import survey
 from ..happened import control_of, happened_of, told_of
 from ..datasets import Problem, code_key, missing_mask
-from ..ratings import ends_in_words
-from ..results import (Result, in_step, like_a_year, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, listed, rain_chart, rare_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
+from ..ratings import ends_in_words, in_order
+from ..results import (Result, in_step, like_a_year, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, listed, rain_chart, rare_chart, yes_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure
 from .small import HIDE, STAR, hidden_in, hidden_in_banner, note as small_note, to_hide
 
@@ -314,8 +314,11 @@ def frequencies(ctx, slots, o):
         if too_many:
             shown = grouped.sort_values("sum", ascending=False, kind="mergesort").iloc[:150]
         # With the marked codes counted, "valid" would be the wrong word for a column that has "don't know" in it.
-        of_valid = "Percent of those asked" if counted else "Valid percent"
-        cols = [col("value", ctx.short(name)), col("count", "Count", "n"), col("pct", "Percent", "pct"), col("valid_pct", of_valid, "pct"), col("cum_pct", "Cumulative percent", "pct")]
+        nobody_missing = not counted and len(df) == n_valid                # and the two percentages are one
+        of_valid = "Percent" if nobody_missing else "Percent of those asked" if counted else "Valid percent"
+        cols = [col("value", ctx.short(name)), col("count", "Count", "n"), *([] if nobody_missing else [col("pct", "Percent", "pct")]), col("valid_pct", of_valid, "pct")]
+        if var.get("measure") != "nominal" or in_order(tuple(str(ctx.vlabel(name, v)) for v in grouped.index)) is not None:             # so much of the way through regions says nothing
+            cols.append(col("cum_pct", "Cumulative percent", "pct"))
         if o["ci"]:
             cols += [col("lo", "95% CI from", "pct"), col("hi", "to", "pct")]
         rows, cum = [], 0.0
@@ -348,7 +351,7 @@ def frequencies(ctx, slots, o):
         few_missing = bool(few and 0 < len(df) - n_valid < few)
         if few_missing:
             cols = [c for c in cols if c["key"] != "pct"]
-        rows.append({"value": "Total asked" if counted else "Total valid", "count": w_valid, "pct": 100 * w_valid / total_w, "valid_pct": 100.0, "_total": True})
+        rows.append({"value": "Total" if nobody_missing else "Total asked" if counted else "Total valid", "count": w_valid, "pct": 100 * w_valid / total_w, "valid_pct": 100.0, "_total": True})
         missing_w = total_w - w_valid
         if missing_w > 0 and not few_missing:
             rows.append({"value": "Not asked, or blank" if counted else "Missing", "count": missing_w, "pct": 100 * missing_w / total_w})
@@ -387,14 +390,15 @@ def frequencies(ctx, slots, o):
             res.notice(f"{ctx.short(name)} is left out of the chart of all the items, because some of its numbers are hidden.")
         elif o["chart"] == "scale":
             scale.append((name, {v: 100 * w / w_valid for v, w in grouped["sum"].items()}, n_valid))
+        drawn = "% of those asked" if counted else "% of cases" if nobody_missing else "% of cases with an answer"
         if o["chart"] in ("bar", "scale") and len(shown) <= 40:
             secret = {v for v, gone in zip(shown.index, veil) if gone}
             ranked = [(ctx.vlabel(name, v), 100 * w / w_valid) for v, w in grouped["sum"].sort_values(ascending=False, kind="mergesort").items() if v not in secret]
-            (held.append if o["chart"] == "scale" else res.chart)(told(bar_chart(ctx.label(name), [ctx.vlabel(name, v) for v in shown.index], [{"name": of_valid, "values": [None if gone else 100 * v / w_valid for v, gone in zip(shown["sum"], veil)]}],
-                                     y_label=of_valid, suffix="%", horizontal=len(shown) > 8 or max(len(ctx.vlabel(name, v)) for v in shown.index) > 18,
+            (held.append if o["chart"] == "scale" else res.chart)(told(bar_chart(ctx.label(name), [ctx.vlabel(name, v) for v in shown.index], [{"name": drawn, "values": [None if gone else 100 * v / w_valid for v, gone in zip(shown["sum"], veil)]}],
+                                     y_label=drawn, suffix="%", horizontal=len(shown) > 8 or max(len(ctx.vlabel(name, v)) for v in shown.index) > 18,
                                      errors=[[None if r["lo"] == STAR else [r["lo"], r["hi"]] for r in rows[:len(shown)]]] if o["ci"] else None),       # design-based with a weight on
                            headline=_most_common_headline(ctx.short(name), tops, len(grouped)) if tops else f"The answers to {ctx.short(name)}, small numbers hidden",
-                           description=f"A bar chart of {ctx.short(name)}, as a {of_valid.lower()} of the {fmt_n(n_valid)} cases {'asked' if counted else 'with an answer'}: {listed(ranked)}." + (" Small numbers are hidden." if secret else ""),
+                           description=f"A bar chart of {ctx.short(name)}, as a percentage of the {fmt_n(n_valid)} cases {'asked' if counted else 'with an answer'}: {listed(ranked)}." + (" Small numbers are hidden." if secret else ""),
                            n=n_valid))
         elif o["chart"] in ("bar", "scale") and few and var["type"] == "number":
             res.notice(f"{ctx.short(name)} has no chart: it has too many values for a bar each, and the bars of a histogram would show the small numbers.")
@@ -1167,6 +1171,9 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             ends_of = [bar(rare[0], g) for g in range(G)]
             chart = rare_chart(chart, al[rare[0]], gl, [v for v, _ in ends_of], [e for _, e in ends_of] if o.get("ci") else None)
             chart["headline"] += f" ({layer_note})" if layer_note else ""
+        elif A == 2 and G > 1 and (yes := the_yes(al)) is not None:
+            of_yes = [bar(yes, g) for g in range(G)]
+            chart = yes_chart(chart, al[yes], gl, [v for v, _ in of_yes], [e for _, e in of_yes] if o.get("ci") else None)
         res.chart(chart)
     if o.get("mosaic") and A <= 8 and G <= 12 and table.sum() > 0:
         widths = [float(100 * s / table.sum()) for s in size]
@@ -1221,17 +1228,25 @@ YES = {"yes", "true", "ticked", "selected", "checked", "agree", "mentioned"}
 NO = {"no", "false", "not ticked", "not selected", "unchecked", "disagree", "not mentioned"}
 
 
+def the_yes(answers: list[str]) -> int | None:
+    """Which of two answers is the yes, and None where neither is (Car and Van)."""
+    if len(answers) != 2:
+        return None
+    said = [str(a).strip().lower() for a in answers]
+    if {"1", "2"} == set(said):
+        return None                 # codes with no labels: neither is known to be the yes
+    return next((i for i in (0, 1) if said[i] in YES or said[1 - i] in NO), told_of(answers))
+
+
 def answer_told(gaps, answers: list[str]) -> int:
     """Which answer a crosstab is put into words by: the one whose share differs most between the
     groups. With two answers both differ by the same amount, so it is the yes of a yes and no,
     not whichever of the two rounding has left a hair larger."""
-    if len(answers) == 2:
-        said = [str(a).strip().lower() for a in answers]
-        for i in (0, 1):
-            if said[i] in YES or said[1 - i] in NO:
-                return i
-        if (i := told_of(answers)) is not None:
-            return i
+    yes = the_yes(answers)
+    if yes is not None:
+        return yes
+    if len(answers) == 2 and np.isfinite(gaps[0]):
+        return 0
     return int(np.nanargmax(gaps))
 
 

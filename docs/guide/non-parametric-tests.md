@@ -41,7 +41,7 @@ What goes in its boxes:
 
 Its options:
 
-- **Expected share (0 to 1)**: a number from 0.0001 to 0.9999; 0.5 to start with.
+- **Expected share**: a number from 0.0001 to 99.99; 0.5 to start with. 0.08 and 8 both mean 8%.
 - **Category to count (empty: the first)**: text.
 - **Chart of the share with its 95% interval, beside the expected one**: on to start with.
 
