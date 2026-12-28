@@ -16,7 +16,7 @@ from .. import survey
 from ..datasets import Problem
 from ..happened import control_of, told_of
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, left_by, must_leave_some, must_vary, roc_points, vif
-from ..results import Result, a_step, as_said, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, few_pct, fit_band, forest_chart, format_value, histogram, in_a_line, in_step, line_chart, residual_check, scatter_chart, significant, size_word, told
+from ..results import Result, a_step, as_said, one_more, so_much_more, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, few_pct, fit_band, forest_chart, format_value, histogram, in_a_line, in_step, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, cut_short, procedure, short_decimal
 from .sketch import clustered, clustered_sketch, literal, target, terms
 from .describe import weights_note
@@ -357,26 +357,27 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bo
     if r["term"] in group_of:
         f, l = group_of[r["term"]]
         name, group, against = d.short[f], d.labels[f][l], f"“{d.labels[f][d.reference[f]]}”"
-    it = alone or "it"
+    it, step, more = alone or "it", 1.0, ""
+    if not group and not leans:
+        called, step, more = one_more(name, taken(d, name))
+        more = f"{more.removesuffix(' of it')} of {called}" if alone else more
+        name = called
     if leans:
         said = f"“{group}” {leans[int(r['b'] < 0)]} than {against}" if group else f"cases higher on {it} {leans[int(r['b'] < 0)]}"
     elif times:
-        step, more = (1.0, "") if group else a_step(taken(d, name))
         change = changed(r["exp"] if step == 1 else math.exp(min(700.0, r["b"] * step)))
-        said = f"{outcome} was {change} for “{group}” {'as' if r['exp'] >= 10 else 'than'} for {against}" if group else f"{more} of {it} goes with {outcome} {change}"
+        said = f"{outcome} was {change} for “{group}” {'as' if r['exp'] >= 10 else 'than'} for {against}" if group else f"{more} goes with {outcome} {change}"
     elif odds_of is not None:
-        step, more = (1.0, "") if group else a_step(taken(d, name))
         ratio = r["exp"] if step == 1 else math.exp(min(700.0, r["b"] * step))
         change = changed(ratio)
         said = (f"the odds of “{odds_of}” were {change} for “{group}” {'as' if ratio >= 10 else 'than'} for {against}" if group
-                else f"{more} of {it} goes with {change.removesuffix(' as high') + ' the' if ratio >= 10 else change} odds of “{odds_of}”")
+                else f"{more} goes with {change.removesuffix(' as high') + ' the' if ratio >= 10 else change} odds of “{odds_of}”")
     else:
-        step, more = (1.0, "") if group else a_step(taken(d, name))
         b = r["b"] * step
         what, say = as_said(outcome, lambda v: fmt_effect(v, 2 if v < 1000 else 0))
         size = say(abs(b))
         said = (f"{what} was {size} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
-                else f"{more} of {it} goes with {what} {size} {'higher' if b > 0 else 'lower'}")
+                else f"{more} goes with {what} {size} {'higher' if b > 0 else 'lower'}")
     if alone:
         return f"{said if group and odds_of is None else said[0].upper() + said[1:]}."          # a sentence that starts with a variable's name keeps the name as it is
     return f"The clearest link is with {name}: {said}, other things held steady." + may_be_chance(whole)
@@ -495,6 +496,8 @@ def regression_linear(ctx, slots, o):
     res.table("Coefficients", ccols, rows, [reference_note(d), interaction_note(d), "B is the change in the outcome for one more unit of the predictor, the others held steady." + (" Beta is the same in standard deviations, so predictors can be compared." if std is not None else ""),
                                             fixed_note(ctx, df, fixed), se_note, "A VIF above about 5 means a predictor overlaps heavily with the others." + (f" Those of {in_a_line([ctx.short(v, 30) for v in together[0]])} are high here because the two put together are made from them, which does no harm." if together and max(vifs[j - 1] for t in d.terms if t.kind == "interaction" for j in t.cols) > 5 else "") if vifs is not None else ""])
     pair = told_together(ctx, res, d, df, w, _whole(f, d), _whole_cov(f, d), ctx.short(y_name), int(n), dfe=f.df_resid, level=not fixed, chart=o["chart"]) if together else None
+    if vifs is not None and not together:
+        told_apart(ctx, res, df, w, {v: vifs[d.names.index(ctx.short(v)) - 1] for v in covs if ctx.short(v) in d.names})
     if fixed:
         res.sentence(f"With fixed effects for {' and '.join(ctx.short(v, 30) for v in fixed)}, the predictors explained {fmt_num(within * 100, 1)}% of the variation in {ctx.short(y_name)} within groups{'' if significant(pF) else ', no more than could be expected by chance'} "
                      f"(within R² = {fmt_num(within, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)}). " + effects_sentence(d, rows) + (pair["sentence"] if pair else ""))
@@ -1541,6 +1544,26 @@ def moderation(ctx, slots, o):
 MOST_EFFECTS = 41
 
 
+def told_apart(ctx, res, df, w, vifs: dict[str, float]) -> None:
+    """Two measures that rise and fall together share what they tell between
+    them, so each one's own figure is unsure: said of the pair, as a VIF of
+    16 in a table tells most people nothing."""
+    much = [v for v, by in vifs.items() if by > 5]
+    if not much:
+        return
+    X = df[[*vifs]].to_numpy(dtype="float64")
+    r = np.cov(X, rowvar=False, aweights=w if ctx.weighted else None)
+    size = np.sqrt(np.diag(r))
+    r = np.abs(r / np.outer(size, size))
+    np.fill_diagonal(r, 0.0)
+    names = [*vifs]
+    i, j = np.unravel_index(int(np.argmax(r)), r.shape)
+    if r[i, j] < 0.8 or not {names[i], names[j]} & {*much}:            # several that make up another between them have no pair to name
+        return
+    one, other = (as_said(ctx.short(names[k]))[0] for k in sorted((i, j)))
+    res.notice(f"{one} and {other} go closely together (a correlation of {fmt_num(r[i, j])}), so this cannot tell well how much is down to each. Leave one of them out, or use Key drivers, which shares out what they explain between them.")
+
+
 def effects_chart(d, rows: list[dict], w, outcome: str, n: int) -> dict:
     """How much higher or lower the outcome is for each predictor, in its own
     units, so that groups and measures can be read on one line: a group
@@ -1559,8 +1582,9 @@ def effects_chart(d, rows: list[dict], w, outcome: str, n: int) -> dict:
         top = max(found, key=lambda r: abs(r["est"]))
         term, more = top["term"], top["label"][len(top["term"]) + 2:]
         groups = {f"{d.short[f]}: {d.labels[f][l]}": f"“{d.labels[f][l]}” against “{d.labels[f][d.reference[f]]}”" for f, levels in d.factors.items() for l in levels}
-        headline = (f"The {'one clear' if len(found) == 1 else 'largest'} difference in {outcome} was {f'with {more} of {term}' if more else f'for {groups.get(term, term)}'}: "
-                    f"{fmt_effect(abs(top['est']))} {'higher' if top['est'] > 0 else 'lower'}")
+        what, say = as_said(outcome, lambda v: fmt_effect(v, 2 if v < 1000 else 0))
+        headline = (f"The {'one clear' if len(found) == 1 else 'largest'} difference in {what} was {f'with {so_much_more(term, more.split()[0])}' if more else f'for {groups.get(term, term)}'}: "
+                    f"{say(abs(top['est']))} {'higher' if top['est'] > 0 else 'lower'}")
     else:
         headline = f"Nothing in the model clearly went with {outcome}"
     chart = forest_chart("How much higher or lower, with 95% confidence intervals", [{k: r[k] for k in ("label", "est", "lo", "hi")} for r in shown], x_label=f"Difference in {cut_short(outcome, 40)}", ref=0.0)
@@ -1578,7 +1602,7 @@ def line_through(ctx, df, f, y_name: str, x_name: str, *, band: bool) -> dict:
     ends = [float(x.min()), float(x.max())]
     around = {"name": "95% confidence band for the line", "points": [[p_[0], p_[2], p_[3]] for p_ in fit_band(x, y)["points"]]} if band else None
     return told(scatter_chart(f"{outcome} against {by}", x, y, x_label=by, y_label=outcome, lines=[{"name": "The model", "points": [[e, float(f.beta[0] + f.beta[1] * e)] for e in ends]}], band=around),
-                headline=f"{outcome} tended to {'rise' if f.beta[1] > 0 else 'fall'} as {by} rose" if significant(f.t_test(1)[1]) else f"No clear relationship between {by} and {outcome}",
+                headline=f"{as_said(outcome)[0]} tended to {'rise' if f.beta[1] > 0 else 'fall'} as {as_said(by)[0]} rose" if significant(f.t_test(1)[1]) else f"No clear relationship between {by} and {outcome}",
                 description=f"A scatter plot of {outcome} against {by} for {fmt_n(len(x))} cases, with the line of the model{' and its 95% confidence band' if band else ''}: {fmt_effect(f.beta[1])} for one more of {by}, {fmt_p(f.t_test(1)[1])}.",
                 n=len(x))
 

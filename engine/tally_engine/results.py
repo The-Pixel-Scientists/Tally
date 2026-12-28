@@ -351,7 +351,7 @@ def chance(p, what: str = "difference", slight: bool = False) -> str:
 # What a label may give as its unit, and how a figure is said in it: £865.49, 12.3°C, 72.3 kg.
 _BEFORE_IT = ("£", "$", "€")
 _AGAINST_IT = ("%", "°C", "°F", "p")
-_AFTER_IT = frozenset("kg g mg lb lbs st oz km m cm mm miles ml l litres minutes mins min hours hrs seconds secs days weeks months years kWh mmHg mmol/l mg/l bpm mph km/h m/s".split())
+_AFTER_IT = frozenset("kg g mg lb lbs st oz km m cm mm miles ml l litres minutes mins min hours hrs seconds secs days weeks months years kWh mmHg mmol/l mg/l bpm mph km/h m/s kWh/m² m² ft² km² ha acres hectares kcal kJ".split()) | {"sq m", "sq ft", "sq km"}
 _ITS_UNIT = re.compile(r"(.*\S) \(([^()]{1,8})\)")
 
 
@@ -367,6 +367,29 @@ def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
     if unit in _AFTER_IT:
         return m[1], lambda x: f"{fig(x)}\u00a0{unit}"
     return label, fig
+
+
+def one_more(label: str, x=None) -> tuple[str, float, str]:
+    """A predictor as an everyday sentence has it, how much more of it to
+    speak of (see a_step), and that in words: "Floor area (sq m)" is Floor
+    area, 1 and "each sq m more", "Income (£)" may be Income, 10,000 and
+    "each £10,000 more". With no unit, "each one more of it"."""
+    step, more = a_step(x)
+    m = _ITS_UNIT.fullmatch(label)
+    unit = m[2] if m and not m[1].endswith("?") else ""
+    if unit in _AFTER_IT:
+        one = re.sub(r"(?<=[a-z]{2})s$", "", unit) if unit not in ("mins",) else "minute"
+        return m[1], step, f"each {one} more" if step == 1 else more.removesuffix(" more") + f"\u00a0{unit} more"
+    if unit in _BEFORE_IT or unit in ("°C", "°F", "p"):
+        return m[1], step, f"each {as_said(label, lambda _: '1' if step == 1 else more.split()[1])[1](step)} more"
+    return label, step, f"{more} of it"
+
+
+def so_much_more(label: str, much: str) -> str:
+    """38 of "Floor area (sq m)": 38 sq m more of Floor area."""
+    m = _ITS_UNIT.fullmatch(label)
+    name, say = as_said(label, lambda _: much) if m and m[2] != "%" else (label, lambda _: much)          # 9% more of a % is not 9 points more
+    return f"{say(0)} more of {name}"
 
 
 def date_in_words(said) -> str:

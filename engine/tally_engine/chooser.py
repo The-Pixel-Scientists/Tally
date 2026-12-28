@@ -305,6 +305,7 @@ def maybe_nought_to_ten(v: dict) -> bool:
     return few[0] >= 0 and 9 <= few[-1] <= 10 and all(float(x).is_integer() for x in few) and not labels & {"1", f"{few[0]:g}"}
 
 
+_WHAT_FOLLOWS = re.compile(r"\b(prices?|takings|sales|sold|revenue|turnover|quantity|demand)\b", re.I)          # more often what is to be explained than what explains it
 _WOULD_RECOMMEND = re.compile(r"\b[ec]?nps\b|\bpromoter\b|\blikel\w* .*\brecommend|\brecommend .*\b(friend|colleague|famil)", re.I)
 
 
@@ -885,7 +886,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 add("correlations", "Shows how closely the numbers rise and fall together, from -1 to 1, and whether that is more than chance would give.", {"vars": vs}, {"method": "pearson"})
                 add("correlations", "Spearman's rank correlation, for numbers that bunch at one end, or a relationship that is not a straight line.", {"vars": vs}, {"method": "spearman"})
             if len(vs) == 2 and not steady_groups:
-                add("regression_linear", f"To say how much {label(vs[1])} changes for each unit of {label(vs[0])}, fit a regression line.", {"dependent": vs[1:2], "covariates": [vs[0], *steady], "factors": []})
+                by, what = vs[::-1] if _WHAT_FOLLOWS.search(label(vs[0])) and not _WHAT_FOLLOWS.search(label(vs[1])) else vs          # the price goes with the floor area, rather than the other way
+                add("regression_linear", f"To say how much {label(what)} changes for each unit of {label(by)}, fit a regression line.", {"dependent": [what], "covariates": [by, *steady], "factors": []})
             if "ordinal" not in kinds and len(vs) <= 20:
                 add("bayes_correlation", f"{BAYES} no relationship.", {"vars": vs})
         else:

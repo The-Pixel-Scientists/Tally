@@ -146,7 +146,7 @@ def correlations(ctx, slots, o):
                     band = {"name": "95% confidence band for the line", "points": [[p_[0], p_[2], p_[3]] for p_ in fb["points"]]}
             related = c.get("p") is not None and significant(c["p"]) and c.get("r") is not None
             res.chart(told(scatter_chart(f"{labels[b]} against {labels[a]}", x, y, x_label=ctx.short(a), y_label=ctx.short(b), lines=line, band=band),
-                           headline=(f"{ctx.short(b)} tended to {'rise' if c['r'] > 0 else 'fall'} as {ctx.short(a)} rose" if related
+                           headline=(f"{as_said(ctx.short(b))[0]} tended to {'rise' if c['r'] > 0 else 'fall'} as {as_said(ctx.short(a))[0]} rose" if related
                                      else f"No clear relationship between {ctx.short(a)} and {ctx.short(b)}"),
                            description=f"A scatter plot of {ctx.short(b)} against {ctx.short(a)} for {fmt_n(len(x))} cases"
                                        + (", with a line of best fit and its 95% confidence band" if band else ", with a line of best fit" if line else "") + (f": {SYMBOL[method]} = {fmt_num(c['r'])}, {fmt_p(c['p'])}." if c.get("r") is not None else "."),
@@ -252,7 +252,7 @@ def partial_correlation(ctx, slots, o):
         line = fit_band(resid[a], resid[b])
         res.chart(told(scatter_chart(f"{labels[b]} against {labels[a]}, allowing for {ctl}", resid[a], resid[b], x_label=f"{ctx.short(a)}, less what {told_by}", y_label=f"{ctx.short(b)}, less what {told_by}",
                                      lines=[{"name": "Line of best fit", "points": [p_[:2] for p_ in (line["points"][0], line["points"][-1])]}] if line else None),
-                       headline=(f"{ctx.short(b)} tended to {'rise' if c['r'] > 0 else 'fall'} as {ctx.short(a)} rose, allowing for {ctl}" if significant(c["p"])
+                       headline=(f"{as_said(ctx.short(b))[0]} tended to {'rise' if c['r'] > 0 else 'fall'} as {as_said(ctx.short(a))[0]} rose, allowing for {ctl}" if significant(c["p"])
                                  else f"No clear relationship between {ctx.short(a)} and {ctx.short(b)}, allowing for {ctl}"),
                        description=f"A scatter plot of what is left of {ctx.short(b)} against what is left of {ctx.short(a)} for {fmt_n(n)} cases, once the part {told_by} is taken from each, with a line of best fit. "
                                    f"Their correlation is the partial one, {fmt_num(c['r'])} ({fmt_p(c['p'])}); before, it was {fmt_num(z['r'])}.",

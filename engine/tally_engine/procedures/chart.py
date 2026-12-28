@@ -17,7 +17,7 @@ from .. import amounts, survey
 from ..datasets import Problem
 from ..published import across_two, through_a_day
 from ..ratings import of_one_thing, one_after_another
-from ..results import Result, bar_chart, box_chart, col, date_in_words, fmt_n, histogram, in_a_line, in_step, line_chart, listed, rain_chart, scatter_chart, told
+from ..results import Result, as_said, bar_chart, box_chart, col, date_in_words, fmt_n, histogram, in_a_line, in_step, line_chart, listed, rain_chart, scatter_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, cut_apart, of_years, procedure
 from .describe import CAT, describe_numbers, logit_ci, proportion_ci, small_base_notice, weights_note
 
@@ -429,7 +429,8 @@ def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bo
         if len(cells) == 1 and len(held := [(str(at), r["v"]) for (_, at), r in zip(places, cells[0]) if r["v"] is not None and r["v"] == r["v"]]) > 1:
             fig = in_step([float(np.std([v for _, v in held])) or 1.0])
             high, low = max(held, key=lambda h: h[1]), min(held, key=lambda h: h[1])
-            res.plain(f"{ctx.short(show) if alone else f'The average of {ctx.short(show)}'} was highest at {high[0]} ({fig(high[1])}) and lowest at {low[0]} ({fig(low[1])}).")
+            what, fig = as_said(ctx.short(show), fig)
+            res.plain(f"{what if alone else f'The average of {what}'} was highest at {high[0]} ({fig(high[1])}) and lowest at {low[0]} ({fig(low[1])}).")
         return
     counted = re.fullmatch(r"(minute|hour|day|week|month|year)s?(?: (?:number|no\.?))?", ctx.short(along).strip(), re.I) if ctx.var(along)["type"] == "number" and not ctx.var(along).get("values") else None
     unit = counted[1].lower() if counted and all(re.fullmatch(r"\d{1,3}(\.0)?", str(at)) for _, at in places) else ""           # week 1 to week 8
@@ -449,8 +450,8 @@ def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bo
     told_of = [v for _, a, b, _ in ends for v in (a[1], b[1])]
     if alone and all(float(v).is_integer() for v in told_of) and max(map(abs, told_of)) < 1e15:                      # 23 searches that week, and not 23.00
         figure = lambda v: f"{v:,.0f}" if float(v).is_integer() else in_step([spread])(v)
-    fig = lambda v: measured.replace("{}", figure(v))
-    what = called or (ctx.short(show) if alone else f"The average of {ctx.short(show)}")
+    name, fig = as_said(ctx.short(show), figure) if measured == "{}" and not called else (ctx.short(show), lambda v: measured.replace("{}", figure(v)))
+    what = called or (name if alone else f"The average of {name}")
     went = lambda by, a, b: f"{'rose' if by > 0 else 'fell'} from {fig(a[1])} {at_} {a[0]} to {fig(b[1])} {at_} {b[0]}" if fig(a[1]) != fig(b[1]) else f"was {fig(a[1])} both {at_} {a[0]} and {at_} {b[0]}"
     if len(ends) == 1:
         _, a, b, by = ends[0]
