@@ -414,6 +414,8 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
         return "nominal"
     if whole and valid.min() > 0 and any(_WHICH_ONE.fullmatch(line.strip()) or valid.max() > 25 and _OR_HOW_MANY.fullmatch(line.strip()) for line in said.replace("_", " ").splitlines()) \
             and (labelled >= distinct / 2 or len(valid) >= (2 if valid.max() - valid.min() < 3 * distinct else 5) * distinct):
+        if not labelled and distinct > 2 and re.search(r"\btrial\b", said.replace("_", " "), re.I) and (valid.diff().iloc[1:] == 1).mean() > 0.8:
+            return "scale" if distinct > 10 else "ordinal"          # trial 1 to 30 of each person in turn: how far in it was, and not which study
         return "nominal"                # school 1 to 65, each with its pupils, or 1 for North: a name, however it is written
     if labelled and distinct <= 12:
         return "ordinal"

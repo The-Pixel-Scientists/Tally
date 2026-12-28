@@ -69,3 +69,8 @@ def test_reviews_come_when_they_come(files):
 def test_money_by_its_short_name(files, word, measure):
     meta = files.adopt("pay", pd.DataFrame({word: RNG.choice([5, 10, 20, 25, 50, 100], 90)}), {}, {"kind": "upload"})
     assert meta["variables"][0]["measure"] == measure
+
+
+@pytest.mark.parametrize("trials, measure", [(list(range(1, 31)) * 8, "scale"), (list(range(1, 7)) * 8, "ordinal"), (np.repeat(range(1, 13), 20), "nominal")])
+def test_the_trials_of_an_experiment_are_in_turn_and_the_trials_pooled_are_not(files, trials, measure):
+    assert files.adopt("t", pd.DataFrame({"Trial": trials}), {}, {"kind": "upload"})["variables"][0]["measure"] == measure
