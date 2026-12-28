@@ -4,6 +4,7 @@ multiple response."""
 from __future__ import annotations
 
 import math
+import re
 import warnings
 
 import numpy as np
@@ -460,8 +461,11 @@ def descriptives(ctx, slots, o):
     if shares:
         for r in rows:
             r["share"] = 100 * (r.get("sum") or 0.0) / whole
+    marks = [] if parts else out_of([ctx.label(n) for n in slots["vars"]], rows)
+    for r, most in zip(rows, marks):
+        r["of_most"] = 100 * r["mean"] / most
     cols = ([col("variable", "Variable", "text")] + ([col("sum", "Adds up to", "auto")] if parts else []) + ([col("share", "Share of them all", "pct")] if shares else [])
-            + [col(k, l, f) for k, l, f in STAT_COLS if k in chosen and not (parts and k == "sum")])
+            + [col(k, l, f) for k, l, f in STAT_COLS if k in chosen and not (parts and k == "sum")] + ([col("of_most", "Mean as a share of the most", "pct")] if marks else []))
     if o["ci"]:
         cols += [col("ci_lo", "95% CI from"), col("ci_hi", "to")]
     notes = [weights_note(ctx, 0).split(";")[0] + "; N is the number of cases, and standard errors allow for the weighting." if ctx.weighted else ""]
@@ -473,7 +477,12 @@ def descriptives(ctx, slots, o):
         of = lambda r: f"{fmt_num(r.get('sum') or 0, places)}{', ' + fmt_num(r['share'], 0) + '%' if shares else ''}"
         most, least = max(rows, key=lambda r: r.get("sum") or 0), min(rows, key=lambda r: r.get("sum") or 0)
         res.plain(f"Added together, the {len(rows)} come to {fmt_num(whole, places)}." + (f" The most is {most['variable']} ({of(most)}) and the least {least['variable']} ({of(least)})." if of(most) != of(least) else ""))
-    if rows and rows[0].get("n"):
+    if marks:
+        best, worst = max(rows, key=lambda r: r["of_most"]), min(rows, key=lambda r: r["of_most"])
+        far = [f"{r['of_most']:.0f}%" for r in (best, worst)]
+        res.plain(f"Set against the most each could be, the averages run from {far[1]} for {worst['variable']} to {far[0]} for {best['variable']}." if far[0] != far[1] else f"Set against the most each could be, the averages are all about {far[0]}.")
+        res.sentence(f"The mean was {best['of_most']:.1f}% of the most possible for {best['variable']} and {worst['of_most']:.1f}% for {worst['variable']}. The table covers {len(rows)} variables.")
+    elif rows and rows[0].get("n"):
         r = rows[0]
         others = [x for x in rows[1:] if x.get("n")]
         fig = lambda r: in_step([r["sd"]], [r["mean"]])
@@ -487,6 +496,11 @@ def descriptives(ctx, slots, o):
         res.chart(told(bar_chart("What each adds up to", [r["variable"] for r in rows], [{"name": "Adds up to", "values": [r.get("sum") or 0.0 for r in rows]}], y_label="Adds up to", decimals=places),
                        headline=f"{most['variable']} comes to the most, {fmt_num(most.get('sum') or 0, places)}" + (f" ({fmt_num(most['share'], 0)}% of them all)" if shares else ""),
                        description="A bar chart of what each variable adds up to: " + listed(sorted(((r["variable"], r.get("sum") or 0.0) for r in rows), key=lambda x: -x[1]), suffix="", decimals=places) + ".",
+                       n=max(r["n"] for r in rows)))
+    elif o.get("chart") and marks:
+        res.chart(told(bar_chart("Mean as a share of the most each could be", [r["variable"] for r in rows], [{"name": "Share of the most", "values": [r["of_most"] for r in rows]}], y_label="Share of the most (%)", decimals=0),
+                       headline=f"{best['variable']} came closest to the most it could be, and {worst['variable']} furthest from it" if far[0] != far[1] else "Each came about as close to the most it could be",
+                       description="A bar chart of the mean of each variable as a share of the most it could be: " + listed([(r["variable"], r["of_most"]) for r in rows], suffix="%", decimals=0) + ".",
                        n=max(r["n"] for r in rows)))
     elif o.get("chart") and shown:
         top = max(shown, key=lambda r: r["mean"])
@@ -502,6 +516,19 @@ def descriptives(ctx, slots, o):
     res.code = ctx.code_intro(names) + (
         f"x = df[{names!r}]\nprint((x.mul(w, axis=0).sum() / x.notna().mul(w, axis=0).sum()).rename('weighted mean'))\n" if ctx.weighted else f"print(df[{names!r}].describe().T)\n")
     return res
+
+
+_OUT_OF = re.compile(r"(?:(?<!\d)/|\bout of )\s*(\d+(?:\.\d+)?)\s*[)\]]?\s*$", re.I)
+
+
+def out_of(labels: list[str], rows: list[dict]) -> list[float]:
+    """The most that each could be, where the labels say so and it is not the
+    same for them all: 1.5 out of 2 is a better mark than 5 out of 12, and the
+    averages alone say the opposite. Empty where they can be compared as they are."""
+    said = [_OUT_OF.search(label) for label in labels]
+    if len(said) < 2 or not all(said) or len(most := [float(m[1]) for m in said]) < 2 or len(set(most)) == 1:
+        return []
+    return most if all(r.get("n") and m > 0 and r["min"] >= 0 and r["max"] <= m for r, m in zip(rows, most)) else []
 
 
 # ---------------------------------------------------------------- explore

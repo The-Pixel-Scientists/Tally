@@ -377,6 +377,7 @@ _CODED = re.compile(r"(^|[^a-z])(ids?|codes?|no|nr|num|number|ref|year|yr|date|c
 
 
 _OUT_OF = re.compile(r"(?:(?<!\d)/|\bout of )\s*(?:[2-9]\d|\d{3})\s*[)\]]?\s*$", re.I)         # a mark: Pre-test /20, Score (out of 100)
+_A_QUESTIONS_MARK = re.compile(r"^\W*(?:q|qu|question|part|section|task|item|paper|test|quiz|homework|hw|assignment|exercise|essay)s?[ .]*\d.*(?:(?<!\d)/|\bout of )\s*\d+\s*[)\]]?\s*$", re.I | re.M)       # Q1a (out of 2)
 _ADDED = re.compile(r"\b(grand |sub ?)?totals?\b|\b(sum|score)\b", re.I)
 _HOW_MANY_LIVE = re.compile(r"\bpopulation\b|\b(?:person|patient|bed)[- _]*(?:years?|days?)\b", re.I)          # however few places there are, and however round the figures
 
@@ -408,6 +409,11 @@ def _steps(valid: pd.Series) -> bool:
 _WAS_PAID = re.compile(r"[£$€]|(?<![a-z])(?:charged?|fees?|fares?|prices?|costs?|paid|payments?|amount|total|spen[dt]|bill|invoiced?|wages?|earned|takings?)(?![a-z])", re.I)
 
 
+def a_questions_mark(said: str) -> bool:
+    """Whether this is what a question of a test was marked at: Q1a (out of 2). said: its name and label."""
+    return bool(_A_QUESTIONS_MARK.search(said.replace("_", " ")))
+
+
 def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | None = None, said: str = "") -> str:
     """labelled: how many answers have a label. An income with a word for its
     top code alone, or an age with "90 or over", is still a number.
@@ -422,6 +428,8 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
         return "scale"
     valid = series.dropna()
     distinct = valid.nunique() if distinct is None else distinct
+    if distinct >= 2 and not labelled and a_questions_mark(said):
+        return "scale"
     if distinct > 2 and not labelled and (_OUT_OF.search(said) and valid.max() > 5 or _HOW_MANY_LIVE.search(said) and valid.max() > 100):
         return "scale"
     whole = bool(len(valid)) and bool(np.all(np.mod(valid.to_numpy(dtype="float64"), 1) == 0))

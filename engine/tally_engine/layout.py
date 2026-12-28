@@ -278,6 +278,27 @@ def _measured(cells: list, most: bool = False) -> bool:
     return plain == len(cells) or plain >= 2 and 2 * plain >= len(cells) and all(number(c) is not None or isinstance(c, str) and published.A_MARK.fullmatch(c.strip()) for c in cells)
 
 
+# What stands beside the marks there were to be had, under the questions of a test
+_MARKS_TO_BE_HAD = re.compile(r"\W*(?:(?:max(?:imum)?|total|highest|full|possible|available)\.?\s+(?:possible\s+|available\s+)?(?:marks?|scores?|points?)(?:\s+(?:available|possible))?|(?:marks?|points?|scores?)\s+(?:available|possible)|max(?:imum)?|out of)\W*", re.I)
+
+
+def _out_of(heads: list, rows: list[list]) -> tuple[int, dict[int, str]] | None:
+    """The row under the headings that says what each question of a test is
+    out of (Max mark, 2, 3, 5), and what that is for each: a teacher's own
+    sheet, and what Canvas saves. As a case it would be the best pupil there."""
+    for i in range(min(2, len(rows) - 3)):
+        if i and any(number(c) is not None for c in rows[0]):
+            return None                     # a case stands over it
+        said = [c for c in rows[i] if _word(c) and c.strip().casefold() != "(read only)"]
+        if len(said) > 2 or not any(_MARKS_TO_BE_HAD.fullmatch(c) for c in said):
+            continue
+        most = {j: v for j, c in enumerate(rows[i]) if (v := number(c)) is not None and v > 0 and not blank(heads[j])}
+        given = {j: [v for r in rows[i + 1:] if (v := number(r[j])) is not None] for j in most}
+        if len(most) >= 2 and all(given.values()) and sum(max(v) <= most[j] for j, v in given.items()) >= 0.8 * len(most):
+            return i, {j: f"out of {v:g}" for j, v in most.items() if max(given[j]) <= v and not (isinstance(rows[i][j], str) and "%" in rows[i][j])}
+    return None
+
+
 def _other_headings(heads: list, rows: list[list], first: int) -> tuple[set[int], list[str], dict[int, str]]:
     """Headings that are not at the top: the units under them, the same ones
     again on each printed page, and those of a second table lower down. That
@@ -297,6 +318,10 @@ def _other_headings(heads: list, rows: list[list], first: int) -> tuple[set[int]
             notes.append(f"Row {first:,} gives the units, so it is not counted as a case. They are in the labels.")
 
     names = [None if blank(h) else str(h).strip() for h in heads]
+    if not gone and (found := _out_of(heads, rows)):
+        gone |= set(range(found[0] + 1))
+        units = found[1]
+        notes.append(f"Row {first + found[0]:,} says what each mark is out of, so it is not counted as a case. The marks are in the labels.")
     if sum(n is not None for n in names) >= 2:
         at = next(j for j, n in enumerate(names) if n is not None)
         again = [i for i, r in enumerate(rows) if isinstance(r[at], (str, int, float)) and str(r[at]).strip() == names[at] and [None if blank(c) else str(c).strip() for c in r] == names]

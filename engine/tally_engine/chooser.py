@@ -33,7 +33,7 @@ from collections import OrderedDict
 from . import amounts, beginnings, counted, dated, studies, worked_out
 from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
-from .datasets import Problem
+from .datasets import Problem, a_questions_mark
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
 from .occasions import a_score_each, one_time_only
 from .ratings import as_asked, ends_in_words, grades, in_bands, in_order
@@ -654,6 +654,11 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         num = [n for n in vs if kind(n) == "scale" and variables[n]["type"] == "number"]
         if by and cat and 3 <= levels(by[0]) == int((meta or {}).get("rows") or 0) <= 60 and all(variables[n]["type"] == "number" and kind(n) in ("ordinal", "scale") and not variables[n].get("values") for n in vs):
             num, cat = vs, []               # a score for each round of a quiz, with a row for each: figures, and nothing to count
+        # Wet wipes, 0 to 9 of them, picked beside bottles and cans, are so many things as those are.
+        so_many = lambda n: (variables[n].get("stats") or {}).get("min") == 0 and not variables[n].get("decimals")
+        if len(num) >= 2 and all(map(so_many, num)):
+            few_of = [n for n in cat if variables[n]["type"] == "number" and kind(n) == "ordinal" and not variables[n].get("values") and levels(n) >= 6 and so_many(n)]
+            num, cat = [n for n in vs if n in num or n in few_of], [n for n in cat if n not in few_of]
         # The answers to one question, where people could choose several, are counted together first of all.
         one = one_question(vs)
         if one:
@@ -914,7 +919,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if len(items) >= 2:
             add("reliability", "Cronbach's alpha says how well the items hang together, and what each one adds.", {"items": items})
             add("question_grid", "To see how people answered them: one table with a line for each question, and one chart.", {"vars": items})
-        if len(items) >= 6 and max(levels(n) for n in items) > 2:           # the same mark all the way down is a good candidate, or a poor one
+        if len(items) >= 6 and max(levels(n) for n in items) > 2 and not all(a_questions_mark(f"{n}\n{label(n)}") for n in items):           # the same mark all the way down is a good candidate, or a poor one
             add("careless", "Did anyone give the same answer all the way down, or leave most of them blank? Look before you rely on the scale.", {"vars": items, "time": []})
         if len(items) >= 3:
             add("factor", "Factor analysis asks whether the items measure one thing or several.", {"vars": items}, {"method": "paf", "rotation": "oblimin"})
