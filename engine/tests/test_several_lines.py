@@ -25,6 +25,7 @@ def drawn(files, frame, options=None, **slots):
 
 def test_a_line_for_each_over_time(files, weeks):
     out, (c,), said = drawn(files, weeks, show=["Leeds", "York", "Hull"], along=["Week"])
+    assert (c["headline"], c["title"]) == ("Leeds, York and Hull by Week", "A line for each")
     assert c["kind"] == "line" and [s["name"] for s in c["series"]] == ["Leeds", "York", "Hull"] and len(c["x"]) == 60
     assert c["series"][0]["values"] == weeks.Leeds.tolist() and c["series"][2]["values"][9] is None, "a gap in one leaves the others as they are"
     assert "went up most for “Leeds”, which rose from 40.00 on 6 January 2025" in said and "down most for “York”" in said

@@ -369,7 +369,10 @@ def _several(ctx, shows: list[str], along, colour, o) -> Result:
     up = f"% who answered “{next(iter(answers.values()))[1]}”" if answers else common if alone else f"Average {common}".strip()
     across = ctx.short(along) + (f" ({period})" if period and period != "day" and period not in ctx.short(along).casefold() else "") if along else ""
     series = [{"name": str(c), "values": [r["v"] for r in row]} for (_, c), row in zip(colours, cells)]
-    title = f"{common or names}" + (f" by {ctx.short(along)}" if along else "")
+    headline = f"{common or names}" + (f" by {ctx.short(along)}" if along else "")
+    each_has = f"a {'line' if kind == 'line' else 'colour'} for each" if along else ""
+    title = ", ".join(x for x in (up, each_has) if x)
+    title = title[0].upper() + title[1:]
     if kind == "line":
         if len(places) < 2 or not along:
             raise Problem("A line needs at least two places along the bottom. Choose bars, or add a date, a year or another variable along the bottom.")
@@ -384,7 +387,7 @@ def _several(ctx, shows: list[str], along, colour, o) -> Result:
         c = bar_chart(title, words, series, x_label=across, y_label=up, suffix=suffix, decimals=decimals, horizontal=flat and len(series) == 1,
                       errors=[[[r["lo"], r["hi"]] if r["lo"] is not None and r["lo"] == r["lo"] else None for r in row] for row in cells] if ci else None)
     pairs = [(f"{l}, {k}" if len(colours) > 1 else str(l), r["v"]) for (_, k), row in zip(colours, cells) for (_, l), r in zip(places, row) if r["v"] is not None and r["v"] == r["v"]]
-    res.chart(told(c, title, f"{'Lines' if kind == 'line' else 'Bars'} for {names}" + (f", for each {period or 'group'} of {ctx.short(along)}" if along else "") + (", with 95% confidence intervals" if ci else "") + f": {listed(pairs, suffix=suffix, most=8, decimals=decimals)}.", n=len(df)))
+    res.chart(told(c, headline, f"{'Lines' if kind == 'line' else 'Bars'} for {names}" + (f", for each {period or 'group'} of {ctx.short(along)}" if along else "") + (", with 95% confidence intervals" if ci else "") + f": {listed(pairs, suffix=suffix, most=8, decimals=decimals)}.", n=len(df)))
     if kind == "line":
         _from_first_to_last(ctx, res, shows[0], along, places, colours, cells, alone, common or ("The figure" if alone else "The average"))
     if not answers:
@@ -392,7 +395,7 @@ def _several(ctx, shows: list[str], along, colour, o) -> Result:
     if o["table"]:
         fmt = "pct" if answers else "num"
         rows = [{"in": str(k), "at": str(l), **{x: r[x] for x in ("v", "lo", "hi", "n")}} for (_, k), row in zip(colours, cells) for (_, l), r in zip(places, row)]
-        res.table(title, [*([col("in", "", "text", merge=True)] if len(colours) > 1 else []), col("at", across, "text"), col("v", "Percentage" if answers else "Value" if alone else "Average", fmt), *([col("lo", "95% CI from", fmt), col("hi", "to", fmt)] if ci else []), col("n", "Cases", "int")], rows,
+        res.table(f"{headline}: {title[0].lower() + title[1:]}", [*([col("in", "", "text", merge=True)] if len(colours) > 1 else []), col("at", across, "text"), col("v", "Percentage" if answers else "Value" if alone else "Average", fmt), *([col("lo", "95% CI from", fmt), col("hi", "to", fmt)] if ci else []), col("n", "Cases", "int")], rows,
                   [weights_note(ctx, len(df), what="percentages are weighted" if answers else "averages are weighted")])
     each = "" if not answers else "# 100 where it is that answer, and 0 where it is another\n" + "".join(f"df[{n!r}] = (df[{n!r}] == {float(a[0])!r}).where(df[{n!r}].notna()) * 100.0\n" for n, a in answers.items())
     form = {"day": "%Y-%m-%d", "month": "%Y-%m", "year": "%Y"}.get(period, "%Y-%m-%d %H:%M") if period else ""
