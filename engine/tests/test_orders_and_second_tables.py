@@ -4,7 +4,8 @@ import pandas as pd
 import pytest
 
 from tally_engine import chooser, quality, transforms
-from tally_engine.datasets import read_upload
+from tally_engine.datasets import build_variables, read_upload
+from tally_engine.procedures import run
 
 RNG = np.random.default_rng(71)
 
@@ -74,3 +75,23 @@ def test_money_by_its_short_name(files, word, measure):
 @pytest.mark.parametrize("trials, measure", [(list(range(1, 31)) * 8, "scale"), (list(range(1, 7)) * 8, "ordinal"), (np.repeat(range(1, 13), 20), "nominal")])
 def test_the_trials_of_an_experiment_are_in_turn_and_the_trials_pooled_are_not(files, trials, measure):
     assert files.adopt("t", pd.DataFrame({"Trial": trials}), {}, {"kind": "upload"})["variables"][0]["measure"] == measure
+
+
+@pytest.mark.parametrize("heading, low, high", [("Rating (stars)", 1, 5), ("Score out of 10", 0, 10), ("Mood (1 to 7)", 1, 7), ("Takings", 0, None)])
+def test_a_forecast_of_a_rating_stays_on_its_scale(files, heading, low, high):
+    y = RNG.choice([low or 1, (high or 9) - 1, high or 9], 60, p=[.3, .3, .4]).astype(float) - RNG.random(60) * (0 if high else .5)
+    meta = files.adopt("r", pd.DataFrame({"Day": pd.date_range("2026-01-01", periods=60), heading: y}), {}, {"kind": "upload"})
+    out = run("smoothing", {"slots": {"series": [meta["variables"][1]["name"]], "time": ["Day"]}}, files, meta)
+    t = next(b for b in out["blocks"] if b["type"] == "table" and "orecast" in b["title"])
+    ends = [r[k] for r in t["rows"] for k in ("lo", "hi")]
+    assert min(ends) >= low and (max(ends) <= high if high else max(ends) > 9)
+
+
+@pytest.mark.parametrize("written, places", [(["46.00", "8.50", "", "112.00", "17.90"], 2), (["46.00", "8.5", "", "112.0", "17.90"], 1),
+                                             (["46", "8", "", "112", "17"], 0), (["46.00", "8.55", "", "112.00", "17.90"], 2),
+                                             (['"£1,146.00"', "£8.50", "", "£112.00", "£17.90"], 2), (["£46", "£8.5", "", "£112", "£17.9"], 1)])
+def test_a_price_keeps_its_pence(tmp_path, written, places):
+    (tmp_path / "p.csv").write_text("Item,Price\n" + "".join(f"mug {k},{x}\n" for k, x in zip("abcde", written)))
+    df, known, _ = read_upload(str(tmp_path / "p.csv"), "p.csv")
+    assert df["Price"].sum() == pytest.approx(sum(float(x.strip('"£').replace(',', '') or 0) for x in written))
+    assert build_variables(df, known)[1]["decimals"] == places

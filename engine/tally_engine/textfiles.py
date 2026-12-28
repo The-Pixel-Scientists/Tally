@@ -405,6 +405,8 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> lis
         numbers, sign = found
         if not sign and not (continental and continental[-1][0] == f"“{name}”") and not any(_SURE.search(a) for a in df.iloc[:, i].dropna().unique()):
             guessed.append((name, next(a.strip() for a in df.iloc[:, i].dropna() if "," in a)))
+        if _tenths(numbers) and _in_pence(df.iloc[:, i], numbers):
+            known.setdefault(name, {})["decimals"] = 2
         df.isetitem(i, numbers)
         if sign:
             about = known.setdefault(name, {})
@@ -896,7 +898,32 @@ class Table:
                 if far.any():
                     df[col] = df[col].mask(far)
                     self.notes.append(f"“{col}” holds infinity in {far.sum():,} case{'s' if far.sum() != 1 else ''}, which now count{'s' if far.sum() == 1 else ''} as missing.")
+        self._as_written(df)
         return df
+
+    def _as_written(self, df: pd.DataFrame) -> None:
+        """Has a price of 8.50 shown as 8.50, and not as 8.5 because no price
+        in the file has odd pence. As a number the two are the same, so how
+        many places there were is read from the first of the text."""
+        some = [c for c in df.columns if pd.api.types.is_float_dtype(df[c].dtype) and _tenths(df[c]) and "decimals" not in (self.known.get(c) or {})]
+        if not some:
+            return
+        for col, text in self._pass(some, dtype=str, nrows=2000).items():
+            if _in_pence(text, df[col].iloc[:2000]):
+                self.known.setdefault(col, {})["decimals"] = 2
+
+
+def _tenths(s: pd.Series) -> bool:
+    """Whether every number would do with one place, and some need it."""
+    x = s.dropna().to_numpy(dtype="float64")
+    x = x[np.isfinite(x)] * 10
+    return bool(len(x)) and bool(np.all(np.abs(x - np.round(x)) < 1e-6)) and bool(np.any(np.mod(np.round(x), 10)))
+
+
+def _in_pence(text: pd.Series, numbers: pd.Series) -> bool:
+    """Whether each of these was written with two places: 8.50 or £1,250.00."""
+    have = text[numbers.notna()]
+    return len(have) > 2 and bool(have.astype("string").str.contains(r"\.\d\d(?!\d)[^.]*$", na=False).all())
 
 
 def again(said: list, names: list[str]) -> dict[str, dict]:

@@ -383,8 +383,12 @@ def within_reason(ctx, name: str, y: np.ndarray, *made) -> tuple[list[str], list
     said = f"{name} {ctx.label(name)}".replace("_", " ")
     low = 0.0 if y.min() >= 0 and not _MAY_BE_BELOW.search(said) else -np.inf
     high = 100.0 if low == 0 and re.search(r"%|per ?cent|\bpct\b", said, re.I) and 1 < y.max() <= 100 else np.inf
+    if low == 0 and high == np.inf and (m := re.search(r"\(stars\)|\bout of (\d{1,3})\b|\b([01]) ?(?:to|-|–) ?(\d{1,2})\b", said, re.I)):          # nobody gives six stars out of five
+        most, least = float(m[1] or m[3] or 5), 1.0 if m[2] == "1" or not (m[1] or m[3]) and y.min() >= 1 else 0.0
+        if y.max() <= most and y.min() >= least:
+            low, high = least, most
     cut = [f"at {x:g}" for x, over in ((low, any((m < low).any() for m in made)), (high, any((m > high).any() for m in made))) if over]
-    return [f"Cut off {' and '.join(cut)}, as {ctx.short(name, 40)} does not go {'beyond those' if len(cut) > 1 else 'below that' if cut == ['at 0'] else 'above that'}."] if cut else [], [np.clip(m, low, high) for m in made]
+    return [f"Cut off {' and '.join(cut)}, as {ctx.short(name, 40)} does not go {'beyond those' if len(cut) > 1 else 'below that' if cut == [f'at {low:g}'] else 'above that'}."] if cut else [], [np.clip(m, low, high) for m in made]
 
 
 def when(ctx, slots, label: str) -> str:
