@@ -71,3 +71,12 @@ def test_what_is_over_and_short_is_an_amount(files):
     meta = files.adopt("stock", d, {}, {"kind": "upload"})
     assert meta["variables"][0]["measure"] == "scale"
     assert "mostly_missing" not in [f["id"] for f in quality.check(meta, files.read_frame(meta))["findings"]]
+
+
+def test_the_mean_of_a_mean_is_said_once(files):
+    from tally_engine.procedures import run
+
+    d = pd.DataFrame({"m": RNG.normal(5, 1, 30), "g": ["a", "b", "c"] * 10})
+    meta = files.adopt("means", d, {"m": {"label": "Mean of Weight"}}, {"kind": "upload"})
+    out = str(run("anova_oneway", {"slots": {"vars": ["m"], "by": ["g"]}, "options": {}}, files, meta))
+    assert "Mean of Weight" in out and "ean of Mean of" not in out and "On average, Weight" in out
