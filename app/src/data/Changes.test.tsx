@@ -79,6 +79,11 @@ describe('The changes', () => {
     expect(
       change('Summarise by group into a new file').body({ by: ['region'], measures: JSON.stringify([{ var: 'income', fn: 'mean' }, { var: '', fn: 'sum' }]), name: '' }),
     ).toEqual({ by: ['region'], measures: [{ var: 'income', fn: 'mean' }] });
+    const share = { kind: 'measures', id: 'measures', label: 'Summaries' } as const;
+    const asked = (is?: string) => ({ by: ['region'], measures: JSON.stringify([{ var: 'vote', fn: 'share', is }, { var: 'income', fn: 'mean', is: '' }]), name: '' });
+    expect(change('Summarise by group into a new file').body(asked(' Yes '))).toEqual({ by: ['region'], measures: [{ var: 'vote', fn: 'share', is: 'Yes' }, { var: 'income', fn: 'mean' }] });
+    expect(needs(share, asked(' '))).toBe('Say which answer to vote to give the percentage of.');
+    expect(needs(share, asked('Yes'))).toBeNull();
     const restructure = change('Restructure into a new file');
     expect(restructure.body({ to: 'long', id: ['id'], vars: ['score1', 'score2'], value_name: 'score' })).toEqual({ to: 'long', id: ['id'], vars: ['score1', 'score2'], value_name: 'score' });
     expect(restructure.body({ to: 'wide', id: ['id'], index: ['time'], vars: ['score'] })).toEqual({ to: 'wide', id: ['id'], index: 'time', vars: ['score'] });

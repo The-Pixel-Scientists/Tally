@@ -1431,6 +1431,30 @@ def answer_named(var: dict, answer) -> str:
     return str((var.get("values") or {}).get(code_key(answer)) or code_key(answer))
 
 
+def answer_meant(var: dict, column: pd.Series, said):
+    """The value in the file that somebody means by "yes" or "2": the answer
+    itself, or its label, whatever the capitals. An answer with a label that
+    no case gave is one all the same, with a share of nought."""
+    if not isinstance(said, str):
+        return said
+    there = column.dropna().unique().tolist()
+    if said in there:
+        return said
+    wanted, labels = said.strip().casefold(), var.get("values") or {}
+    for called in (code_key, lambda a: labels.get(code_key(a), "")):
+        for a in there:
+            if wanted and called(a).strip().casefold() == wanted:
+                return a
+    for code, label in labels.items():
+        if wanted in (label.strip().casefold(), code.strip().casefold()) and wanted:
+            return float(code) if var["type"] == "number" else code
+    n = var["name"]
+    if not wanted:
+        raise Problem(f"Say which answer to {n} to give the percentage of.")
+    given = [answer_named(var, a) for a in column.dropna().value_counts().index[:6]]
+    raise Problem(f"No case has the answer “{said.strip()}” to {n}." + (f" {'Its answers are' if len(there) <= 6 else 'The answers given most are'} {_listed(given, 'and')}." if given else ""))
+
+
 def aggregate_measure(meta, info, m, taken) -> tuple[str, str, str]:
     """One summary Aggregate is asked for: the variable, the summary and
     the new variable's name, not one of those already taken. Shared by the
@@ -1528,6 +1552,8 @@ def aggregate(meta, df, o):
         known[total] = {"label": f"Weighted number of cases (sum of {weight})", "measure": "scale"}
     weighted_any = False
     for m in measures:
+        if m.get("fn") == "share" and isinstance(m.get("is"), str) and isinstance(m.get("var"), str) and m["var"] in info:
+            m = {**m, "is": answer_meant(info[m["var"]], clean[m["var"]], m["is"])}
         n, fn, name = aggregate_measure(meta, info, m, set(out.columns))
         read = clean[n].eq(m["is"]).astype("float64").mul(100).where(clean[n].notna()) if fn == "share" else clean[n]
         if wcol and (fn in AGG_WEIGHTED or fn == "share") and n != weight:
