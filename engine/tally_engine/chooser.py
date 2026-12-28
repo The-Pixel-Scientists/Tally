@@ -1486,14 +1486,19 @@ def for_everybody(files, meta: dict, goal: str, names: list[str], grouped: list[
         return None
     info = {v["name"]: v for v in meta["variables"]}
     few = lambda n: (info[n].get("stats") or {}).get("distinct", 0) - len(found[n]) <= FEW_PARTS
-    kept = {n: {min(found[n])} for n in found if n not in names and (goal == "series" or few(n))}
+    countries = {n for n in found if published.of_countries(found[n])}                  # the World is one line of a series, and of nothing else
+    kept = {n: {published.widest(found[n])[0]} for n in found if n not in names and (goal == "series" or few(n) and n not in countries)}
+    kept = {n: said for n, said in kept.items() if n not in countries or re.search(r"world$|^WLD$", min(said), re.I)}
     out = {n: said for n, said in found.items() if n not in kept}
     label = lambda n: info[n].get("label") or n
-    said = " ".join(f"In {label(n)}, the rows for “{min(whole)}” are for all of the others together, "
+    first = lambda n: published.widest(found[n])[0]
+    said = " ".join(f"In {label(n)}, “{first(n)}” {f'and {len(whole) - 1} more are groups' if len(whole) > 1 else 'is a group'} of the other countries, "
+                    + ("so every country is in here more than once." if n in kept else "and no more countries to compare." if n in grouped else "so an average of these rows has the same countries in it more than once.") if n in countries else
+                    f"In {label(n)}, the rows for “{min(whole)}” are for all of the others together, "
                     + ("so everybody is in here twice." if n in kept else f"so “{min(whole)}” is not one more group to compare." if n in grouped else "and say no more than the rest do.") for n, whole in found.items())
     expr = " and ".join(x for x in (published.only(kept, True) if kept else "", published.only(out, False) if out else "") if x)
     return {"kind": "for_everybody", "variable": next(iter(found)), "text": f"{said} The rows left out stay in the file, and Select cases brings them back.",
-            "fix": {"op": "select", "expr": expr}, "fix_label": f"Keep only “{min(next(iter(kept.values())))}”" if len(kept) == 1 and not out else f"Leave out “{min(next(iter(out.values())))}”" if len(out) == 1 and not kept else "Keep only the rows wanted here"}
+            "fix": {"op": "select", "expr": expr}, "fix_label": f"Keep only “{min(next(iter(kept.values())))}”" if len(kept) == 1 and not out else "Leave out the groups of countries" if set(out) <= countries and not kept and len(next(iter(out.values()))) > 1 else f"Leave out “{min(next(iter(out.values())))}”" if len(out) == 1 and not kept else "Keep only the rows wanted here"}
 
 
 def a_row_for_each_pair(files, meta: dict, variables: dict[str, dict]) -> dict | None:
@@ -3084,7 +3089,7 @@ def by_the_hour(files, meta: dict, v: dict) -> dict | None:
         return None
     said = files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique().tolist()
     at = [amounts.time_of_day(a) for a in said]
-    if any(t is None for t in at) or len({int(t) % 24 for t in at}) < 2:
+    if any(t is None for t in at) or not 2 <= len({int(t) % 24 for t in at}) < len(said):             # a reading on every hour is by the hour already
         return None
     label = v.get("label") or v["name"]
     into = free_name(f"{v['name'][:50]}_hour", [x["name"] for x in meta["variables"]])

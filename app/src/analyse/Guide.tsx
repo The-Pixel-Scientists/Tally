@@ -471,7 +471,7 @@ const CAUTION_TITLES: Record<string, string> = {
   taken_again: msg('The same thing measured more than once'),
   no_event: msg('Not something that happened'),
   counted_up: msg('A table that is already counted up'),
-  for_everybody: msg('Everybody is in here twice'),
+  for_everybody: msg('Some rows stand for several others'),
   date_in_parts: msg('A date in parts'),
   over_time: msg('A column for each time'),
   date_of_birth: msg('A date of birth, not an age'),

@@ -1494,6 +1494,12 @@ def _for_everybody(df: Columns, meta: dict, variables: list[dict]) -> list[dict]
         return []
     of = {v["name"]: v.get("label") or v["name"] for v in variables}
     n, said = next(iter(found.items()))
+    if published.of_countries(said):
+        those = _list([_show(a) for a in published.widest(said)[:3]] + ([f"{len(said) - 3} more"] if len(said) > 3 else []))
+        return [_finding("for_everybody", "look", "Groups of countries among the countries",
+                         f"In {of[n]}, {those} {'is a group' if len(said) == 1 else 'are groups'} of the other countries. With {'it' if len(said) == 1 else 'them'} in, an average or a total counts the same countries more than once. Set aside, they stay in the file and can be brought back with Select cases.",
+                         [{"name": k, "note": _list([_show(a) for a in published.widest(w)][:4])} for k, w in found.items()],
+                         fix={"label": "Set those rows aside", "op": "select", "args": {"expr": published.only(found, False)}})]
     return [_finding("for_everybody", "look", "Rows that are for all the others together",
                      f"In {of[n]}, {_show(min(said))} is not one more group: its rows are for all of the others together, as in a published table. With them in, an average or a total counts everybody twice. Set aside, they stay in the file and can be brought back with Select cases.",
                      [{"name": k, "note": _list([_show(a) for a in sorted(w)][:4])} for k, w in found.items()],
