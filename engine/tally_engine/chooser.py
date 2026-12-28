@@ -425,6 +425,8 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             what_is_ticked(found, files, meta)
         if goal == "relate":
             share_of_yes(found, files, meta, slots)
+        if goal == "predict":
+            arms_over_visits(found, files, meta, slots)
         if goal in ("relate", "groups", "describe"):
             as_rates(found, files, meta, goal, slots)
         if goal in ("relate", "repeated"):
@@ -446,6 +448,25 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     trial[2].set()              # said outright, as two threads' clocks need not agree on when the time is up
     with _trying:
         return [dict(s) for s in _tried.get(key) or ranked([dict(s) for s in trial[1]])]
+
+
+def arms_over_visits(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """A trial's arm and its visit among the predictors of a mixed model: the
+    question is whether the arms came apart, which is the two together."""
+    from . import repeats
+
+    first, who = found[0] if found else None, as_list(slots.get("cluster"))
+    if not first or first["procedure"] != "mixed" or len(who) != 1:
+        return
+    variables = {v["name"]: v for v in meta.get("variables", [])}
+    try:
+        two = repeats.arm_and_visit(files, meta, variables, who[0], as_list(slots.get("predictors")))
+    except Exception:       # noqa: BLE001 — the model without them is as true
+        return
+    if two:
+        called = lambda n: variables[n].get("label") or n
+        first["slots"] = {**first["slots"], "together": two}
+        first["why"] = f"The same {called(who[0])} comes back, so a mixed model allows for that, keeps those with a gap, and asks whether the change over {called(two[1])} differs between the groups of {called(two[0])}."
 
 
 def _try_each(key: str, found: list[dict], files, meta: dict, enough: threading.Event) -> None:

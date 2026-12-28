@@ -307,6 +307,23 @@ def in_other_units(files, meta: dict, variables: dict[str, dict], who: str | Non
             "text": f"{text}With a row for each {said(who)} and a column for each {said(what)}, any of them can be compared between groups or set beside another."}
 
 
+def arm_and_visit(files, meta: dict, variables: dict[str, dict], who: str, others: list[str]) -> list[str]:
+    """Of the predictors of a model of the same people again and again, the
+    one that never changes for any of them and the one that says which time
+    each row is from: arm, then visit. [] where there are no such two. What a
+    trial asks is whether the arms came apart over the visits."""
+    from .chooser import groups_in
+
+    few = [n for n in others if n in variables and variables[n]["type"] != "date" and 2 <= groups_in(variables[n]) <= MOST_TIMES]
+    if len(few) < 2 or who not in variables:
+        return []
+    d = in_use(files, meta, [who, *few]).dropna(subset=[who])
+    each = d.groupby(who, observed=True)
+    steady = [n for n in few if int(each[n].nunique().max()) == 1]
+    times = [n for n in few if n not in steady and not d[[who, n]].dropna().duplicated().any()]
+    return [steady[0], times[0]] if len(steady) == 1 == len(times) else []
+
+
 def at_each_visit(files, meta: dict, variables: dict[str, dict], y: str, groups: list[str]) -> dict | None:
     """A trial's arms at each of its visits: of two groupings, one is the
     same in all of a person's rows and the other says which visit each is
@@ -321,6 +338,16 @@ def at_each_visit(files, meta: dict, variables: dict[str, dict], y: str, groups:
         if (who := who_comes_back(files, meta, variables, when, [y, arm], named=True)) is None:
             continue
         fix, made = laid_out(files, meta, variables, who, when, [y])
+        d = in_use(files, meta, [who, when, arm, y]).dropna()
+        gone = int((d.groupby(who, observed=True)[when].nunique() < d[when].nunique()).sum())
+        if arm in fix["id"] and gone >= 0.05 * d[who].nunique() and variables[who]["type"] in ("text", "number") and arm_and_visit(files, meta, variables, who, [arm, when]):
+            if (d.groupby(who, observed=True)[y].nunique() > 1).mean() <= 0.5:
+                continue
+            return {"kind": "same_people", "variable": when, "goal": "predict", "fills": {"outcome": [y], "predictors": [arm, when], "cluster": [who]},
+                    "text": f"By {said(who)}, the same ones come back for each {said(when)}, and each is in one group of {said(arm)} throughout. The test here takes every row for somebody different. "
+                            f"Of the {d[who].nunique():,}, {gone:,} {'has' if gone == 1 else 'have'} no {said(y)} for one {said(when)} or more. "
+                            f"Tally can ask whether {said(y)} changed differently in the groups of {said(arm)} with a model that keeps those too.",
+                    "fix_label": "Follow each of them through"}
         if arm in fix["id"] and (in_use(files, meta).groupby(who, observed=True)[y].nunique() > 1).mean() > 0.5:            # not their age, the same at every visit
             return {"kind": "same_people", "variable": when, "goal": "repeated", "fills": {"measures": made[y], "groups": [arm]}, "fix": fix,
                     "text": f"By {said(who)}, the same ones come back for each {said(when)}, and each is in one group of {said(arm)} throughout. The test here takes every row for somebody different. "

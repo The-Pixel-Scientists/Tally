@@ -169,6 +169,10 @@ def same_model(rows, model, close: float):
     ("glm", {"family": "gamma"}, {"cluster": ["clinic"]}),
     ("glm", {"family": "negbin"}, {}),
     ("glm", {"family": "probit"}, {}),
+    ("regression_linear", {}, {"together": ["age", "gender"]}),
+    ("regression_linear", {}, {"together": ["age", "score2"], "fixed": ["region"]}),
+    ("regression_logistic", {}, {"together": ["gender", "age"]}),
+    ("mixed", {}, {"cluster": ["clinic"], "together": ["gender", "score2"]}),
     ("mixed", {}, {"cluster": ["clinic"]}),
     ("mixed", {"reml": False}, {"cluster": ["clinic"], "slope": ["age"]}),
 ])
