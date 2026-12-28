@@ -107,11 +107,11 @@ async function addVariables(page: Page, label: string, names: string[]) {
     // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     await dialog.getByRole('button', { name: new RegExp(`^(Add a variable|Add another) to ${escape(label)}$`) }).click();
     await page.keyboard.type(name);
-    // An option reads as its measure, any label and its name, such as "Nominal Region region".
+    // An option reads as its measure, any label and its name, such as "Nominal Survey weight wt", or "Nominal Region" where the name says no more.
     // The slot's own list: the one before may still be closing, which a slow machine shows for a moment.
     // The pattern is made from this test's own names, never from anyone's input.
     // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
-    await page.getByRole('listbox', { name: `Variables for ${label}`, exact: true }).getByRole('option', { name: new RegExp(` ${escape(name)}$`) }).click();
+    await page.getByRole('listbox', { name: `Variables for ${label}`, exact: true }).getByRole('option', { name: new RegExp(`(?:^| )${escape(name)}$`, 'i') }).click();
     // A slot that takes more than one stays open after a pick: close it, and wait until it has, before the next.
     const list = page.getByRole('listbox', { name: `Variables for ${label}`, exact: true });
     if (await list.isVisible()) await page.keyboard.press('Escape');

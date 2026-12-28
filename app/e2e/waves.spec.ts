@@ -71,7 +71,7 @@ test('a new wave is added, asked about where it differs, and compared', async ({
       await page.getByRole('button', { name: new RegExp(`^(Add a variable|Add another) to ${slot}$`) }).click();
       await page.keyboard.type(name);
       const list = page.getByRole('listbox', { name: `Variables for ${slot}`, exact: true });
-      await list.getByRole('option', { name: new RegExp(` ${name}$`) }).click();
+      await list.getByRole('option', { name: new RegExp(`(?:^| )${name}$`, 'i') }).click();
       if (await list.isVisible()) await page.keyboard.press('Escape');
       await expect(page.getByRole('listbox')).toHaveCount(0);
     }
