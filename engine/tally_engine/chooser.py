@@ -30,7 +30,7 @@ import re
 import threading
 from collections import OrderedDict
 
-from . import amounts, counted, studies, worked_out
+from . import amounts, counted, dated, studies, worked_out
 from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
@@ -1075,6 +1075,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
     if goal in ("repeated", "scale") and not numbered and (one := a_score_each(files, meta, goal, variables, list(dict.fromkeys(as_list(slots.get("items" if goal == "scale" else "measures")))))):
         return [*dates, one]
+    if goal == "series" and not numbered:
+        numbered += ratings_in_words(files, meta, [variables[n] for n in as_list(slots.get("series")) if n in variables], False)
     if goal in ("groups", "relate", "predict") and not numbered:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("outcome", "vars") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables and _numbers_with_ends(files, meta, variables[n])], False)
     if goal in ("groups", "relate", "predict", "repeated") and not numbered and not (design_of_file(meta)["weight"] and design_of_file(meta)["kind"] == "survey"):
@@ -1085,6 +1087,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if goal == "describe" and (one := one_date_then_another(files, meta, variables, {"measures": slots.get("vars"), "groups": slots.get("by")})):
         return [one]
     if goal == "repeated" and (one := one_date_then_another(files, meta, variables, slots)):
+        return [one]
+    if goal == "relate" and (one := one_date_then_another(files, meta, variables, {"measures": slots.get("vars")})):
         return [one]
     if goal == "repeated" and not numbered:
         numbered += unlike([variables[n] for n in dict.fromkeys(as_list(slots.get("measures"))) if n in variables])
@@ -1339,7 +1343,6 @@ def only_climbs(files, meta: dict, variables: dict, slots: dict) -> dict | None:
 
 
 def _date_in_parts(files, meta: dict) -> dict | None:
-    from . import dated
     from .transforms import free_name
 
     try:
@@ -1538,14 +1541,15 @@ def two_dates(files, meta: dict, variables: dict[str, dict], slots: dict) -> lis
             return bool(_PLANNED.search(name)), not (_ENDED if begins else _BEGAN).search(name), near(n)
         pair = given if len(given) == 2 else [given[0], min((n for n in others if frame[[given[0], n]].notna().all(axis=1).any()), key=likely)]
         gap = (frame[pair[1]] - frame[pair[0]]).dropna()
-        first, last = pair if (gap >= pd.Timedelta(0)).mean() >= 0.5 else pair[::-1]
+        late = [p for p in (pair, pair[::-1]) if dated.against_a_target(said(p[0]), said(p[1])) and not _BEGAN.search(said(p[1]).replace("_", " "))] if len(given) == 2 or _PLANNED.search(said(given[0]).replace("_", " ")) else []
+        first, last = late[0] if late else pair if (gap >= pd.Timedelta(0)).mean() >= 0.5 else pair[::-1]
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return [{"kind": "dates_to_time", "variable": given[0], "text": f"{said(given[0])} is a date, and this needs a length of time, such as the days from one date to another. This file has no second date to work it out from."}]
     if not len(gap):
         return []
     taken = {n.lower() for n in variables}
     free = lambda stem: next(x for x in (stem, *(f"{stem}{i}" for i in range(2, 10_000))) if x.lower() not in taken)
-    into, over = free(f"days_to_{last}"[:60]), free(f"{last[:50]}_yet")
+    into, over = free((f"days_after_{first}" if late else f"days_to_{last}")[:60]), free(f"{last[:50]}_yet")
     fills = {"time": into} | ({} if event in variables and event not in given else {"event": over})
     open_ = int((frame[first].notna() & frame[last].isna()).sum())
     return [{"kind": "dates_to_time", "variable": given[0], "fills": fills,
@@ -1598,8 +1602,9 @@ def one_date_then_another(files, meta: dict, variables: dict[str, dict], slots: 
         return None
     first, last, into, unit, open_ = _best_told_in(files, meta, variables, one[0]["fix"])
     said = lambda n: variables[n].get("label") or n
+    late = dated.against_a_target(said(first), said(last))
     return {"kind": "dates_to_time", "variable": pair[0], "goal": "groups" if groups else "describe", "fills": {"outcome": [into], "groups": groups} if groups else {"vars": [into]},
-            "text": f"{said(first)} and {said(last)} are dates, and an average of dates says little. Tally can work out the {unit} from the one to the other for each case."
+            "text": f"{said(first)} and {said(last)} are dates, and an average of dates says little. Tally can work out {f'how many {unit} after {said(first)} each came, below 0 for early' if late else f'the {unit} from the one to the other for each case'}."
                     + (f" {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet and {'is' if open_ == 1 else 'are'} left out." if open_ else ""),
             "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": f"Work out the {unit} from {said(first)} to {said(last)}"}
 
@@ -2489,7 +2494,7 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
                 s["options"]["horizon"] = season            # tomorrow, and not only its morning
 
 
-_TO_AVERAGE = re.compile(r"%|°|\b(temp(erature)?s?|humidity|rh|pressure|speed|pace|price|unit cost|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|confidence|mood|quality|balance|salary|wage)\b", re.I)
+_TO_AVERAGE = re.compile(r"%|°|[µμumn]?g\s?(/|per )\s?(m³|m3|m\^3|d?l|ml|kg)(?![a-z])|\b(ppb|no2|nox|pm10|pm2\.?5|ozone|noise|db|concentration|temp(erature)?s?|humidity|rh|pressure|speed|pace|price|unit cost|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|confidence|mood|quality|balance|salary|wage)\b", re.I)
 
 
 def to_average(v: dict) -> bool:

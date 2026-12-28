@@ -1362,20 +1362,37 @@ def _from_one_day_to_another(df: Columns, meta: dict, variables: list[dict]) -> 
     of = {v["name"]: str(v.get("label") or v["name"]) for v in variables}
     days = {v["name"]: re.sub(r"([a-z])([A-Z])", r"\1 \2", of[v["name"]].replace("_", " ")) for v in variables if v["type"] == "date"}
     first, last = ([n for n, said in days.items() if way.search(said) and not _PLANNED.search(said)] for way in (_BEGAN, _ENDED))
-    if len(first) != 1 or len(last) != 1 or first == last or any(re.fullmatch(r"(days|hours|minutes|weeks|months|years)_(to|from|since)_.*", n, re.I) for n in of) or any(_LASTED.search(said) for said in of.values()):
-        return []
+    out = _how_late(df, of, days, last[0]) if len(last) == 1 else []
+    if len(first) != 1 or len(last) != 1 or first == last or any(re.fullmatch(r"(days|hours|minutes|weeks|months|years)_(to|from|since)_.*", n, re.I) for n in of) or any(_LASTED.search(said) for n, said in of.items() if not n.startswith(("days_after_", "hours_after_", "minutes_after_"))):
+        return out
     a, b = first[0], last[0]
     both = df.read([a, b])
     gap = (both[b] - both[a]).dropna()
     if len(gap) < 3 or (gap < pd.Timedelta(0)).mean() > 0.05 or gap.nunique() < 3:
-        return []
+        return out
     into, unit = _told_in(both[a], both[b], f"days_to_{b}"[:60])
     still = int((both[a].notna() & both[b].isna()).sum())
-    return [_finding("how_long_it_took", "note", "How long it was from one date to another",
+    return out + [_finding("how_long_it_took", "note", "How long it was from one date to another",
                      f"{of[a]} and {of[b]} are dates, and nothing in the file says how long it was from one to the other. The {unit} between them can be averaged, and compared between groups."
                      + (f" {_n(still, 'case')} with no {of[b]} yet {'is' if still == 1 else 'are'} left out of it." if still else ""),
                      [{"name": n, "note": note} for n, note in ((a, "the first"), (b, "the last"))],
                      fix={"label": f"Work out the {unit}", "op": "time_between", "args": {"start": a, "end": b, "unit": unit, "open": "leave", "into": into}})]
+
+
+def _how_late(df: Columns, of: dict[str, str], days: dict[str, str], came: str) -> list[dict]:
+    """The day each was due, beside the day it came."""
+    due = [n for n, said in days.items() if dated.against_a_target(said, days[came])]
+    if len(due) != 1 or any(re.search(r"(?<![a-z])(late|overdue|delay(ed)?|on time|in time)(?![a-z])", said.replace("_", " "), re.I) or re.fullmatch(rf"(days|hours|minutes)_after_{re.escape(due[0])}", n) for n, said in of.items()):
+        return []
+    both = df.read([due[0], came]).dropna()
+    if len(both) < 3 or not (both[came] > both[due[0]]).any() or (both[came] - both[due[0]]).nunique() < 3:
+        return []
+    into, unit = _told_in(both[due[0]], both[came], f"days_after_{due[0]}"[:60])
+    return [_finding("how_late", "note", "How late each one was",
+                     f"{of[due[0]]} is when each was due and {of[came]} is when it came, and nothing in the file says how late that was. The {unit} between them, below 0 for early, can be averaged and compared between groups. "
+                     "“Percentage above zero”, under Summarise by group, is then the share that were late.",
+                     [{"name": due[0], "note": "when it was due"}, {"name": came, "note": "when it came"}],
+                     fix={"label": "Work out how late each was", "op": "time_between", "args": {"start": due[0], "end": came, "unit": unit, "open": "leave", "into": into}})]
 
 
 _LASTED = re.compile(r"(?<![a-z])(duration|length of|how long|elapsed|days|hours|nights|turnaround|lead time|los|tenure)(?![a-z])", re.I)
@@ -1386,7 +1403,7 @@ def _told_in(first: pd.Series, last: pd.Series, into: str) -> tuple[str, str]:
     gap = (pd.to_datetime(last) - pd.to_datetime(first)).dropna()
     timed = any((x.dropna() != x.dropna().dt.normalize()).any() for x in (first, last))
     unit = ("minutes" if gap.abs().median() < pd.Timedelta(hours=2) else "hours") if gap.abs().median() < pd.Timedelta(days=3) and timed else "days"
-    return into.replace("days_to_", f"{unit}_to_", 1), unit
+    return re.sub(r"^days_(?=to_|after_)", f"{unit}_", into), unit
 
 
 def _studies(meta: dict, variables: list[dict]) -> list[dict]:

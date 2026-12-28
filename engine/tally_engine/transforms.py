@@ -2326,14 +2326,15 @@ def time_between(meta, df, o):
     came = b.notna() & ~(b > last) if o.get("until") and so_far else b.notna()
     counted_to = b.where(came, last) if so_far else b
     spent = (counted_to - a).dt.total_seconds() / 86400 / SPANS[unit]
-    back = spent < 0
+    label = lambda n: info[n].get("label") or n
+    late = dated.against_a_target(label(start), label(end))         # early is below 0, and no slip in the dates
+    back = spent < 0 if not late else pd.Series(False, index=spent.index)
     spent = spent.mask(back)
     if unit != "days":
         spent = spent.round(2)
-    label = lambda n: info[n].get("label") or n
     out, known = df.copy(), {}
     out[long] = spent.astype("float64")
-    known[long] = {"label": clean_name(f"Time from {label(start)} to {label(end)} ({unit})", 400), "measure": "scale", "decimals": 0 if unit == "days" else 2}
+    known[long] = {"label": clean_name(f"{unit.capitalize()} after {label(start)}" if late else f"Time from {label(start)} to {label(end)} ({unit})", 400), "measure": "scale", "decimals": 0 if unit == "days" else 2}
     if over:
         out[over] = came.astype("float64").where(a.notna() | b.notna())
         known[over] = {"label": clean_name(f"{label(end)}: has it come?", 400), "values": {"1": "Yes", "0": "Not yet"}, "measure": "nominal"}
@@ -2341,6 +2342,8 @@ def time_between(meta, df, o):
         raise Problem(f"{end} is before {start} for every case. Swap the two dates round.")
     waiting = int((~came & a.notna() & ~back).sum())
     say = [f"{long} made: the {unit} from {start} to {end}, {_figure(spent.min())} to {_figure(spent.max())}."]
+    if late:
+        say.append(f"{_cases(int((spent > 0).sum()))} came after it, and {int((spent < 0).sum()):,} before it, as numbers below 0.")
     if waiting and over:
         say.append(f"{_cases(waiting)} {'has' if waiting == 1 else 'have'} no {end}{f' by {_day(last)}' if o.get('until') else ''}, so {'it is' if waiting == 1 else 'they are'} counted as far as {_day(last)}{'' if o.get('until') else ', the last date there is'}, and {over} says that {'it is' if waiting == 1 else 'they are'} not over yet.")
     elif waiting:

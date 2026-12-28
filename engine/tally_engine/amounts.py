@@ -110,7 +110,7 @@ def _clock(answers: list[str]):
         return None if max(hours) <= 24 and (statistics.median(hours) >= 6 or max(hours) >= 12) else _best({**three, **two})
     if any("." in a for a in two):
         return _best({**two, **{a: float(a) for a in answers if re.fullmatch(r"[1-5]?\d\.\d{1,3}", a)}})
-    return _best(two) if two and max(two.values()) >= 24 * 60 else None
+    return _best(two) if two and max(two.values()) > 24 * 60 else None           # 24:00 is how some loggers write midnight
 
 
 _OF_DAY = re.compile(r"^(\d{1,2})(?:[:.]([0-5]\d)(?::([0-5]\d))?)?\s*(?:([ap])\.?\s?m\.?)?$", re.I)
@@ -475,7 +475,7 @@ def start_and_finish(labels: dict[str, str]) -> tuple[str, str] | None:
         if off and _GETS_THERE.search(label.replace("_", " ")):
             return off, name
         off = name if SETS_OFF.search(label.replace("_", " ")) else off
-        starts, ends = bool(STARTS.search(label.replace("_", " "))), bool(_FINISHES.search(re.sub(r"_|\bto (?=bed|sleep)", " ", label)))
+        starts, ends = bool(STARTS.search(label.replace("_", " "))), bool(_FINISHES.search(re.sub(r"\bto (?=bed|sleep)", " ", label.replace("_", " "), flags=re.I)))
         if starts and not ends:
             began = name
         elif ends and not starts and began:
