@@ -584,8 +584,8 @@ def test_what_is_allowed_for_is_held_steady_whatever_kind_it_is(files, study):
         return best, out
 
     best, out = first("groups", outcome=["yield_"], groups=["dose"], allow=["block", "wet"])
-    assert best["procedure"] == "anova_factorial" and best["slots"]["factors"] == ["dose", "block"] and best["slots"]["covariates"] == ["wet"]
-    assert "block and wet held steady" in best["why"] and "The groups of block differ no more than chance could give." in str(out)
+    assert best["procedure"] == "anova_factorial" and best["slots"]["factors"] == ["dose"] and best["slots"]["blocks"] == ["block"] and best["slots"]["covariates"] == ["wet"]
+    assert "block and wet held steady" in best["why"] and "with block held steady" in str(out)
     best, out = first("groups", outcome=["fell"], groups=["dose"], allow=["block"])
     assert best["procedure"] == "regression_logistic" and best["slots"]["factors"] == ["dose", "block"]
     assert first("groups", outcome=["kind"], groups=["dose"], allow=["wet"])[0]["procedure"] == "regression_multinomial"

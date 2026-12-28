@@ -29,6 +29,7 @@ CASES = {
     "anova, tukey": ("anova_oneway", {"vars": ["score1"], "by": ["region"]}, {"posthoc": "tukey"}, {}),
     "anova, bonferroni": ("anova_oneway", {"vars": ["score1"], "by": ["region"]}, {"posthoc": "bonferroni"}, {}),
     "factorial, main effects": ("anova_factorial", {"dependent": ["score1"], "factors": ["region", "gender"]}, {"interactions": False}, {}),
+    "factorial, in blocks": ("anova_factorial", {"dependent": ["score1"], "factors": ["region", "arm"], "blocks": ["gender"]}, {}, {}),
     "correlations, spearman": ("correlations", {"vars": ["age", "score1", "score2"]}, {"method": "spearman"}, {}),
     "linear, robust": ("regression_linear", MODEL, {"robust": True}, {}),
     "linear, against the placebo": ("regression_linear", {**MODEL, "factors": ["gender", "arm"]}, {}, {}),

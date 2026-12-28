@@ -1364,8 +1364,12 @@ def _from_one_day_to_another(df: Columns, meta: dict, variables: list[dict]) -> 
     first, last = ([n for n, said in days.items() if way.search(said) and not _PLANNED.search(said)] for way in (_BEGAN, _ENDED))
     if len(first) > 1 and len(last) == 1 and re.search(r"(?<![a-z])depart", days[last[0]], re.I):          # booked, and then a stay
         first = [n for n in first if re.search(r"(?<![a-z])arriv", days[n], re.I)]
+    lasted = _LASTED
+    if len(first) == 1 and not last and re.search(r"(?<![a-z])(booked|requested|referr(ed|al))(?![a-z])", days[first[0]], re.I):          # the wait for an appointment, whatever it says of how long that took
+        last = [n for n, said in days.items() if n != first[0] and re.search(r"(?<![a-z])(appt|appointment|seen|visit|clinic|treated|treatment|assess(ed|ment))(?![a-z])", said, re.I)]
+        lasted = re.compile(r"(?<![a-z])(wait(ed|ing)?|days)(?![a-z])", re.I)
     out = _how_late(df, of, days, last[0]) if len(last) == 1 else []
-    if len(first) != 1 or len(last) != 1 or first == last or any(re.fullmatch(r"(days|hours|minutes|weeks|months|years)_(to|from|since)_.*", n, re.I) for n in of) or any(_LASTED.search(said) for n, said in of.items() if not n.startswith(("days_after_", "hours_after_", "minutes_after_"))):
+    if len(first) != 1 or len(last) != 1 or first == last or any(re.fullmatch(r"(days|hours|minutes|weeks|months|years)_(to|from|since)_.*", n, re.I) for n in of) or any(lasted.search(said) for n, said in of.items() if not n.startswith(("days_after_", "hours_after_", "minutes_after_"))):
         return out
     a, b = first[0], last[0]
     both = df.read([a, b])

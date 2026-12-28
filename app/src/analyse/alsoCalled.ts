@@ -44,7 +44,7 @@ export const ALSO_CALLED: Record<string, string> = {
   power: msg('margin of error'),
   missing_analysis: msg('non-response gaps mcar'),
   multiple_imputation: msg('mice imputation'),
-  anova_factorial: msg('two-way ANOVA covariate'),
+  anova_factorial: msg('two-way ANOVA covariate randomised block'),
   equivalence_independent: msg('tost'),
   equivalence_paired: msg('tost'),
 };

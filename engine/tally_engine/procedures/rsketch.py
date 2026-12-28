@@ -431,11 +431,11 @@ def anova_oneway(c: Lines):
 
 @maker("anova_factorial")
 def anova_factorial(c: Lines):
-    fs = c.slots["factors"]
-    c.groups(*fs)
+    fs, blocks = c.slots["factors"], c.slots.get("blocks") or []
+    c.groups(*fs, *blocks)
     c.use("car")
     joined = (" * " if c.o.get("interactions") else " + ").join(name(f) for f in fs)
-    c.add("options(contrasts = c(\"contr.sum\", \"contr.poly\"))  # what a type III test needs", f"model <- lm({name(c.one('dependent'))} ~ {' + '.join([*(name(v) for v in c.slots['covariates']), joined])}, df)", "print(Anova(model, type = 3))")
+    c.add("options(contrasts = c(\"contr.sum\", \"contr.poly\"))  # what a type III test needs", f"model <- lm({name(c.one('dependent'))} ~ {' + '.join([*(name(v) for v in c.slots['covariates']), *(name(x) for x in blocks), joined])}, df)", "print(Anova(model, type = 3))")
 
 
 @maker("anova_repeated")

@@ -126,6 +126,7 @@ What goes in its boxes:
 - **What you measured** (one): ordinal or scale measures, numbers only.
 - **Factors (groups)** (one to four): nominal or ordinal measures, numbers or text.
 - **Covariates to allow for** (optional, any number): ordinal or scale measures, numbers only. Adding one makes it an ANCOVA.
+- **Blocks to allow for** (optional, any number): nominal or ordinal measures, numbers or text. Such as the strips of a field, or the days the work was done on.
 
 Its options:
 
