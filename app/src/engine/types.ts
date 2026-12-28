@@ -23,6 +23,8 @@ export interface Slot {
   hint: string;
   /** Takes a nominal number with two different answers as well: two are always in order. */
   two?: boolean;
+  /** The slots whose variables this one picks from, such as two of the predictors. */
+  among?: string[];
 }
 
 /** Population figures: for a variable, or several crossed, one for each category by its code; null until typed. */

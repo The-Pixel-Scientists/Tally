@@ -30,7 +30,7 @@ import re
 import threading
 from collections import OrderedDict
 
-from . import amounts, counted, dated, studies, worked_out
+from . import amounts, beginnings, counted, dated, studies, worked_out
 from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
@@ -68,7 +68,7 @@ GOALS = [
     {"id": "survival", "label": "Time until something happens", "about": "How long until an event, when some cases have not got there yet?",
      "roles": [role("time", "Time", 1, 1), role("event", "Whether it happened", 1, 1), role("by", "Compared or predicted by", 0, None)]},
     {"id": "series", "label": "A series over time", "about": "Trend, season and forecasts for values in time order.",
-     "roles": [role("series", "The series", 1, 1), role("time", "Time order", 0, 1)]},
+     "roles": [role("series", "The series", 1, 6, "One to forecast, or several to compare on one chart"), role("time", "Time order", 0, 1)]},
     {"id": "missing", "label": "Look at what is missing", "about": "How much is missing, whether it is at random, and filling gaps.",
      "roles": [role("vars", "Variables to look at")]},
     {"id": "population", "label": "Weight my sample to a population", "about": "Make the sample match shares you know, such as census figures for age, gender and region.",
@@ -425,6 +425,8 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             what_is_ticked(found, files, meta)
         if goal == "relate":
             share_of_yes(found, files, meta, slots)
+        if goal == "predict":
+            arms_over_visits(found, files, meta, slots)
         if goal in ("relate", "groups", "describe"):
             as_rates(found, files, meta, goal, slots)
         if goal in ("relate", "repeated"):
@@ -446,6 +448,25 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     trial[2].set()              # said outright, as two threads' clocks need not agree on when the time is up
     with _trying:
         return [dict(s) for s in _tried.get(key) or ranked([dict(s) for s in trial[1]])]
+
+
+def arms_over_visits(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """A trial's arm and its visit among the predictors of a mixed model: the
+    question is whether the arms came apart, which is the two together."""
+    from . import repeats
+
+    first, who = found[0] if found else None, as_list(slots.get("cluster"))
+    if not first or first["procedure"] != "mixed" or len(who) != 1:
+        return
+    variables = {v["name"]: v for v in meta.get("variables", [])}
+    try:
+        two = repeats.arm_and_visit(files, meta, variables, who[0], as_list(slots.get("predictors")))
+    except Exception:       # noqa: BLE001 — the model without them is as true
+        return
+    if two:
+        called = lambda n: variables[n].get("label") or n
+        first["slots"] = {**first["slots"], "together": two}
+        first["why"] = f"The same {called(who[0])} comes back, so a mixed model allows for that, keeps those with a gap, and asks whether the change over {called(two[1])} differs between the groups of {called(two[0])}."
 
 
 def _try_each(key: str, found: list[dict], files, meta: dict, enough: threading.Event) -> None:
@@ -933,7 +954,11 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
     elif goal == "series":
         base = {"series": got["series"], "time": got["time"]}
         short = 0 < min((((variables[n].get("stats") or {}).get("valid") or 0) for n in got["series"]), default=0) < 8
-        line = got["series"] and got["time"] and {"show": got["series"][:1], "along": got["time"][:1], "colour": []}
+        line = got["series"] and got["time"] and {"show": got["series"], "along": got["time"][:1], "colour": []}
+        if len(got["series"]) > 1:
+            if line:
+                add("chart", "Draws a line for each on one chart, to see how they went beside one another. For a trend or a forecast of one of them, choose it alone.", line, {"kind": "line", "figure": "mean"})
+            return out
         if line and short:
             add("chart", "A line shows how it went. There are too few periods here to work out a trend or a forecast from.", line, {"kind": "line", "figure": "mean"})
         add("smoothing", "A forecast from the level, trend and season of the series, with little to decide.", base)
@@ -1037,6 +1062,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append(hourly)
             elif said:
                 numbered.append(begins_with(files, meta, variables[n], r["id"]) or {"kind": "case_number", "variable": n, "text": said})
+            elif r["id"] in GROUP_ROLES and grouped and goal == "groups" and (of_a_name := begins_with(files, meta, variables[n], r["id"], only=beginnings.NUMBERED)):
+                numbered.append(of_a_name)
             elif r["id"] in GROUP_ROLES and _HAS_AN_AREA.search(f"{n} {variables[n].get('label') or ''}".replace("_", " ")) and (area := begins_with(files, meta, variables[n], r["id"])):
                 numbered.append(area)
     if goal not in ("missing", "population") and (one := a_row_for_each_pair(files, meta, variables)):
@@ -1108,8 +1135,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         if one := taken_again(variables, list(dict.fromkeys(as_list(slots.get("measures"))))):
             numbered = [one]
     if goal == "series" and not numbered and (at := as_list(slots.get("time"))) and variables.get(at[0], {}).get("type") == "date" and (variables[at[0]].get("stats") or {}).get("distinct", 0) < int(meta.get("rows") or 0) \
-            and (one := _date_in_parts(files, meta)) and "date" in one["fix"]:
-        return [one]
+            and not any(n in variables and adds_up(variables[n]) for n in as_list(slots.get("series"))) and (one := _date_in_parts(files, meta)) and "date" in one["fix"]:
+        return [one]                    # a reading belongs to its minute; what was taken is added up by the day
     if goal == "series" and not numbered and (one := several_a_period(files, meta, variables, slots)):
         return [one]
     if goal in ("series", "describe", "groups", "relate", "predict") and not numbered and (one := only_climbs(files, meta, variables, slots)):
@@ -1199,13 +1226,13 @@ def same_twice(variables: dict[str, dict], roles: list[dict], slots: dict) -> di
     return None
 
 
-def begins_with(files, meta: dict, v: dict, role: str) -> dict | None:
+def begins_with(files, meta: dict, v: dict, role: str, only: str = "") -> dict | None:
     """A postcode or a code as what to compare by: nobody shares one, and the
     area, or the letters it begins with, is a group."""
     from .transforms import first_part
 
     distinct = (v.get("stats") or {}).get("distinct", 0)
-    if v["type"] != "text" or distinct <= MANY_GROUPS or role not in (*GROUP_ROLES, "predictors", "allow"):
+    if v["type"] != "text" or distinct <= MANY_GROUPS and not only or role not in (*GROUP_ROLES, "predictors", "allow"):
         return None
     try:
         made = first_part({**meta, "variables": [v]}, files.read_frame(meta, [v["name"]]), {"vars": [v["name"]]})
@@ -1216,6 +1243,12 @@ def begins_with(files, meta: dict, v: dict, role: str) -> dict | None:
         return None
     label, many = v.get("label") or v["name"], made["df"][into].value_counts()
     what = about["label"].rsplit("(", 1)[1].rstrip(")")
+    if only and what != only:
+        return None
+    if what == beginnings.NUMBERED:
+        return {"kind": "first_part", "variable": v["name"], "becomes": into,
+                "text": f"{label} names {distinct:,} things, numbered within {len(many)} kinds: {in_a_line([f'“{k}”' for k in many.index[:4]])}{' and more' if len(many) > 4 else ''}. To compare the kinds, rather than each with every other, use the name without its number.",
+                "fix": {"op": "first_part", "vars": [v["name"]]}, "fix_label": "Use the name without its number"}
     return {"kind": "first_part", "variable": v["name"], "becomes": into,
             "text": f"{label} has {distinct:,} different answers, too many to compare. By {what} there are {len(many)} groups, such as {' and '.join(f'“{k}” ({n:,})' for k, n in many.head(2).items())}.",
             "fix": {"op": "first_part", "vars": [v["name"]]}, "fix_label": f"Use the {what}"}
@@ -1457,14 +1490,19 @@ def for_everybody(files, meta: dict, goal: str, names: list[str], grouped: list[
         return None
     info = {v["name"]: v for v in meta["variables"]}
     few = lambda n: (info[n].get("stats") or {}).get("distinct", 0) - len(found[n]) <= FEW_PARTS
-    kept = {n: {min(found[n])} for n in found if n not in names and (goal == "series" or few(n))}
+    countries = {n for n in found if published.of_countries(found[n])}                  # the World is one line of a series, and of nothing else
+    kept = {n: {published.widest(found[n])[0]} for n in found if n not in names and (goal == "series" or few(n) and n not in countries)}
+    kept = {n: said for n, said in kept.items() if n not in countries or re.search(r"world$|^WLD$", min(said), re.I)}
     out = {n: said for n, said in found.items() if n not in kept}
     label = lambda n: info[n].get("label") or n
-    said = " ".join(f"In {label(n)}, the rows for “{min(whole)}” are for all of the others together, "
+    first = lambda n: published.widest(found[n])[0]
+    said = " ".join(f"In {label(n)}, “{first(n)}” {f'and {len(whole) - 1} more are groups' if len(whole) > 1 else 'is a group'} of the other countries, "
+                    + ("so every country is in here more than once." if n in kept else "and no more countries to compare." if n in grouped else "so an average of these rows has the same countries in it more than once.") if n in countries else
+                    f"In {label(n)}, the rows for “{min(whole)}” are for all of the others together, "
                     + ("so everybody is in here twice." if n in kept else f"so “{min(whole)}” is not one more group to compare." if n in grouped else "and say no more than the rest do.") for n, whole in found.items())
     expr = " and ".join(x for x in (published.only(kept, True) if kept else "", published.only(out, False) if out else "") if x)
     return {"kind": "for_everybody", "variable": next(iter(found)), "text": f"{said} The rows left out stay in the file, and Select cases brings them back.",
-            "fix": {"op": "select", "expr": expr}, "fix_label": f"Keep only “{min(next(iter(kept.values())))}”" if len(kept) == 1 and not out else f"Leave out “{min(next(iter(out.values())))}”" if len(out) == 1 and not kept else "Keep only the rows wanted here"}
+            "fix": {"op": "select", "expr": expr}, "fix_label": f"Keep only “{min(next(iter(kept.values())))}”" if len(kept) == 1 and not out else "Leave out the groups of countries" if set(out) <= countries and not kept and len(next(iter(out.values()))) > 1 else f"Leave out “{min(next(iter(out.values())))}”" if len(out) == 1 and not kept else "Keep only the rows wanted here"}
 
 
 def a_row_for_each_pair(files, meta: dict, variables: dict[str, dict]) -> dict | None:
@@ -3055,7 +3093,7 @@ def by_the_hour(files, meta: dict, v: dict) -> dict | None:
         return None
     said = files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique().tolist()
     at = [amounts.time_of_day(a) for a in said]
-    if any(t is None for t in at) or len({int(t) % 24 for t in at}) < 2:
+    if any(t is None for t in at) or not 2 <= len({int(t) % 24 for t in at}) < len(said):             # a reading on every hour is by the hour already
         return None
     label = v.get("label") or v["name"]
     into = free_name(f"{v['name'][:50]}_hour", [x["name"] for x in meta["variables"]])

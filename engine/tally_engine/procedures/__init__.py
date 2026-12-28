@@ -115,9 +115,10 @@ class Slot:
     hint: str = ""
     two: bool = False                   # a nominal number with two different answers fits as well: two are always in order
     most: int | None = None             # the most groups a variable here may have: the analysis refuses more (chooser.refusal says so first)
+    among: tuple = ()                   # the slots whose variables this one picks from; the dialog shows it once they hold enough
 
     def to_dict(self):
-        return {"id": self.id, "label": self.label, "measures": list(self.measures), "types": list(self.types), "min": self.min, "max": self.max, "hint": self.hint, **({"two": True} if self.two else {})}
+        return {"id": self.id, "label": self.label, "measures": list(self.measures), "types": list(self.types), "min": self.min, "max": self.max, "hint": self.hint, **({"two": True} if self.two else {}), **({"among": list(self.among)} if self.among else {})}
 
     def takes(self, var: dict) -> bool:
         """Whether a variable is at a level of measurement this is meant for."""
@@ -359,6 +360,12 @@ class Ctx:
         values = self.vars.get(name, {}).get("values") or {}
         key = str(json_value(value)) if isinstance(value, (dt.date, np.datetime64)) else code_key(value)       # a day, and not the midnight it began at
         return values[key] if key in values else short_decimal(value) if len(key) > 10 and name not in self._alike else key
+
+    def group_named(self, name: str, value, said: str = "") -> str:
+        """A group as the key of a chart has it, away from its variable's
+        name: arm 1, where 1 alone could be anything."""
+        said = said or self.vlabel(name, value)
+        return f"{self.short(name, 24)} {said}" if re.fullmatch(r"-?\d{1,3}", said) else said
 
     def words(self, *names: str) -> dict:
         """What the points of a rating say, for a chart's value axis to name

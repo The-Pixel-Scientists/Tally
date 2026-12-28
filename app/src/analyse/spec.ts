@@ -161,16 +161,38 @@ export const undecided = (option: ProcedureOption, values: Record<string, Option
   return typeof value !== 'number' || (typeof option.above === 'number' && value <= option.above);
 };
 
-/** What still stops the analysis running, in words, or nothing when it can run. */
+/** What a slot picks from: the whole file, or what others hold, as two predictors that work together are two of the predictors. */
+export function offeredTo(slot: Slot, slots: Record<string, string[]>, variables: Variable[]): Variable[] {
+  if (!slot.among) return variables;
+  const held = new Set(slot.among.flatMap((id) => slots[id] ?? []));
+  return variables.filter((v) => held.has(v.name));
+}
+
+/** Whether a slot is worth showing: one that picks from others waits until they hold two. */
+export const slotShown = (slot: Slot, slots: Record<string, string[]>): boolean => !slot.among || new Set(slot.among.flatMap((id) => slots[id] ?? [])).size > 1 || (slots[slot.id]?.length ?? 0) > 0;
+
+/** The variables chosen, less any that a slot picked from another which has let go of them. */
+export function stillThere(p: Procedure, slots: Record<string, string[]>): Record<string, string[]> {
+  const next = { ...slots };
+  for (const { id, among } of p.slots) {
+    if (!among || !next[id]?.length) continue;
+    const held = new Set(among.flatMap((from) => slots[from] ?? []));
+    next[id] = next[id].filter((name) => held.has(name));
+  }
+  return next;
+}
+
 /** The first box still short of variables, or the first of those of which one must be filled. */
 export function emptySlot(p: Procedure, slots: Record<string, string[]>): string | null {
   const has = (id: string) => slots[id]?.length ?? 0;
   return p.slots.find((s) => has(s.id) < s.min)?.id ?? p.one_of?.find((rule) => !rule.slots.some(has))?.slots[0] ?? null;
 }
 
+/** What still stops the analysis running, in words, or nothing when it can run. */
 export function missing(p: Procedure, slots: Record<string, string[]>, options: Record<string, OptionValue> = {}): string | null {
   for (const slot of p.slots) {
     const n = slots[slot.id]?.length ?? 0;
+    if (slot.among && n === 1) return t('Add another variable to {slot}, or take the one there out.', { slot: tr(slot.label) });
     if (n < slot.min) {
       const more = slot.min - n;
       const to = { slot: tr(slot.label) };

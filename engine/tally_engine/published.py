@@ -413,22 +413,66 @@ _NATIONS = {"england", "scotland", "wales", "northern ireland"}
 _AN_ANSWER = {"none", "some", "neither", "most", "never", "nobody", "no one", "a few", "part"}
 
 
+# France among them, and the World is no country. A few that any table of the world's countries or of Europe's has.
+_SOME_COUNTRIES = {*"france germany italy spain portugal poland austria belgium denmark finland sweden norway ireland greece hungary romania japan china india brazil mexico canada australia kenya nigeria ghana egypt chile peru colombia "
+                   "argentina indonesia thailand malaysia pakistan bangladesh".split(), "united kingdom", "united states", "south africa", "new zealand", "netherlands"}
+_THEIR_CODES = {*"FRA DEU ITA ESP PRT POL AUT BEL DNK FIN SWE NOR IRL GRC HUN ROU JPN CHN IND BRA MEX CAN AUS KEN NGA GHA EGY CHL PER COL ARG IDN THA MYS PAK BGD GBR USA ZAF NZL NLD".split()}
+_EUROPES_CODES = {*"AT BE BG CY CZ DE DK EE EL ES FI FR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK".split()}
+_SEVERAL_COUNTRIES = re.compile(
+    r"(?:the )?(?:whole )?world(?: total| average)?|global(?: total| average)?|arab world|africa|asia|europe|oceania|(?:the )?americas|africa (?:eastern|western) (?:and|&) .*|sub-saharan africa.*|(?:north|northern|east|eastern|west|western|central|middle|southern) africa"
+    r"|(?:north|central|latin) america(?: (?:and|&) .*)?|south america|(?:south|east|central|west|south-?east|southern|eastern|western|south-?eastern) asia(?: (?:and|&) .*)?|(?:the )?middle east.*|(?:central|east|eastern|west|western|north|northern|south|southern) europe(?: (?:and|&) .*)?"
+    r"|(?:europe|asia)(?: (?:and|&) | )(?:central asia|(?:the )?pacific).*|euro ?(?:area|zone).*|european (?:union|economic area).*|(?:low|lower|high|upper|middle|low (?:and|&) middle|(?:low|lower|upper)[- ]middle)[- ]income(?: countries| economies)?|oecd.*|g7|g20|brics"
+    r"|least developed countries.*|heavily indebted poor countries.*|fragile and conflict.*|ibrd only|ida .{1,25}|(?:pre|post|early|late)-demographic dividend|(?:caribbean |other |pacific island )?small states|(?:eu|ea)-?\d\d(?:[ _].*)?", re.I)
+_THEIR_GROUPS_CODES = {*"AFE AFW ARB CEB CSS EAP EAR EAS ECA ECS EMU EUU FCS HIC HPC IBD IBT IDA IDB IDX LAC LCN LDC LIC LMC LMY LTE MEA MIC MNA NAC OED OSS PRE PSS PST SAS SSA SSF SST TEA TEC TLA TMN TSA TSS UMC WLD".split()}
+
+
+def several_countries(answers) -> set[str]:
+    """The answers that are groups of countries, in a list of countries: the
+    World and High income beside France and Kenya, WLD beside FRA, and
+    EU27_2020 beside AT."""
+    held = {str(a) for a in answers}
+    if len({h.strip().casefold() for h in held} & _SOME_COUNTRIES) >= 3:
+        return {h for h in held if _SEVERAL_COUNTRIES.fullmatch(" ".join(h.split()))}
+    if len(held & _THEIR_CODES) >= 3:
+        return held & _THEIR_GROUPS_CODES
+    if len(held & _EUROPES_CODES) >= 5:
+        return {h for h in held if re.fullmatch(r"(?:EU|EA)(?:\d\d)?(?:_\d{4})?", h)}
+    return set()
+
+
+def widest(whole: set[str]) -> list[str]:
+    """The World first, and the rest by name."""
+    return sorted(whole, key=lambda a: (not re.search(r"\bworld$|^WLD$", a, re.I) or "rab" in a, a))
+
+
+def of_countries(whole: set[str]) -> bool:
+    """Whether what everybody_too found is groups of countries, not everybody."""
+    return all(_SEVERAL_COUNTRIES.fullmatch(" ".join(a.split())) or a in _THEIR_GROUPS_CODES or re.fullmatch(r"EU|EA", a) for a in whole)
+
+
 def for_all_of(answers) -> set[str]:
     """The answers that stand for all the others together: Persons beside Male
     and Female, All ages, Total, England among its counties and the United
     Kingdom among its nations."""
     keys = {a: " ".join(str(a).split()).casefold() for a in answers}
     held = set(keys.values())
+    if places := several_countries(answers):
+        return places if len(held) - len(places) > 1 else set()
     if len(held) < 3 or held & _AN_ANSWER or all(len(k) < 4 for k in held) and not held & _BY_SEX:          # ALL is Albania's money
         return set()
     whole = {k for k in held if _FOR_ALL.fullmatch(k)}
     if len(held & _BY_SEX) > 1:
         whole |= held & {"persons", "people", "all persons"}
+    if {"m", "f"} <= held and len(held) < 6:            # as Eurostat and the OECD have it, and not the letters of the alphabet
+        whole |= held & {"t", "_t"}
     if len(held & _NATIONS) > 2:
         whole |= held & {"united kingdom", "uk", "great britain", "gb", "england and wales"}
     elif len(held) > 5 and not held & (_NATIONS - {"england"}):
         whole |= held & {"england"}
     return {a for a, k in keys.items() if k in whole} if len(held) - len(whole) > 1 else set()
+
+
+_YEARS = re.compile(r"year|time_?period", re.I)
 
 
 def everybody_too(read, variables: list[dict], names: list[str] | None = None) -> dict[str, set[str]]:
@@ -450,10 +494,11 @@ def everybody_too(read, variables: list[dict], names: list[str] | None = None) -
             found[v["name"]] = whole
     if not found:
         return {}
-    keys = [v["name"] for v in variables if v["type"] in ("text", "date") or v.get("measure") in ("nominal", "ordinal") and v["type"] == "number"]
+    keys = [v["name"] for v in variables if v["type"] in ("text", "date") or v["type"] == "number" and (v.get("measure") in ("nominal", "ordinal") or _YEARS.search(v["name"]) and 1700 < ((v.get("stats") or {}).get("min") or 0) <= ((v.get("stats") or {}).get("max") or 0) < 2200)]
     df = read(keys)
     df = df[[k for k in keys if df[k].notna().all() and df[k].nunique() > 1]]
     use: list[str] = [n for n in found if n in df]                      # as many of them as it takes to tell the rows apart
+    use = [n for i, n in enumerate(use) if not any((df[n].isin(found[n]) == df[m].isin(found[m])).all() for m in use[:i])]          # a code beside each name
     if not use:
         return {}
     for k in df:
@@ -469,7 +514,7 @@ def everybody_too(read, variables: list[dict], names: list[str] | None = None) -
             continue
         rest = [k for k in use if k != n and df.groupby(n)[k].nunique().max() > 1]          # an area's code says no more than its name
         if not rest:
-            if len(df) <= min(60, df[n].nunique()):                     # Total is an oil company in a long list of firms
+            if len(df) <= min(60, df[n].nunique()) or several_countries(whole | set(df[n])):                     # Total is an oil company in a long list of firms
                 out[n] = whole
             continue
         where = df[rest].astype(str).agg("\0".join, axis=1)
@@ -483,5 +528,5 @@ def everybody_too(read, variables: list[dict], names: list[str] | None = None) -
 
 def only(rows: dict[str, set[str]], kept: bool) -> str:
     """The condition that keeps only those rows, or leaves only them out."""
-    one = lambda n, said: f" {'or' if kept else 'and'} ".join(f'{n} {"=" if kept else "<>"} "{a}"' for a in sorted(said))
+    one = lambda n, said: f"{n} {'in' if kept else 'not in'} ({', '.join(f'\"{a}\"' for a in sorted(said))})" if len(said) > 3 else f" {'or' if kept else 'and'} ".join(f'{n} {"=" if kept else "<>"} "{a}"' for a in sorted(said))
     return " and ".join(f"({one(n, said)})" if kept and len(said) > 1 else one(n, said) for n, said in rows.items())

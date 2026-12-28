@@ -489,7 +489,7 @@ def partial_correlation(c: Lines):
 # ---------------------------------------------------------------- predict
 
 def predictors(c: Lines) -> list[str]:
-    return [name(v) for v in c.slots.get("covariates", [])] + [name(f) for f in c.slots.get("factors", [])]
+    return [name(v) for v in c.slots.get("covariates", [])] + [name(f) for f in c.slots.get("factors", [])] + ([":".join(name(v) for v in two)] if len(two := c.slots.get("together") or []) == 2 else [])
 
 
 def fitted_model(c: Lines, y: str, family: str | None, more: list[str], ratio: str = "", robust: bool = False) -> bool | None:

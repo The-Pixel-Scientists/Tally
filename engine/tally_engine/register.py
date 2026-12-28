@@ -44,6 +44,7 @@ _CARED_FOR = re.compile(r"(^|[^a-z])(participant|patient|client|subject|person)s
 _AT_WORK = re.compile(r"(^|[^a-z])(staff|employee)", re.I)
 _SESSION = re.compile(r"(session|lesson|class|meeting|practice|training|rehearsal|workshop|seminar|lecture|tutorial|club)\s*\d{1,3}", re.I)
 _A_DAY = re.compile(r"((mon|tue|wed|thu|fri|sat|sun)[a-z]*,? )?\d{1,2}((st|nd|rd|th)?[-/. ](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|/\d{1,2})", re.I)      # 2 Sep and 02/09, with no year
+_HALF = re.compile(r"(.{2,24}?)[ ,(/-]{1,3}(am|pm|a\.m\.?|p\.m\.?|morning|afternoon)\)?", re.I)
 _WEEK = re.compile(r"(week|wk|day|w|d)\s*\d{1,3}", re.I)
 
 
@@ -55,8 +56,26 @@ def heads(variables: list[dict]) -> list[str]:
     return _heads(variables)[0]
 
 
+def halves(variables: list[dict]) -> dict[str, tuple]:
+    """The day and the half of it, AM or PM, of each column headed with both,
+    as a school marks them: 05/01/2026 AM, or Mon PM."""
+    told = {v["name"]: m for v in variables if (m := _HALF.fullmatch(said(v).replace("_", " ").strip()))}
+    each = list(dict.fromkeys(m[1].strip() for m in told.values()))
+    at = days([{"name": d, "label": d} for d in each])
+    if len(at) < len(each):
+        from .ratings import DAYS
+        at = {d: i for d in each if (i := next((i for i, day in enumerate(DAYS) if re.fullmatch(day, d.lower().rstrip("."))), None)) is not None}
+    if len(told) < FEWEST or len(at) < len(each):
+        return {}
+    both = {n: (m[1].strip(), "PM" if m[2].lower().startswith(("p", "after")) else "AM") for n, m in told.items()}
+    ordered = sorted(both, key=lambda n: (at[both[n][0]], both[n][1]))
+    return {n: (at[both[n][0]] if isinstance(at[both[n][0]], pd.Timestamp) else both[n][0], both[n][1]) for n in ordered}
+
+
 def _heads(variables: list[dict]) -> tuple[list[str], str]:
     """The columns that are a day or a session each, and what to call one."""
+    if parts := halves(variables):
+        return list(parts), "session"
     at = days(variables)
     if len(at) >= FEWEST:
         return sorted(at, key=at.get), "day"
@@ -187,6 +206,11 @@ def each_day(meta: dict, df: pd.DataFrame, o: dict) -> dict:
     if found["late"]:
         out["Number_late"] = np.where(np.isnan(marked), np.nan, late)
         known["Number_late"] = {"label": "Number late", "measure": "scale", "decimals": 0}
+    if (parts := halves(variables)) and all(n in parts for n in names):
+        out = out.drop(columns=word)
+        out.insert(0, "Day", pd.Series([parts[n][0] for n in names]))
+        out.insert(1, "Half", pd.Series([parts[n][1] for n in names], dtype=object))
+        known = {"Day": {"label": "Day"}, "Half": {"label": "Morning or afternoon", "measure": "nominal"}, **{n: k for n, k in known.items() if n != word}}
     made, info = adopt_frame(out, known)
     return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (each {found['word']})"), "df": made, "known": {v["name"]: v for v in info}},
             "say": f"Made a file of {len(made):,} rows, one for each {found['word']}. {told(found, typed(lambda n: held[n], found))}"}

@@ -17,6 +17,7 @@ from ..results import Result, chance, col, fmt_n, fmt_num, fmt_p, in_a_line, in_
 from . import ONE_PREDICTOR, Opt, Slot, procedure
 from .sketch import target, terms
 from .predict import by_steps, fmt_ratio, large_units, ratios, ratios_chart, reference_note, steps_note
+from .together import TOGETHER, chosen, interaction_note, told_together
 
 NUM = ("scale", "ordinal")
 CAT = dict(measures=("nominal", "ordinal", "scale"), types=("number", "text"))
@@ -216,7 +217,7 @@ def kaplan_meier_proc(ctx, slots, o):
 
 @procedure(
     "cox", "survival", "Cox regression", "Which things make an event happen sooner or later?",
-    slots=[TIME, EVENT, Slot("covariates", "Predictors that are measures", measures=NUM, min=0, max=None), Slot("factors", "Predictors that are groups", measures=("nominal", "ordinal"), types=("number", "text"), min=0, max=None, most=50)],
+    slots=[TIME, EVENT, Slot("covariates", "Predictors that are measures", measures=NUM, min=0, max=None), Slot("factors", "Predictors that are groups", measures=("nominal", "ordinal"), types=("number", "text"), min=0, max=None, most=50), TOGETHER],
     options=[EVENT_OPT, Opt("chart", "Chart of the hazard ratios", "check", True)],
     weights="ignored",
     about="The proportional hazards model: a hazard ratio for each predictor, allowing for cases still going when last seen. Ties are handled by Efron's method.",
@@ -226,13 +227,14 @@ def cox(ctx, slots, o):
     t_name, e_name, covs, factors = slots["time"][0], slots["event"][0], slots["covariates"], slots["factors"]
     if not covs and not factors:
         raise Problem("Add at least one predictor.")
+    together = chosen(ctx, slots, covs + factors)
     res = Result("Cox regression")
     df = ctx.frame([t_name, e_name] + covs + factors, numeric=[t_name] + covs)
     time = df[t_name].to_numpy(dtype="float64")
     none_below_zero(ctx, t_name, time)
     event, happened = event_flags(ctx, df, e_name, o["happened"])
     n, ev = len(df), int(event.sum())
-    d = build_design(ctx, df, factors=factors, covariates=covs)
+    d = build_design(ctx, df, factors=factors, covariates=covs, interactions=together)
     X = d.X[:, 1:]
     p = X.shape[1]
     if ev < p + 1:
@@ -255,16 +257,17 @@ def cox(ctx, slots, o):
         z = beta[j] / se[j]
         rows.append({"term": name, "b": beta[j], "se": se[j], "stat": z, "p": float(2 * stats.norm.sf(abs(z))), **ratios(name, beta[j], beta[j] - 1.959964 * se[j], beta[j] + 1.959964 * se[j])})
     res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "z"), col("p", "p", "p"), col("exp", "Hazard ratio"), col("exp_lo", "95% CI from"), col("exp_hi", "to")], rows,
-              ["A hazard ratio above 1 means the event comes sooner as the predictor rises; below 1, later.", reference_note(d), steps_note(d, rows, "Hazard ratio")])
+              ["A hazard ratio above 1 means the event comes sooner as the predictor rises; below 1, later.", reference_note(d), interaction_note(d), steps_note(d, rows, "Hazard ratio")])
     sig = [f"{x['term']} (hazard ratio {fmt_ratio(x['exp'])}{' for ' + x['more'] if x.get('more') else ''}, {fmt_p(x['p'])})" for x in by_steps(d, rows) if significant(x["p"])]
     plr = float(stats.chi2.sf(lr, p))
     from .predict import plain_link
 
-    res.plain(plain_link(rows, "", d=d, leans=("tended to have the event sooner", "tended to have the event later")))
-    res.sentence(f"The model was {'significant' if significant(plr) else 'not significant'}, likelihood-ratio χ²({p}) = {fmt_num(lr)}, {fmt_p(plr)}, concordance = {fmt_num(conc, 3)}. " + ("Significant predictors: " + "; ".join(sig[:6]) + "." if sig else "No single predictor was significant on its own."))
+    pair = told_together(ctx, res, d, df, None, np.r_[0.0, beta], np.pad(cov, ((1, 0), (1, 0))), "", n, level=False, ratio="Hazard ratio") if together else None
+    res.plain(pair["plain"] if pair else plain_link(rows, "", d=d, leans=("tended to have the event sooner", "tended to have the event later")))
+    res.sentence(f"The model was {'significant' if significant(plr) else 'not significant'}, likelihood-ratio χ²({p}) = {fmt_num(lr)}, {fmt_p(plr)}, concordance = {fmt_num(conc, 3)}. " + ("Significant predictors: " + "; ".join(sig[:6]) + "." if sig else "No single predictor was significant on its own.") + (pair["sentence"] if pair else ""))
     if o["chart"]:
         res.chart(ratios_chart(d, rows, "Hazard ratio", "the hazard of the event", n))
-    res.code = ctx.code_intro([t_name, e_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df[{[t_name, e_name] + covs + factors!r}].dropna()\nstatus = (d[{e_name!r}] == {target(df[e_name], event)}).astype(int)\n{large_units(df, covs)}print(smf.phreg('{t_name} ~ {terms(covs, factors, ctx.against)}', d, status=status, ties='efron').fit().summary())\n"
+    res.code = ctx.code_intro([t_name, e_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df[{[t_name, e_name] + covs + factors!r}].dropna()\nstatus = (d[{e_name!r}] == {target(df[e_name], event)}).astype(int)\n{large_units(df, covs)}print(smf.phreg('{t_name} ~ {terms(covs, factors, ctx.against, together=together)}', d, status=status, ties='efron').fit().summary())\n"
     return res
 
 

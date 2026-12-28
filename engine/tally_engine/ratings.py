@@ -822,6 +822,16 @@ _FIGURE_AND_TIME = re.compile(r"\b\d+ ?(h|hrs?|d|w|wks?|m|mths?|mos?|yrs?|y|mins
 _IN_UNITS = re.compile(r"\s*\([^()]*\)$")
 
 
+def of_one_thing(labels: list[str]) -> tuple[str, list[str]]:
+    """What several measures are all of, and what is left to call each: score,
+    with Baseline and Month 3, of "score: Baseline" and "score: Month 3", as a
+    file laid out with a column for each time has them. "" where they are not."""
+    parts = [label.rsplit(": ", 1) for label in labels]
+    if len(labels) > 1 and all(len(p) == 2 and p[1].strip() for p in parts) and len({p[0] for p in parts}) == 1 and len({p[1] for p in parts}) == len(parts):
+        return parts[0][0], [p[1] for p in parts]
+    return "", list(labels)
+
+
 def side_by_side(words: list[str]) -> bool:
     """Red and Blue, or Labour, Conservative and Green: things set beside one
     another for the same cases, where nothing in the names says when."""

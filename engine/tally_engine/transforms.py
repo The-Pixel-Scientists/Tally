@@ -2116,7 +2116,7 @@ def first_part(meta, df, o):
         if not found:
             raise Problem(f"The answers to {n} do not begin in a way that puts them into groups, as postcodes, email addresses or codes such as HR0123 do.")
         what, table = found
-        name = free_name(f"{n[:50]}_{'domain' if what == 'email provider' else what.split()[-1]}", list(out.columns))
+        name = free_name(f"{n[:50]}_{'domain' if what == 'email provider' else 'group' if what == beginnings.NUMBERED else what.split()[-1]}", list(out.columns))
         out.insert(list(out.columns).index(n) + 1, name, df[n].map(table).astype(object))
         known[name] = {"label": clean_name(f"{label} ({what})", 400), "measure": "nominal"}
         many = out[name].value_counts()

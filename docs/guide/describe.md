@@ -186,7 +186,7 @@ Bars, lines, a histogram, box plots or points, from the variables you choose. Ta
 
 What goes in its boxes:
 
-- **What to show** (one): any measure, numbers or text. A measure, such as income, or a question people answered.
+- **What to show** (one to ten): any measure, numbers or text. A measure, such as income, or a question people answered. Several measures are set side by side, each in a colour of its own.
 - **Along the bottom** (optional): any measure. Groups, dates or another measure.
 - **In different colours** (optional): nominal or ordinal measures, numbers or text. Groups to compare.
 
