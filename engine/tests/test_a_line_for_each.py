@@ -26,7 +26,7 @@ def test_each_patient_has_a_line_by_the_hour(files):
     chart = next(b["chart"] for b in out["blocks"] if b["type"] == "chart")
     assert chart["x"][:2] == ["2026-03-02 06:00", "2026-03-02 10:00"] and len(chart["x"]) == 12
     assert [s["name"] for s in chart["series"]] == [f"Bed {i}" for i in range(1, 6)]
-    assert "rose from 80.00 on 2 March 2026, 06:00 to 135.00" in next(b["text"] for b in out["blocks"] if b["type"] == "sentence")
+    assert "rose from 80 on 2 March 2026, 06:00 to 135" in next(b["text"] for b in out["blocks"] if b["type"] == "sentence")
     shown = run_shown(out["code"], d)["figures"]
     assert shown[("2026-03-02 10:00", "Bed 1")] == 81
 

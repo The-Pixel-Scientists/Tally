@@ -11,17 +11,23 @@ from .datasets import apply_missing
 from .expressions import FormulaError, mask, names_used
 from .published import only
 
-# What Qualtrics, SmartSurvey, Alchemer, Typeform and LimeSurvey put beside the questions
+# What Qualtrics, SmartSurvey, Alchemer, Typeform, LimeSurvey and Prolific put beside the questions
 _OF_A_SURVEY = re.compile(r"response ?(?:id|type|status)|respondent ?(?:id)?|user ?id|duration \(in seconds\)|time taken.*|progress|finished|recorded ?date|(?:start|end|submit|submitted|started|completed) ?(?:date|time|at)(?: \(utc\))?|"
-                          r"date (?:submitted|started)|time started|ip ?address|network id|distribution ?channel|collector(?: ?id)?|last ?page|start ?language|survey ?(?:id|link)", re.I)
+                          r"date (?:submitted|started)|time started|ip ?address|network id|submission ?id|participant ?id|completion ?code|total ?approvals|(?:reviewed|archived) ?at|distribution ?channel|collector(?: ?id)?|last ?page|start ?language|survey ?(?:id|link)", re.I)
 _HOW_IT_CAME = re.compile(r"(?:response )?(?:status|type)|distribution ?channel|completion(?: status)?", re.I)
 _A_TRIAL = re.compile(r"survey (?:preview|test)|preview|test(?: data| response)?|spam(?: status)?", re.I)
-_PART_WAY = re.compile(r"partial(?:ly complete[d]?)?|in ?complete|unfinished|not (?:finished|completed?)|abandoned|started|in progress|dropped out", re.I)
-_ALL_OF_IT = re.compile(r"(?:fully )?complete[d]?|finished|submitted", re.I)
+_PART_WAY = re.compile(r"partial(?:ly complete[d]?)?|in ?complete|unfinished|not (?:finished|completed?)|abandoned|started|in progress|dropped out|returned|timed[- ]?out|rejected|screened out", re.I)
+_ALL_OF_IT = re.compile(r"(?:fully )?complete[d]?|finished|submitted|approved|awaiting review", re.I)
+
+
+# LimeSurvey heads a column by its code and the words both: submitdate. Date submitted
+_CODE_AND_WORDS = re.compile(r"[a-z]\w*\.\s+(\S.*)", re.I)
+_SENT_IN = re.compile(r"(?:date )?submitted|submit ?date|date submitted", re.I)
 
 
 def said(v: dict) -> str:
-    return " ".join(str(v.get("label") or v["name"]).replace("_", " ").split())
+    words = " ".join(str(v.get("label") or v["name"]).replace("_", " ").split())
+    return m[1] if (m := _CODE_AND_WORDS.fullmatch(words)) else words
 
 
 def not_whole(df, meta: dict, variables: list[dict]) -> dict:
@@ -53,6 +59,8 @@ def not_whole(df, meta: dict, variables: list[dict]) -> dict:
                     told(kind, v, df.one(v["name"]).isin(list(these)), only({v["name"]: these}, False), ", ".join(f"“{w}”" for w in sorted(these)))
         elif v["type"] == "number" and said(v).casefold() == "finished" and set(df.one(v["name"]).dropna().unique()) == {0, 1}:
             told("part", v, df.one(v["name"]) == 0, f"{v['name']} = 1", "not finished")
+    if "part" not in found and (v := next((v for v in variables if v["type"] == "date" and _SENT_IN.fullmatch(said(v))), None)) and any(re.fullmatch("last ?page", said(w), re.I) for w in variables):
+        told("part", v, df.one(v["name"]).isna(), f"not missing({v['name']})", "never sent in")
     if "part" not in found and (v := next((v for v in variables if v["type"] == "number" and said(v).casefold() == "progress"), None)):
         far = df.one(v["name"]).dropna()
         if len(far) and far.max() == 100 and far.min() >= 0:

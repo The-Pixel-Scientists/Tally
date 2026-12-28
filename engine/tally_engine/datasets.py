@@ -1496,6 +1496,21 @@ def name_and_label(col, taken: set[str]) -> tuple[str, str]:
     return name, (str(col) if str(col) != name else "")
 
 
+# As LimeSurvey heads a column by its code and its question both: G01Q02[SQ001]. Which do you use? [Bus]
+_CODE_THEN_WORDS = re.compile(r"([A-Za-z]\w*(?:\[\w+\])*)\.\s+(\S.*)", re.S)
+_ITS_OWN = {"id", "submitdate", "lastpage", "startlanguage", "seed", "startdate", "datestamp", "ipaddr", "token"}
+
+
+def names_and_labels(columns, taken: set[str]) -> list[tuple[str, str]]:
+    """name_and_label of each column in turn. The codes are the names, and the
+    questions the labels, in a survey program's file that heads it by both."""
+    columns = list(columns)
+    both = [_CODE_THEN_WORDS.fullmatch(str(c).strip()) for c in columns]
+    if all(both) and len({m[1] for m in both} & _ITS_OWN) >= 2:
+        return [(safe_var_name(m[1], taken), " ".join(m[2].split())) for m in both]
+    return [name_and_label(c, taken) for c in columns]
+
+
 def said_of_blank(col, label: str, s: pd.Series) -> str:
     """The label of a column with no heading, once it is read. R and pandas
     write a first one that counts the rows, or names them, and "Row number"
@@ -1517,8 +1532,7 @@ def adopt_frame(df: pd.DataFrame, known: dict[str, dict] | None = None) -> tuple
     known = known or {}
     taken: set[str] = set()
     renamed, info = {}, {}
-    for col in df.columns:
-        name, label = name_and_label(col, taken)
+    for col, (name, label) in zip(df.columns, names_and_labels(df.columns, taken)):
         renamed[col] = name
         k = dict(known.get(col) or {})
         if not k.get("label") and label:
@@ -2108,7 +2122,7 @@ class Files:
         known = known or {}
         taken: set[str] = set()
         info: dict[str, dict] = {}
-        named_as = [name_and_label(col, taken) for col in original]
+        named_as = names_and_labels(original, taken)
         names = [n for n, _ in named_as]
         variables, arrays, empties = [], [], {}
         for i in range(0, len(original), batch):

@@ -1608,7 +1608,9 @@ def multiple_response(ctx, slots, o):
     names = slots["vars"]
     # A question the file knows as one says which it was; the variables themselves are called after its answers.
     known = next((s for s in ctx.meta.get("sets") or [] if set(names) <= set(s.get("vars") or [])), None)
-    asked = (known.get("label") or "") if known else ""
+    stem = ctx.asked_of(names)      # or the question that every label opens with
+    asked = (known.get("label") if known else "") or stem
+    lead = f"{asked}{'' if asked[-1] in '.?!:' else ':'} " if asked else ""
     # Somebody whose only answer is one left out here did answer the question, so they stay in what the percentages are of.
     left_out = [v for v in known["vars"] if v not in names and v in ctx.vars] if known else []
     by = slots["by"][0] if slots["by"] else None
@@ -1668,14 +1670,14 @@ def multiple_response(ctx, slots, o):
             lines.append({**row, "stat": "% of cases"} if marked else row)
             if marked and any(higher[i]):       # an option with nothing to mark has no line for it
                 lines.append({"option": row["option"], "stat": HIGHER, "_format": "text", **{f"g{j}": m_ for j, m_ in enumerate(higher[i])}})
-        res.table(f"{asked}: % of cases choosing each option, by {ctx.short(by)}" if asked else f"% of cases choosing each option, by {ctx.short(by)}", cols, lines, [note], spanner=ctx.short(by))
+        res.table(f"{lead}% of cases choosing each option, by {ctx.short(by)}", cols, lines, [note], spanner=ctx.short(by))
         if o["chart"] and len(options) <= 15 and len(blev) <= 6:
-            res.chart(told(bar_chart(f"{asked}: % of cases choosing each option, by {ctx.short(by)}" if asked else f"% of cases choosing each option, by {ctx.short(by)}", [l for l, _ in options], [{"name": ctx.vlabel(by, b), "values": [r[f"g{j}"] for r in g_rows]} for j, b in enumerate(blev)], y_label="% of cases", suffix="%", horizontal=True),
+            res.chart(told(bar_chart(f"{lead}% of cases choosing each option, by {ctx.short(by)}", [l for l, _ in options], [{"name": ctx.vlabel(by, b), "values": [r[f"g{j}"] for r in g_rows]} for j, b in enumerate(blev)], y_label="% of cases", suffix="%", horizontal=True),
                            headline=f"“{top['option']}” was chosen most often",
                            description=f"Grouped bars: the % of cases choosing each of {len(options)} options, for each group of {ctx.short(by)}.", n=int(any_answer.sum())))
     elif o["chart"] and len(options) <= 40:
         ranked = sorted(((r["option"], r["pct_cases"]) for r in rows[:-1]), key=lambda x: -(x[1] or 0))
-        res.chart(told(bar_chart(f"{asked}: % of cases choosing each option" if asked else "% of cases choosing each option", [r["option"] for r in rows[:-1]], [{"name": "% of cases", "values": [r["pct_cases"] for r in rows[:-1]]}], y_label="% of cases", suffix="%", horizontal=True),
+        res.chart(told(bar_chart(f"{lead}% of cases choosing each option", [r["option"] for r in rows[:-1]], [{"name": "% of cases", "values": [r["pct_cases"] for r in rows[:-1]]}], y_label="% of cases", suffix="%", horizontal=True),
                        headline=f"“{top['option']}” was chosen most often",
                        description=f"A bar chart of the % of the {answered:,} cases that answered choosing each option: {listed(ranked)}.", n=int(any_answer.sum())))
     counted = (o["counted"] or "1").strip()

@@ -25,7 +25,7 @@ MOST = 30               # different answers a scale in words may have
 MOST_IN_TURN = 1200     # and as many months as anyone has
 
 # Answers that stand beside a scale and not on it.
-NO_ANSWER = re.compile(r"^(i )?(do not|don'?t|dont|didn'?t|did not) (know|remember|recall)|\bdk\b|\brefuse|^(not applicable|not relevant|does not apply|doesn'?t apply|n[/ ]?a|n\.a\.)\b|no answer|no response|no opinion|prefer not|rather not|^missing|not stated|not asked|^no ?data!?$|^invalid!?$|^(unknown|unspecified|undisclosed|not (known|recorded|given|provided|specified|disclosed|reported|available))$|"
+NO_ANSWER = re.compile(r"^(i )?(do not|don'?t|dont|didn'?t|did not) (know|remember|recall)|\bdk\b|\brefuse|^(not applicable|not relevant|does not apply|doesn'?t apply|n[/ ]?a|n\.a\.)\b|no answer|no response|no opinion|prefer not|rather not|^missing|not stated|not asked|^no ?data!?$|^(?:data[ _]?expired|consent[ _]?revoked)$|^invalid!?$|^(unknown|unspecified|undisclosed|not (known|recorded|given|provided|specified|disclosed|reported|available))$|"
                        r"^(i'?m |i am )?(not sure|unsure)|^(can'?t|cannot|could not|couldn'?t) (say|choose|decide|remember)|^(-+|\.+|\?+|null|nan|nil)$")
 
 
@@ -90,6 +90,8 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "reject|rejected|decline;resubmit|revise and resubmit|reject and resubmit;major revisions|major revision|major corrections;minor revisions|minor revision|minor corrections;accept|accepted|accept as is|no corrections",
     "fail|failed|ungraded|unclassified|refer|u;pass|passed;merit|credit;distinction;distinction*|starred distinction|high distinction",
     "inadequate|special measures;requires improvement|satisfactory|ri;good;outstanding",
+    "well below average|much worse than average|much lower than average|far below average|well below the average;below average|worse than average|lower than average|below the average;average|about average|about the same|around average|"
+    "same as average|close to average|at the average;above average|better than average|higher than average|above the average;well above average|much better than average|much higher than average|far above average|well above the average",
     "well below|well below expected|pre-key stage;below|below expected|working below|working towards|working towards expected|towards|emerging|developing;expected|at expected|as expected|at|met|meeting|secure|working at;"
     "above|above expected|working above|exceeding|exceeded|greater depth|mastered;well above|well above expected",
     "unskilled;semi-skilled|semi skilled|partly skilled;skilled;highly skilled",
@@ -97,7 +99,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "not met;partly met|partially met|nearly met;met|fully met;exceeded",
     "none;partial|partly|in part;full|fully|complete",
     "complete beginner;beginner|novice;improver;elementary;pre-intermediate|pre intermediate|lower intermediate;intermediate;upper intermediate|upper-intermediate;advanced;expert|fluent|native|proficient|proficiency",
-    "pre-key stage|well below;below|working below;towards|working towards|working towards expected|wts;at|working at|expected|exs;greater depth|working above|exceeding|gds",
+    "pre-key stage|well below;below|working below;towards|working towards|working towards expected|working towards the expected standard|wts;at|working at|expected|expected standard|working at expected standard|working at the expected standard|met expected standard|exs;greater depth|working at greater depth|higher standard|working above|exceeding|gds",
     "beginning|beginner|entering;emerging;developing;secure|expected;exceeding|mastery|mastered|advanced",
     "not important|not at all important|unimportant;slightly important|a little important;quite important|fairly important|somewhat important|moderately important;important;very important;extremely important;essential|critical|vital",
     "unsatisfactory;satisfactory;good;very good;excellent|outstanding",
@@ -879,6 +881,28 @@ def one_question(labels: list[str]) -> tuple[str, list[str]]:
     if len(stem.split()) < 2 or len(set(parts)) < len(parts) or not all(re.search(r"[^\W\d_]", p) for p in parts):
         return none
     return stem, parts
+
+
+_WHEN_ASKED = re.compile(r"\b(?:(?:before|prior to|after|following|during|at the (?:start|beginning|end) of)\b(?: [\w'’-]+){0,4}?(?=\s*(?:[,?:;(]|$)| (?:how|what|did|do|were|are|was|is|would|have|had|could|can|i|you|my|your)\b)|(?:right )?now\b|today\b|at present\b|currently\b)", re.I)
+_TENSES = {"was", "were", "is", "are", "am", "do", "does", "did", "have", "had", "has", "be", "been", "feel", "felt", "would", "will", "you", "i"}
+
+
+def asked_again(labels: list[str]) -> tuple[str, list[str]]:
+    """One question asked before something and again after it: how confident
+    are you?, with Before the session and After the session, of "Before the
+    session, how confident were you?" and "After the session, how confident
+    are you?". "" where they are not."""
+    none = "", list(labels)
+    found = [list(_WHEN_ASKED.finditer(x)) for x in labels]
+    if len(labels) < 2 or not all(len(f) == 1 for f in found):
+        return none
+    parts = [re.sub(r"^[A-Z]{3,}\b", lambda m: m[0].lower(), f[0][0].strip()) for f in found]           # BEFORE the course
+    rest = [" ".join(re.sub(r"[\s,]+(?=[?,.])", "", x[:f[0].start()] + x[f[0].end():]).split()).strip(" ,;:-\u2013\u2014") for x, f in zip(labels, found)]
+    asked = {tuple(w[:4] for w in re.findall(r"\w+", x.lower()) if w not in _TENSES) for x in rest}
+    if len(asked) != 1 or len(rest[0].split()) < 3 or len({p.lower() for p in parts}) < len(parts):
+        return none
+    stem = max(reversed(rest), key=lambda x: bool(re.search(r"\b(?:is|are|am|do|does)\b", x, re.I)))              # as it is asked today
+    return stem[0].upper() + stem[1:], [p[0].upper() + p[1:] for p in parts]
 
 
 _AGED_BETWEEN = re.compile(r"\bage[ds]?\b\W*(?:\d{1,3} ?(?:-|–|to|and) ?\d{1,3}\b|\d{1,3} ?(?:\+|plus\b|(?:and|or) (?:over|older|above|under|younger|below)\b)|(?:under|over|below|above) \d{1,3}\b)"

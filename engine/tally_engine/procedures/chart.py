@@ -13,7 +13,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from .. import survey
+from .. import amounts, survey
 from ..datasets import Problem
 from ..published import across_two, through_a_day
 from ..ratings import of_one_thing, one_after_another
@@ -305,6 +305,9 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
     res.code = ctx.code_intro([n for n in (show, along, colour) if n], counted) + _sketch(ctx, figure, show, along, colour, only, period, kind)
 
 
+_ITS_UNIT = re.compile(r"^(\S.*?)\s*\(([^()]{1,30})\)$")
+
+
 def _several(ctx, shows: list[str], along, colour, o) -> Result:
     """Several measures on one chart: a line or a set of bars for each, over
     the same places, or a box for each with nothing along the bottom."""
@@ -323,8 +326,11 @@ def _several(ctx, shows: list[str], along, colour, o) -> Result:
     res = Result("Chart")
     ctx.shared["no_margins"] = True
     common, called = of_one_thing([ctx.label(n) for n in shows])
-    called = [cut_apart(c, called, 40) for c in called]
-    names = in_a_line([ctx.short(n, 30) for n in shows], 4)
+    # Lab (%), Con (%) and Ref (%): the unit they are all in is told once
+    units = [_ITS_UNIT.match(c) for c in called]
+    unit = units[0][2] if not common and all(units) and len({m[2].casefold() for m in units}) == 1 and len({m[1] for m in units}) == len(units) else ""
+    called = [cut_apart(c, called, 40) for c in ([m[1].rstrip(" :") for m in units] if unit else called)]
+    names = f"{in_a_line(called, 4)} ({unit})" if unit else in_a_line([ctx.short(n, 30) for n in shows], 4)
     if kind in SPREADS:
         if along:
             raise Problem(f"{SPREADS[kind]} of several measures have nothing along the bottom. Take {ctx.short(along)} out, or show one of them.")
@@ -337,7 +343,7 @@ def _several(ctx, shows: list[str], along, colour, o) -> Result:
                 h = histogram(ctx.short(n), part[n].to_numpy(), x_label=ctx.short(n), weights=ctx.w(part) if ctx.weighted else None, normal=False)
                 res.chart(told(h, f"How {ctx.short(n)} is spread", f"A histogram of {ctx.short(n)}, {fmt_n(len(part))} cases, from {float(part[n].min()):,.6g} to {float(part[n].max()):,.6g}.", n=len(part)))
         else:
-            made = box_chart(common or "Side by side", [(c, part[n].to_numpy()) for c, part, n in parts], y_label=common, x_label="") if kind == "box" else rain_chart(common or "Side by side", [(c, part[n].to_numpy(), ctx.w(part) if ctx.weighted else None) for c, part, n in parts], x_label=common, y_label="")
+            made = box_chart(common or "Side by side", [(c, part[n].to_numpy()) for c, part, n in parts], y_label=common or unit, x_label="") if kind == "box" else rain_chart(common or "Side by side", [(c, part[n].to_numpy(), ctx.w(part) if ctx.weighted else None) for c, part, n in parts], x_label=common, y_label="")
             res.chart(told(made, f"How {names} are spread", f"{SPREADS[kind]} of {names}, side by side.", n=len(df)))
             if ctx.weighted:
                 res.notice("The boxes count each case once, whatever its weight.")
@@ -366,7 +372,7 @@ def _several(ctx, shows: list[str], along, colour, o) -> Result:
     cells = [[cell(n, p) for p, _ in places] for n in shows] if along else [[cell(n, n) for n in shows]]
     alone = bool(along) and not answers and all(r["n"] <= 1 for row in cells for r in row)
     ci, suffix, decimals = bool(o["ci"]) and not alone, "%" if answers else "", 1 if answers else 2
-    up = f"% who answered “{next(iter(answers.values()))[1]}”" if answers else common if alone else f"Average {common}".strip()
+    up = f"% who answered “{next(iter(answers.values()))[1]}”" if answers else f"{common}{unit}" if alone else f"Average {common}".strip() + (f" ({unit})" if unit else "")
     across = ctx.short(along) + (f" ({period})" if period and period != "day" and period not in ctx.short(along).casefold() else "") if along else ""
     series = [{"name": str(c), "values": [r["v"] for r in row]} for (_, c), row in zip(colours, cells)]
     headline = f"{common or names}" + (f" by {ctx.short(along)}" if along else "")
@@ -389,7 +395,7 @@ def _several(ctx, shows: list[str], along, colour, o) -> Result:
     pairs = [(f"{l}, {k}" if len(colours) > 1 else str(l), r["v"]) for (_, k), row in zip(colours, cells) for (_, l), r in zip(places, row) if r["v"] is not None and r["v"] == r["v"]]
     res.chart(told(c, headline, f"{'Lines' if kind == 'line' else 'Bars'} for {names}" + (f", for each {period or 'group'} of {ctx.short(along)}" if along else "") + (", with 95% confidence intervals" if ci else "") + f": {listed(pairs, suffix=suffix, most=8, decimals=decimals)}.", n=len(df)))
     if kind == "line":
-        _from_first_to_last(ctx, res, shows[0], along, places, colours, cells, alone, common or ("The figure" if alone else "The average"))
+        _from_first_to_last(ctx, res, shows[0], along, places, colours, cells, alone, common or ("The figure" if alone else "The average"), "{}%" if unit == "%" else f"{unit}{{}}" if unit in ("£", "$", "€") else f"{{}} {unit}" if unit and (amounts.a_unit(unit) or amounts.a_kind_of_unit(unit)) else "{}")
     if not answers:
         _unlike(ctx, res, shows, [float(np.nanmedian(np.abs([r["v"] if r["v"] is not None else np.nan for r in row]))) for row in (cells if along else [[r] for r in cells[0]])])
     if o["table"]:
@@ -416,7 +422,7 @@ def _unlike(ctx, res, shows: list[str], sizes: list[float]) -> None:
         res.notice(f"{ctx.short(max(held)[1])} is so much larger than {ctx.short(min(held)[1])} that little can be seen of how the smaller one goes. Chart it by itself to see that.")
 
 
-def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bool, called: str = "") -> None:
+def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bool, called: str = "", measured: str = "{}") -> None:
     """How far each line went, in words, where what is along the bottom runs in time."""
     dated = ctx.var(along)["type"] == "date"
     if through_a_day(ctx.var(along)):
@@ -439,7 +445,11 @@ def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bo
     if not ends:
         return
     spread = float(np.std([v for _, a, b, _ in ends for v in (a[1], b[1])])) or 1.0
-    fig = in_step([spread])
+    figure = in_step([spread])
+    told_of = [v for _, a, b, _ in ends for v in (a[1], b[1])]
+    if alone and all(float(v).is_integer() for v in told_of) and max(map(abs, told_of)) < 1e15:                      # 23 searches that week, and not 23.00
+        figure = lambda v: f"{v:,.0f}" if float(v).is_integer() else in_step([spread])(v)
+    fig = lambda v: measured.replace("{}", figure(v))
     what = called or (ctx.short(show) if alone else f"The average of {ctx.short(show)}")
     went = lambda by, a, b: f"{'rose' if by > 0 else 'fell'} from {fig(a[1])} {at_} {a[0]} to {fig(b[1])} {at_} {b[0]}" if fig(a[1]) != fig(b[1]) else f"was {fig(a[1])} both {at_} {a[0]} and {at_} {b[0]}"
     if len(ends) == 1:

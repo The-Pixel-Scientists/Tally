@@ -25,12 +25,19 @@ function One({ toast, onDone, onAct }: { toast: Toast; onDone: () => void; onAct
   useEffect(() => {
     done.current = onDone;
   }, [onDone]);
+  // Long enough to read: about fifteen letters a second.
+  const time = Math.max(toast.tone === 'danger' || toast.action ? 9000 : 5000, toast.text.length * 65);
+  // A pointer on its way past holds the clock and does not wind it back to the start.
+  const left = useRef(time);
   useEffect(() => {
     if (held) return;
-    // Long enough to read: about fifteen letters a second.
-    const t = setTimeout(() => done.current(), Math.max(toast.tone === 'danger' || toast.action ? 9000 : 5000, toast.text.length * 65));
-    return () => clearTimeout(t);
-  }, [held, toast.tone, toast.action, toast.text]);
+    const from = Date.now();
+    const t = setTimeout(() => done.current(), Math.max(left.current, 2000));
+    return () => {
+      clearTimeout(t);
+      left.current -= Date.now() - from;
+    };
+  }, [held, time]);
   return (
     <div
       onMouseEnter={() => setHeld(true)}

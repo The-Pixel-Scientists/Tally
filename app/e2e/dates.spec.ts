@@ -94,3 +94,29 @@ test('a measure beside its date is offered as a series, or by month as the group
   await page.getByRole('button', { name: 'Group Date of visit by month' }).click();
   await expect(page.getByRole('button', { name: 'Run Means' })).toBeVisible();
 });
+
+/** One line for each leaver: who, and the day. Nothing to add up. */
+const leavers = ['Staff number,Leaving date', ...Array.from({ length: 180 }, (_, i) => `E${1000 + i},${new Date(Date.UTC(2024, 0, 3 + ((i * 37) % 700))).toISOString().slice(0, 10)}`)].join('\n');
+
+test('a list of leavers is counted by month, with only the date chosen, and another question follows', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
+  await page.goto('/');
+  await expect(page.getByText('Engine ready')).toBeVisible();
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'e2e leavers.csv', mimeType: 'text/csv', buffer: Buffer.from(leavers) });
+  await expect(page.getByRole('heading', { name: 'e2e leavers', level: 1 })).toBeVisible();
+  await page.keyboard.press('Control+2');
+  await page.getByRole('button', { name: /More questions/ }).click();
+  await page.getByRole('button', { name: /^A series over time/ }).click();
+  await page.getByRole('button', { name: /^Add a variable to Time order/ }).click();
+  await page.getByRole('option', { name: /Leaving date/ }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Look at these variables' }).click();
+  await page.getByRole('button', { name: 'Count the rows for each month' }).click();
+  await expect(page.getByText('Number of cases', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: 'Run Exponential smoothing' }).click();
+  await expect(page.getByRole('article', { name: 'Exponential smoothing' })).toBeVisible();
+  await page.keyboard.press('Control+2');
+  await page.getByRole('button', { name: 'Ask another question' }).click();
+  await expect(page.getByRole('button', { name: /^Compare groups/ })).toBeVisible();
+});

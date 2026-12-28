@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 from conftest import Study
-from tally_engine import chooser
+from tally_engine import chooser, ratings
 from tally_engine.ratings import of_one_thing, one_question
 
 pd = pytest.importorskip("pandas")
@@ -81,3 +81,23 @@ def test_a_grid_between_groups_first_says_whether_they_differ(files):
     alike = Study(files, df.assign(a=df["b"]), known=known).run("question_grid", {}, vars=["a", "b", "c"], by=["Age"]).plain()[0]
     assert alike.startswith("There is no clear sign that the groups of Age answered “") and alike.endswith("On none of the 3 is the gap between them wider than chance would easily give.")
     assert not Study(files, df, known=known).run("question_grid", {}, vars=["a", "b", "c"]).plain()
+
+
+@pytest.mark.parametrize("labels, stem, parts", [
+    (["Before the session, how confident were you? (1 to 10)", "After the session, how confident are you? (1 to 10)"], "How confident are you? (1 to 10)", ["Before the session", "After the session"]),
+    (["How confident did you feel before the workshop?", "How confident do you feel after the workshop?"], "How confident do you feel?", ["Before the workshop", "After the workshop"]),
+    (["How much do you know about cancer now?", "How much did you know about cancer before today's course?"], "How much do you know about cancer?", ["Now", "Before today's course"]),
+    (["Prior to the training, I understood my role", "Following the training, I understand my role"], "I understand my role", ["Prior to the training", "Following the training"]),
+    (["I felt anxious before surgery", "I felt anxious after surgery", "I felt anxious at the end of treatment"], "I felt anxious", ["Before surgery", "After surgery", "At the end of treatment"]),
+    (["How safe do you feel, BEFORE the course?", "How safe do you feel, AFTER the course?"], "How safe do you feel?", ["Before the course", "After the course"]),
+    (["Confidence before", "Confidence after"], "", None), (["Weight before", "Height after"], "", None), (["How often do you exercise after work?", "How often do you drink after work?"], "", None),
+])
+def test_a_question_asked_before_and_after(labels, stem, parts):
+    assert ratings.asked_again(labels) == (stem, parts or labels)
+
+
+def test_before_and_after_are_told_by_when_they_were(files):
+    df = pd.DataFrame({"pre": [3, 4, 2, 5, 3, 4, 2, 3] * 5, "post": [5, 6, 4, 5, 6, 7, 3, 5] * 5})
+    study = Study(files, df, known={"pre": {"label": "Before the session, how confident were you?"}, "post": {"label": "After the session, how confident are you?"}}).run("ttest_paired", first=["pre"], second=["post"])
+    assert "3.25 (“Before the session”) to 5.12 (“After the session”)" in study.plain()[0]
+    assert study.table("Paired statistics")["footnotes"][-1] == "Each of these is when people were asked “How confident are you?”."

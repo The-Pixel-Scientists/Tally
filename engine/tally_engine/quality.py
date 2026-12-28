@@ -41,7 +41,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 43
+RULES = 44
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -52,7 +52,7 @@ NO_ANSWER_HIGH = (77, 88, 96, 97, 98, 99, 777, 888, 996, 997, 998, 999, 9996, 99
 NO_ANSWER_LOW = (-1, -2, -3, -7, -8, -9, -77, -88, -97, -98, -99, -777, -888, -997, -998, -999, -9999)
 NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\bn/?a\b|no answer|no response|prefer not|missing|not stated|not asked", re.I)
 # What a spreadsheet leaves in a cell that has no answer.
-NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "n/k", "n.k.", "n/r", "null", "none", "nan", "nil", "-", "--", "---", "\u2013", "\u2014", ".", "..", "?", "missing", "no data", "nodata", "no data!", "nodata!", "invalid!", "#div/0!", "#value!", "#ref!", "#name?", "#num!", "#null!"}
+NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "n/k", "n.k.", "n/r", "null", "none", "nan", "nil", "-", "--", "---", "\u2013", "\u2014", ".", "..", "?", "missing", "no data", "nodata", "data_expired", "data expired", "consent_revoked", "consent revoked", "no data!", "nodata!", "invalid!", "#div/0!", "#value!", "#ref!", "#name?", "#num!", "#null!"}
 # Beside numbers, what says why there is none. As answers to a question they are answers, so they count for nothing elsewhere.
 _WHY_NO_FIGURE = re.compile(r"undetermined|indeterminate|errors?|err|invalid|void|insufficient( sample)?|qns|nss|lnr|wnl|rip|deceased|died|h[ae]+molysed|failed|lost|broken|spoil(t|ed)|not (done|tested|recorded|measured|taken|available|known|reported|collected|weighed|stated)|"
                             r"(unknown|unk)( ?\d{1,3})?|(no|non)[- ]?(response|reply|answer)|not (rated|answered|scored|given)|did not (answer|respond|reply)|didn'?t (answer|respond|reply)|left blank|unanswered|skipped|absent|refused|declined|dna|did not attend|pending|awaiting ?\w*|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|late|exc?|excused?|exempt|not (submitted|handed in|sat)|no show|abs|ill|sick|on leave|holiday|closed|shut|cancell?ed|postponed|abandoned|no (reading|sample|result|data|record)", re.I)
@@ -220,6 +220,8 @@ def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tup
             low = bool(m[1]) and m[1].lower() in ("<", "<=", "≤", "less than", "under", "below")
             out[a] = (at / 2 if low and at > 0 and not OF_AGE.search(label) else at, low)
     figures = {x for a in answers if (x := _as_number(a, comma)) is not None}
+    if out and len(figures) >= 3 and all(x == int(x) for x in figures) and all(low and str(a).strip()[:1] in "<≤" for a, (_, low) in out.items()) and all(2 * at <= min((x for x in figures if x > 0), default=0.0) for at, _ in out.values()) and not OF_AGE.search(label):
+        return out                              # <1 beside 0, 1, 2 and 3, as Google Trends has it: with the sign there it is no group
     if len(figures) < (3 if not out and any(x != int(x) for x in figures) or _A_P_VALUE.search(label.replace("_", " ")) and max(figures, default=2) <= 1 else MANY):            # trace beside 0.4 and 12.6 is rain; beside 1, 2 and 3 it is a test strip
         return {}
     for words, low in ((_TOO_LITTLE, True), (_TOO_MANY, False)):            # a laboratory's own words for past the limit
@@ -995,7 +997,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     most = max(spell, key=lambda x: (len(apart[x]) in (2, 3), counts[x]))
                     together.append({"name": name, "note": f"such as {_show(' '.join(most.split())[:80])}"})
             elif real >= 3 and not ok and f"{name[:50]}_from" not in by_name and (ends := two_dates([spell[i] for i in real_at])):
-                like = next(iter(ends))
+                like = next((e for e, (began, over) in ends.items() if began < over), next(iter(ends)))
                 spans.append({"name": name, "note": f"such as {_show(like)}, from {_day(ends[like][0])} to {_day(ends[like][1])}"})
             elif ok < real and amounts.half_named(name, v.get("label") or name, amounts.two_names(about, by_name, [spell[i] for i in real_at])[0]) in by_name and amounts.two_readings([spell[i] for i in real_at], about):
                 pass                            # each reading has a variable of its own already, and these are the answers as typed
@@ -1443,8 +1445,39 @@ def _from_one_day_to_another(df: Columns, meta: dict, variables: list[dict]) -> 
     return out + [_finding("how_long_it_took", "note", "How long it was from one date to another",
                      f"{of[a]} and {of[b]} are dates, and nothing in the file says how long it was from one to the other. The {unit} between them can be averaged, and compared between groups."
                      + (f" {_n(still, 'case')} with no {of[b]} yet {'is' if still == 1 else 'are'} left out of it." if still else ""),
-                     [{"name": n, "note": note} for n, note in ((a, "the first"), (b, "the last"))],
+                     [{"name": n, "note": note} for n, note in ((a, f"up to {of[b]}"), (b, f"from {of[a]}"))],
                      fix={"label": f"Work out the {unit}", "op": "time_between", "args": {"start": a, "end": b, "unit": unit, "open": "leave", "into": into}})]
+
+
+_SIGNS = {"<", "<=", "≤", ">", ">=", "≥", "=", "~", ""}
+
+
+def _at_the_limit(df: Columns, variables: list[dict]) -> list[dict]:
+    """"<" in a column of its own beside a reading, as water and soil
+    laboratories save it: the figure is then the limit, and the true one is
+    somewhere under it."""
+    figures = [v for v in variables if v["type"] == "number"]
+    names = {v["name"] for v in variables}
+    for at, v in enumerate(variables):
+        if v["type"] != "text" or not 1 <= (v.get("stats") or {}).get("distinct", 0) <= 5:
+            continue
+        sign = df.one(v["name"]).fillna("").astype(str).str.strip()
+        if not set(sign.unique()) <= _SIGNS or not (below := sign.eq("<")).any() or below.mean() > 0.9:
+            continue
+        near = sorted((f for f in figures if (f.get("stats") or {}).get("valid")), key=lambda f: (abs(variables.index(f) - at), variables.index(f) < at))[:1]
+        if not near or abs(variables.index(near[0]) - at) > 3:
+            continue
+        n = near[0]["name"]
+        x, into = df.one(n), f"{n[:50]}_below_halved"
+        if into in names or not (x[below] > 0).all() or x[below].median() > x[~below].median():
+            continue
+        what, cases = (near[0].get("label") or n), int(below.sum())
+        return [_finding("at_the_limit", "look", "Readings below what could be measured",
+                         f"“<” in {v.get("label") or v["name"]} says that the true {what} is somewhere below the figure beside it, for {_n(cases, 'case')}. Taken as they stand, those are all a little too high. "
+                         "Half of the limit is what laboratories commonly use. The median and tests by rank hold up well to that. An average is a little off, and more so the more of them there are.",
+                         [{"name": n, "note": f"{_n(cases, 'reading')} at the limit"}, {"name": v["name"], "note": "says which"}],
+                         fix={"label": "Halve those", "op": "compute", "args": {"target": into, "expr": f'if(missing({v["name"]}), {n}, if({v["name"]} = "<", {n} / 2, {n}))', "label": f"{what}, half the limit where below it"[:200]}})]
+    return []
 
 
 def _how_late(df: Columns, of: dict[str, str], days: dict[str, str], came: str) -> list[dict]:
@@ -1463,7 +1496,7 @@ def _how_late(df: Columns, of: dict[str, str], days: dict[str, str], came: str) 
                      fix={"label": "Work out how late each was", "op": "time_between", "args": {"start": due[0], "end": came, "unit": unit, "open": "leave", "into": into}})]
 
 
-_LASTED = re.compile(r"(?<![a-z])(duration|length of|how long|elapsed|days|hours|nights|turnaround|lead time|los|tenure)(?![a-z])", re.I)
+_LASTED = re.compile(r"(?<![a-z])(duration|time taken|length of|how long|elapsed|days|hours|nights|turnaround|lead time|los|tenure)(?![a-z])", re.I)
 
 
 def _told_in(first: pd.Series, last: pd.Series, into: str) -> tuple[str, str]:
@@ -1509,7 +1542,7 @@ def _not_whole(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
 
 _SAYS_WHAT = re.compile(r"(?:the )?(indicators?|measures?|metrics?|statistics?|series|variables?|parameters?|topic|analyte|test|pollutant|subject)(?: (?:name|title|label|description))?|name of (?:the )?(?:indicator|measure)", re.I)
 _SAYS_UNIT = re.compile(r"units?(?: (?:name|label|of measure(?:ment)?|measure))?|uom", re.I)
-_JUST_A_VALUE = re.compile(r"(?:(?:obs|observation|data|indicator|reported|numeric) ?)?(?:value|val|figure|observation|result|reading)(?: ?numeric)?", re.I)
+_JUST_A_VALUE = re.compile(r"(?:(?:obs|observation|data|fact|indicator|reported|numeric) ?)?(?:value|val|figure|observation|result|reading)(?: ?numeric)?", re.I)
 
 
 def _said_beside(df: Columns, variables: list[dict]) -> list[dict]:
@@ -1738,7 +1771,9 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     parts = [] if waiting or named else _sections(df, meta, variables)
     reckoned = [] if waiting else _worked_out(df, variables)
     apart = {v["name"] for f in reckoned if f["id"] == "diluted_counts" for v in f["vars"][:1]} | {v["name"] for f in added + named + kept for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
-    findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting else _from_one_day_to_another(df, meta, variables)) + reckoned + ([] if waiting or added else _studies(meta, variables)) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + ([] if waiting or added or timed else _said_beside(df, variables)) + ([] if waiting else _not_whole(df, meta, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
+    limits = [] if waiting else _at_the_limit(df, variables)
+    apart |= {f["vars"][1]["name"] for f in limits}                 # blank where the reading is as it stands, and "<" where it is not
+    findings = [] if waiting else _opening(meta) + limits + added + timed + _date_in_parts(df, variables) + ([] if waiting else _from_one_day_to_another(df, meta, variables)) + reckoned + ([] if waiting or added else _studies(meta, variables)) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + ([] if waiting or added or timed else _said_beside(df, variables)) + ([] if waiting else _not_whole(df, meta, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))
     counts = {level: sum(1 for f in findings if f["level"] == level) for level in LEVELS}
     return {"signature": signature(meta), "rules": RULES, "cases": int(len(df)), "variables": len(variables), "counts": counts, "findings": findings}

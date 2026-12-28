@@ -549,14 +549,16 @@ function heat(c: HeatChart, p: ChartTheme, width: number): Built {
 const CLOCK = /^(\d{4}-\d\d-\d\d) \d\d:\d\d(:\d\d)?$/;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const DAY = /^(\d{4})-(\d\d)-(\d\d)( \d\d:\d\d)?$/;
+const DAY = /^(\d{4})-(0[1-9]|1[0-2])(?:-(\d\d)( \d\d:\d\d)?)?$/;
+/** 2010-11 beside 2011-12, which are years that run into the next and not November and December. */
+const twoYears = (label: string): boolean => label.length === 7 && +label.slice(5) === (+label.slice(2, 4) + 1) % 100;
 
-/** 2024-09-02 as 2 Sep 2024, and anything but a day as it is. */
-const longDay = (label: string): string => label.replace(DAY, (_, y: string, m: string, d: string, at = '') => `${+d} ${MONTHS[+m - 1]} ${y}${at}`);
+/** 2024-09-02 as 2 Sep 2024, 2024-09 as Sep 2024, and anything but a day or a month as it is. */
+const longDay = (label: string): string => label.replace(DAY, (_, y: string, m: string, d = '', at = '') => `${d && `${+d} `}${MONTHS[+m - 1]} ${y}${at}`);
 
-/** Days along an axis as people write them, 2 Sep, with the year on the first of each, or on every one where they are not in order. Null where they are not all days. */
+/** Days or months along an axis as people write them, 2 Sep, with the year on the first of each, or on every one where they are not in order. Null where they are not all days or all months. */
 export function asDays(labels: readonly string[]): Map<string, string> | null {
-  if (labels.length < 2 || !labels.every((label) => DAY.test(label))) return null;
+  if (labels.length < 2 || !labels.every((label) => DAY.test(label) && (label.length > 7) === (labels[0]!.length > 7)) || labels.every(twoYears)) return null;
   const inOrder = labels.every((label, i) => !i || labels[i - 1]! < label);
   return new Map(labels.map((label, i) => [label, inOrder && i && labels[i - 1]!.slice(0, 4) === label.slice(0, 4) ? longDay(label).replace(/ \d{4}(?= |$)/, '') : longDay(label)]));
 }

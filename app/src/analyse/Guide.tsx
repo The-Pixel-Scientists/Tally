@@ -200,7 +200,7 @@ function Roles({ goal }: { goal: Goal }) {
       {goal.roles.map((role) => (
         <SlotPicker
           key={role.id}
-          slot={roleSlot(role)}
+          slot={roleSlot(role.unless && guide.slots[role.unless]?.length ? { ...role, min: 0 } : role)}
           variables={file.variables}
           sets={file.sets}
           elsewhere={Object.entries(guide.slots).flatMap(([id, names]) => (id === role.id ? [] : names))}
@@ -464,6 +464,8 @@ const CAUTION_TITLES: Record<string, string> = {
   few_periods: msg('A short series'),
   case_number: msg('Nearly every case has its own value'),
   same_twice: msg('The same variable in two places'),
+  how_many_each: msg('Something to count'),
+  nothing_to_count: msg('Nothing to count'),
   unlike: msg('Two different things'),
   comes_in_clusters: msg('Many groups, with cases that are alike'),
   both_climb: msg('Both change steadily over time'),
@@ -561,12 +563,12 @@ function Cautions({ goal, saidBelow = [], fits = true }: { goal: Goal; saidBelow
       {cautions.map((c) => (
         <Notice
           key={`${c.kind}:${c.variable ?? ''}`}
-          tone={['time_order', 'studies', 'row_for_each'].includes(c.kind) ? 'info' : 'warning'}
+          tone={['time_order', 'studies', 'row_for_each', 'how_many_each'].includes(c.kind) ? 'info' : 'warning'}
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
           // Two buttons beside the words leave the words a strip an inch wide.
           action={c.or ? undefined : ways(c)}
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'answers_over_time', 'time_order', 'studies', 'row_for_each'].includes(c.kind) && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'answers_over_time', 'how_many_each', 'nothing_to_count', 'time_order', 'studies', 'row_for_each'].includes(c.kind) && t('You can still go on.')}
           {c.or && <div className="mt-2.5">{ways(c)}</div>}
         </Notice>
       ))}
@@ -749,8 +751,9 @@ function Footer({ goal }: { goal: Goal | null }) {
   // Counts the presses made before the step was finished, so each is answered.
   const [asked, setAsked] = useState(0);
   useEffect(() => setAsked(0), [guide.step]);
-  const short = goal?.roles.find((r) => (guide.slots[r.id] ?? []).length < r.min);
-  const ready = goal !== null && goal.roles.every((r) => (guide.slots[r.id] ?? []).length >= r.min);
+  const chosen = (role: string) => (guide.slots[role] ?? []).length;
+  const short = goal?.roles.find((r) => chosen(r.id) < r.min && !(r.unless && chosen(r.unless)));
+  const ready = goal !== null && !short;
   const back = { goal: null, variables: 'goal', look: 'variables', choose: goal?.roles.length ? 'look' : 'goal' }[guide.step] as GuideState['step'] | null;
   const next = guide.step === 'variables' ? ({ step: 'look', label: t('Look at these variables'), ok: ready } as const) : guide.step === 'look' ? ({ step: 'choose', label: t('Find the right test'), ok: ready } as const) : null;
   if (!back && !next) return null;
@@ -763,6 +766,7 @@ function Footer({ goal }: { goal: Goal | null }) {
       ) : (
         <span />
       )}
+      {guide.step === 'choose' && <Button onClick={() => go('goal')}>{t('Ask another question')}</Button>}
       {next && (
         <div className="flex items-center gap-3">
           {!next.ok && short && (
