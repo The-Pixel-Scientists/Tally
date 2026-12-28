@@ -522,6 +522,8 @@ def headings_at(rows: list[list]) -> int:
     over them tells them apart, above a column that holds numbers or dates. Without such a column nothing tells headings from
     answers, and the first row stands."""
     full = [sum(not (c is None or c != c or str(c).strip() == "") for c in r) for r in rows]
+    if _when_it_was_made(rows, full):
+        return 1
     for i, r in enumerate(rows[:TITLE_ROWS + 1]):
         below = sorted(n for n in full[i + 1:] if n)
         if i and len(r) > 3 and not _said(r[0]) and full[i] == len(r) - 1 and _years_running(r):          # nothing over the names of the rows
@@ -539,6 +541,19 @@ def headings_at(rows: list[list]) -> int:
             alike = 2 * len({_as_heading(h).casefold() for h in heads}) <= width          # conf beside each of several measures is only repeated
             return i if len(heads) == width and apart and (not alike or i > 1 and two_rows(rows[i - 1:])) else _under_a_title(rows, full)
     return _under_a_title(rows, full)
+
+
+def _when_it_was_made(rows: list[list], full: list[int]) -> bool:
+    """Whether the first row tells of the file and the second has the
+    headings: Glucose Data, Generated on, 14-03-2026 09:12 UTC, and under it
+    ten words, as a meter's own program writes. No heading is a date with a
+    word over the answers right under it, and a wider row of words below."""
+    if len(rows) < 4 or not 2 < full[0] < full[1] or full[1] < max(full):
+        return False
+    top, heads = [_said(c) for c in rows[0]], [_said(c) for c in rows[1] if _said(c)]
+    return (all(top[:full[0]]) and any(map(_a_date, top[:full[0]])) and all(map(_is_word, heads)) and not any(map(_a_date, heads))
+            and len({h.casefold() for h in heads}) == len(heads)
+            and any(_number(c) is not None or _a_date(c) for r in rows[2:5] for c in r))
 
 
 def _under_a_title(rows: list[list], full: list[int]) -> int:

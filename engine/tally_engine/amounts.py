@@ -1633,9 +1633,14 @@ def roughly(answers, label: str) -> dict[str, float]:
     return out | over if out and len(plain) >= enough and len(ranges) <= len(plain) / 2 else {}
 
 
+_AS_A_CLOCK = re.compile(r"\s*[(\[]\s*(?:h{1,2}:)?m{1,2}(?::s{1,2})?(?:\.\w+)?\s*[)\]]", re.I)
+
+
 def named(label: str, unit: str, answers=()) -> str:
     """The label with the unit it is in now, where it does not say so already.
     answers: as they were typed, for the £ that all of them that have a sign have."""
+    if unit in ("minutes", "hours", "seconds"):             # Response (mm:ss) is in minutes now
+        label = _AS_A_CLOCK.sub("", label).strip() or label
     signs = {m[1] for a in answers if isinstance(a, str) and (m := _SIGN.match(with_signs(a)))}
     if len(signs) == 1 and unit in ("", "£", *_EVERY) and not re.search(r"[£$€]", label):
         sign = signs.pop()
