@@ -25,5 +25,5 @@ test('a row for each time becomes a column for each, and the guide carries on', 
   await expect(page.getByRole('combobox', { name: /Mark: After/ })).toBeVisible();
   await page.getByRole('button', { name: 'Find the right test' }).click();
   await page.getByRole('button', { name: 'Run Paired-samples t-test' }).click();
-  await expect(page.getByRole('article', { name: 'Paired-samples t-test' }).getByText(/^For the same 24 cases, the average went from .* \(Mark: Before\) to .* \(Mark: After\): 24 went up, none went down and none stayed the same\./)).toBeVisible();
+  await expect(page.getByRole('article', { name: 'Paired-samples t-test' }).getByText(/^For the same 24 cases, the average of Mark went from .* \(Before\) to .* \(After\): 24 went up, none went down and none stayed the same\./)).toBeVisible();
 });
