@@ -160,6 +160,12 @@ names it and offers to mark it as missing, and leaves that to you.
 `<0.5` and `>200` are readings past what could be measured. Tally offers half of the
 lower limit and the upper limit itself, and says how many there were.
 
+"4+" or "4 or more" at the end of a short count (1, 2, 3, 4+) is read as 4 and
+keeps its name in tables and charts, so an average is a little low.
+
+Where a bank statement has money in and money out in a column each, Tally offers
+one amount: what came in, less what went out.
+
 ## What it does not do
 
 - Nothing is exchanged. Where some amounts are in pounds and some in euros, a

@@ -3,7 +3,7 @@
 // A chart from a result, drawn by @tally/charts (packages/charts) at the
 // width of its card in the current colour scheme, with its legend in words.
 
-import { SIZES, applyEdits, chartFooter, chartTable, describeChart, drawChart } from '@tally/charts';
+import { SIZES, applyEdits, chartFooter, chartTable, describeChart, drawChart, keepTipsIn } from '@tally/charts';
 import type { Chart, ChartEdits, ChartSize, LegendEntry } from '@tally/charts';
 import { DropdownMenu } from 'radix-ui';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -73,7 +73,11 @@ export function ResultChart({ chart: described, editing }: { chart: Chart; editi
     if (!drawn.svg) return;
     if (times > 1) for (const side of ['width', 'height']) drawn.svg.setAttribute(side, String(Number(drawn.svg.getAttribute(side)) * times));
     el.replaceChildren(drawn.svg);
-    return () => drawn.svg?.remove();
+    const free = keepTipsIn(drawn.svg, el);
+    return () => {
+      free();
+      drawn.svg?.remove();
+    };
   }, [chart, palette, width, near, times]);
 
   const footer = chartFooter(chart);

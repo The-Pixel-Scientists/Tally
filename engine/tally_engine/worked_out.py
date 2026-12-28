@@ -140,7 +140,7 @@ def undilute(meta: dict, df: pd.DataFrame, o: dict) -> dict:
     out = df.copy()
     out.insert(list(out.columns).index(count) + 1, name, per.astype("float64").round(6))
     left = int((n.notna() | many).sum() - per.notna().sum())
-    label = ("Colonies per ml" if volume else "Colonies before dilution") + (f", from plates with {low} to {high}" if ruled else "")
+    label = "Colonies per ml" if volume else "Colonies before dilution"
     say = f"{name} made from {count}{',' if volume else ' and'} {dilution}" + (f" and {volume}." if volume else ". No variable gives the volume on each plate, so it is for that volume and not for 1 ml.")
     if left:
         say += f" {left:,} plate{'s' if left != 1 else ''} with {f'fewer than {low} colonies or more than {high}' if ruled else 'too many to count'} {'has' if left == 1 else 'have'} no value in it."
