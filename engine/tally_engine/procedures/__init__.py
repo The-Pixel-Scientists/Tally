@@ -49,7 +49,7 @@ import pandas as pd
 from .. import survey
 from ..datasets import Problem, apply_missing, base_of_file, code_key, json_value, missing_mask
 from ..expressions import FormulaError, mask as formula_mask, names_used
-from ..ratings import in_order, no_answer, sort_words
+from ..ratings import in_order, no_answer, of_one_thing, one_question, sort_words
 from ..results import ENOUGH, Result, resting, stamp_charts, years
 
 FAMILIES = [
@@ -302,6 +302,7 @@ class Ctx:
         self.files = files
         self.meta = meta
         # what the contexts of one run share (the groups of a split file): the sample's strata and clusters, read once
+        self.called: dict[str, str] = {}            # what each line of one question asks (asked_of)
         self.shared: dict = shared if shared is not None else {}
         # every variable read for this analysis: what a script needs to know to run it again (reading_of)
         self.used: set = used if used is not None else set()
@@ -336,7 +337,16 @@ class Ctx:
             raise Problem(f"There is no variable called {name} in this file.")
         return self.vars[name]
 
+    def asked_of(self, names: list[str]) -> str:
+        """The question that all of these are a line of, or "". From here on
+        each is called by what it asks alone, so say the question once."""
+        stem, parts = one_question([self.label(n) for n in names])
+        self.called |= dict(zip(names, parts)) if stem else {}
+        return stem
+
     def label(self, name: str) -> str:
+        if name in self.called:
+            return self.called[name]
         v = self.var(name)
         return v.get("label") or name
 
@@ -1124,6 +1134,20 @@ def back_to_front(ctx: Ctx, res: Result, names: list[str]) -> None:
     res.plain(f"{these} {high:g} is “{worst}” and {low:g} is “{best}”, so a higher figure is nearer “{worst}”.")
 
 
+# Where several lines of one question go in together, the box they go in. Each is then called by what it asks, and the question is told once.
+ONE_QUESTION = {"descriptives": ("vars",), "explore": ("vars",), "means": ("vars",), "correlations": ("vars",), "net_score": ("vars",), "reliability": ("items",), "factor": ("vars",), "friedman": ("measures",), "cochran_q": ("measures",),
+                "anova_repeated": ("measures",), "ttest_paired": ("first", "second"), "wilcoxon": ("first", "second")}
+
+
+def _say_the_question(blocks: list[dict], stem: str) -> None:
+    """The question that all of them ask, under the first table and over each chart."""
+    if table := next((b for b in blocks if b["type"] == "table"), None):
+        table["footnotes"] = [*(table.get("footnotes") or []), f"Each of these is a line of “{stem}”."]
+    for b in blocks:
+        if b["type"] == "chart":
+            b["chart"]["title"] = f"{b['chart']['title']}: {stem}" if b["chart"].get("title") else stem
+
+
 def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bool = False, offers: list | None = None) -> dict:
     """Run one analysis and return its result as JSON-ready data. With a
     split on the file, it runs once per group and the results follow one
@@ -1156,7 +1180,11 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         shared["weighs"] = c is not None and c.weighted and proc.weights == "survey"
         guard = survey.expects_design.set(bool(c is not None and proc.weights == "survey" and (c.complex or (c.matched and c.sample().get("known")))))
         try:
+            lines = [n for box in ONE_QUESTION.get(proc.id, ()) for n in spec["slots"].get(box) or []]
+            stem = c.asked_of(lines) if c is not None and len(lines) > 1 and not of_one_thing([c.label(n) for n in lines])[0] else ""
             r = proc.fn(c, spec["slots"], spec["options"])
+            if stem:
+                _say_the_question(r.blocks, stem)
             warned = [] if c is None else [*gaps_warning(c, r.blocks), *few_warning(c, r.blocks), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]
             try:
                 r.r = rsketch.write(proc, c, spec["slots"], spec["options"])

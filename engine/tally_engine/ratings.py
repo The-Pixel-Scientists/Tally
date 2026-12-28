@@ -11,6 +11,7 @@ of one and the same scale, and no two may be the same step.
 from __future__ import annotations
 
 import math
+import os
 import re
 from dataclasses import dataclass, replace
 from datetime import date
@@ -842,14 +843,42 @@ _FIGURE_AND_TIME = re.compile(r"\b\d+ ?(h|hrs?|d|w|wks?|m|mths?|mos?|yrs?|y|mins
 _IN_UNITS = re.compile(r"\s*\([^()]*\)$")
 
 
+_IS_ASKED = re.compile(r"\?\s*$|^(?:q\d+\w?[.:)]?\s*)?(?:how|what|which|who|when|where|why|do|does|did|is|are|have|has|would|could|can|please|rate|rank|thinking|to what|overall|in the|on a)\b|(?:\S+\s+){7}", re.I)
+
+
 def of_one_thing(labels: list[str]) -> tuple[str, list[str]]:
     """What several measures are all of, and what is left to call each: score,
     with Baseline and Month 3, of "score: Baseline" and "score: Month 3", as a
-    file laid out with a column for each time has them. "" where they are not."""
-    parts = [label.rsplit(": ", 1) for label in labels]
-    if len(labels) > 1 and all(len(p) == 2 and p[1].strip() for p in parts) and len({p[0] for p in parts}) == 1 and len({p[1] for p in parts}) == len(parts):
+    file laid out with a column for each time has them. "" where they are not,
+    or what they begin with is a question and no name of a thing."""
+    parts = next((p for p in ([label.rsplit(between, 1) for label in labels] for between in (": ", " - ")) if all(len(x) == 2 for x in p)), [])
+    if len(labels) > 1 and parts and not _IS_ASKED.search(parts[0][0]) and all(len(p) == 2 and p[1].strip() for p in parts) and len({p[0] for p in parts}) == 1 and len({p[1] for p in parts}) == len(parts):
         return parts[0][0], [p[1] for p in parts]
     return "", list(labels)
+
+
+_BETWEEN_THEM = re.compile(r" [-\u2013\u2014] |: |\?\s+(?:[-\u2013\u2014/]\s+)?")
+_IN_SQUARES = re.compile(r"^(.*\S)\s*\[([^\[\]]+)\]$")
+
+
+def one_question(labels: list[str]) -> tuple[str, list[str]]:
+    """The question that several labels all begin with, and what each asks of
+    it: How much do you agree?, with The staff were kind and The room was
+    clean, as every survey program heads a grid. "" where there is none."""
+    none = "", list(labels)
+    if len(labels) < 2 or len(set(labels)) < len(labels):
+        return none
+    if all(boxed := [_IN_SQUARES.match(x) for x in labels]):
+        stems, parts = {m[1] for m in boxed}, [m[2].strip() for m in boxed]
+        stem = stems.pop() if len(stems) == 1 else ""
+    else:
+        shared = os.path.commonprefix(labels)
+        if not (at := list(_BETWEEN_THEM.finditer(shared))):
+            return none
+        stem, parts = shared[:at[-1].start() + (at[-1][0][0] == "?")].strip(), [x[at[-1].end():].strip() for x in labels]
+    if len(stem.split()) < 2 or len(set(parts)) < len(parts) or not all(re.search(r"[^\W\d_]", p) for p in parts):
+        return none
+    return stem, parts
 
 
 _AGED_BETWEEN = re.compile(r"\bage[ds]?\b\W*(?:\d{1,3} ?(?:-|–|to|and) ?\d{1,3}\b|\d{1,3} ?(?:\+|plus\b|(?:and|or) (?:over|older|above|under|younger|below)\b)|(?:under|over|below|above) \d{1,3}\b)"
