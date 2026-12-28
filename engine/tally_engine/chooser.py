@@ -40,7 +40,7 @@ from .ratings import as_asked, ends_in_words, grades, in_bands, in_order
 from .ratings import months as ratings_months
 from .ratings import one_question as said_of_one_question
 from .worded import names_for, number_and_word, yes_and_how_many
-from .results import in_a_line
+from .results import as_said, in_a_line, in_step
 
 
 def _from_to(unit: str, first: str, last: str) -> str:
@@ -432,6 +432,8 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             who_stayed(found, files, meta)
         if goal in ("describe", "groups"):
             what_is_ticked(found, files, meta)
+        if goal in ("groups", "relate"):
+            by_rank_first(found, files, meta, goal, slots)
         if goal == "relate":
             share_of_yes(found, files, meta, slots)
         if goal == "predict":
@@ -458,6 +460,44 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     trial[2].set()              # said outright, as two threads' clocks need not agree on when the time is up
     with _trying:
         return [dict(s) for s in _tried.get(key) or ranked([dict(s) for s in trial[1]])]
+
+
+_ON_RANKS = {"ttest_independent": "mann_whitney", "anova_oneway": "kruskal_wallis"}
+
+
+def by_rank_first(found: list[dict], files, meta: dict, goal: str, slots: dict) -> None:
+    """Hours to mend a fault, or a stay in hospital: most are short, and a few
+    long ones carry the average. "Use it if the numbers bunch at one end" asks
+    somebody to go and look, and Tally has the numbers: where they do, the
+    test on ranks comes first and says why."""
+    from .procedures import design_of_file
+
+    if goal == "groups":
+        first = next((s for s in found if s["procedure"] in _ON_RANKS), None)
+        ranks = next((s for s in found if first and s["procedure"] == _ON_RANKS[first["procedure"]]), None)
+    else:
+        first, ranks = (next((s for s in found if s["procedure"] == "correlations" and s["options"].get("method") == how), None) for how in ("pearson", "spearman"))
+    if not first or not ranks or found.index(first) > found.index(ranks) or design_of_file(meta)["weight"]:
+        return
+    names, by = first["slots"]["vars"], (first["slots"].get("by") or [None])[0]
+    if len(names) > (1 if by else 2):
+        return
+    df = files.read_frame(meta, [*names, *([by] if by else [])]).dropna()
+    for name in names:
+        y = df[name].astype(float)
+        if len(y) < 20 or not y.min() >= 0 or not y.median() > 0 or y.median() * 1.4 > y.mean() or not y.skew() > 2:
+            continue
+        if by:                  # one group far above the rest is a difference, and not a long tail
+            each = y.groupby(df[by], observed=True).agg(["mean", "median", "size"])
+            if (each["size"] * (each["mean"] > 1.25 * each["median"])).sum() < 0.6 * len(y):
+                continue
+        v = next(v for v in meta["variables"] if v["name"] == name)
+        called, say = as_said(v.get("label") or name, in_step([float(y.std())]))
+        ranks["why"] = (f"For {called}, half the cases are at {say(float(y.median()))} or less, and the average is {say(float(y.mean()))}, as a few high ones pull it up. "
+                        + ("This compares the groups by rank, which those few do not sway." if by else "Spearman’s correlation goes by rank, which those few do not sway."))
+        found.remove(ranks)
+        found.insert(found.index(first), ranks)
+        return
 
 
 def the_counts(found: list[dict], files, meta: dict, slots: dict) -> None:
@@ -2833,7 +2873,7 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
                 s["options"]["horizon"] = season            # tomorrow, and not only its morning
 
 
-_TO_AVERAGE = re.compile(r"%|°|[µμumn]?g\s?(/|per )\s?(m³|m3|m\^3|d?l|ml|kg)(?![a-z])|\b(ppb|no2|nox|pm10|pm2\.?5|ozone|noise|db|concentration|temp(erature)?s?|t ?(?:max|min|mean|avg)|deg(?:rees)? ?[cf]|celsius|fahrenheit|humidity|rh|pressure|speed|pace|price|unit cost|response|avg|median|aht|asa|(handl(e|ing)|hold|answer) time|cadence|heart ?rate|hr|pulse|resps?|respirat\w+( rate)?|sp ?o2|o2 sats?|sats|news ?2?|gcs|coma|bpm|spm|rpe|ctr|cpc|cpm|cpa|roas|aov|nps|csat|wait(ing|s)?|delays?|turnaround|duration|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|ratings?|stars?|scores?|confidence|mood|quality|balance|salary|wage)\b", re.I)
+_TO_AVERAGE = re.compile(r"%|°|[µμumn]?g\s?(/|per )\s?(m³|m3|m\^3|d?l|ml|kg)(?![a-z])|\b(ppb|no2|nox|pm10|pm2\.?5|ozone|noise|db|concentration|temp(erature)?s?|t ?(?:max|min|mean|avg)|deg(?:rees)? ?[cf]|celsius|fahrenheit|humidity|rh|pressure|speed|pace|price|unit cost|response|avg|median|aht|asa|(handl(e|ing)|hold|answer) time|cadence|heart ?rate|hr|pulse|resps?|respirat\w+( rate)?|sp ?o2|o2 sats?|sats|news ?2?|gcs|coma|bpm|spm|rpe|ctr|cpc|cpm|cpa|roas|aov|nps|csat|wait(ing|s)?|delays?|turnaround|duration|time (?:from|to|until|between)|(?:hours|days|minutes) to|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|ratings?|stars?|scores?|confidence|mood|quality|balance|salary|wage)\b", re.I)
 
 
 def few_of_them(v: dict) -> bool:

@@ -615,6 +615,22 @@ def test_a_count_of_a_few_has_the_model_for_counts_first(files, study):
     assert not any("Poisson" in n for n in s.run("glm", {"family": "poisson"}, dependent=["fall_count"], covariates=["x"]).notices())
 
 
+def test_a_few_long_waits_put_the_test_on_ranks_first_and_it_says_why(files, study):
+    rng = np.random.default_rng(3)
+    team = np.repeat(["Desk", "Field", "Networks"], 60)
+    long_tail = np.exp(rng.normal(2, 1.1, 180))
+    s = study(pd.DataFrame({"wait": long_tail, "steady": rng.normal(50, 8, 180), "team": team, "two": np.tile(["a", "b"], 90), "apart": np.where(team == "Field", 400, 10) + rng.normal(0, 2, 180)}), known={"wait": {"label": "Wait (hours)"}})
+    asked = lambda goal, **slots: chooser.suggest_tried(files, s.meta, goal, slots)
+    first, second = asked("groups", outcome=["wait"], groups=["team"])[:2]
+    assert (first["procedure"], second["procedure"]) == ("kruskal_wallis", "anova_oneway") and first["best"]
+    assert first["why"].startswith("For Wait, half the cases are at ") and "\u00a0hours or less, and the average is " in first["why"]
+    assert asked("groups", outcome=["wait"], groups=["two"])[0]["procedure"] == "mann_whitney"
+    assert asked("groups", outcome=["steady"], groups=["team"])[0]["procedure"] == "anova_oneway"
+    assert asked("groups", outcome=["apart"], groups=["team"])[0]["procedure"] == "anova_oneway", "one team far above the rest is a difference"
+    assert asked("relate", vars=["wait", "steady"])[0]["options"] == {"method": "spearman"}
+    assert asked("relate", vars=["apart", "steady"])[0]["options"] == {"method": "pearson"}
+
+
 def test_a_price_is_no_count(files, study):
     rng = np.random.default_rng(5)
     s = study(pd.DataFrame({"visits": rng.poisson(3, 80).astype(float), "price": rng.integers(1000, 9000, 80).astype(float), "x": rng.normal(size=80)}))
