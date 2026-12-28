@@ -3,6 +3,7 @@ trend and season, exponential smoothing and ARIMA forecasts."""
 
 from __future__ import annotations
 
+import calendar
 import math
 import re
 import warnings
@@ -24,6 +25,7 @@ from ..results import (
     fmt_n,
     fmt_num,
     fmt_p,
+    in_a_line,
     in_step,
     line_chart,
     significant,
@@ -106,14 +108,36 @@ def a_day(when: pd.Series) -> int:
     return int(usual.iloc[0]) if len(many) >= 5 and usual.iloc[0] > 2 and (many == usual.iloc[0]).mean() >= 0.8 else 0
 
 
+def open_on(when: pd.Series) -> list[int]:
+    """The days of the week that have figures, Monday as 0: a working week
+    has five, and a shop that shuts on Mondays six. A bank holiday or two
+    that it opened for does not make it open."""
+    days = pd.Series(pd.to_datetime(when).dropna().dt.normalize().unique())
+    if not len(days):
+        return list(range(7))
+    if (days.dt.day_of_week < 5).all():
+        return list(range(5))
+    if (days.max() - days.min()).days < 28:                 # too few weeks to tell a day it shuts from one with no figure
+        return list(range(7))
+    many = days.dt.day_of_week.value_counts().reindex(range(7), fill_value=0)
+    found = [int(day) for day, n in many.items() if n >= 0.1 * many.max()]
+    return found if len(found) >= 3 else list(range(7))
+
+
+def shut_on(when: pd.Series) -> str:
+    """The days of the week with no figures, in words: weekends, or Mondays."""
+    shut = [calendar.day_name[day] for day in range(7) if day not in open_on(when)]
+    return "weekends" if shut == ["Saturday", "Sunday"] else in_a_line([f"{day}s" for day in shut]) if shut else ""
+
+
 def season(unit: str, when: pd.Series) -> int:
-    """How many periods make a season. A week of days is five of them where
-    no date is a Saturday or a Sunday."""
+    """How many periods make a season. A week of days is as many of them as
+    have figures."""
     if unit in THROUGH_THE_DAY:
         return THROUGH_THE_DAY[unit][1]
     if unit == "reading":
         return a_day(when)
-    return 5 if unit == "day" and bool((pd.to_datetime(when).dt.day_of_week < 5).all()) else SPACING[unit][2]
+    return len(open_on(when)) if unit == "day" else SPACING[unit][2]
 
 
 # A count of weeks from 1 says what it is by its name alone.
@@ -168,7 +192,8 @@ def _in_a_season(ctx, slots, o) -> tuple[int, str]:
         return 0, ""
     if unit in ("month", "quarter"):            # what anybody would take it to be
         return periods, ""
-    whole = "a day" if unit in (*THROUGH_THE_DAY, "reading") else "a week" if unit == "day" and periods == 7 else "a working week" if unit == "day" else "a year"
+    shut = shut_on(ctx.frame([time])[time] if ctx.var(time)["type"] == "date" else written(ctx.frame([time])[time].dropna())[0]) if unit == "day" and periods < 7 else ""
+    whole = "a day" if unit in (*THROUGH_THE_DAY, "reading") else "a week" if unit == "day" and periods == 7 else "a working week" if unit == "day" and shut == "weekends" else f"a week without {shut}" if unit == "day" else "a year"
     why = f"nearly every day has {periods} readings" if unit == "reading" else f"they are {APART.get(unit, f'a {unit}')} apart"
     return periods, (f"A season was taken as {periods} periods, which is {whole}, as {why}. For another length, set it under Options.")
 
@@ -195,8 +220,10 @@ MOST_SEASONS = 60             # in a chart, past which the pattern is a solid bl
 def names_in_season(labels: list[str], period: int) -> list[str]:
     """What the positions in a season are called: 00:00 to 23:00, Monday to
     Sunday, or 1 to 52 where nothing says."""
-    read, word = written(labels), {12: "%b", 7: "%A", 5: "%A"}.get(period)
-    if read and period not in (12, 7, 5):
+    read, word = written(labels), {12: "%b", 7: "%A", 6: "%A", 5: "%A"}.get(period)
+    if word == "%A" and read and read[0][:period].diff().max() > pd.Timedelta(days=4):            # six months are no week
+        word = None
+    elif read and word is None:
         word = "%H:%M"
     names = list(read[0][:period].dt.strftime(word)) if read and word else []
     return names if len(set(names)) == period else [str(i + 1) for i in range(period)]
@@ -243,8 +270,8 @@ def absent(when: pd.Series) -> tuple[str, list[pd.Timestamp]] | None:
         return unit, _between(days, pd.Timedelta(days=SPACING[unit][0]))
     have = days.dt.to_period(SPACING[unit][3])
     whole = pd.period_range(have.iloc[0], have.iloc[-1], freq=SPACING[unit][3])
-    if unit == "day" and (days.dt.day_of_week < 5).all():           # a working week leaves out its weekends
-        whole = whole[whole.weekday < 5]
+    if unit == "day":                                           # a working week leaves out its weekends
+        whole = whole[whole.weekday.isin(open_on(days))]
     ends = days.dt.is_month_end.all()
     into = days - have.dt.start_time                             # how far into its period a date falls: nothing for the 1st
     usual = into.mode().iloc[0]
@@ -289,8 +316,8 @@ def usual_step(dates: pd.Series):
     if months and dates.dt.day.nunique() == 1:
         return pd.DateOffset(months=int(months))
     apart = dates.diff().dropna()
-    if (dates.dt.day_of_week < 5).all() and (apart == pd.Timedelta(days=1)).mean() > 0.6:
-        return pd.offsets.BusinessDay()
+    if len(week := open_on(dates)) < 7 and (apart == pd.Timedelta(days=1)).mean() > 0.6:
+        return pd.offsets.CustomBusinessDay(weekmask=[int(day in week) for day in range(7)])
     return most(apart)
 
 
@@ -328,6 +355,17 @@ def next_readings(dates: pd.Series, h: int) -> list[pd.Timestamp] | None:
     return out[:h]
 
 
+def as_days(labels: list[str]) -> list[str]:
+    """Dates in a table as they are said, and with the day of the week where
+    they are a day or so apart: Saturday 5 December 2026."""
+    try:
+        days = pd.to_datetime(pd.Series(labels), format="%Y-%m-%d")
+    except (ValueError, TypeError):
+        return [date_in_words(x) for x in labels]
+    by_day = days.diff().max() <= pd.Timedelta(days=4)
+    return [f"{day:%A} {date_in_words(x)}" if by_day else date_in_words(x) for x, day in zip(labels, days)]
+
+
 def future_labels(labels: list[str], h: int) -> list[str]:
     """What the periods after these are called, written as these are."""
     if read := written(labels):
@@ -356,7 +394,7 @@ def in_season(labels: list[str], at: int, period: int) -> str:
     """When in a season a position comes: in March, or at the 3rd of every 12 periods."""
     read = written(labels)
     dates = read[0] if read else None
-    word = {12: "%B", 7: "%A"}.get(period) or ("%H:%M" if read and period in (24, a_day(dates)) else None)
+    word = {12: "%B", 7: "%A", 6: "%A", 5: "%A"}.get(period) or ("%H:%M" if read and period in (24, a_day(dates)) else None)
     if read and word:
         same = dates[at::period].dt.strftime(word).value_counts(normalize=True)      # a gap or two moves some of them on
         if same.iloc[0] >= 0.8 and dates[:period].dt.strftime(word).nunique() == period:         # not where every one is a January
@@ -532,9 +570,9 @@ def decomposition(ctx, slots, o):
     file_order(res, ctx, slots)
     d = seasonal_decompose(y, model=o["model"], period=period, two_sided=True)
     seas = d.seasonal[:period]
-    start = 0
+    names = names_in_season(labels, period)
     res.table("Seasonal pattern", [col("pos", "Position in the season", "text"), col("first", "First such period", "text"), col("effect", "Seasonal effect" if o["model"] == "additive" else "Seasonal factor", "num")],
-              [{"pos": str(i + 1), "first": labels[i], "effect": float(seas[i])} for i in range(period)], ["Effects add to the trend." if o["model"] == "additive" else "Factors multiply the trend: 1.10 is 10% above it."])
+              [{"pos": names[i], "first": labels[i], "effect": float(seas[i])} for i in range(period)], ["Effects add to the trend." if o["model"] == "additive" else "Factors multiply the trend: 1.10 is 10% above it."])
     ok = ~np.isnan(d.trend)
     var_r, var_s = np.nanvar(d.resid), np.nanvar(d.seasonal[ok] + d.resid[ok]) if o["model"] == "additive" else np.nanvar(np.log(d.seasonal[ok] * d.resid[ok]))
     if o["model"] == "multiplicative":
@@ -782,7 +820,8 @@ def smoothing(ctx, slots, o):
     grow = np.sqrt(1 + np.r_[0.0, np.cumsum(later[:-1] ** 2)])
     cut, (mean, lo, hi, lo80, hi80) = within_reason(ctx, name, y, mean, *(mean + z * sigma * grow for z in (-1.959964, 1.959964, -1.281552, 1.281552)))
     fl = future_labels(labels, h)
-    res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)],
+    called = as_days(fl)
+    res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": called[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)],
               ["The intervals allow for how the level, trend and season may move from here on, but take the weights above as if they were known. After a short series the truth can fall outside them more often than one time in 20.", *cut])
     res.plain(next_plain(ctx, slots, fl, mean, lo, hi, y))
     fig = ahead_in_step(mean, lo)
@@ -873,7 +912,8 @@ def arima(ctx, slots, o):
     mean, off = r.ahead(h)
     cut, (mean, lo, hi, lo80, hi80) = within_reason(ctx, name, y, mean, *(mean + z * off for z in (-1.959964, 1.959964, -1.281552, 1.281552)))
     fl = future_labels(labels, h)
-    res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)], cut)
+    called = as_days(fl)
+    res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": called[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)], cut)
     res.plain(next_plain(ctx, slots, fl, mean, lo, hi, y))
     fig = ahead_in_step(mean, lo)
     res.sentence(f"{title} fitted {ctx.short(name, 40)} with a typical error of {fig(acc['rmse'])}; its errors {'still show a pattern' if pq < 0.05 else 'look random'} (Ljung-Box {fmt_p(pq)}). The forecast for {when(ctx, slots, fl[-1])} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))}).")

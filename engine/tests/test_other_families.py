@@ -408,7 +408,7 @@ def test_arima(ts):
     close(rows[0]["b"], r["arima_coef"][0], 2e-3); close(rows[1]["b"], r["arima_coef"][1], 2e-3); close(rows[0]["se"], r["arima_se"][0], 2e-2)
     assert f"Log likelihood = {r['arima_ll']:.3f}" in out.table("ARIMA(1, 1, 1)")["footnotes"][0]
     fc = out.table("Forecast")["rows"]
-    assert [x["period"] for x in fc][:2] == ["2026-01-01", "2026-02-01"]
+    assert [x["period"] for x in fc][:2] == ["1 January 2026", "1 February 2026"]
     for row, m, se in zip(fc, r["arima_fc"], r["arima_fc_se"]):
         close(row["mean"], m, 1e-3); close((row["hi"] - row["lo"]) / (2 * 1.959964), se, 1e-2)
     fan = out.charts()[0]["series"][2]

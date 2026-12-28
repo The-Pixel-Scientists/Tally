@@ -3033,7 +3033,7 @@ def periods_left_out(files, meta: dict, variables: dict[str, dict], slots: dict)
     """A series that skips days, months or hours: a season slips at every
     gap, so one press fills them in, in a copy."""
     from . import repeats
-    from .procedures.series import left_out, written
+    from .procedures.series import left_out, shut_on, written
 
     name, time = (next(iter(as_list(slots.get(r))), None) for r in ("series", "time"))
     if name not in variables or time not in variables or variables[time]["type"] == "number" or variables[name]["type"] != "number":
@@ -3048,9 +3048,10 @@ def periods_left_out(files, meta: dict, variables: dict[str, dict], slots: dict)
     unit, n = found[0], len(found[1])
     what, it, last = variables[name].get("label") or name, "it" if n == 1 else "them", found[1][-1]
     said = written(d[time])[1](last) if variables[time]["type"] == "text" else f"{last.day} {last:%B %Y}" + ("" if last == last.normalize() else f"{last:, %H:%M}")
+    shut = shut_on(d[time] if variables[time]["type"] == "date" else written(d[time])[0]) if unit == "day" else ""
     one = lambda how: {"fix": {"op": "fill_periods", "time": time, "vars": [name], "how": how}, "fills": {"series": name, "time": time}}
     return {"kind": "periods_left_out", "variable": time,
-            "text": f"There is a figure for every {unit} but {'one' if n == 1 else f'{n:,}'}, {'' if n == 1 else 'the last of them '}{said}, and each gap moves the season along a place. "
+            "text": f"{f'Leaving out {shut}, there' if shut else 'There'} is a figure for every {unit} but {'one' if n == 1 else f'{n:,}'}, {'' if n == 1 else 'the last of them '}{said}, and each gap moves the season along a place. "
                     f"Fill {it} in from the figures either side where there was something to measure, such as a price or a temperature, or use 0 where nothing happened, such as no sales. "
                     "Either makes a copy that says which were filled in.",
             **one("between"), "fix_label": "Fill in from either side", "or": {**one("nought"), "fix_label": "Use 0"}}
