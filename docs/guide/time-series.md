@@ -7,6 +7,7 @@ The rest of this guide is in the [index](README.md).
 ## Method notes
 
 - Each case is one period. Give the variable that holds the time order. Without one, the cases are taken in the order they are in the file, and the result says so.
+- Where the file has a row for each sale, visit or call, add them up first: Tally offers it when you ask, by the day, the week or the month, whichever gives a series worth having. To choose for yourself, use Change, Summarise by group into a new file, choose the date and say what the dates go by. A day with no sale is 0, but a day of the week that never has one is a day you are shut, and gets no row.
 - Autocorrelation gives the ACF, the PACF and the Ljung-Box test, checked against R's `acf`, `pacf` and `Box.test`.
 - Decomposition is the classical moving-average method, additive or multiplicative, checked against `decompose`.
 - Exponential smoothing fits models with statsmodels: level only, Holt's trend, a damped trend, and Holt-Winters with an adding or multiplying season. "Choose for me" fits them all and keeps the one with the lowest AIC. It has no R figures to compare with, so its tests check the choice it makes.

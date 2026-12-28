@@ -24,7 +24,7 @@ from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_mis
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, past_limits, text_key, to_numbers, words_for_nought
-from .ratings import as_asked, in_order, months
+from .ratings import as_asked, grades, in_order, months
 from .worded import names_for, number_and_word
 
 
@@ -408,16 +408,17 @@ def autorecode(meta, df, o):
         return {v: str(labels.get(code_key(v)) or code_key(v)) for v in held[n] if v not in marked[n]}
 
     asked = lambda n: f"{info[n].get('label') or ''} {n}"
+    said_order = lambda said, asked: in_order(tuple(said)) or grades(tuple(said), asked) if len(said) else None
     alone = []
     for n in names:                         # those whose own answers say the order go first, and the others join them where they can
         if info[n]["type"] != "text":
             continue
         said = set(words(n).values())
-        (scales.append({"vars": [n], "words": said}) if in_order(tuple(said)) else alone.append(n))
+        (scales.append({"vars": [n], "words": said}) if said_order(said, asked(n)) else alone.append(n))
     together = []
     for g in scales:
         for t in together:
-            if (both := in_order(tuple(t["words"] | g["words"]))) and len({as_asked(both, asked(x["vars"][0])).steps for x in (t, g)}) == 1:           # Difficulty and Ease are numbered from different ends
+            if (both := said_order(t["words"] | g["words"], asked(g["vars"][0]))) and len({as_asked(both, asked(x["vars"][0])).steps for x in (t, g)}) == 1:           # Difficulty and Ease are numbered from different ends
                 t["vars"], t["words"] = t["vars"] + g["vars"], t["words"] | g["words"]
                 break
         else:
@@ -425,14 +426,14 @@ def autorecode(meta, df, o):
     for n in alone:
         said = set(words(n).values())
         for t in together:
-            if said and (both := in_order(tuple(t["words"] | said))) and as_asked(both, asked(n)).steps == as_asked(both, asked(t["vars"][0])).steps:
+            if said and (both := said_order(t["words"] | said, asked(n))) and as_asked(both, asked(n)).steps == as_asked(both, asked(t["vars"][0])).steps:
                 t["vars"], t["words"] = t["vars"] + [n], t["words"] | said
                 break
 
     out, known, say, unsaid, beside, listed = df.copy(), {}, [], [], [], []
     ordered = {n: t for t in together for n in t["vars"]}
     for t in together:
-        order = as_asked(in_order(tuple(t["words"])), asked(t["vars"][0]))
+        order = as_asked(said_order(t["words"], asked(t["vars"][0])), asked(t["vars"][0]))
         steps = list(dict.fromkeys(text_key(w) for w in order.steps))
         t["codes"] = {k: float(i + 1) for i, k in enumerate(steps + [k for k in dict.fromkeys(text_key(w) for w in order.beside) if k not in steps])}
         t["steps"], t["listed"], t["scored"] = len(steps), order.listed, False
@@ -730,7 +731,18 @@ def scale(meta, df, o):
     Those worded the other way round are turned round for the score, not in
     the file. A case with some of them unanswered is scored by the ones it
     has when there are enough: a total is then its mean answer times the
-    number of questions (R: psych::scoreItems without imputing)."""
+    number of questions (R: psych::scoreItems without imputing).
+    each: several scales at once, each {"vars", "into", "label", "reverse"},
+    such as one for before and one for after."""
+    if several := o.get("each"):
+        made, say = {}, []
+        for one in several if isinstance(several, list) else []:
+            if not isinstance(one, dict):
+                raise Problem("Say which questions go into each score.")
+            step = scale(meta, df, {**{k: v for k, v in o.items() if k not in ("each", "vars", "into", "label", "reverse")}, **one, "each": None})
+            df, made = step["df"], made | step["known"]
+            say.append(step["say"])
+        return {"df": df, "known": made, "say": " ".join(say)}
     names = _need(meta, o.get("vars"))
     if len(names) < 2:
         raise Problem("Choose at least two questions to make a scale of.")
@@ -1436,7 +1448,7 @@ def _as_read(meta, df) -> pd.DataFrame:
     return clean
 
 
-EVERY = {"week": "W-SUN", "month": "M", "quarter": "Q", "year": "Y"}
+EVERY = {"hour": "h", "day": "D", "week": "W-SUN", "month": "M", "quarter": "Q", "year": "Y"}
 
 
 def aggregate(meta, df, o):
@@ -1447,10 +1459,11 @@ def aggregate(meta, df, o):
     are weighted (minimum, maximum, first, last and the counts of cases are
     not); with a frequency weight, each case counts that many times.
 
-    every: "week", "month", "quarter" or "year" puts the dates grouped by in
+    every: "hour", "day", "week", "month", "quarter" or "year" puts the dates grouped by in
     that long a period, known by its first day. Grouped by one date alone,
     a period with no case has a row too, with a sum of nought, so that a
-    series made this way skips no month."""
+    series made this way skips no month. A day of the week that never has a
+    case, such as a shop's Sundays, is one it is closed, and has none."""
     by = _need(meta, o.get("by"))
     if not by:
         raise Problem("Choose at least one variable to group by.")
@@ -1460,7 +1473,7 @@ def aggregate(meta, df, o):
     said = []
     every = o.get("every") or None
     if every and every not in EVERY:
-        raise Problem("Dates go by week, month, quarter or year.")
+        raise Problem("Dates go by hour, day, week, month, quarter or year.")
     dated = [n for n in by if info[n]["type"] == "date"] if every else []
     if every and not dated:
         raise Problem("Choose a date to group by.")
@@ -1520,6 +1533,8 @@ def aggregate(meta, df, o):
         out[name] = col
     if dated and len(by) == 1:
         whole = pd.period_range(out[by[0]].min(), out[by[0]].max(), freq=EVERY[every])
+        if every == "day" and len(whole) >= 14:
+            whole = whole[whole.dayofweek.isin(out[by[0]].dt.dayofweek.unique())]
         if len(out) < len(whole) <= MOST_PERIODS:
             said.append(f"{len(whole) - len(out):,} {every}{'s' if len(whole) - len(out) != 1 else ''} had no case, and {'have rows' if len(whole) - len(out) != 1 else 'has a row'} of {'their' if len(whole) - len(out) != 1 else 'its'} own.")
             out = out.set_index(by[0]).reindex(whole.start_time).rename_axis(by[0]).reset_index()

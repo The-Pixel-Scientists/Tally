@@ -247,6 +247,10 @@ _FREE = {"free", "no charge", "free of charge", "foc", "gratis", "complimentary"
 _BEDROOMS = re.compile(r"(?<![a-z])(bed(room)?s?|br|bdrms?)(?![a-z])", re.I)
 
 
+_COLONIES = re.compile(r"(?<![a-z])(c\.?f\.?u|colony|colonies|plates?|tvc|aerobic count|coliforms?|e\. ?coli)(?![a-z])", re.I)
+_NO_GROWTH = re.compile(r"ng|n/g|(no|nil|zero) (growth|colonies)|sterile", re.I)
+
+
 def words_for_nought(answers, about: str = "") -> set[str]:
     """Free among £2.50 and £3.00, E or Even among -4 and +3 to par, and a
     Studio among flats with 1 and 2 bedrooms, U among grades from 9 to 1: answers that are nought."""
@@ -261,6 +265,8 @@ def words_for_nought(answers, about: str = "") -> set[str]:
         out |= {a for a in said if text_key(a) in ("oos", "out of stock", "sold out")}
     if _BEDROOMS.search(about):
         out |= {a for a in said if text_key(a) in ("studio", "bedsit", "studio flat", "studio apartment")}
+    if _COLONIES.search(about) or any(_TOO_MANY.fullmatch(a.strip()) for a in said):           # no growth on a plate, beside others too numerous to count
+        out |= {a for a in said if _NO_GROWTH.fullmatch(a.strip())}
     if any(a.strip().upper() == "U" for a in said):                         # ungraded, beside a GCSE's 9 to 1
         grades = {_as_number(a) for a in figures}
         if len(grades) >= 5 and max(grades) >= 7 and grades <= set(range(1, 10)):
@@ -655,6 +661,23 @@ def _distinct(var: dict, s: pd.Series) -> int:
     return int(s.nunique())
 
 
+def taken_back(df, variables: list[dict], name: str, s: pd.Series, codes: list) -> bool:
+    """Whether -1 and -3 under Qty are goods brought back, and not codes for
+    no answer: every case that has one is below nought in another variable
+    as well (Total, -£3.40), and mostly by a figure that is no such code."""
+    if not codes or max(codes) >= 0:
+        return False
+    at = s.index[_among(s, codes)]
+    usual = set(NO_ANSWER_LOW)
+    for v in variables:
+        low = ((v.get("stats") or {}).get("said") or v.get("stats") or {}).get("min")
+        if v["name"] != name and v["type"] == "number" and (low is None or low < 0):
+            beside = df.one(v["name"]).loc[at].astype("float64")
+            if (beside < 0).all() and beside.isin(usual).mean() < 0.5:
+                return True
+    return False
+
+
 def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
     """_no_answer_codes for a measure with many different values, with the
     same answer: the values it weighs are the labelled ones and the usual
@@ -785,6 +808,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
 
         if kind == "number":
             found = _no_answer_codes(v, s, distinct)
+            if found and taken_back(df, variables, name, s, found):
+                found = []
             if found:
                 hit = int(_among(s, found).sum())
                 # Beside 0 and 1 alone, -1 is either no answer or worse, the same and better. Which of them, only the person knows.
@@ -901,7 +926,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real and not coded and stated >= real / 2 and stated / 4 <= ok < real and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * stated:
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
                 left = [spell[i] for i in real_at if nums[i] is None and spell[i] not in limit]
-                limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)" + (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")})
+                limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)" + (f", with {_list([_show(x) for x in sorted(free)[:3]])} read as 0" if free else "") + (f"{' and' if free else ', with'} {_list([_show(x) for x in left[:4]])} missing" if left else "")})
             elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0] or keys[i] in ("nil", "none"))) >= AMOUNTS * (real - sum(cases[i] for i in real_at if spell[i] in (no_time := amounts.without_a_time(spell, read[1]) | _said_instead(spell, cases, real_at, read[0], covered / real)))) and covered > ok:
                 as_read = [spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None]
                 left = [spell[i] for i in real_at if spell[i] not in read[0] and nums[i] is None]

@@ -185,6 +185,7 @@ _SCORED = re.compile(r"(?<![a-z])(scores?|results?|ft|ht|full[ -]?time|half[ -]?
 _BOTH = re.compile(r"(?<![a-z])([a-z]{2,})(?:\s?/\s?|\s[x×*]\s)([a-z]{2,})(?![a-z])|(?<![a-z])([lwhd])\s?[x×*]\s?([lwhd])(?![a-z])", re.I)          # Temp max/min, Size (L x W)
 _ON_TWO_SIDES = re.compile(r"(?<![a-z:])([a-z]+):([a-z]+)(?![a-z:])", re.I)            # GF:GA
 _OF_A_CLOCK = re.compile(r"(hh?|ss?|mm?|mins?|minutes?|secs?|seconds?|hours?|hrs?)$", re.I)
+_BY_LETTER = re.compile(r"(?<![A-Za-z])(?!D\s?/\s?M|M\s?/\s?D|M\s?/\s?Y|H\s?/\s?M|M\s?/\s?S|Y\s?/\s?N|N\s?/\s?A)([A-Z])\s?/\s?(?!\1)([A-Z])(?![A-Za-z])")           # Cards (Y/R), Pupils M/F
 _IN_A_DATE = re.compile(r"(days?|months?|years?|dates?|dd|mm|yy(yy)?|and|or|yes|no)$", re.I)
 _ANY_TWO = re.compile(r"^(?!0x)(-?\d+(?:\.\d+)?)\s?([/|x×*]|by)\s?(-?\d+(?:\.\d+)?)\s?(?:[a-z°%\"]{1,6})?$", re.I)
 _SIDES = {"l": "length", "w": "width", "h": "height", "d": "depth"}
@@ -247,7 +248,7 @@ _INTERVAL_SAID = re.compile(r"\s*[,;:(\[]*\s*(?:and\s+|with\s+)?(?:\d\d(?:\.\d+)
 def _headed(label: str) -> re.Match | None:
     """Where a heading names two things with a stroke between them."""
     label = label.replace("_", " ")
-    m = _BOTH.search(label)
+    m = _BOTH.search(label) or _BY_LETTER.search(label)
     if m is None and (m := _ON_TWO_SIDES.search(label)) and any(_OF_A_CLOCK.match(w) for w in m.groups()):              # Time (mins:secs)
         return None
     return m if m and not any(w and _IN_A_DATE.match(w) for w in m.groups()) else None

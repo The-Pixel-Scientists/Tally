@@ -88,6 +88,19 @@ describe('The changes', () => {
     expect(shown('long')).not.toContain('Says which measurement a row is');
   });
 
+  it('puts the dates of a new file together by the day, the week and so on, where the rows go by a date', () => {
+    const summarise = change('Summarise by group into a new file');
+    const file = { variables: [{ name: 'sold', type: 'date' }, { name: 'shop', type: 'text' }] } as unknown as DataFile;
+    const shown = (by: string[]) => summarise.fields.filter((f) => !f.when || f.when({ by }, file)).map((f) => f.label);
+    expect(shown(['shop'])).not.toContain('Dates go by');
+    expect(shown(['sold', 'shop'])).toContain('Dates go by');
+    const measures = JSON.stringify([{ var: 'total', fn: 'sum' }]);
+    expect(summarise.body({ by: ['sold'], every: 'day', measures }, file)).toEqual({ by: ['sold'], every: 'day', measures: [{ var: 'total', fn: 'sum' }] });
+    // the date was chosen and taken out again, or its dates stay as they are
+    expect(summarise.body({ by: ['shop'], every: 'day', measures }, file)).not.toHaveProperty('every');
+    expect(summarise.body({ by: ['sold'], every: '', measures }, file)).not.toHaveProperty('every');
+  });
+
   it('makes a scale from questions, some turned round', () => {
     const scale = change('Make a scale');
     const shown = (v: Record<string, string | string[]>) => scale.fields.filter((f) => !f.when || f.when(v)).map((f) => f.label);

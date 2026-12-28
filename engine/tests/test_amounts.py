@@ -972,3 +972,10 @@ def test_pay_as_a_job_advert_has_it():
     assert amounts.roughly([*plain, *list(said)[:2], "Competitive"], "Salary") == dict(list(said.items())[:2])
     for a, x in said.items():
         assert amounts.roughly([*plain, a], "Salary") == {a: x}
+
+
+@pytest.mark.parametrize("heading, names", [("Cards (Y/R)", ("Y", "R")), ("Pupils M/F", ("M", "F")), ("Agreed Y/N", None), ("Date (D/M)", None), ("Time H/M", None)])
+def test_two_numbers_under_two_letters(heading, names):
+    said = ["3/1", "0/0", "2/0", "1/1", "4/0", "3/2", "12/15"]
+    found = amounts.two_readings(said, heading)
+    assert (found and found["12/15"]) == (names and (12.0, 15.0)) and (names is None or amounts.two_names(heading, (), said) == names)
