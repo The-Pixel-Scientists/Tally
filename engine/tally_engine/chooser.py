@@ -2197,6 +2197,17 @@ def judged_the_same(variables: list[dict]) -> bool:
     return len(said) > 1 and len(bare) == 1 and len(set(said)) == len(said) and all(_WHO_JUDGED.search(s) for s in said)
 
 
+# "Rate the following [Food]", as a form lays out a grid of questions, one column for each row of it.
+_ROW_OF_A_GRID = re.compile(r"(.*\S) ?\[([^\[\]]+)\]")
+
+
+def _parts_of_a_question(variables: list[dict]) -> bool:
+    """Whether these are the rows of one grid on a form. Each asks about
+    something else, so whether they agree is no question."""
+    parts = [_ROW_OF_A_GRID.fullmatch(str(v.get("label") or v["name"]).strip()) for v in variables]
+    return all(parts) and len({m[1] for m in parts}) == 1 and len({m[2] for m in parts}) == len(parts)
+
+
 def do_they_agree(found: list[dict], files, meta: dict, goal: str, slots: dict) -> None:
     """Several raters, or several readings of the same things, are asked
     first whether they agree. That two sets of answers go together, or that
@@ -2207,6 +2218,11 @@ def do_they_agree(found: list[dict], files, meta: dict, goal: str, slots: dict) 
     if not 2 <= len(these) == len(names) <= 30 or as_list(slots.get("allow" if goal == "relate" else "groups")) or len({v["type"] for v in these}) > 1 or these[0]["type"] == "date":
         return
     proc, named = load_all()["agreement"], judged_the_same(these)
+    if not named and _parts_of_a_question(these):
+        if not found and goal == "repeated":
+            each = load_all()["frequencies"]
+            found.append({"procedure": each.id, "title": each.title, "why": "Shows how often each answer was given to each of these questions.", "slots": {"vars": names}, "options": {}, "best": False, "_unweighted": False})
+        return
     numbers = these[0]["type"] == "number" and all(v.get("measure") != "nominal" for v in these)
     if not numbers and not named:
         try:

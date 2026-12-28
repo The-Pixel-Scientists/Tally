@@ -107,6 +107,20 @@ def _how_many(cells: list) -> float | None:
     return number(m[2] if len(cells) == 1 else cells[1])
 
 
+_OF_THE_TOTAL = re.compile(r"(?:percent(?:age)?|per cent|%|shares?|proportions?)\s?(?:\(%\)\s)?(?:of|in|to)?\s?(?:the\s)?(?:grand\s|overall\s)?totals?:?|(?:as )?(?:a )?(?:%|percent(?:age)?)", re.I)
+
+
+def _shares_of_the_total(row: list, total: list) -> bool:
+    """Whether a last row says what percentage of the whole each total is,
+    as the reports of an accounts program do under their totals."""
+    words = [c.strip() for c in row if isinstance(c, str) and c.strip() and number(c) is None]
+    if len(words) != 1 or not _OF_THE_TOTAL.fullmatch(words[0]):
+        return False
+    pairs = [(share, whole) for a, b in zip(row, total) if (share := number(a)) is not None and (whole := number(b)) is not None]
+    most = max((abs(whole) for _, whole in pairs), default=0)
+    return len(pairs) > 1 and most > 0 and all(min(abs(share - n * whole / most) / n for n in (1, 100)) <= 0.0051 for share, whole in pairs)
+
+
 def not_cases(rows: list[list]) -> tuple[list[int], list[int], list[str]]:
     """Of the rows under the headings: those that only sum up others, those
     under the table with nothing but a note, and what the notes say."""
@@ -184,6 +198,8 @@ def not_cases(rows: list[list]) -> tuple[list[int], list[int], list[str]]:
                 start = i + 1
         elif MIDDLE.fullmatch(word) and end - i <= 5 and sum(str(r[j]).strip() == word for r in rows) == 1 and len(above) > 2 and _in_the_middle(rows[i], above):
             totals.append(i)
+    if totals and (after := [i for i in range(totals[-1] + 1, end) if full[i]]) and len(after) == 1 and _shares_of_the_total(rows[after[0]], rows[totals[-1]]):
+        totals.append(after[0])
     if 2 * len(totals) > end:               # a table of totals
         totals = []
     return totals, under, said

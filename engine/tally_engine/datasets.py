@@ -1468,10 +1468,18 @@ def once_trimmed(a: dict, b: dict) -> bool:
     return any(x["name"] == y["name"].rstrip("_") != y["name"] == x.get("label") for x, y in ((a, b), (b, a)))
 
 
+# "Employment rate (%) [note 1]": where to look for a note, as official statistics write it, and no part of what was measured.
+_SEE_NOTE = re.compile(r"\s*\[notes? \d{1,3}(?:(?:, ?| and | & )(?:note )?\d{1,3})*\]", re.I)
+
+
 def name_and_label(col, taken: set[str]) -> tuple[str, str]:
     """A column's variable name, and the label to keep when the name is not
     the heading as it was. A column with no heading is column_8, labelled
-    "Column 8 (no heading)", counted as a person counts."""
+    "Column 8 (no heading)", counted as a person counts. The number of a note
+    is left out, unless it is all that tells two columns apart."""
+    bare = _SEE_NOTE.sub("", str(col)).strip()
+    if bare != str(col) and bare and safe_var_name(bare, set()).lower() not in taken:
+        col = bare
     blank = NO_HEADING.match(str(col))
     if blank:
         k = int(blank.group(1)) + 1

@@ -764,6 +764,9 @@ QUALTRICS = "This is a Qualtrics export, so its second row became the variables'
 
 ONE_ANSWER = {"response", "open-ended response", "open ended response"}
 
+# "0 - Not at all likely 10 - Extremely likely", under a question answered from 0 to 10: what its two ends mean, and no answer of its own.
+_BOTH_ENDS = re.compile(r"\d{1,2} ?[-:=] ?[^\d]{2,60} \d{1,3} ?[-:=] ?[^\d]{2,60}|[^\d]{2,60}[-:=] ?\d{1,2} [^\d]{2,60}[-:=] ?\d{1,3}")
+
 TWO_ROWS = "This file has two rows of headings, such as a question and under it its answers. They were put together, and the second is not counted as a case."
 
 
@@ -819,7 +822,8 @@ def _joined(top: list[str], under: list[str]) -> list[tuple[str, str]]:
             used.add(under[j])
             out.append((under[j], under[j]))
             continue
-        one = not under[j] or under[j].casefold() in ONE_ANSWER
+        alone = bool(top[j]) and (j + 1 == len(top) or bool(top[j + 1]))
+        one = not under[j] or under[j].casefold() in ONE_ANSWER or alone and bool(_BOTH_ENDS.fullmatch(under[j]))
         label = question if one else f"{question.rstrip(' .:')}: {under[j]}"
         name = question if one else f"{_start(under[j], 26)} {question}" if question.isdigit() else f"{_start(question, 32)} {_start(under[j], 26)}"
         k, free = 2, name
