@@ -406,6 +406,9 @@ def next_plain(ctx, slots, labels, mean, lo, hi, y) -> str:
     what, labels = ctx.short(slots["series"][0], 40), [when(ctx, slots, x) for x in labels]
     fig = (lambda v: fmt_num(v, 0)) if np.all(y == np.round(y)) and mean[0] - lo[0] >= 5 else ahead_in_step(mean, lo)
     say = lambda i: f"{fig(float(mean[i]))} for {labels[i]}, and most likely between {fig(float(lo[i]))} and {fig(float(hi[i]))}"
+    first, last = ([fig(float(x[i])) for x in (mean, lo, hi)] for i in (0, -1))
+    if len(labels) > 1 and first == last and not labels[-1].endswith("periods on"):            # a level forecast is told once
+        return f"If things go on as they have, {what} comes to about {first[0]} each time from {labels[0]} to {labels[-1]}, and most likely between {first[1]} and {first[2]}."
     return (f"If things go on as they have, {what} comes to about {say(0)}." + (f" {labels[-1] if labels[-1].endswith('periods on') else f'By {labels[-1]}'} it comes to about {fig(float(mean[-1]))}, between {fig(float(lo[-1]))} and {fig(float(hi[-1]))}." if len(mean) > 1 else ""))
 
 
