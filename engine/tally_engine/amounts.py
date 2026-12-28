@@ -458,7 +458,7 @@ SETS_OFF = re.compile(r"(?<![a-z])(?:depart(?:s|ed|ure|ing)?|left|leaves?|set of
 _GETS_THERE = re.compile(r"(?<![a-z])(?:arriv(?:es?|ed|al|ing)|land(?:s|ed|ing)|got (?:there|in|home))(?![a-z])", re.I)
 
 
-DUE = re.compile(r"(?<![a-z])(?:scheduled|due|timetabled?|planned|expected|target|booked|appointment|appt)(?![a-z])", re.I)
+DUE = re.compile(r"(?<![a-z])(?:sched(?:uled)?|due|timetabled?|planned|expected|target|booked|appointment|appt)(?![a-z])", re.I)
 _IN_FACT = re.compile(r"(?<![a-z])(?:actual(?:ly)?|real|observed|recorded)(?![a-z])", re.I)
 
 

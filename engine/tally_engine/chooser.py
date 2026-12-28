@@ -1075,6 +1075,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if goal in ("repeated", "groups", "relate") and all(c["kind"] == "case_number" for c in numbered) and (one := months_in_words(files, meta, goal, variables, slots)):
         return [*dates, one]
     if goal in ("repeated", "groups", "relate", "agree") and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
+        if goal == "groups" and one["kind"] == "several_each" and (kinds := several_kinds(files, meta, goal, variables, slots)):
+            return [kinds]              # three genes in one column come before four readings of each sample, or the average is of all three
         return [*dates, one]
     if goal == "repeated" and (one := one_time_only(meta, variables, list(dict.fromkeys(as_list(slots.get("measures")))))):
         return [*dates, one]
@@ -1137,9 +1139,9 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         except Exception:       # noqa: BLE001 — a caution must never stop the guide
             mix = None
         return dates + bands + numbered + [c for c in together if c["kind"] != "few_cases"] + ([mix] if mix else [])
-    if goal == "groups" and not (dates or bands or numbered) and (one := laid_in_blocks(files, meta, variables, slots)):
-        together = [one, *(c for c in together if c["kind"] != "few_cases")]
-    elif goal in ("groups", "describe") and not (dates or bands or numbered) and (one := several_kinds(files, meta, goal, variables, slots)):
+    # Three genes in one column first, then four readings of each sample, and then the blocks they were in: each is asked again once the last is seen to.
+    if goal in ("groups", "describe") and not (dates or bands or numbered) and ((one := several_kinds(files, meta, goal, variables, slots))
+            or goal == "groups" and not any(c["kind"] == "several_each" for c in together) and (one := laid_in_blocks(files, meta, variables, slots))):
         together = [one, *(c for c in together if c["kind"] != "few_cases")]
     out = dates + bands + numbered + out_of + together
     empty = [c for n in (as_list(slots.get("groups")) if goal == "groups" else ()) if n in variables and (c := gaps_beside(variables[n], int(meta.get("rows") or 0)))]
@@ -2915,7 +2917,7 @@ def laid_in_blocks(files, meta: dict, variables: dict[str, dict], slots: dict) -
 
 
 # What a figure can be of, where a file has a row for each: times at 50 m and at 200 m, or glucose and cholesterol under Result
-_OF_A_KIND = re.compile(r"\b(events?|distance|stroke|tests?|analytes?|assay|measures?|metrics?|parameters?|indicators?|variables?|units?|products?|items?|sizes?|species|breed|crop|pollutants?|currency|course|discipline|kind|type|category|model)\b", re.I)
+OF_A_KIND = re.compile(r"\b(events?|distance|stroke|tests?|analytes?|assay|measures?|metrics?|parameters?|indicators?|variables?|units?|products?|items?|sizes?|species|breed|crop|pollutants?|currency|course|discipline|kind|type|category|model|targets?|genes?|markers?|metabolites?|compounds?|elements?|proteins?|antibod(?:y|ies))\b", re.I)
 
 
 def several_kinds(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
@@ -2931,7 +2933,7 @@ def several_kinds(files, meta: dict, goal: str, variables: dict[str, dict], slot
         return None
     best = None
     may = [v for v in variables.values() if v["name"] not in (*of, *by) and v["type"] != "date" and v.get("measure") != "scale" and 2 <= groups_in(v) <= 30
-           and _OF_A_KIND.search(f"{v['name']} {v.get('label') or ''}".replace("_", " "))]
+           and OF_A_KIND.search(f"{v['name']} {v.get('label') or ''}".replace("_", " "))]
     if len(may) > 1 and (rows := int(meta["rows"])) > 50_000:            # a look at a few places in a long file says which are worth reading whole
         import pandas as pd
 

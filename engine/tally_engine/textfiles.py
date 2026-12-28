@@ -87,6 +87,45 @@ def typed_codes(answers: pd.Series) -> bool:
     return bool(said.str.fullmatch(r"[0-9]+").all()) and bool((said.str.startswith("0") & (said.str.len() >= 4)).any()) and said.nunique() > 1
 
 
+_BY_THE_CLOCK = re.compile(r"(?<![a-z])(?:times?|dep(?:art(?:s|ed|ures?)?)?|arr(?:iv(?:es?|ed|als?))?|sched(?:uled)?|start(?:s|ed)?|finish(?:ed)?|end(?:s|ed)?|on|off|in|out|seen|take[- ]?off|landed|hhmm)(?![a-z])", re.I)
+_HOW_LONG_OR_MANY = re.compile(r"(?<![a-z])(?:taken|seconds?|secs?|ms|minutes?|mins?|hours?|hrs?|reaction|response|delays?|lag|elapsed|duration|air|total|lap|race|ref|id|no|number|code|years?|costs?|price|spent|per|times)(?![a-z])", re.I)
+
+
+def by_the_clock(name: str, s: pd.Series) -> pd.Series | None:
+    """0835 and 1420 under Sched dep, as a timetable has them: 08:35 and
+    14:20. With no nought in front, 835 may be how long a thing took or what it
+    cost, so it needs twenty of them, with never more than 59 at the end."""
+    if not _BY_THE_CLOCK.search(heading := name.replace("_", " ")) or _HOW_LONG_OR_MANY.search(heading):
+        return None
+    different = s.dropna().unique()
+    if len(different) < 3 or pd.api.types.is_bool_dtype(s.dtype):
+        return None
+    if numbers := pd.api.types.is_numeric_dtype(s.dtype):
+        at = {v: int(v) for v in different if float(v).is_integer()}
+    else:
+        at = {v: int(v) for v in different[:20] if isinstance(v, str) and re.fullmatch(r"\d{3,4}", v.strip())}
+        if len(at) == min(20, len(different)):
+            at = {v: int(v) for v in different if isinstance(v, str) and re.fullmatch(r"\d{3,4}", v.strip())}
+    if len(at) < len(different) or not all(0 <= t <= 2400 and t % 100 < 60 for t in at.values()):
+        return None
+    if numbers and (len(at) < 20 or max(at.values()) < 1300 or min(at.values()) >= 1200) or not numbers and not any(v.strip().startswith("0") for v in at):
+        return None
+    return s.astype("object").map({v: f"{t // 100:02}:{t % 100:02}" for v, t in at.items()})
+
+
+def read_the_clock(df: pd.DataFrame) -> list[str]:
+    """Every such column of a file written as times of day are. What to tell the person."""
+    told = []
+    for i in range(df.shape[1]):
+        if (made := by_the_clock(str(df.columns[i]), was := df.iloc[:, i])) is not None:
+            told.append((df.columns[i], f"{was.dropna().iloc[0]:g}" if pd.api.types.is_numeric_dtype(was.dtype) else str(was.dropna().iloc[0]).strip(), made.dropna().iloc[0]))
+            df.isetitem(i, made)
+    if not told:
+        return []
+    listed = [f"“{n}”" for n, *_ in told[:3]] + ([f"{len(told) - 3} more"] if len(told) > 3 else [])
+    return [f"{' and '.join(filter(None, [', '.join(listed[:-1]), listed[-1]]))} hold{'s' if len(told) == 1 else ''} times of day written as figures, so {told[0][1]} was read as {told[0][2]}."]
+
+
 def codes_note(names: list[str], example: str) -> str:
     listed = [f"“{n}”" for n in names[:3]] + ([f"{len(names) - 3} more"] if len(names) > 3 else [])
     said = " and ".join(filter(None, [", ".join(listed[:-1]), listed[-1]]))
@@ -947,7 +986,8 @@ class Table:
                 else:
                     df[col] = pd.to_numeric(s, errors="coerce")
         self.notes += none_note(nobody)
-        if noughts:
+        self.notes += read_the_clock(df)
+        if noughts := [n for n in noughts if not df[n].dropna().astype("str").str.contains(":", regex=False).any()]:
             noughts.sort(key=names.index)
             self.notes.append(codes_note(noughts, df[noughts[0]].dropna()[lambda x: x.str.startswith("0")].iloc[0]))
         for col in names:
@@ -1408,6 +1448,8 @@ def _with_the_year(s: pd.Series, month_first: bool, today: dt.date | None):
 
 
 _DAY_AND_MONTH = re.compile(rf"\s*(\d{{1,2}})(?:st|nd|rd|th)?[- ]{_MONTH}\s*", re.I)
+_DAY_SLASH_MONTH = re.compile(r"\s*(\d{1,2})[/.](\d{1,2})\s*")                 # 01/03, and only under a heading that says it is a date: marks are written so too
+_SAYS_WHEN_IT_WAS = re.compile(r"(?<![a-z])(?:date|day|when|on|visited|seen|dob)(?![a-z])", re.I)
 _LONG_GAP = 60          # days with nothing in them, after which a list of dates may be said to begin
 
 
@@ -1423,12 +1465,16 @@ def days_of_no_year(s: pd.Series, latest: int | None = None, today: dt.date | No
     that puts none of them after today, or the one given. Where they run from
     October to March, with a long gap in the summer, they are over two years."""
     have = s.dropna()
-    if len(have) < 3 or not _DAY_AND_MONTH.fullmatch(str(have.iloc[0])):
+    if len(have) < 3 or not (form := _DAY_AND_MONTH if _DAY_AND_MONTH.fullmatch(str(have.iloc[0])) else _DAY_SLASH_MONTH if _DAY_SLASH_MONTH.fullmatch(str(have.iloc[0])) and _SAYS_WHEN_IT_WAS.search(str(s.name or "").replace("_", " ")) else None):
         return None
-    read = {}
+    read, turned = {}, form is _DAY_SLASH_MONTH and any((m := form.fullmatch(str(x))) and int(m[2]) > 12 for x in have.unique())          # 01/13 has its month first
     for said in have.unique():
-        got = _DAY_AND_MONTH.fullmatch(str(said))
-        month = MONTHS.index(got[2].lower()) + 1 if got else 0
+        got = form.fullmatch(str(said))
+        if got and form is _DAY_SLASH_MONTH:
+            month, day = (int(got[1]), got[2]) if turned else (int(got[2]), got[1])
+            got = (None, day) if 1 <= month <= 12 else None
+        else:
+            month = MONTHS.index(got[2].lower()) + 1 if got else 0
         if not got or not 1 <= int(got[1]) <= (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[month - 1]:
             return None
         read[said] = (month, int(got[1]))
