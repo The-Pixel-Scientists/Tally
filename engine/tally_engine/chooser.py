@@ -708,6 +708,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         measures = num + ordi
         if measures and (len(gs) > 1 or allow):
             how = ("There are two or more grouping factors, so a factorial ANOVA tests each one and how they combine." if not allow
+                   else f"A factorial ANOVA tests each of the groups and how they combine, with {in_a_line([label(n) for n in allow])} held steady." if len(gs) > 1
                    else f"Compares the average across the groups with {in_a_line([label(n) for n in allow])} held steady (a factorial ANOVA{' with covariates, or ANCOVA' if steady else ''}).")
             add("anova_factorial", how, {"dependent": measures[:1], "factors": gs, "covariates": steady, **({"blocks": steady_groups} if steady_groups else {})})
         shares = [n for n in ordi if few(n)]
@@ -2856,9 +2857,12 @@ def laid_in_blocks(files, meta: dict, variables: dict[str, dict], slots: dict) -
         if len(each) != cells or each.min() != each.max() or len(d) < 8:
             continue
         said, of = (v.get("label") or v["name"] for v in (b, variables[groups[0]]))
+        sure = re.search(r"block", f"{b['name']} {said} {d[b['name']].iloc[0]}", re.I)               # Rep 1 to 3 may be blocks, and may be only which reading it was
+        if not sure and groups_in(b) < 3:
+            continue
         every = f"every mix of {in_a_line([variables[g].get('label') or g for g in groups])}" if len(groups) > 1 else f"every group of {of}"
         return {"kind": "in_blocks", "variable": b["name"], "fills": {"allow": [b["name"]]}, "fix_label": f"Hold {said} steady",
-                "text": f"Each {said} has {every} in it, as a trial laid out in blocks does. One may do better than the next whatever it was given, "
+                "text": f"Each {said} has {every} in it, as a trial laid out in blocks does. {'One' if sure else 'If that is what they are, one'} may do better than the next whatever it was given, "
                         "and the test takes that for chance, which can hide a difference that is there."}
     return None
 

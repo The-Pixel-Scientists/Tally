@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 from conftest import run_shown
 
-from tally_engine import chooser, ratings, transforms
+from tally_engine import chooser, quality, ratings, transforms
 from tally_engine.procedures import run
 from tally_engine.datasets import Problem
 
@@ -89,3 +89,17 @@ def test_orders_that_were_not_known(words, steps):
 
 def test_pounds_and_dollars_have_no_order_between_them():
     assert ratings.in_order(("£", "$")) is None
+
+
+@pytest.mark.parametrize("extra, offered", [({"Mins": 11}, True), ({"Days waited": 7}, False)])
+def test_the_wait_for_an_appointment(files, extra, offered):
+    booked = [pd.Timestamp("2026-03-02") + pd.Timedelta(days=i % 40) for i in range(80)]
+    meta = files.adopt("gp", pd.DataFrame({"Date booked": booked, "Appt date": [d + pd.Timedelta(days=i % 13) for i, d in enumerate(booked)], **{k: [v + i % 5 for i in range(80)] for k, v in extra.items()}}), {}, {"kind": "upload"})
+    found = [f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "how_long_it_took"]
+    assert [(f["fix"]["args"]["start"], f["fix"]["args"]["end"]) for f in found] == ([("Date_booked", "Appt_date")] if offered else [])
+
+
+def test_amounts_run_along_the_foot_of_the_chart(files):
+    out = run("anova_factorial", {"slots": {"dependent": ["Yield"], "factors": ["Variety", "Nitrogen"]}}, files, wheat(files))
+    chart = next(b for b in out["blocks"] if b["type"] == "chart")["chart"]
+    assert "Nitrogen on Yield" in chart["headline"] and [str(x) for x in chart["categories"]] == ["0", "100", "200"]

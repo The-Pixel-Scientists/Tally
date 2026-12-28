@@ -891,6 +891,9 @@ def anova_factorial(ctx, slots, o):
                                n=len(df)))
         else:
             b = factors[1]
+            in_turn = lambda x: ctx.var(x)["type"] == "number" and ctx.var(x).get("measure") != "nominal"
+            if in_turn(b) and not in_turn(a):                    # 0, 100 and 200 kg run along the foot, with a line for each variety
+                a, b = b, a
             m = emm(d, f, df, [a, b], w)
             cell = {(x["levels"][a], x["levels"][b]): x for x in m}
             series = [{"name": d.labels[b][lb], **{k: [cell[(la, lb)][key] for la in d.factors[a]] for k, key in (("values", "mean"), ("lo", "lo"), ("hi", "hi"))}} for lb in d.factors[b]]
