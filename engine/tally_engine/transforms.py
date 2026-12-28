@@ -2188,6 +2188,13 @@ def date_groups(meta, df, o):
         none = int(df[n].notna().sum() - out[name].notna().sum())
         return {"df": out, "known": {name: {"label": f"{var.get('label') or n} (year)", "measure": "scale"}},
                 "say": f"{name} made: the year in each answer of {var.get('label') or n}, from {out[name].min():.0f} to {out[name].max():.0f}." + (f" {_plural(none, 'answer')} with no year in {'it is' if none == 1 else 'them are'} missing there." if none else "")}
+    if var["type"] == "text" and by == "hour" and (table := {a: amounts.time_of_day(a) for a in df[n].dropna().unique()}) and any(t is not None for t in table.values()):
+        name = _name(o["into"], set(df.columns) | set(_vars(meta))) if o.get("into") else free_name(f"{n[:50]}_hour", list(df.columns))
+        out = df.copy()
+        out[name] = df[n].map({a: float(int(t) % 24) for a, t in table.items() if t is not None}).astype("float64")
+        none = int(df[n].notna().sum() - out[name].notna().sum())
+        return {"df": out, "known": {name: {"label": f"{var.get('label') or n} (hour of the day)", "values": {str(h): f"{h:02d}:00 to {h:02d}:59" for h in range(24)}, "measure": "nominal"}},
+                "say": f"{name} made: {n} by hour of the day, in {_plural(int(out[name].nunique()), 'group')}." + (f" {_plural(none, 'answer')} with no time in {'it' if none == 1 else 'them'} {'is' if none == 1 else 'are'} missing." if none else "")}
     if var["type"] != "date":
         raise Problem("Choose a date, such as the day someone answered.")
     if by not in DATE_GROUPS:

@@ -796,24 +796,28 @@ def anova_oneway(ctx, slots, o):
 @procedure(
     "anova_factorial", "compare", "Factorial ANOVA and ANCOVA", "How do two or more grouping factors, and their combination, affect a measure?",
     slots=[Slot("dependent", "What you measured", measures=MEASURE), Slot("factors", "Factors (groups)", measures=CAT, types=("number", "text"), max=4, most=50),
-           Slot("covariates", "Covariates to allow for", measures=("scale", "ordinal"), min=0, max=None, hint="Adding one makes it an ANCOVA")],
+           Slot("covariates", "Covariates to allow for", measures=("scale", "ordinal"), min=0, max=None, hint="Adding one makes it an ANCOVA"),
+           Slot("blocks", "Blocks to allow for", measures=CAT, types=("number", "text"), min=0, max=None, most=50, hint="Such as the strips of a field, or the days the work was done on")],
     options=[Opt("interactions", "Interactions between factors", "check", True), Opt("emm", "Estimated means for each factor", "check", True),
              Opt("posthoc", "Compare each factor's groups (Bonferroni)", "check", True), Opt("chart", "Chart of means", "check", True)],
     about="The univariate general linear model: Type III tests of each factor, their interactions and any covariates, with partial eta squared and estimated marginal means.",
 )
 def anova_factorial(ctx, slots, o):
     res = Result("Factorial ANOVA" if not slots["covariates"] else "ANCOVA")
-    y_name, factors, covs = slots["dependent"][0], slots["factors"], slots["covariates"]
-    df = ctx.frame([y_name] + factors + covs, numeric=[y_name] + covs)
+    y_name, factors, covs, blocks = slots["dependent"][0], slots["factors"], slots["covariates"], slots["blocks"]
+    if both := [b for b in blocks if b in factors]:
+        raise Problem(f"{in_a_line([ctx.short(b) for b in both])} is in two places. A block is allowed for, and a factor is compared, so choose one.")
+    df = ctx.frame([y_name] + factors + blocks + covs, numeric=[y_name] + covs)
     must_vary(ctx, df, [y_name])
     y = df[y_name].to_numpy(dtype="float64")
     w = ctx.w(df) if ctx.weighted else None
-    d = build_design(ctx, df, factors=factors, covariates=covs, coding="sum", full_factorial=o["interactions"])
+    d = build_design(ctx, df, factors=factors + blocks, covariates=covs, coding="sum",
+                     interactions=[c for k in range(2, len(factors) + 1) for c in itertools.combinations(factors, k)] if o["interactions"] else ())
     f = fit_ols(y, d.X, w)
     must_leave_some(ctx, y_name, y, f.resid)
     cells = ctx.parts(df, factors)
     sizes = {len(part) for _, part in cells}
-    if not ctx.weighted and not covs and len(factors) > 1 and len(sizes) == 1 and len(cells) == math.prod(df[fn].nunique() for fn in factors) and f.df_resid >= 8:
+    if not ctx.weighted and not covs and len(factors + blocks) > 1 and len(sizes) == 1 and len(cells) == math.prod(df[fn].nunique() for fn in factors) and f.df_resid >= 8:
         ctx.shared.pop("few", None)             # an experiment laid out so, as four blocks of five plots are: the spread is judged from them all
     desc = []
     for key, part in cells:
@@ -823,6 +827,7 @@ def anova_factorial(ctx, slots, o):
     if len(desc) <= 100:
         res.table(f"{ctx.label(y_name)}: descriptives", [col(f"g{i}", ctx.short(fn), "text", merge=i < len(factors) - 1) for i, fn in enumerate(factors)] + [col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation")], desc, [weights_note(ctx, len(df))])
     rows, effects = [], []
+    in_blocks = f"{in_a_line([ctx.short(b) for b in blocks])} {'is' if len(blocks) == 1 else 'are'}" if blocks else ""
     mse = f.sigma2
     for t in d.terms:
         F, q, dfe, p = f.wald(t.cols)
@@ -834,6 +839,8 @@ def anova_factorial(ctx, slots, o):
         rows.append({"source": "Error", "ss": f.sse, "df": f.df_resid, "ms": mse})
         rows.append({"source": "Corrected total", "ss": f.sst, "df": f.n - 1, "_total": True})
     notes = [f"R squared = {f.r2:.3f}" + (f" (adjusted R squared = {1 - (1 - f.r2) * (f.n - 1) / f.df_resid:.3f})." if not ctx.weighted else "."), "Type III tests."]
+    if blocks:
+        notes.append(f"{in_blocks} held steady: differences from one to the next are taken out of the error, and no interaction with {'it' if len(blocks) == 1 else 'them'} is fitted.")
     if ctx.weighted:
         notes.append("With a weight on, each effect is a design-based Wald test from the weighted model; sums of squares do not apply.")
     else:
@@ -843,6 +850,7 @@ def anova_factorial(ctx, slots, o):
             lev = stats.levene(*resid_groups, center="mean")
             notes.append(f"Levene's test for equal error variances: F({len(resid_groups) - 1}, {sum(len(g) for g in resid_groups) - len(resid_groups)}) = {lev.statistic:.3f}, {fmt_p(float(lev.pvalue))}.")
     res.table("Tests of between-subjects effects", ANOVA_COLS if not ctx.weighted else [c for c in ANOVA_COLS if c["key"] not in ("ss", "ms")], rows, notes)
+    effects = [e for e in effects if not set(e[0].vars) & set(blocks)]           # what is allowed for is not what was asked about
     parts = []
     for t, F, q, dfe, p, eta in effects:
         verb = "a significant" if significant(p) else "no significant"
@@ -859,14 +867,14 @@ def anova_factorial(ctx, slots, o):
     unclear = [t.label for t, *_, p, _ in effects if t.kind == "factor" and not significant(p)] if words and not joint else []
     res.plain((f"On average, {ctx.short(y_name)} differs {in_a_line(words)}. {chance(max(p for _, p in alone)).replace('This difference is', 'These differences are' if len(words) > 1 else 'This difference is')}" + (f" The groups of {in_a_line(unclear)} differ no more than chance could give." if unclear else "") if words else f"Taken one at a time, none of these makes a clear difference to {ctx.short(y_name)}." if joint else f"On average, {ctx.short(y_name)} differs no more between these groups than chance could give.")
               + (f" {joint[0].label.replace(' × ', ' and ')} {'also ' if words else ''}work together: the gap between the groups of one depends on the other, so read the chart before either alone." if joint else ""))
-    res.sentence(f"For {ctx.short(y_name)}, there was " + "; ".join(parts) + ".")
+    res.sentence(f"For {ctx.short(y_name)}, there was " + "; ".join(parts) + (f", with {in_a_line([ctx.short(b) for b in blocks])} held steady" if blocks else "") + ".")
     if o["emm"]:
         for fn in factors:
             m = emm(d, f, df, [fn], w)
             labels = [d.labels[fn][x["levels"][fn]] for x in m]
             res.table(f"Estimated marginal means: {ctx.short(fn)}", [col("group", ctx.short(fn), "text"), col("mean", "Mean"), col("se", "Std. error"), col("lo", "95% CI from"), col("hi", "to")],
                       [{"group": l, **{k: x[k] for k in ("mean", "se", "lo", "hi")}} for l, x in zip(labels, m)],
-                      ["Averaged evenly over the other factors" + (", with covariates at their means: " + ", ".join(f"{ctx.short(c, 30)} = {np.average(df[c], weights=w):.2f}" for c in covs) if covs else "") + "."])
+                      ["Averaged evenly over the " + ("other factors and the blocks" if blocks and len(factors) > 1 else "blocks" if blocks else "other factors") + (", with covariates at their means: " + ", ".join(f"{ctx.short(c, 30)} = {np.average(df[c], weights=w):.2f}" for c in covs) if covs else "") + "."])
             if o["posthoc"] and 2 < len(m) <= 12:
                 pair_table(res, f"Pairwise comparisons: {ctx.short(fn)}", labels, pairwise(f, m), "Bonferroni-adjusted comparisons of the estimated marginal means.")
     if o["chart"]:
@@ -896,7 +904,8 @@ def anova_factorial(ctx, slots, o):
                                           else f"Lines that are not parallel suggest an interaction; the model's test of it gives F({inter[1]}, {int(inter[2])}) = {fmt_num(inter[0])}, {fmt_p(inter[3])}."),
                            n=len(df)))
     formula = " * ".join(f"C({x}, Sum)" for x in factors) if o["interactions"] else " + ".join(f"C({x}, Sum)" for x in factors)
-    res.code = ctx.code_intro([y_name] + factors + covs) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nmodel = smf.ols('{y_name} ~ {formula}{''.join(' + ' + c for c in covs)}', data=df).fit()\nprint(sm.stats.anova_lm(model, typ=3))\n"
+    formula += "".join(f" + C({x}, Sum)" for x in blocks)
+    res.code = ctx.code_intro([y_name] + factors + blocks + covs) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nmodel = smf.ols('{y_name} ~ {formula}{''.join(' + ' + c for c in covs)}', data=df).fit()\nprint(sm.stats.anova_lm(model, typ=3))\n"
     return res
 
 

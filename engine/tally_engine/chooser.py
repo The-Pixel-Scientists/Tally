@@ -607,7 +607,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
 
     def held_steady(allow):
         """What is to be allowed for, as numbers and as groups: a block or a region is held steady as groups are."""
-        numbers = [n for n in allow if variables[n]["type"] == "number" and kind(n) != "nominal"]
+        numbers = [n for n in allow if variables[n]["type"] == "number" and kind(n) != "nominal" and not is_a_block(variables[n])]
         return numbers, [n for n in allow if n not in numbers and variables[n]["type"] != "date"]
 
     def one_question(names):
@@ -709,7 +709,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if measures and (len(gs) > 1 or allow):
             how = ("There are two or more grouping factors, so a factorial ANOVA tests each one and how they combine." if not allow
                    else f"Compares the average across the groups with {in_a_line([label(n) for n in allow])} held steady (a factorial ANOVA{' with covariates, or ANCOVA' if steady else ''}).")
-            add("anova_factorial", how, {"dependent": measures[:1], "factors": [*gs, *steady_groups], "covariates": steady}, {"interactions": False} if steady_groups else None)
+            add("anova_factorial", how, {"dependent": measures[:1], "factors": gs, "covariates": steady, **({"blocks": steady_groups} if steady_groups else {})})
         shares = [n for n in ordi if few(n)]
         if shares and weighted and len(gs) == 1 and not allow:
             add("crosstabs", f"The answers are a few groups in order and the file is weighted, so compare the share giving each answer in each group of {label(g)}. The test allows for the weight.", {"rows": shares, "cols": [g]})
@@ -759,7 +759,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 add("cochran_q", "Compares the share saying yes each time, for the same people, and checks whether it changed by more than chance would give.", {"measures": ms})
         elif numeric and len(ms) == 2 and not gs:
             if scale:
-                add("ttest_paired", "Works out how much each person changed, and checks whether the average change is bigger than chance would give.", {"first": ms[:1], "second": ms[1:2]})
+                add("ttest_paired", "Works out how much each one changed, and checks whether the average change is bigger than chance would give.", {"first": ms[:1], "second": ms[1:2]})
                 add("wilcoxon", "The same comparison on ranks. Use it if the differences bunch at one end or a few are far from the rest.", {"first": ms[:1], "second": ms[1:2]})
                 add("equivalence_paired", "Checks whether the two averages are close enough to count as the same, which finding no change does not show. You say how close is close enough.", {"first": ms[:1], "second": ms[1:2]}, {"units": "raw"})
                 out[-1]["ask"] = {"option": "margin", "text": MARGIN_ASKED}
@@ -830,7 +830,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             nums = [n for n in vs if kind(n) != "nominal" and variables[n]["type"] == "number"]
             if cats and nums:
                 if allow and len(cats) == 1:
-                    add("anova_factorial", f"One is groups and the other{'s' if len(nums) > 1 else ''} numbers, so compare the average across the groups of {label(cats[0])} with {in_a_line([label(n) for n in allow])} held steady.", {"dependent": nums[:1], "factors": [*cats, *steady_groups], "covariates": steady}, {"interactions": False} if steady_groups else None)
+                    add("anova_factorial", f"One is groups and the other{'s' if len(nums) > 1 else ''} numbers, so compare the average across the groups of {label(cats[0])} with {in_a_line([label(n) for n in allow])} held steady.", {"dependent": nums[:1], "factors": cats, "covariates": steady, **({"blocks": steady_groups} if steady_groups else {})})
                 if len(cats) > 1:              # the averages say nothing of how the groups go together
                     add("summary_table", f"Some are groups and some numbers, so one table sets all of them against {label(cats[0])}, each with a test of whether they go together.", {"vars": [n for n in vs if n != cats[0]], "by": cats[:1]})
                 if 3 <= levels(cats[0]) == int((meta or {}).get("rows") or 0) <= 60:           # nothing to compare between groups of one
@@ -1028,6 +1028,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             words = said_in_words(files, meta, variables[n], r["id"] not in (*GROUP_ROLES, "time")) if goal not in ("population", "missing") and not grouped else None
             if words:
                 numbered.append(words)
+            elif r["id"] in GROUP_ROLES and goal not in ("population", "missing") and not grouped and (hourly := by_the_hour(files, meta, variables[n])):
+                numbered.append(hourly)
             elif said:
                 numbered.append(begins_with(files, meta, variables[n], r["id"]) or {"kind": "case_number", "variable": n, "text": said})
             elif r["id"] in GROUP_ROLES and _HAS_AN_AREA.search(f"{n} {variables[n].get('label') or ''}".replace("_", " ")) and (area := begins_with(files, meta, variables[n], r["id"])):
@@ -1132,6 +1134,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         except Exception:       # noqa: BLE001 — a caution must never stop the guide
             mix = None
         return dates + bands + numbered + [c for c in together if c["kind"] != "few_cases"] + ([mix] if mix else [])
+    if goal == "groups" and not (dates or bands or numbered) and (one := laid_in_blocks(files, meta, variables, slots)):
+        together = [one, *(c for c in together if c["kind"] != "few_cases")]
     out = dates + bands + numbered + out_of + together
     empty = [c for n in (as_list(slots.get("groups")) if goal == "groups" else ()) if n in variables and (c := gaps_beside(variables[n], int(meta.get("rows") or 0)))]
     if any(c["kind"] not in ("few_cases", "few_periods") for c in out):
@@ -2827,6 +2831,54 @@ def studies_to_pool(meta: dict) -> list[dict]:
     from . import quality
 
     return [{"kind": "studies", "text": f["detail"], "fix": {"op": f["fix"]["op"], **f["fix"]["args"]}, "fix_label": f["fix"]["label"]} for f in quality._studies(meta or {}, (meta or {}).get("variables", []))]
+
+
+_BLOCK = re.compile(r"\b(blocks?|reps?|replicates?|repl|batch|bench|tray|strip|litter|run day)\b", re.I)
+
+
+def is_a_block(v: dict) -> bool:
+    """Block 1 to 4, or Rep: numbered, and no more in an order than the strips of a field are."""
+    return bool(_BLOCK.search(f"{v['name']} {v.get('label') or ''}".replace("_", " "))) and 2 <= groups_in(v) <= 20
+
+
+def laid_in_blocks(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
+    """A field trial or a day's work at each bench: every block has each of the
+    groups as often as the next. Left out, what one block has over another is
+    taken for chance, and hides a difference that is there."""
+    outcome, groups = ([n for n in dict.fromkeys(as_list(slots.get(r))) if n in variables] for r in ("outcome", "groups"))
+    if as_list(slots.get("allow")) or not outcome or not 1 <= len(groups) <= 2 or variables[outcome[0]]["type"] != "number" or int(meta.get("rows") or 0) > 5000 \
+            or not all(2 <= groups_in(variables[g]) <= 50 for g in groups) or any(is_a_block(variables[g]) for g in groups):
+        return None
+    for b in (v for n, v in variables.items() if n not in (*outcome, *groups) and v["type"] != "date" and is_a_block(v)):
+        d = files.read_frame(meta, [b["name"], *groups]).dropna()
+        each = d.groupby([b["name"], *groups], observed=True).size()
+        cells = d[b["name"]].nunique() * d.drop_duplicates(groups).shape[0]
+        if len(each) != cells or each.min() != each.max() or len(d) < 8:
+            continue
+        said, of = (v.get("label") or v["name"] for v in (b, variables[groups[0]]))
+        every = f"every mix of {in_a_line([variables[g].get('label') or g for g in groups])}" if len(groups) > 1 else f"every group of {of}"
+        return {"kind": "in_blocks", "variable": b["name"], "fills": {"allow": [b["name"]]}, "fix_label": f"Hold {said} steady",
+                "text": f"Each {said} has {every} in it, as a trial laid out in blocks does. One may do better than the next whatever it was given, "
+                        "and the test takes that for chance, which can hide a difference that is there."}
+    return None
+
+
+def by_the_hour(files, meta: dict, v: dict) -> dict | None:
+    """02:30 PM and forty other times, picked as the groups: the hours are
+    few enough to compare."""
+    from . import amounts
+    from .transforms import free_name
+
+    if v["type"] != "text" or not 12 < (v.get("stats") or {}).get("distinct", 0) <= 1440:
+        return None
+    said = files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique().tolist()
+    at = [amounts.time_of_day(a) for a in said]
+    if any(t is None for t in at) or len({int(t) % 24 for t in at}) < 2:
+        return None
+    label = v.get("label") or v["name"]
+    into = free_name(f"{v['name'][:50]}_hour", [x["name"] for x in meta["variables"]])
+    return {"kind": "times_apart", "variable": v["name"], "becomes": into, "fix": {"op": "date_groups", "var": v["name"], "into": into, "by": "hour"}, "fix_label": f"Group {label} by hour of the day",
+            "text": f"{label} holds {len(said):,} different times of day, and each would be a group of its own. By the hour there are few enough to compare."}
 
 
 def order_unused(files, meta: dict, goal: str, variables: dict, slots: dict) -> list[dict]:

@@ -78,7 +78,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "yes|yes definitely|yes completely|yes always|yes fully|yes very much|yes a lot|yes very much so|yes to a great extent",
     "no|not at all|no not at all;not really|no not really;a little|a bit|somewhat|sort of|kind of|partly|to some extent|yes a little|yes somewhat;mostly|yes mostly;yes|very much so|very much|absolutely|definitely|completely|yes definitely|yes very much",
     "none|none of them|none of it;hardly any|very few|almost none;a few|few|a little|a minority;some|some of them|some of it;half|about half|around half;most|most of them|most of it|a majority;nearly all|almost all;all|all of them|all of it|everyone",
-    "none|nil|no|no risk;very low;low;medium|med|moderate|average|middle|mid;high;very high;extreme|critical",
+    "none|nil|no|no risk;very low;low;medium|med|mod|moderate|average|middle|mid;high;very high;extreme|critical",
     "low|lower;lower middle|lower-middle;middle;upper middle|upper-middle;upper|high|higher",
     "bottom;middle;top",
     "none|nil|absent;minimal|very mild;mild|slight|minor;mild to moderate;moderate;moderate to severe;severe|major|serious;very severe|critical|extreme;life threatening|life-threatening;fatal|death",
@@ -114,7 +114,7 @@ RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] fo
     "uc|u;pg;12a|12;15;18;r18", "economy|standard;premium economy|economy plus;business|business class;first|first class",
     "blue;rare;medium rare|medium-rare;medium;medium well|medium-well;well done|well-done",
     "n;nne;ne;ene;e;ese;se;sse;s;ssw;sw;wsw;w;wnw;nw;nnw",
-    "bronze;silver;gold;platinum;diamond",
+    "commended|highly commended|honourable mention;bronze;silver;gold;platinum;diamond",
     "free;basic|starter;standard|plus;premium|pro|professional;enterprise",
     "freshman;sophomore;junior;senior",
     "trainee|apprentice|intern;junior|entry level|entry-level;mid|mid-level|mid level|middle|intermediate;senior;lead|principal;manager;director",
@@ -708,6 +708,11 @@ def _by_pluses(words: tuple[str, ...]) -> tuple[str, ...] | None:
     return tuple(sorted(words, key=at.get))
 
 
+def _by_price(words: tuple[str, ...]) -> tuple[str, ...] | None:
+    """£, ££ and £££, as places to eat are listed."""
+    return tuple(sorted(words, key=len)) if len(words) > 1 and all(re.fullmatch(r"£{1,5}|\${1,5}|€{1,5}", w.strip()) for w in words) and len({w.strip()[0] for w in words}) == 1 else None
+
+
 def in_order(words) -> Order | None:
     """The answers in the order their own words give, or None where the
     words do not say. Spellings that differ in capitals or spaces are one
@@ -719,7 +724,7 @@ def in_order(words) -> Order | None:
         if w.strip():
             groups.setdefault(text_key(w), []).append(w)
     firsts = tuple(sorted(g[0] for g in groups.values()))
-    found = Order(graded, ()) if (graded := _by_pluses(firsts)) else _by_letters(firsts) or _order(firsts)
+    found = Order(graded, ()) if (graded := _by_pluses(firsts) or _by_price(firsts)) else _by_letters(firsts) or _order(firsts)
     if found is None and any(w.rstrip().endswith(")") for w in firsts):             # Low (0-3) and High (7-10): by what stands before the brackets
         bare = {re.sub(r"\s*\([^()]*\)\s*$", "", w).strip(): w for w in firsts}
         if len(bare) == len(firsts) and "" not in bare and (found := _order(tuple(sorted(bare)))):
