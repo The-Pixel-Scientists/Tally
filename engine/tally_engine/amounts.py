@@ -1236,7 +1236,7 @@ def a_guess(said: str, label: str = "") -> bool:
         return True
     if _CENTURY.match(said) or re.match(r"^(?:c|ca|circa)\.?\s?\d{4}|^\d{3}0s$", said, re.I):
         return True
-    return bool(re.search(r"\d\s?(?:[-\u2013\u2014]|to|or|and)\s?\d|\d\s?\+(?!\s?\d)|\d.* (?:or|and) (?:more|over)$|^<|^(?:under|less than|below)\b|^\W*(?:about|abt|approx|around|roughly|over|more than|at least|nearly|almost)\b", said, re.I)) and not re.search(r":\d|\d\s?[ap]\.?m", said, re.I)
+    return bool(re.search(r"\d\s?k?\s?(?:[-\u2013\u2014]|to|or|and)\s?[£$€]?\d|\d\s?\+(?!\s?\d)|\d.* (?:or|and) (?:more|over)$|^<|^(?:under|less than|below)\b|^\W*(?:about|abt|approx|around|roughly|over|more than|at least|nearly|almost)\b", said, re.I)) and not re.search(r":\d|\d\s?[ap]\.?m", said, re.I)
 
 
 def near(table: dict[str, float], plain: list[str], unit: str) -> dict[str, float]:
@@ -1413,6 +1413,43 @@ def _money_for(answers: list[str]):
     """£75 B&B, where every one of them is."""
     found = {a: m for a in answers if (m := _SO_MUCH_FOR.match(a))}
     return ({a: _number(m[2]) for a, m in found.items()}, "") if len(found) == len(answers) and len({m[3].lower() for m in found.values()}) == 1 else None
+
+
+_PAID = re.compile(r"(?<![a-z])(?:salar(?:y|ies)|pay|paid|wages?|remuneration|earnings|compensation|package)(?![a-z])", re.I)
+_PAY = re.compile(rf"^(?:(up to|from|circa|c\.?|around|about|starting (?:at|from))\s?)?[£$€]\s?{_N}\s?(k)?(?:\s?(?:-|\u2013|\u2014|to)\s?[£$€]?\s?{_N}\s?(k)?)?\s?(\+)?\s*(?:,|-)?\s*((?:1 )?\D*)$", re.I)
+HOURS_IN_A_YEAR = 1950            # of a full-time week of 37.5 hours, which is what an advert means by its yearly pay
+BY_THE_HOUR = re.compile(r"\b(hour|hr|ph)(ly)?\b", re.I)
+_WORKED = {"a year": 1, "a month": 12, "a week": 52, "a day": 260, "an hour": HOURS_IN_A_YEAR}
+
+
+def _pay(answers: list[str]):
+    """£30,000 - £35,000 a year, £45k and £13.50 an hour, as job adverts have
+    it: the middle of each, by the year. Bands that people chose from never
+    run into one another, and are left as the groups they are."""
+    found, ranges, hourly = {}, [], 0
+    for a in answers:
+        if not (m := _PAY.match(a)):
+            continue
+        rest = _OF_PAY.sub("", re.sub(r"^\((.*)\)$", r"\1", m[7].strip())).strip(" .,")
+        every = next((each for each, said in _EVERY.items() if each in _WORKED and rest and re.fullmatch(rf"(?:{said})|{each.split()[1]}ly", rest, re.I)), None)
+        if rest and not every:
+            continue
+        thousands = lambda x, k: x * (1000 if k or m[5] and x < 1000 else 1)
+        low = thousands(_number(m[2]), m[3])
+        high = thousands(_number(m[4]), m[5]) if m[4] else low
+        every = every or ("an hour" if high < 100 else "a year" if low >= 5000 else None)
+        if not every or high < low:
+            return None
+        hourly += every == "an hour"
+        found[a] = round((low + high) / 2 * _WORKED[every], 2)
+        if high > low:
+            ranges.append((low * _WORKED[every], high * _WORKED[every]))
+    into = sum(b[0] < c[1] and c[0] < b[1] for b, c in zip(sorted(set(ranges)), sorted(set(ranges))[1:]))
+    if len(ranges) < FEWEST or into < 2:
+        return None
+    if hourly > len(found) / 2:                              # and by the hour, where most of them are
+        return {a: round(x / HOURS_IN_A_YEAR, 2) for a, x in found.items()}, "an hour"
+    return found, "a year"
 
 
 def _past_the_hour(answers: list[str], label: str):
@@ -1665,6 +1702,8 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (_as_a_doctor_has_it, *ways)
     if any("£" in a or "$" in a or "€" in a for a in plain):
         ways = (*ways, _money_for)
+    if _PAID.search(label):
+        ways = (*ways, _pay)
     if any(re.search(r"\dh", a.replace(" ", ""), re.I) for a in plain):
         ways = (*ways, lambda some: _past_the_hour(some, label))
     if _ON_THE_PHONE.search(label):

@@ -759,6 +759,11 @@ def is_qualtrics(second_row) -> bool:
     return bool(cells) and all(_IMPORT_ID.match(c) for c in cells)
 
 
+def qualtrics_label(words) -> str:
+    """A question as it was asked, without the "- Selected Choice" that Qualtrics adds to one with a box for another answer."""
+    return re.sub(r"\s*-\s*Selected Choice$", "", " ".join(str(words).split()))
+
+
 QUALTRICS = "This is a Qualtrics export, so its second row became the variables' labels and its third was left out."
 
 
@@ -1294,7 +1299,7 @@ def _look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
         table.known = again(rows[0], header)
     if len(rows) > 2 and is_qualtrics(rows[2]):
         table.under = [1, 2]
-        table.known = {c: {"label": " ".join(words.split())} for c, words in zip(header, rows[1]) if words.strip() and words.strip() != c}
+        table.known = {c: {"label": qualtrics_label(words)} for c, words in zip(header, rows[1]) if words.strip() and words.strip() != c}
         table.notes.append(QUALTRICS)
         rows = [rows[0], *rows[3:]]
     elif both := two_rows(rows):

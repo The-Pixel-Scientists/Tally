@@ -382,7 +382,7 @@ _HOW_MANY_LIVE = re.compile(r"\bpopulation\b|\b(?:person|patient|bed)[- _]*(?:ye
 
 
 # What a number under it can only be the name of, once the same one comes back
-_WHICH_ONE = re.compile(r"(?:the )?(?:hospital|clinic|cent(?:re|er)|site|region|county|country|district|province|village|teacher|doctor|surgeon|interviewer|rater|judge|operator|machine|litter|store|shop|branch|cluster|psu|strat(?:um|a)|cohort|team|lab|laboratory|study|trial|(?:polling )?station|(?:record|event|transaction|entry|row|message|vehicle|sensor|species|test|account|product|property) type|ward|constituency|(?:(?:state|county|country|region|area) )?fips)(?: ?(?:code|id|no|number))?", re.I)
+_WHICH_ONE = re.compile(r"(?:the )?(?:hospital|clinic|cent(?:re|er)|site|region|county|country|district|province|village|teacher|doctor|surgeon|interviewer|rater|judge|operator|machine|litter|store|shop|branch|department|dept|depot|warehouse|supplier|vendor|route|(?:cost|profit) cent(?:re|er)|(?:(?:gl|g/l|general ledger|ledger|nominal) )?account|nominal|cluster|psu|strat(?:um|a)|cohort|team|lab|laboratory|study|trial|(?:polling )?station|(?:record|event|transaction|entry|row|message|vehicle|sensor|species|test|account|product|property) type|ward|constituency|(?:(?:state|county|country|region|area) )?fips)(?: ?(?:code|id|no|number))?", re.I)
 _OR_HOW_MANY = re.compile(r"(?:the )?(?:school|family)(?: ?(?:code|id|no|number))?", re.I)              # 12 years at school, and a family of five
 
 
@@ -1080,7 +1080,7 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
         return df, {}, [textfiles.NO_HEADINGS, *notes]
     df = _cells(book, **how)
     if len(df) > 1 and textfiles.is_qualtrics(df.iloc[1]):
-        known = {c: {"label": " ".join(str(words).split())} for c, words in df.iloc[0].items() if words == words and str(words) != str(c)}
+        known = {c: {"label": textfiles.qualtrics_label(words)} for c, words in df.iloc[0].items() if words == words and str(words) != str(c)}
         return _settled(_cells(book, skiprows=[1, 2], **how), notes := []), known, [textfiles.QUALTRICS, *notes]
     if len(df) > 1 and any(NO_HEADING.match(str(c)) or str(df.iat[0, i]).strip().casefold() in textfiles.ONE_ANSWER for i, c in enumerate(df.columns)):
         top = [None if NO_HEADING.match(str(c)) else c for c in df.columns]

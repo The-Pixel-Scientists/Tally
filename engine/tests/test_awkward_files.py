@@ -171,6 +171,7 @@ def test_a_number_that_names_a_school_is_no_amount():
     measure = lambda said, answers: datasets.guess_measure(pd.Series(answers, dtype="float64"), "number", 0, said=said)
     each = lambda n, times, start=1: [i for i in range(start, start + n) for _ in range(times)]
     assert measure("school", each(65, 10)) == measure("Hospital no", each(22, 2)) == measure("district", each(6, 4)) == "nominal"
+    assert measure("Cost Center", [4100, 4200, 4300] * 20) == measure("GL account", [610000, 620100, 630500] * 20) == measure("Account code", [610000, 620100, 630500] * 20) == "nominal"
     assert measure("school", each(17, 40, 3)) == "scale"                # years at school
     assert measure("family", each(13, 40)) == "scale"                   # how many are in it
     assert measure("hospital", each(12, 40, 0)) == "scale"              # stays in one, and most had none

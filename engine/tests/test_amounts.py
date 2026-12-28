@@ -979,3 +979,14 @@ def test_two_numbers_under_two_letters(heading, names):
     said = ["3/1", "0/0", "2/0", "1/1", "4/0", "3/2", "12/15"]
     found = amounts.two_readings(said, heading)
     assert (found and found["12/15"]) == (names and (12.0, 15.0)) and (names is None or amounts.two_names(heading, (), said) == names)
+
+
+def test_what_a_job_pays_is_the_middle_of_what_it_offers():
+    said = [f"£{a},000 - £{a + 4},000 a year" for a in range(22, 50)] + ["£45k", "£30-35k per annum", "£13.50 an hour", "£2,000 a month", "£20 - £22 per hour"]
+    read, unit = amounts.read(said, "Salary")
+    assert unit == "a year" and read["£22,000 - £26,000 a year"] == 24000 and read["£45k"] == 45000 and read["£30-35k per annum"] == 32500
+    assert read["£13.50 an hour"] == 13.5 * amounts.HOURS_IN_A_YEAR and read["£2,000 a month"] == 24000 and read["£20 - £22 per hour"] == 21 * amounts.HOURS_IN_A_YEAR
+    by_hour, unit = amounts.read([f"£{a} - £{a + 3} per hour" for a in range(11, 25)] + ["£12.50 an hour"], "Pay")
+    assert unit == "an hour" and by_hour["£11 - £14 per hour"] == 12.5
+    bands = ["£20,000 - £29,999", "£30,000 - £39,999", "£40,000 - £49,999", "£50,000 - £59,999"]
+    assert amounts.read(bands, "Salary") is None, "bands to choose from are groups"

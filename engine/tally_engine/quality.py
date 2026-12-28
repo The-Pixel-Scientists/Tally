@@ -29,7 +29,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import amounts, counted, dated, one_choice, personal, published, same_words, studies, worked_out
+from . import amounts, counted, dated, one_choice, personal, published, responses, same_words, studies, worked_out
 from .datasets import TICK_BOX, apply_missing, best_spelling, clean_name, code_key, json_value, one_answer, text_key
 from .expressions import FormulaError, names_used
 from .opentext import made_from
@@ -1032,6 +1032,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 measured_in.append({"name": name, "_like": like, "_read": read[0][like], "_unit": (read[1], float(np.median(list(read[0].values())))), "_about": about,
                                     "note": (f", with {_list([_show(x) for x in noughts[:3]])} read as 0" if (noughts := sorted(set(free) | {spell[i] for i in real_at if keys[i] in ("none", "nil") and nums[i] == 0})) else "") + (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")
                                     + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x, about)]) else "")
+                                    + (f", and pay by the hour as {_show(amounts.HOURS_IN_A_YEAR)} hours a year" if read[1] == "a year" and any(amounts.BY_THE_HOUR.search(x) for x in as_read) else "")
                                     + (f", and {_show(remarked[0])} as {_show(amounts.less_the_remark(remarked[0]))}" if (remarked := [x for x in as_read if x not in some and amounts.less_the_remark(x) != x]) else "")
                                     + (f", and {_show(bare[0])} with no unit as {_show(round(read[0][bare[0]], 2))}" if (bare := [spell[i] for i in real_at if nums[i] and spell[i] in read[0] and abs(read[0][spell[i]] - nums[i]) > 1e-9]) else "")})
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 2 if all(re.search(r"[£$€]", spell[i]) for i in real_at if nums[i]) else 3 if how_many or amounts.in_units_of_time(about) or "U" in free else 10)
@@ -1492,6 +1493,20 @@ def _studies(meta: dict, variables: list[dict]) -> list[dict]:
                      fix={"label": "Work out each study's effect", "op": "study_effects", "args": {**found, "measure": measure}})]
 
 
+def _not_whole(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
+    """Responses a survey's maker left while trying it, and those that stopped part way."""
+    found, out = responses.not_whole(df, meta, variables), []
+    if one := found.get("trial"):
+        out.append(_finding("trial_answers", "fix", "Responses from trying the survey out",
+                            f"{_n(one['cases'], 'response')} {'was' if one['cases'] == 1 else 'were'} left while the survey was being tried out or marked as spam, and {'is' if one['cases'] == 1 else 'are'} nobody's answers. Left out, {'it stays' if one['cases'] == 1 else 'they stay'} in the file and can be brought back with Select cases.",
+                            [{"name": one["name"], "note": one["note"]}], cases=one["cases"], fix={"label": "Leave it out" if one["cases"] == 1 else "Leave them out", "op": "select", "args": {"expr": one["expr"]}}))
+    if one := found.get("part"):
+        out.append(_finding("part_way", "look", "Responses that were not finished",
+                            f"{_n(one['cases'], 'response')} stopped part way through the survey. The answers given up to there are real, and later questions simply have fewer. Keep them for that, or leave them out if only whole responses are to count.",
+                            [{"name": one["name"], "note": one["note"]}], cases=one["cases"], fix={"label": "Keep only the finished ones", "op": "select", "args": {"expr": one["expr"]}}))
+    return out
+
+
 _SAYS_WHAT = re.compile(r"(?:the )?(indicators?|measures?|metrics?|statistics?|series|variables?|parameters?|topic|analyte|test|pollutant|subject)(?: (?:name|title|label|description))?|name of (?:the )?(?:indicator|measure)", re.I)
 _SAYS_UNIT = re.compile(r"units?(?: (?:name|label|of measure(?:ment)?|measure))?|uom", re.I)
 _JUST_A_VALUE = re.compile(r"(?:(?:obs|observation|data|indicator|reported|numeric) ?)?(?:value|val|figure|observation|result|reading)(?: ?numeric)?", re.I)
@@ -1723,7 +1738,7 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     parts = [] if waiting or named else _sections(df, meta, variables)
     reckoned = [] if waiting else _worked_out(df, variables)
     apart = {v["name"] for f in reckoned if f["id"] == "diluted_counts" for v in f["vars"][:1]} | {v["name"] for f in added + named + kept for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
-    findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting else _from_one_day_to_another(df, meta, variables)) + reckoned + ([] if waiting or added else _studies(meta, variables)) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + ([] if waiting or added or timed else _said_beside(df, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
+    findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting else _from_one_day_to_another(df, meta, variables)) + reckoned + ([] if waiting or added else _studies(meta, variables)) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + ([] if waiting or added or timed else _said_beside(df, variables)) + ([] if waiting else _not_whole(df, meta, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))
     counts = {level: sum(1 for f in findings if f["level"] == level) for level in LEVELS}
     return {"signature": signature(meta), "rules": RULES, "cases": int(len(df)), "variables": len(variables), "counts": counts, "findings": findings}
