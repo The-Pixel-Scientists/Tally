@@ -46,7 +46,7 @@ from .results import in_a_line
 def _from_to(unit: str, first: str, last: str) -> str:
     """What the button says. The words beside it name both, so long names are not said again."""
     label = f"Work out the {unit} from {first} to {last}"
-    return label if len(label) <= 48 else f"Work out the {unit} between them"
+    return label if len(label) <= 52 else f"Work out the {unit} between them"
 
 
 def role(id, label, min=1, max=None, hint="", unless=""):
