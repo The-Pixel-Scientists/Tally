@@ -30,7 +30,7 @@ R2_CUTS = (0.02, 0.13, 0.26)
 
 
 @contextmanager
-def naming_groups(ctx, df, y: np.ndarray, groups: list[str], covariates: list[str], said: tuple[str, str] | None = None):
+def naming_groups(ctx, df, y: np.ndarray, groups: list[str], covariates: list[str], said: tuple[str, str] | None = None, together=()):
     """Where a model has no finite answer, the group that is why, if there
     is one: with every case of a group on one side, or with a count of
     nought, there is nothing to say how far off the others it is. said: the
@@ -52,6 +52,11 @@ def naming_groups(ctx, df, y: np.ndarray, groups: list[str], covariates: list[st
             if len(found) - before == len(levels):
                 raise Problem(f"Which group of {ctx.short(name)} a case is in settles the outcome: within each, every case has the same answer. That leaves nothing to model, so take {ctx.short(name)} out.", spare=[name]) from None
         if not found:
+            for a, b in together:
+                for (x, z), at in (df.groupby([a, b], observed=True).indices.items() if {a, b} <= set(groups) else ()):
+                    if np.ptp(y[at]) == 0 and (said or y[at][0] == 0):
+                        raise Problem(f"{'All ' + fmt_n(len(at)) + ' cases' if len(at) > 1 else 'The one case'} with both “{ctx.vlabel(a, x)}” for {ctx.short(a)} and “{ctx.vlabel(b, z)}” for {ctx.short(b)} {'have' if len(at) > 1 else 'has'} "
+                                      f"“{said[int(y[at][0])] if said else '0'}” for the outcome, so how the two work together has no finite answer. Take them out of the box for two that may work together, or combine some groups.") from None
             raise
         name, level, n, answer = min(found, key=lambda x: x[2])
         more = f" The same is true of {in_a_line([f'“{l}” of {ctx.short(m, 40)}' for m, l, *_ in found if (m, l) != (name, level)], 3)}." if len(found) > 1 else ""
@@ -657,7 +662,7 @@ def regression_logistic(ctx, slots, o):
     if fixed:
         df, y, left_out = varying_groups(ctx, df, y, fixed, "the same outcome")
     w, codes, se_note = model_weights(ctx, df, cluster)
-    with naming_groups(ctx, df, y, factors, covs, (no, yes)):
+    with naming_groups(ctx, df, y, factors, covs, (no, yes), together):
         if fixed:
             d, f, listed, tested = fit_with_fixed(ctx, df, y, "logit", w, codes, factors, covs, fixed, together=together)
         else:
@@ -697,7 +702,7 @@ def regression_logistic(ctx, slots, o):
     res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t" if ctx.weighted else "z"), col("p", "p", "p"), col("exp", "Odds ratio"), col("exp_lo", "95% CI from"), col("exp_hi", "to")], rows,
               [f"Predicting {ctx.short(y_name)} = {yes}. An odds ratio above 1 means the odds of “{yes}” rise with the predictor; below 1, they fall.", reference_note(d, fixed), interaction_note(d), steps_note(d, rows, "Odds ratio"), fixed_note(ctx, df, fixed),
                "With only a few cases in each group, fixed effects push a logistic model's odds ratios away from 1; they are safest with many cases in each group." if fixed else "", se_note])
-    pair = told_together(ctx, res, d, df, w, _whole(f, d), _whole_cov(f, d), f"“{yes}”", int(n), dfe=f.df_resid if f.uses_t else None, inverse=expit, share=True, level=not fixed, chart=o["chart"]) if together else None
+    pair = told_together(ctx, res, d, df, w, _whole(f, d), _whole_cov(f, d), f"“{yes}”", int(n), dfe=f.df_resid if f.uses_t else None, inverse=expit, share=True, level=not fixed, chart=o["chart"], ratio="Odds ratio") if together else None
     pred = f.mu >= 0.5
     ww = w if w is not None else np.ones(n)
     tp, tn = float(ww[(pred) & (y == 1)].sum()), float(ww[(~pred) & (y == 0)].sum())
@@ -733,9 +738,12 @@ def regression_logistic(ctx, slots, o):
 
 # ---------------------------------------------------------------- generalised linear models
 
+_FROM_ITS_SCALE = {"logit": expit, "probit": stats.norm.cdf, "gaussian": lambda e: e}              # and exp for the rest
+
+
 @procedure(
     "glm", "predict", "Generalised linear models", "Which things predict a count, a skewed amount or another kind of outcome?",
-    slots=[Slot("dependent", "Outcome", measures=("scale", "ordinal", "nominal"))] + PREDICTORS + [Slot("exposure", "Exposure (for counts)", measures=("scale",), min=0, hint="Such as population or time at risk; rates are modelled")] + MODEL_EXTRAS,
+    slots=[Slot("dependent", "Outcome", measures=("scale", "ordinal", "nominal"))] + PREDICTORS + [Slot("exposure", "Exposure (for counts)", measures=("scale",), min=0, hint="Such as population or time at risk; rates are modelled")] + [TOGETHER] + MODEL_EXTRAS,
     options=[Opt("family", "Kind of outcome", "select", "poisson", (("poisson", "A count (Poisson)"), ("negbin", "A count with extra spread (negative binomial)"), ("gamma", "A positive, skewed amount (gamma)"),
                                                                    ("logit", "Yes or no, coded 0 and 1 (logit)"), ("probit", "Yes or no, coded 0 and 1 (probit)"), ("gaussian", "An ordinary measure (normal)"))),
              Opt("chart", "Chart of the ratios or coefficients", "check", True),
@@ -751,6 +759,7 @@ def glm(ctx, slots, o):
     y_name, covs, factors = slots["dependent"][0], slots["covariates"], slots["factors"]
     exposure = slots["exposure"][0] if slots["exposure"] else None
     cluster, fixed = model_extras(ctx, slots, y_name, covs + factors)
+    together = chosen(ctx, slots, covs + factors)
     df = ctx.frame([y_name] + covs + factors + ([exposure] if exposure else []) + fixed + ([cluster] if cluster else []), numeric=[y_name] + covs + ([exposure] if exposure else []))
     y = df[y_name].to_numpy(dtype="float64")
     left_out = ""
@@ -781,12 +790,12 @@ def glm(ctx, slots, o):
         w, codes, se_note = model_weights(ctx, df, cluster)
     weighted = w is not None
     hidden = set()
-    with naming_groups(ctx, df, y, factors, covs, ("0", "1") if fam in ("logit", "probit") else None):
+    with naming_groups(ctx, df, y, factors, covs, ("0", "1") if fam in ("logit", "probit") else None, together):
         if fixed and fam != "negbin":
-            d, f, listed, tested = fit_with_fixed(ctx, df, y, fam, w, codes, factors, covs, fixed, offset)
+            d, f, listed, tested = fit_with_fixed(ctx, df, y, fam, w, codes, factors, covs, fixed, offset, together)
         else:
             # The negative binomial model fits its spread along with its coefficients, so its fixed effects are dummies.
-            listed = d = build_design(ctx, df, factors=factors + fixed, covariates=covs, many=fixed)
+            listed = d = build_design(ctx, df, factors=factors + fixed, covariates=covs, interactions=together, many=fixed)
             hidden = fixed_columns(d, fixed)
             if fam == "gaussian":
                 must_leave_some(ctx, y_name, y, left_by(d.X, y))
@@ -839,10 +848,13 @@ def glm(ctx, slots, o):
             test_text = f"Wald χ²({q}) = {fmt_num(stat)}, {fmt_p(pm)}"
     rows = coefficient_rows(listed, f, exp=ratio, hidden=hidden)
     ccols = [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t" if f.uses_t else "z"), col("p", "p", "p")] + ([col("exp", ratio_name), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if ratio else [col("lo", "95% CI from"), col("hi", "to")])
-    res.table("Coefficients", ccols, rows, [reference_note(d, fixed), f"{ratio_name}s multiply: 1.10 means 10% more for one more unit of the predictor." if ratio else "", steps_note(d, rows, ratio_name) if ratio else "", f"Rates per unit of {ctx.short(exposure)}." if exposure else "",
+    res.table("Coefficients", ccols, rows, [reference_note(d, fixed), interaction_note(d), f"{ratio_name}s multiply: 1.10 means 10% more for one more unit of the predictor." if ratio else "", steps_note(d, rows, ratio_name) if ratio else "", f"Rates per unit of {ctx.short(exposure)}." if exposure else "",
                                             fixed_note(ctx, df, fixed), left_out, se_note])
-    res.plain(plain_link(rows, ctx.short(y_name), d=d, held=bool(fixed), **({"odds_of": "1"} if fam == "logit" else {"times": True} if ratio else {"leans": (f"“1” on {ctx.short(y_name, 40)} was likelier", f"“1” on {ctx.short(y_name, 40)} was less likely")} if fam == "probit" else {})))
-    res.sentence(f"The model of {ctx.short(y_name)} was {'significant' if significant(pm) else 'not significant'}, {test_text}. " + effects_sentence(d, rows, exp=ratio))
+    chance = fam in ("logit", "probit")
+    pair = told_together(ctx, res, d, df, w, _whole(f, d), _whole_cov(f, d), f"“1” on {ctx.short(y_name, 40)}" if chance else f"{ctx.short(y_name, 40)} for each unit of {ctx.short(exposure, 40)}" if exposure else ctx.short(y_name), int(n),
+                         dfe=f.df_resid if f.uses_t else None, inverse=_FROM_ITS_SCALE.get(fam, np.exp), share=chance, level=not fixed, chart=o["chart"], ratio=ratio_name) if together else None
+    res.plain(pair["plain"] if pair else plain_link(rows, ctx.short(y_name), d=d, held=bool(fixed), **({"odds_of": "1"} if fam == "logit" else {"times": True} if ratio else {"leans": (f"“1” on {ctx.short(y_name, 40)} was likelier", f"“1” on {ctx.short(y_name, 40)} was less likely")} if fam == "probit" else {})))
+    res.sentence(f"The model of {ctx.short(y_name)} was {'significant' if significant(pm) else 'not significant'}, {test_text}. " + effects_sentence(d, rows, exp=ratio) + (pair["sentence"] if pair else ""))
     if o["chart"] and ratio and p <= 40:
         res.chart(ratios_chart(d, rows, ratio_name, ctx.short(y_name), int(n)))
     elif o["chart"] and p <= 40:
@@ -850,8 +862,8 @@ def glm(ctx, slots, o):
     if o["predicted"] and not fixed:
         event = f"chance that {ctx.short(y_name, 40)} is 1"
         what = event if fam in ("logit", "probit") else f"predicted rate of {ctx.short(y_name, 40)}" if exposure else f"predicted {ctx.short(y_name, 40)}"
-        for c in covs[:3]:
-            res.chart(predicted_line(ctx, d, f, df, w, c, {"logit": expit, "probit": stats.norm.cdf, "gaussian": lambda e: e}.get(fam, np.exp), int(n), what=what, uses_t=f.uses_t, share=fam in ("logit", "probit"),
+        for c in [c for c in covs if not any(c in two for two in together)][:3]:
+            res.chart(predicted_line(ctx, d, f, df, w, c, _FROM_ITS_SCALE.get(fam, np.exp), int(n), what=what, uses_t=f.uses_t, share=fam in ("logit", "probit"),
                                      outcome=(f"The model's chance that {ctx.short(y_name, 40)} is 1" if fam in ("logit", "probit") else f"The model's average {ctx.short(y_name, 40)}" + (f" for each unit of {ctx.short(exposure, 40)}" if exposure else ""))))
     sm_family = {"poisson": "Poisson()", "gamma": "Gamma(sm.families.links.Log())", "logit": "Binomial()", "probit": "Binomial(sm.families.links.Probit())", "gaussian": "Gaussian()"}.get(fam)
     if o["save"]:
@@ -859,7 +871,7 @@ def glm(ctx, slots, o):
     used = [y_name] + covs + factors + fixed + ([exposure] if exposure else []) + ([cluster] if cluster else [])
     exposed = f", exposure=d[{exposure!r}]" if exposure else ""
     res.code = ctx.code_intro(used) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={used!r})\n" + (without_flat_groups(y_name, fixed, fam) if left_out else "") + (
-        large_units(df, covs) + f"model = smf.negativebinomial('{y_name} ~ {terms(covs, factors + fixed, ctx.against)}', data=d{exposed}).fit(maxiter=500)" if fam == "negbin" else f"model = smf.glm('{y_name} ~ {terms(covs, factors + fixed, ctx.against)}', data=d, family=sm.families.{sm_family}{exposed}).fit({clustered(cluster)})") + "\nprint(model.summary())" + (
+        large_units(df, covs) + f"model = smf.negativebinomial('{y_name} ~ {terms(covs, factors + fixed, ctx.against, together=together)}', data=d{exposed}).fit(maxiter=500)" if fam == "negbin" else f"model = smf.glm('{y_name} ~ {terms(covs, factors + fixed, ctx.against, together=together)}', data=d, family=sm.families.{sm_family}{exposed}).fit({clustered(cluster)})") + "\nprint(model.summary())" + (
         "  # Tally's clustered standard errors are those of R's sandwich package, a little different from these" if cluster and fam in ("gamma", "probit") else "") + "\n"
     return res
 
@@ -1155,7 +1167,7 @@ def _mixed_ratios(ctx, res, df, y_name, covs, factors, cluster, slope, fam, o, t
     from ..multilevel import fit_clustered
 
     if fam == "logit":
-        y, yes, _ = binary_outcome(ctx, df, y_name, o["event"])
+        y, yes, no = binary_outcome(ctx, df, y_name, o["event"])
         outcome = f"{ctx.short(y_name)} is {yes}"
     else:
         y, outcome = df[y_name].to_numpy(dtype="float64"), ctx.short(y_name)
@@ -1163,7 +1175,8 @@ def _mixed_ratios(ctx, res, df, y_name, covs, factors, cluster, slope, fam, o, t
             raise Problem(f"{ctx.short(y_name)} is not a count (whole numbers, none below zero), which this kind of model needs.")
     d = build_design(ctx, df, factors=factors, covariates=covs, interactions=together)
     codes = pd.factorize(df[cluster])[0]
-    f = fit_clustered(fam, y, d.X, codes, df[slope].to_numpy(dtype="float64") if slope else None)
+    with naming_groups(ctx, df, y, factors, covs, (no, yes) if fam == "logit" else None, together):
+        f = fit_clustered(fam, y, d.X, codes, df[slope].to_numpy(dtype="float64") if slope else None)
     if fam == "negbin" and f.spread is None:
         res.notice("Within the clusters these counts vary no more than a Poisson model allows, so this is the Poisson model.")
     elif fam == "poisson" and f.odd > 1.5:
@@ -1219,7 +1232,7 @@ def _mixed_ratios(ctx, res, df, y_name, covs, factors, cluster, slope, fam, o, t
 
 @procedure(
     "gee", "predict", "Generalised estimating equations", "Which things predict an outcome measured several times on the same people or within clusters, on average across the population?",
-    slots=[Slot("dependent", "Outcome", measures=("scale", "ordinal", "nominal"))] + PREDICTORS + [Slot("cluster", "Person or cluster", measures=("nominal", "ordinal", "scale"), types=("number", "text"))],
+    slots=[Slot("dependent", "Outcome", measures=("scale", "ordinal", "nominal"))] + PREDICTORS + [Slot("cluster", "Person or cluster", measures=("nominal", "ordinal", "scale"), types=("number", "text")), TOGETHER],
     options=[Opt("family", "Kind of outcome", "select", "gaussian", (("gaussian", "An ordinary measure"), ("logit", "Yes or no, coded 0 and 1"), ("poisson", "A count"))),
              Opt("structure", "How a cluster's cases relate", "select", "exchangeable", (("exchangeable", "All equally alike (exchangeable)"), ("independence", "Unrelated (independence)"), ("ar1", "Nearer in order, more alike (AR 1)"))),
              Opt("chart", "Chart of the coefficients or ratios", "check", True)],
@@ -1233,6 +1246,7 @@ def gee(ctx, slots, o):
     need_predictors(slots)
     res = Result("Generalised estimating equations")
     y_name, covs, factors, cluster = slots["dependent"][0], slots["covariates"], slots["factors"], slots["cluster"][0]
+    together = chosen(ctx, slots, covs + factors)
     df = ctx.frame([y_name] + covs + factors + [cluster], numeric=[y_name] + covs).sort_values(cluster, kind="stable")
     if not len(df):
         raise Problem("No case has a value for all of these.")
@@ -1248,7 +1262,7 @@ def gee(ctx, slots, o):
     n_groups = int(groups.max()) + 1
     if n_groups < 10:
         raise Problem(f"{ctx.short(cluster)} has {n_groups} clusters among the cases used; these standard errors need many more (ideally 40 or more).")
-    d = build_design(ctx, df, factors=factors, covariates=covs)
+    d = build_design(ctx, df, factors=factors, covariates=covs, interactions=together)
     if fam == "gaussian":
         must_leave_some(ctx, y_name, y, left_by(d.X, y))
     family = {"gaussian": sm.families.Gaussian(), "logit": sm.families.Binomial(), "poisson": sm.families.Poisson()}[fam]
@@ -1268,7 +1282,7 @@ def gee(ctx, slots, o):
     beta, se = np.asarray(r.params), np.asarray(r.bse)
     ratio = fam in ("logit", "poisson")
     if ratio:
-        with naming_groups(ctx, df, y, factors, covs, ("0", "1") if fam == "logit" else None):
+        with naming_groups(ctx, df, y, factors, covs, ("0", "1") if fam == "logit" else None, together):
             check_settled(beta, np.asarray(r.cov_naive), d.X, NOUGHT if fam == "poisson" else SEPARATED)
     alike = getattr(struct, "dep_params", None)
     possible = o["structure"] == "independence" or alike is None or np.all(np.abs(alike) < 1)          # no correlation is past 1
@@ -1291,15 +1305,16 @@ def gee(ctx, slots, o):
     res.table("Model", [col("what", "", "text"), col("value", "Value", "auto")], info)
     ratio_name = "Odds ratio" if fam == "logit" else "Rate ratio"
     res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Robust std. error"), col("stat", "z"), col("p", "p", "p")] + ([col("exp", ratio_name), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if ratio else [col("lo", "95% CI from"), col("hi", "to")]), rows,
-              [reference_note(d), steps_note(d, rows, ratio_name) if ratio else "", "Standard errors are the robust (sandwich) ones, which hold even if the working correlation is wrong."])
-    res.plain(plain_link(rows, ctx.short(y_name), d=d, **({"odds_of": "1"} if fam == "logit" else {"times": True} if ratio else {})) + alike_said(ctx, cluster))
-    res.sentence(f"Allowing for cases in the same cluster of {ctx.short(cluster, 30)} being alike, " + effects_sentence(d, rows, exp=ratio)[0].lower() + effects_sentence(d, rows, exp=ratio)[1:])
+              [reference_note(d), interaction_note(d), steps_note(d, rows, ratio_name) if ratio else "", "Standard errors are the robust (sandwich) ones, which hold even if the working correlation is wrong."])
+    pair = told_together(ctx, res, d, df, None, beta, np.asarray(r.cov_params()), f"“1” on {ctx.short(y_name, 40)}" if fam == "logit" else ctx.short(y_name), len(df), inverse=_FROM_ITS_SCALE.get(fam, np.exp), share=fam == "logit", chart=o["chart"]) if together else None
+    res.plain((pair["plain"] if pair else plain_link(rows, ctx.short(y_name), d=d, **({"odds_of": "1"} if fam == "logit" else {"times": True} if ratio else {}))) + alike_said(ctx, cluster))
+    res.sentence(f"Allowing for cases in the same cluster of {ctx.short(cluster, 30)} being alike, " + effects_sentence(d, rows, exp=ratio)[0].lower() + effects_sentence(d, rows, exp=ratio)[1:] + (pair["sentence"] if pair else ""))
     if o["chart"] and d.p <= 41:
         if ratio:
             res.chart(ratios_chart(d, rows, ratio_name, ctx.short(y_name), len(df)))
         else:
             res.chart(coefficient_chart(rows, ctx.short(y_name), len(df)))
-    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r}).sort_values({cluster!r}, kind='stable')\nmodel = smf.gee('{y_name} ~ {terms(covs, factors, ctx.against)}', groups={cluster!r}, data=d, family=sm.families.{type(family).__name__}(), cov_struct=sm.cov_struct.{type(struct).__name__}({'grid=True' if o['structure'] == 'ar1' else ''})).fit(maxiter=200)\nprint(model.summary())\n"
+    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r}).sort_values({cluster!r}, kind='stable')\nmodel = smf.gee('{y_name} ~ {terms(covs, factors, ctx.against, together=together)}', groups={cluster!r}, data=d, family=sm.families.{type(family).__name__}(), cov_struct=sm.cov_struct.{type(struct).__name__}({'grid=True' if o['structure'] == 'ar1' else ''})).fit(maxiter=200)\nprint(model.summary())\n"
     return res
 
 

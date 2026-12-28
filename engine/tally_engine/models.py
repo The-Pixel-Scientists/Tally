@@ -183,7 +183,7 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
         if spare:
             told = made_of_the_rest(d.X[:, list(of)])
             raise the_repeat(ctx, next((v for v in spare if told is not None and v == of[list(of)[told]]), spare[-1]))
-        if gap := _no_case(d, df, [t.vars for t in d.terms if t.kind == "interaction"]):
+        if gap := _no_case(d, df, [t.vars for t in d.terms if t.kind == "interaction"], coding == "sum"):
             raise Problem(gap, empty=True)
         raise Problem("Some of the variables repeat one another exactly (or a combination of groups has no cases), so their effects cannot be told apart. Take one out.")
     return d
@@ -270,7 +270,7 @@ def must_leave_some(ctx, name: str, y: np.ndarray, resid: np.ndarray) -> None:
         raise Problem(f"{ctx.short(name)} follows exactly from the variables beside it, as a total does from the answers it adds up, so there is nothing left to test. Take out what it is made of.")
 
 
-def _no_case(d: Design, df, combos) -> str:
+def _no_case(d: Design, df, combos, all_of_them: bool) -> str:
     """Which groups nobody is in at once, where that is why an interaction cannot be told."""
     for combo in sorted((c for c in combos if all(v in d.factors for v in c)), key=len):
         for a, b in itertools.combinations(combo, 2):
@@ -279,7 +279,7 @@ def _no_case(d: Design, df, combos) -> str:
                 x, y = none[0]
                 more = f", and {len(none) - 1} more such {'pairs have' if len(none) > 2 else 'pair has'} none" if len(none) > 1 else ""
                 return (f"No case is both “{d.labels[a][x]}” on {d.short[a]} and “{d.labels[b][y]}” on {d.short[b]}{more}, so how the two work together cannot be told. "
-                        "Untick “Interactions between factors” to test each on its own, or combine some groups first (Data, Change, Recode).")
+                        f"{'Untick “Interactions between factors” to' if all_of_them else 'Take them out of the box for two that may work together, to'} test each on its own, or combine some groups first (Data, Change, Recode).")
     return ""
 
 

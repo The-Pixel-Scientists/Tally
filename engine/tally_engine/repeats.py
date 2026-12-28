@@ -321,7 +321,9 @@ def arm_and_visit(files, meta: dict, variables: dict[str, dict], who: str, other
     each = d.groupby(who, observed=True)
     steady = [n for n in few if int(each[n].nunique().max()) == 1]
     times = [n for n in few if n not in steady and not d[[who, n]].dropna().duplicated().any()]
-    return [steady[0], times[0]] if len(steady) == 1 == len(times) else []
+    if not len(steady) == 1 == len(times) or len(d[[steady[0], times[0]]].dropna().drop_duplicates()) < d[steady[0]].nunique() * d[times[0]].nunique():          # an arm nobody saw at one of the visits
+        return []
+    return [steady[0], times[0]]
 
 
 def at_each_visit(files, meta: dict, variables: dict[str, dict], y: str, groups: list[str]) -> dict | None:

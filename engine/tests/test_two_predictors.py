@@ -11,6 +11,7 @@ from tally_engine.procedures import run
 
 pd = pytest.importorskip("pandas")
 smf = pytest.importorskip("statsmodels.formula.api")
+sm = pytest.importorskip("statsmodels.api")
 
 
 @pytest.fixture
@@ -89,7 +90,51 @@ def test_with_fixed_effects_there_is_a_test_and_no_level_to_speak_of(files, peop
     fit = smf.ols("score ~ age + C(arm, Treatment('Placebo')) * C(dose) + C(ward)", people).fit()
     both = [i for i, n in enumerate(fit.params.index) if ":" in n]
     assert the_test(tables)["stat"] == pytest.approx(float(fit.f_test(np.eye(len(fit.params))[both]).fvalue), rel=1e-6)
-    assert not [t for t in tables if t.startswith("What the model expects")] and plain.endswith("The effect of arm depends on dose.")
+    assert not [t for t in tables if t.startswith("What the model expects")]
+    gaps = {r["foot"]: (r["est"], r["lo"], r["hi"]) for r in tables["The effect of arm at each dose"]["rows"]}
+    names = list(fit.params.index)
+    for dose in ("Low", "Middle", "High"):
+        of = np.zeros(len(names))
+        of[[i for i, n in enumerate(names) if "[T.Drug]" in n and (":" not in n or f"[T.{dose}]" in n)]] = 1
+        t = fit.t_test(of)
+        assert gaps[dose] == pytest.approx((float(t.effect[0]), *t.conf_int()[0]), rel=1e-6)
+    assert re.search(r"the difference for “Drug” against “Placebo” runs from -[\d.]+ at “High” to -?[\d.]+ at “Low”\.$", plain), plain
+
+
+def test_counts_and_their_exposure(files, people):
+    people["years"] = np.linspace(1, 3, len(people))
+    people["falls"] = np.random.default_rng(3).poisson(people.years * np.exp(0.2 + 0.03 * (people.age - 50) * (people.arm == "Drug")))
+    _, tables, plain = model(files, people, "glm", {"dependent": ["falls"], "covariates": ["age"], "factors": ["arm"], "exposure": ["years"], "together": ["arm", "age"]}, family="poisson")
+    fit = smf.glm("falls ~ age * C(arm, Treatment('Placebo'))", people, family=sm.families.Poisson(), exposure=people.years).fit()
+    assert the_test(tables)["stat"] == pytest.approx(fit.tvalues.iloc[-1] ** 2, rel=1e-5)
+    row = next(r for r in expected(tables) if r["line"] == "Drug" and r["foot"].startswith("High"))
+    at = pd.DataFrame({"age": [people.age.mean() + people.age.std(ddof=0)], "arm": ["Drug"]})
+    assert row["est"] == pytest.approx(float(fit.predict(at, exposure=[1]).iloc[0]), rel=1e-6) and "widest at “High" in plain
+
+
+def test_on_average_across_the_population(files, people):
+    _, tables, plain = model(files, people, "gee", {"dependent": ["score"], "covariates": [], "factors": ["arm", "dose"], "cluster": ["ward"], "together": ["arm", "dose"]})
+    at = people.sort_values("ward", kind="stable")
+    fit = smf.gee("score ~ C(arm, Treatment('Placebo')) * C(dose)", "ward", at, cov_struct=sm.cov_struct.Exchangeable()).fit(maxiter=100)
+    both = [i for i, n in enumerate(fit.params.index) if ":" in n]
+    b, V = fit.params.to_numpy()[both], fit.cov_params().to_numpy()[np.ix_(both, both)]
+    assert the_test(tables)["stat"] == pytest.approx(float(b @ np.linalg.solve(V, b)), rel=1e-6) and plain.endswith("being alike.")
+
+
+def test_how_soon_and_for_whom(files, people):
+    rng = np.random.default_rng(5)
+    people["days"] = np.ceil(100 * rng.exponential(1, len(people)) / np.exp((people.arm == "Drug") * people.dose.map({"Low": 0.0, "Middle": 0.4, "High": 1.3}))) + rng.random(len(people))
+    people["died"] = np.where(people.days < 150, "Yes", "No")
+    people["days"] = people.days.clip(upper=150)
+    out, tables, plain = model(files, people, "cox", {"time": ["days"], "event": ["died"], "covariates": ["age"], "factors": ["arm", "dose"], "together": ["arm", "dose"]})
+    fit = smf.phreg("days ~ age + C(arm, Treatment('Placebo')) * C(dose, Treatment('Low'))", people, status=(people.died == "Yes").astype(int), ties="efron").fit()
+    names, V = fit.model.exog_names, fit.cov_params()
+    rows = {r["foot"]: r for r in tables["The effect of arm at each dose"]["rows"]}
+    for dose in ("Low", "Middle", "High"):
+        of = np.array([float("[T.Drug]" in n and (":" not in n or f"[T.{dose}]" in n)) for n in names])
+        b, se = float(of @ fit.params), float(np.sqrt(of @ V @ of))
+        assert (rows[dose]["est"], rows[dose]["lo"], rows[dose]["hi"]) == pytest.approx((np.exp(b), np.exp(b - 1.959964 * se), np.exp(b + 1.959964 * se)), rel=1e-4)
+    assert re.search(r"the hazard ratio for “Drug” against “Placebo” runs from [\d.]+ at “Low” to [\d.]+ at “High”\.$", plain), plain
 
 
 @pytest.mark.parametrize("together, said", [(["arm"], "needs another predictor"), (["arm", "bmi"], "among the predictors as well")])
@@ -108,3 +153,22 @@ def test_a_trial_with_missed_visits_goes_to_a_model_that_keeps_everybody(files):
     assert best["procedure"] == "mixed" and best["slots"]["together"] == ["arm", "visit"] and "differs between the groups of arm" in best["why"]
     out = run("mixed", {"slots": best["slots"], "options": {}}, files, meta)
     assert "widest at “Month 6”" in next(b["text"] for b in out["blocks"] if b.get("plain"))
+
+
+def test_a_combination_with_nobody_in_it_or_one_answer_is_named(files, people):
+    slots = {"covariates": [], "factors": ["arm", "dose"], "together": ["arm", "dose"]}
+    corner = (people.arm == "Drug") & (people.dose == "High")
+    with pytest.raises(Problem, match="No case is both “Drug” on arm and “High” on dose, so how the two work together cannot be told. Take them out of the box"):
+        model(files, people[~corner].reset_index(drop=True), "regression_linear", {"dependent": ["score"], **slots})
+    people.loc[corner, "well"] = "No"
+    for procedure, more, options in (("regression_logistic", {}, {}), ("mixed", {"cluster": ["ward"]}, {"family": "logit"})):
+        with pytest.raises(Problem, match=f"All {corner.sum()} cases with both “Drug” for arm and “High” for dose have “No” for the outcome"):
+            model(files, people, procedure, {"dependent": ["well"], **slots, **more}, **options)
+
+
+def test_an_arm_never_seen_at_a_visit_is_not_asked_about(files):
+    rows = [{"patient": f"P{i:02d}", "arm": "Drug" if i % 2 else "Placebo", "visit": v, "score": 20 + i * 7 % 11 - k + (i * 5 + k * 3) % 4}
+            for i in range(50) for k, v in enumerate(("Baseline", "Month 3", "Month 6")) if k < 2 or i % 2]
+    meta = files.adopt("trial", pd.DataFrame(rows), {}, {"kind": "upload"})
+    best = chooser.suggest_tried(files, meta, "predict", {"outcome": ["score"], "predictors": ["arm", "visit"], "cluster": ["patient"]})[0]
+    assert best["procedure"] == "mixed" and "together" not in best["slots"]

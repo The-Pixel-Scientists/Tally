@@ -83,6 +83,7 @@ What goes in its boxes:
 - **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
 - **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its control, such as Placebo or Never, or else its first group.
 - **Exposure (for counts)** (optional): scale measure, numbers only. Such as population or time at risk; rates are modelled.
+- **Two of the predictors that may work together** (optional, up to two): any measure, numbers or text. Two that are among the predictors already, such as arm and visit. The model then asks whether the effect of one depends on the other (their interaction).
 - **Cluster for the standard errors** (optional): any measure, numbers or text. Cases from one cluster are alike, such as pupils in a school or people in a country. The standard errors then allow for it.
 - **Fixed effects** (optional, up to three): any measure, numbers or text. Groups whose own level is taken out, such as country or year. Each group gets its own intercept, which is not listed.
 
@@ -172,6 +173,7 @@ What goes in its boxes:
 - **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
 - **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its control, such as Placebo or Never, or else its first group.
 - **Person or cluster** (one): any measure, numbers or text.
+- **Two of the predictors that may work together** (optional, up to two): any measure, numbers or text. Two that are among the predictors already, such as arm and visit. The model then asks whether the effect of one depends on the other (their interaction).
 
 Its options:
 

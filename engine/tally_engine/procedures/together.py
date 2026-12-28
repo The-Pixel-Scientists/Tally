@@ -71,12 +71,14 @@ def _along_the_foot(ctx, d, two: tuple[str, str]) -> tuple[str, str]:
     return (a, b) if (turns(a), len(d.factors.get(a, ()))) > (turns(b), len(d.factors.get(b, ()))) else (b, a)
 
 
-def told_together(ctx, res, d, df, w, beta, cov, outcome: str, n: int, *, dfe: float | None = None, inverse=None, share: bool = False, level: bool = True, chart: bool = True) -> dict:
+def told_together(ctx, res, d, df, w, beta, cov, outcome: str, n: int, *, dfe: float | None = None, inverse=None, share: bool = False, level: bool = True, chart: bool = True, ratio: str = "") -> dict:
     """The test of the interaction, what the model expects of each
     combination, and the two in words: {"plain", "sentence", "p"}. dfe: the
     degrees of freedom of a t, or None for a normal. inverse: from the model's
     scale to the outcome's. share: the outcome is a chance. level: the model
-    has an intercept to say how high each is, which fixed effects take away."""
+    has an intercept to say how high each is, which fixed effects and Cox's
+    regression do without: then what it expects of the gap between two is told
+    in its place, as a ratio where one has that name (Hazard ratio)."""
     both = next(t for t in d.terms if t.kind == "interaction")
     cols = both.cols
     q = len(cols)
@@ -90,9 +92,7 @@ def told_together(ctx, res, d, df, w, beta, cov, outcome: str, n: int, *, dfe: f
            "plain": f"{'The effect of' if clear else 'There is no clear sign that the effect of'} {d.short[a]} depends on {d.short[b]}{alone}."}
     res.table(f"Do {d.short[a]} and {d.short[b]} work together?", [col("what", "", "text"), col("stat", "F" if dfe else "Wald chi-square"), col("df1", "df1" if dfe else "df", "int"), *([col("df2", "df2", "int")] if dfe else []), col("p", "p", "p")],
               [{"what": f"{d.short[a]} × {d.short[b]}", "stat": chi / q if dfe else chi, "df1": q, "df2": dfe, "p": p}],
-              ["Whether the effect of one is the same at every level of the other. " + ("It is not, so read what the model expects of each combination, below, and not either one alone." if clear and level else "It is not." if clear else "Nothing here says that it is not.")])
-    if not level:
-        return out
+              ["Whether the effect of one is the same at every level of the other. " + ("It is not, so read what the model expects of each combination, below, and not either one alone." if clear and level else f"It is not, so read {'the ' + ratio.lower() if ratio else 'the difference'} at each, below, and not one figure for all." if clear else "Nothing here says that it is not.")])
     foot, lines = _along_the_foot(ctx, d, (a, b))
     (at_foot, feet), (at_line, names) = _steps(ctx, d, df, w, foot), _steps(ctx, d, df, w, lines)
     if len(feet) * len(names) > MOST_SHOWN:
@@ -107,6 +107,9 @@ def told_together(ctx, res, d, df, w, beta, cov, outcome: str, n: int, *, dfe: f
             if t.vars in ((foot,), (lines,)):
                 rows[i, t.cols] = held[t.vars[0]]
         rows[i, cols] = np.kron(held[a], held[b])
+    if not level:
+        _each_gap(res, d, (foot, feet), (lines, names), rows, beta, cov, dfe, ratio, out if clear else None)
+        return out
     eta = rows @ beta[:rows.shape[1]]
     half = (stats.t.ppf(0.975, dfe) if dfe else stats.norm.ppf(0.975)) * np.sqrt(np.clip(np.einsum("ij,jk,ik->i", rows, cov[:rows.shape[1], :rows.shape[1]], rows), 0.0, None))
     est, lo, hi = ((100 if share else 1) * np.asarray(inverse(e)).reshape(len(names), len(feet)) for e in (eta, eta - half, eta + half))
@@ -134,3 +137,30 @@ def told_together(ctx, res, d, df, w, beta, cov, outcome: str, n: int, *, dfe: f
                                    f"Lines that are not parallel suggest that the two work together; the test of it gives {test}, {fmt_p(p)}.",
                        n=n))
     return out
+
+
+def _each_gap(res, d, along: tuple[str, list[str]], across: tuple[str, list[str]], rows: np.ndarray, beta, cov, dfe: float | None, ratio: str, out: dict | None) -> None:
+    """How far one group is from another at each place along the other
+    predictor, which needs no intercept. Two of a measure are its low and its high."""
+    (foot, feet), (lines, names) = along, across
+    grid = rows.reshape(len(names), len(feet), -1)
+    base = d.factors[lines].index(d.reference[lines]) if lines in d.factors else 0
+    others = [i for i in range(len(names)) if i != base] if lines in d.factors else [len(names) - 1]
+    q = stats.t.ppf(0.975, dfe) if dfe else stats.norm.ppf(0.975)
+    scale = np.exp if ratio else (lambda e: e)
+    listed = []
+    for i in others:
+        gap = grid[i] - grid[base]
+        est = gap @ beta[:gap.shape[1]]
+        half = q * np.sqrt(np.clip(np.einsum("ij,jk,ik->i", gap, cov[:gap.shape[1], :gap.shape[1]], gap), 0.0, None))
+        listed += [{"who": names[i], "line": f"{names[i]} against {names[base]}", "foot": feet[j], "est": float(scale(est[j])), "lo": float(scale(est[j] - half[j])), "hi": float(scale(est[j] + half[j]))} for j in range(len(feet))]
+    word = ratio or "Difference"
+    res.table(f"The effect of {d.short[lines]} at each {d.short[foot]}", [col("line", d.short[lines], "text", merge=True), col("foot", d.short[foot], "text"), col("est", word), col("lo", "95% CI from"), col("hi", "to")], [{k: v for k, v in r.items() if k != "who"} for r in listed],
+              ["Low and High are a standard deviation below and above the average." if any(n[0].startswith("Low (") for n in (feet, names)) else ""])
+    if out is None:
+        return
+    told_of = max((listed[k:k + len(feet)] for k in range(0, len(listed), len(feet))), key=lambda g: np.ptp([np.log(r["est"]) if ratio else r["est"] for r in g]))
+    least, most = min(told_of, key=lambda r: r["est"]), max(told_of, key=lambda r: r["est"])
+    fig = fmt_num if ratio else in_step([most["est"] - least["est"]], [r["est"] for r in told_of])
+    a, b = next(t.vars for t in d.terms if t.kind == "interaction")
+    out["plain"] = (f"The effect of {d.short[a]} depends on {d.short[b]}: the {word.lower()} for “{told_of[0]['who']}” against “{names[base]}” runs from {fig(least['est'])} at “{least['foot']}” to {fig(most['est'])} at “{most['foot']}”.")

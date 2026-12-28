@@ -166,6 +166,8 @@ def same_model(rows, model, close: float):
     ("glm", {"family": "poisson"}, {"cluster": ["clinic"]}),
     ("glm", {"family": "poisson"}, {"exposure": ["age"], "fixed": ["region"]}),
     ("glm", {"family": "gamma"}, {}),
+    ("glm", {"family": "poisson"}, {"together": ["age", "gender"]}),
+    ("glm", {"family": "negbin"}, {"together": ["age", "gender"]}),
     ("glm", {"family": "gamma"}, {"cluster": ["clinic"]}),
     ("glm", {"family": "negbin"}, {}),
     ("glm", {"family": "probit"}, {}),
