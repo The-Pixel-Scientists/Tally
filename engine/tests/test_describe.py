@@ -219,3 +219,11 @@ def test_groups_a_point_apart_are_not_said_to_differ_most(study):
     assert said.startswith("For Met, every answer's share is about the same in each group of 30 cases or more: “Yes” was given by 78% to 79%.") or said.startswith("For met, every"), said
     (said,) = study(d.iloc[50:200]).run("crosstabs", rows=["met"], cols=["team"]).plain()
     assert "the share answering “Yes” differs: 79% among “B” against 56% among “A”" in said
+
+
+def test_a_table_of_counts_says_one_percentage_where_nobody_is_missing(files):
+    df = pd.DataFrame({"team": ["Sales", "Ops", "IT"] * 10, "grade": pd.Series(["Low", "Medium", "High"] * 9 + [None] * 3, dtype=object)})
+    out = Study(files, df).run("frequencies", vars=["team", "grade"])
+    whole, some = out.table("team"), out.table("grade")
+    assert [c["label"] for c in whole["columns"]] == ["team", "Count", "Percent"] and [r["value"] for r in whole["rows"]][-1] == "Total"
+    assert [c["label"] for c in some["columns"]] == ["grade", "Count", "Percent", "Valid percent", "Cumulative percent"], "low to high are in order, and three have no answer"

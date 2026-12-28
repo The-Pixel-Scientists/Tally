@@ -253,3 +253,34 @@ def test_a_cell_made_from_a_copy_is_the_one_word_would_get():
             for r in par.runs:
                 r.bold, r.font.size = i % 2 == 0, Pt(9)
     assert ours._tbl.xml == theirs._tbl.xml
+
+
+def test_a_mean_with_its_interval_is_told_in_the_table_of_means():
+    """A chart's data gives 66.37 (49.15 to 83.58) in one cell where the
+    result's own table has three columns: it is not printed twice."""
+    from tally_engine import export
+
+    result = {"blocks": [{"type": "table", "title": "Pay by Department",
+                          "columns": [{"key": "g", "label": "Department"}, {"key": "m", "label": "Mean"}, {"key": "lo", "label": "95% CI from"}, {"key": "hi", "label": "to"}],
+                          "rows": [{"g": "Finance", "m": "66.369", "lo": "49.155", "hi": "83.583"}, {"g": "IT", "m": "62.043", "lo": "40.565", "hi": "83.522"}]}]}
+    data = {"columns": ["Category", "Mean"], "rows": [["Finance", "66.37 (49.15 to 83.58)"], ["IT", "62.04 (40.56 to 83.52)"]]}
+    assert export.told_in(data, result) == "Pay by Department"
+    data["rows"][1][1] = "62.04 (40.56 to 99.99)"
+    assert export.told_in(data, result) is None, "an interval found nowhere else is printed"
+
+
+def test_several_measures_are_read_one_after_another():
+    """The same orders as answerFirst.test.ts has for the page."""
+    from tally_engine import export
+
+    of_each = [{"type": "table", "about": "Reason"}, {"type": "sentence", "about": "Reason"}, {"type": "chart", "about": "Reason"},
+               {"type": "table", "about": "Grade"}, {"type": "notice"}, {"type": "sentence", "about": "Grade"}, {"type": "chart", "about": "Grade"}]
+    assert [i for i, _ in export.answer_first(of_each)] == [1, 2, 0, 5, 4, 6, 3]
+    of_all = [{"type": "sentence", "plain": True}, {"type": "table", "about": "Pay"}, {"type": "sentence", "about": "Pay"}, {"type": "table", "about": "Age"},
+              {"type": "sentence", "about": "Age"}, {"type": "chart", "about": "Pay"}, {"type": "chart"}, {"type": "table"}]
+    assert [i for i, _ in export.answer_first(of_all)] == [0, 6, 5, 1, 2, 3, 4, 7]
+    answers = [{"type": "sentence", "plain": True, "about": "Pay"}, {"type": "sentence", "plain": True, "about": "Age"}, {"type": "table", "about": "Pay"},
+               {"type": "chart", "about": "Pay"}, {"type": "table", "about": "Age"}, {"type": "chart", "about": "Age"}]
+    assert [i for i, _ in export.answer_first(answers)] == [0, 3, 2, 1, 5, 4]
+    assert [i for i, _ in export.answer_first([*answers, {"type": "chart"}])] == [0, 6, 1, 3, 2, 5, 4]
+    assert [i for i, _ in export.in_reading_order({"blocks": of_each})] == [1, 0, 2, 5, 3, 4, 6], "each sentence leads its own part in Expert too"

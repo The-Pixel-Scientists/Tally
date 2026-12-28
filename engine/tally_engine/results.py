@@ -447,7 +447,7 @@ class Result:
         finding in the usual form, so they leave it out. It goes before
         every other block, after any plain sentence already there."""
         at = next((i for i, b in enumerate(self.blocks) if not b.get("plain")), len(self.blocks))
-        self.blocks.insert(at, {"type": "sentence", "plain": True, "text": just_one(on_the_clock(text))})
+        self.blocks.insert(at, {"type": "sentence", "plain": True, "text": just_one(on_the_clock(text)), **({"about": self.about} if self.about else {})})
         return self
 
     def then(self, label: str, **step) -> Result:

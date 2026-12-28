@@ -311,7 +311,7 @@ def test_each_chart_is_described_with_its_data_in_every_export(client):
     bare = client.post(url, json={"format": "html", "charts": {key: {"description": "<b>bold</b>", "table": None}}}, headers=ME).text
     assert "<p>&lt;b&gt;bold&lt;/b&gt;</p>" in bare and "[Chart:" not in bare and "<details>" not in bare, "no picture: the words stand in its place"
     own = client.post(url, json={"format": "html"}, headers=ME).text
-    assert "[Chart:" not in own and "<details>" not in own and "A bar chart of region, as a valid percent" in own, "without the page's words, the engine's own stand in"
+    assert "[Chart:" not in own and "<details>" not in own and "A bar chart of region, as a percentage" in own, "without the page's words, the engine's own stand in"
     assert "<strong>“1” was the most common answer for region</strong>" in own and "Source: survey · N = 600" in own
 
     word = client.post(url, json={"format": "docx", "images": {key: png}, "charts": charts}, headers=ME).content
@@ -995,7 +995,7 @@ def test_each_chart_says_its_finding_who_was_counted_and_where_it_came_from(clie
     assert freq["version"] == 2 and freq["title"] == "region", "the plain label stays"
     assert freq["headline"] == "“1” was the most common answer for region" and freq["subtitle"] == "weighted by wt"
     assert freq["footer"] == {"source": "Wave one", "n": 600}
-    assert freq["description"].startswith("A bar chart of region, as a valid percent of the 600 cases with an answer: “1” 37.8%, “3” 22.3%")
+    assert freq["description"].startswith("A bar chart of region, as a percentage of the 600 cases with an answer: “1” 37.8%, “3” 22.3%")
     spread = chart("frequencies", vars=["age"])
     assert spread["kind"] == "hist" and "from 18 to 80." in spread["description"] and spread["footer"]["n"] == 592
     cross = chart("crosstabs", rows=["transport"], cols=["region"])

@@ -71,7 +71,7 @@ def test_a_percentage_of_everyone_asked_is_the_published_kind(three):
     assert any("everyone asked" in f and "Base for percentages" in f for f in a.table("Climate")["footnotes"]) and not any("everyone asked" in f for f in v.table("Climate")["footnotes"])
     assert a.result["context"]["base"] == "asked" and "base" not in v.result["context"]
     assert a.result["reading"]["base"] == "asked" and "base" not in v.result["reading"]
-    assert a.charts()[0]["series"][0]["name"] == "Percent of those asked" and len(a.charts()[0]["categories"]) == 5
+    assert a.charts()[0]["series"][0]["name"] == "% of those asked" and len(a.charts()[0]["categories"]) == 5
 
 
 def test_the_asked_base_is_the_plain_reading_of_the_same_codes(three):
@@ -133,7 +133,7 @@ def test_a_filter_and_a_split_read_the_marked_codes_as_missing(study):
     df = poll()
     s = study(df, known=known(True), weight="wt", base="asked", filter={"expr": "threat <> 1"})
     out = s.run("frequencies", vars=["gender"])
-    assert out.row("gender", value="Total valid")["count"] == pytest.approx(df.wt[df.threat.isin([2, 3])].sum())
+    assert out.row("gender", value="Total")["count"] == pytest.approx(df.wt[df.threat.isin([2, 3])].sum())
     out = s.run("frequencies", vars=["threat"])
     assert [r["value"] for r in out.table("Climate")["rows"]] == ["Somewhat serious", "Not a threat", "Total asked"]
 

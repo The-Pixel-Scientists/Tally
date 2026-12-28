@@ -314,7 +314,7 @@ def frequencies(ctx, slots, o):
         if too_many:
             shown = grouped.sort_values("sum", ascending=False, kind="mergesort").iloc[:150]
         # With the marked codes counted, "valid" would be the wrong word for a column that has "don't know" in it.
-        nobody_missing = len(df) == n_valid                # and the two percentages are one
+        nobody_missing = not counted and len(df) == n_valid                # and the two percentages are one
         of_valid = "Percent" if nobody_missing else "Percent of those asked" if counted else "Valid percent"
         cols = [col("value", ctx.short(name)), col("count", "Count", "n"), *([] if nobody_missing else [col("pct", "Percent", "pct")]), col("valid_pct", of_valid, "pct")]
         if var.get("measure") != "nominal" or in_order(tuple(str(ctx.vlabel(name, v)) for v in grouped.index)) is not None:             # so much of the way through regions says nothing
@@ -351,7 +351,7 @@ def frequencies(ctx, slots, o):
         few_missing = bool(few and 0 < len(df) - n_valid < few)
         if few_missing:
             cols = [c for c in cols if c["key"] != "pct"]
-        rows.append({"value": "Total asked" if counted else "Total valid", "count": w_valid, "pct": 100 * w_valid / total_w, "valid_pct": 100.0, "_total": True})
+        rows.append({"value": "Total" if nobody_missing else "Total asked" if counted else "Total valid", "count": w_valid, "pct": 100 * w_valid / total_w, "valid_pct": 100.0, "_total": True})
         missing_w = total_w - w_valid
         if missing_w > 0 and not few_missing:
             rows.append({"value": "Not asked, or blank" if counted else "Missing", "count": missing_w, "pct": 100 * missing_w / total_w})
