@@ -202,7 +202,7 @@ def _with_unit(x: float, unit: str) -> str:
     """7.33 hours, and 1 day."""
     if unit in ("£", "$", "€"):
         return f"{'-' if x < 0 else ''}{unit}{_show(abs(x)) if x == int(x) else f'{abs(x):,.2f}'}"
-    return f"{_show(x)}{f' {unit[:-1] if x == 1 and unit in amounts._LONG else unit}' if unit else ''}"
+    return f"{_show(x)}{f' {unit[:-1] if x == 1 and (unit in amounts._LONG or amounts.of_things(unit)) else unit}' if unit else ''}"
 
 
 def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tuple[float, bool]]:
@@ -314,6 +314,8 @@ def none_is_nought(answers, label: str) -> bool:
         return True                         # typed by hand, beside "about 6" and maybe 0
     if _CAN_BE_NONE.search(label.replace("_", " ")) and (len(plain) > 2 and sum(x is not None or _LIMIT.match(a) is not None for a, x in zip(plain, numbers)) >= 0.9 * len(plain) or as_amounts(pd.Series(sorted(plain)), label)):
         return True                         # no downtime beside 20m and 1h 5m
+    if all(x is None for x in numbers) and (read := as_amounts(pd.Series(sorted(plain)), label)) and amounts.of_things(read[1]):
+        return True                         # ½ bag, 2 bags and none
     if "some" in plain and len([x for x in numbers if x is not None and x > 0]) >= 3:
         return True                         # years of experience asked for: none, some, 2 or 5
     if "0" in plain or not (whole := [x for x in numbers if x is not None]) or min(whole) < 0 or any(x % 1 for x in whole):

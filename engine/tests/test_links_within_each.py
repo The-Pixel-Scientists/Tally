@@ -54,3 +54,18 @@ def test_fte_and_contracted_hours_are_one_thing(files):
     assert "told_twice" in {c["kind"] for c in said}
     _, said = cautions(files, d, "relate", vars=["FTE", "Overtime"])
     assert "told_twice" not in {c["kind"] for c in said}
+
+
+def test_average_handling_time_is_not_added_up(files):
+    n = 150
+    d = pd.DataFrame({"Opened": pd.Timestamp("2026-02-02") + pd.to_timedelta(np.sort(RNG.choice(30_000, n, replace=False)), unit="min"), "AHT": RNG.uniform(2, 19, n).round(2), "Sales": RNG.uniform(20, 190, n).round(2)})
+    for name, fn in (("AHT", "mean"), ("Sales", "sum")):
+        _, said = cautions(files, d, "series", series=[name], time=["Opened"])
+        one = next(c for c in said if c["kind"] == "several_a_period")
+        assert one["fix"]["measures"] == [{"var": name, "fn": fn}]
+
+
+def test_a_runner_with_many_runs(files):
+    d = pd.DataFrame({"Runner": np.repeat(["Jo", "Max", "Sal", "Ray", "Kit", "Liv"], 20), "Distance": RNG.normal(10, 2, 120).round(2), "Pace": RNG.normal(5, 0.4, 120).round(2)})
+    _, said = cautions(files, d, "relate", vars=["Distance", "Pace"])
+    assert next(c for c in said if c["kind"] == "several_each")["fills"]["cluster"] == ["Runner"]

@@ -105,3 +105,22 @@ def test_the_day_of_the_week_says_the_year(files, form, days):
     meta = files.adopt("f", d.copy(), {}, {"kind": "upload"}, dates=True)
     one = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "dates_no_year")
     assert "when the days were" not in str(one)
+
+
+def test_how_long_a_run_took_is_no_time_of_day(files):
+    n = 40
+    took = [f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" for s in RNG.integers(1500, 7000, n)]
+    at = [f"{h:02d}:{m:02d}" for h, m in zip(RNG.integers(6, 22, n), RNG.integers(0, 60, n))]
+    for column, told in ((took, False), (at, True)):
+        d = pd.DataFrame({"Date": np.repeat(pd.date_range("2026-01-01", periods=n // 2), 2), "Time": column, "Distance": RNG.integers(3, 20, n)})
+        meta = files.adopt("f", d, {}, {"kind": "upload"}, dates=True)
+        assert ("date_in_parts" in {f["id"] for f in quality.check(meta, files.read_frame(meta))["findings"]}) == told
+
+
+def test_no_bags_is_none_of_them(files):
+    said = RNG.choice(["½ bag", "1 bag", "2 bags", "none"], 40).tolist()
+    meta, one = finding(files, "Compost", said)
+    assert "“none” read as 0" in str(one)
+    transforms.apply(files, meta["id"], one["fix"]["op"], one["fix"]["args"])
+    assert files.read_frame(files.read_meta(meta["id"]))["Compost"].tolist() == [{"½ bag": 0.5, "1 bag": 1, "2 bags": 2, "none": 0}[s] for s in said]
+    assert not amounts.of_things("kg") and not amounts.of_things("miles") and not amounts.of_things("hours")

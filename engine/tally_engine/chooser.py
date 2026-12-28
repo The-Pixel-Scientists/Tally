@@ -2586,7 +2586,7 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
                 s["options"]["horizon"] = season            # tomorrow, and not only its morning
 
 
-_TO_AVERAGE = re.compile(r"%|°|[µμumn]?g\s?(/|per )\s?(m³|m3|m\^3|d?l|ml|kg)(?![a-z])|\b(ppb|no2|nox|pm10|pm2\.?5|ozone|noise|db|concentration|temp(erature)?s?|humidity|rh|pressure|speed|pace|price|unit cost|response|wait(ing|s)?|delays?|turnaround|duration|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|ratings?|stars?|scores?|confidence|mood|quality|balance|salary|wage)\b", re.I)
+_TO_AVERAGE = re.compile(r"%|°|[µμumn]?g\s?(/|per )\s?(m³|m3|m\^3|d?l|ml|kg)(?![a-z])|\b(ppb|no2|nox|pm10|pm2\.?5|ozone|noise|db|concentration|temp(erature)?s?|humidity|rh|pressure|speed|pace|price|unit cost|response|avg|median|aht|asa|(handl(e|ing)|hold|answer) time|cadence|heart ?rate|bpm|spm|rpe|ctr|cpc|cpm|cpa|roas|aov|nps|csat|wait(ing|s)?|delays?|turnaround|duration|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|ratings?|stars?|scores?|confidence|mood|quality|balance|salary|wage)\b", re.I)
 
 
 def to_average(v: dict) -> bool:

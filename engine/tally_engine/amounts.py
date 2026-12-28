@@ -983,6 +983,11 @@ def _in_the_headings(answers: list[str], label: str):
     return (out, said[0]) if others - {said[0]} and not others & {"lb", "inches", "miles"} else None          # beside 9 lb and 10 lb, 6 may be pounds
 
 
+def of_things(unit: str) -> bool:
+    """Whether a unit is of things there can be none of: bags, tablets and times. Not kg, miles and hours."""
+    return unit not in _LONG and re.fullmatch(r"[a-z]{3,}s", unit) is not None and _spelt(unit) is None and unit not in ("degrees", "celsius", "inches", "stones", "stars")
+
+
 def _known_by(unit: str) -> str:
     """unit a week for units/week, units per week and Units a week; person with it for people with it."""
     unit = re.sub(r"\s*/\s*|\s+(?:per|each|every)\s+", " a ", unit.lower())
