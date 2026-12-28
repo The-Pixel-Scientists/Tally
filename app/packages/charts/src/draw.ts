@@ -597,20 +597,22 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   );
   const colour = Object.fromEntries(series.map((s) => [s.name, s.dashed ? p.muted : many ? p.series[solid.indexOf(s)]! : p.mark]));
   const marks: Plot.Markish[] = [Plot.gridY({ stroke: p.grid, strokeOpacity: 1 })];
+  const ranges = solid.some((s) => s.lo && s.hi);
   for (const s of series) {
     const mine = rows.filter((r) => r.series === s.name);
     const ranged = mine.filter((r) => r.lo !== null && r.hi !== null);
     // Between categories a band would claim values that do not exist, so
     // each point takes its own interval, nudged sideways so the series'
-    // intervals do not hide each other's (an interaction plot).
-    const dx = spaced && many ? (solid.indexOf(s) - (solid.length - 1) / 2) * 7 : 0;
+    // intervals do not hide each other's (an interaction plot). With no
+    // intervals each stands at its place, or a time would read as another.
+    const dx = spaced && many && ranges ? (solid.indexOf(s) - (solid.length - 1) / 2) * Math.min(7, (step * 0.6) / solid.length) : 0;
     // The limits around a reference hold all along it, however few the points.
     const shaded = !spaced || s.dashed;
     if (s.lo && s.hi && shaded) marks.push(Plot.areaY(ranged, { x: 'x', y1: 'lo', y2: 'hi', fill: colour[s.name], fillOpacity: LINE_BAND_OPACITY, curve: s.step ? 'step-after' : 'linear' }));
     if (s.lo2 && s.hi2 && !spaced) marks.push(Plot.areaY(mine.filter((r) => r.lo2 !== null && r.hi2 !== null), { x: 'x', y1: 'lo2', y2: 'hi2', fill: colour[s.name], fillOpacity: 0.22, curve: s.step ? 'step-after' : 'linear' }));
     if (s.lo && s.hi && !shaded) marks.push(Plot.ruleX(ranged, { x: 'x', y1: 'lo', y2: 'hi', stroke: colour[s.name], strokeWidth: 1.5, dx }));
     marks.push(Plot.line(mine, { x: 'x', y: 'y', dx, stroke: colour[s.name], strokeWidth: s.dashed ? 1.5 : 2, strokeDasharray: s.dashed ? '4 4' : undefined, curve: s.step ? 'step-after' : 'linear' }));
-    if (spaced && !s.dashed) marks.push(Plot.dot(mine, { x: 'x', y: 'y', dx, r: 4, fill: colour[s.name], stroke: p.surface, strokeWidth: 2 }));
+    if (spaced && !s.dashed) marks.push(Plot.dot(mine, { x: 'x', y: 'y', dx, r: solid.length > 4 && step < 60 ? 3 : 4, fill: colour[s.name], stroke: p.surface, strokeWidth: 2 }));
   }
   if (c.notes?.length) {
     // A person's note sits over the first line's value at its point, which is ringed.

@@ -409,6 +409,7 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         if goal == "series":
             in_seasons(found, files, meta, slots)
             out_of_so_many(found, files, meta, slots)
+            a_line_for_each(found, files, meta, slots)
         if goal == "describe":
             parts_of_a_whole(found, files, meta, slots)
             same_choices(found, files, meta, slots)
@@ -2315,6 +2316,32 @@ def _share_in(df, share: str, said: dict[str, str], every: int | None) -> tuple[
                 if all((e[:at] <= n[:at]).all() and (abs(times * e[:at] / n[:at] - given[:at]) <= near).all() for at in (3, None)):
                     return some, whole, every
     return None
+
+
+def a_line_for_each(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """The heart rate of eight patients on every round, or the sales of three
+    shops each month: one line through them all is of nobody, so the chart has
+    a line for each. In order of time each of them comes once, and then all
+    of them again, which kinds of thing that happen by chance do not."""
+    chart = next((s for s in found if s["procedure"] == "chart"), None)
+    series, time = as_list(slots.get("series")), as_list(slots.get("time"))
+    if not chart or len(series) != 1 or len(time) != 1:
+        return
+    rows = int(meta.get("rows") or 0)
+    maybe = [v for v in meta["variables"] if v["name"] not in (*series, *time) and v["type"] != "date" and (v["type"] == "text" or v.get("measure") != "scale")
+             and 2 <= (v.get("stats") or {}).get("distinct", 0) <= 8 and rows >= 6 * v["stats"]["distinct"] and v["stats"].get("valid", 0) == rows]
+    if not maybe:
+        return
+    d = files.read_frame(meta, [*time, *(v["name"] for v in maybe)]).dropna(subset=time).sort_values(time[0], kind="stable")
+    for v in sorted(maybe, key=lambda v: -v["stats"]["distinct"]):
+        k = v["stats"]["distinct"]
+        rounds = len(d) // k
+        codes = d[v["name"]].astype("category").cat.codes.to_numpy()[: rounds * k].reshape(rounds, k)
+        whole = sum(len(set(each)) == k for each in codes.tolist())
+        if rounds >= (8 if k == 2 else 6) and whole >= 0.9 * rounds:
+            said = v.get("label") or v["name"]
+            chart["slots"], chart["why"] = {**chart["slots"], "colour": [v["name"]]}, f"Each {said} has readings of its own all the way along, so this draws a line for each."
+            return
 
 
 def out_of_so_many(found: list[dict], files, meta: dict, slots: dict) -> None:

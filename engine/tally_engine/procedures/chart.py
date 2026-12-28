@@ -172,6 +172,27 @@ def _dated(days: pd.Series, most: int = MOST_PLACES) -> tuple[pd.Series, str]:
     return at, words
 
 
+HOURS = (1, 2, 3, 4, 6, 8, 12)
+
+
+def _by_the_hour(when: pd.Series, each) -> tuple[pd.Series, int] | None:
+    """Readings over a few days, such as those of a ward round, by the hour or
+    a few hours together: the finest in which most lines have a point at most
+    places. None where a day of them is as fine as they go, or they are many."""
+    when, each = pd.to_datetime(when), np.zeros(len(when)) if each is None else each
+    days = when.dt.normalize().nunique()
+    if days > 7:
+        return None
+    for hours in HOURS:
+        at = when.dt.floor(f"{hours}h")
+        places = at.nunique()
+        if places < 2 * days or places < 3:
+            return None
+        if places <= MOST_ON_A_LINE and len(pd.DataFrame({"at": at.to_numpy(), "each": np.asarray(each)}).drop_duplicates()) >= 0.8 * places * pd.Series(np.asarray(each)).nunique():
+            return at.dt.strftime("%Y-%m-%d %H:%M"), hours
+    return None
+
+
 def _bases(ctx, df: pd.DataFrame, by: str) -> tuple[list, list, list | None]:
     parts = ctx.parts(df, by)
     return [ctx.vlabel(by, k) for k, _ in parts], [len(p) for _, p in parts], [survey.kish_n(ctx.w(p)) for _, p in parts] if ctx.weighted else None
@@ -193,7 +214,10 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
         gaps = a_day.drop_duplicates().sort_values().diff().dropna()
         regular = len(gaps) > 0 and (firsts or gaps.median().days in (1, 7) and (gaps == gaps.median()).mean() >= 0.8)          # a price each day or each week: every one of them is a point of the line
         apart = regular and not df.assign(**{along: a_day}).duplicated([along, *([colour] if colour else [])]).any()
-        df[along], period = _dated(df[along], MOST_ON_A_LINE if kind == "line" and apart else MOST_PLACES)
+        if hourly := kind == "line" and _by_the_hour(df[along], df[colour] if colour else None):
+            df[along], period = hourly[0], "hour" if hourly[1] == 1 else f"{hourly[1]} hours"
+        else:
+            df[along], period = _dated(df[along], MOST_ON_A_LINE if kind == "line" and apart else MOST_PLACES)
         if firsts and period == "day":
             df[along], period = df[along].str[:7], "month"
         places = [(v, v) for v in sorted(df[along].unique())]
@@ -353,8 +377,9 @@ def _sketch(ctx, figure, show, along, colour, only, period, kind) -> str:
     out, w = [], repr(ctx.weight) if ctx.weighted else None
     by = [n for n in (along, colour) if n]
     if period:
-        form = {"day": "%Y-%m-%d", "month": "%Y-%m", "year": "%Y"}[period]
-        out.append(f"df[{along!r}] = pd.to_datetime(df[{along!r}]).dt.strftime({form!r})")
+        form = {"day": "%Y-%m-%d", "month": "%Y-%m", "year": "%Y"}.get(period, "%Y-%m-%d %H:%M")
+        hours = "" if ":" not in form else f".dt.floor('{re.match(r'[0-9]*', period)[0] or 1}h')"
+        out.append(f"df[{along!r}] = pd.to_datetime(df[{along!r}]){hours}.dt.strftime({form!r})")
     out.append(f"df = df.dropna(subset={[show, *by]!r})")
     if figure == "mean" or only:
         value = f"df[{show!r}]" if figure == "mean" else f"100.0 * (df[{show!r}] == {only[0] if isinstance(only[0], str) else float(only[0])!r})"

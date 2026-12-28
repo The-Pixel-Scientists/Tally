@@ -533,6 +533,14 @@ describe('charts', () => {
     expect(Number(build({ ...long, rows: rows.slice(0, 5) } as Chart, palette, 600).plot!.getAttribute('height'))).toBeGreaterThan(320);
   });
 
+  it('keeps the points of several lines at their own time, and parts them only for their intervals', () => {
+    const x = ['2026-03-02 06:00', '2026-03-02 10:00', '2026-03-02 14:00'];
+    const lines = (more: object) => ({ kind: 'line', title: 'Pulse', x_label: 'Time', y_label: 'Pulse', x, x_type: 'category', series: ['A', 'B', 'C'].map((name, i) => ({ name, values: [60 + i, 70 + i, 65 + i], ...more })) }) as Chart;
+    const across = (c: Chart) => new Set([...build(c, palette, 600).plot!.querySelectorAll('g[aria-label="dot"]')].map((g) => g.getAttribute('transform') ?? '')).size;
+    expect(across(lines({}))).toBe(1);
+    expect(across(lines({ lo: [50, 60, 55], hi: [70, 80, 75] }))).toBe(3);
+  });
+
   it('stands the dots of groups that share a place side by side, so that none is hidden', () => {
     // Three judges who gave the same mark at seven places, and one place where the second gave a mark of its own.
     const points = [1, 2, 3, 4, 5, 6, 7].flatMap((x) => [0, 1, 2].map((g) => [x, 0, g])).concat([[4, 1, 1], [4, 1, 1]]);
