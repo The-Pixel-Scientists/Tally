@@ -1,9 +1,12 @@
 """Files as survey forms and official statistics write them: headings that
 name a note, the two ends of a scale under its question, and grids."""
 
+import re
+
 import pytest
-from tally_engine import beginnings, chooser, layout, quality, textfiles, transforms
+from tally_engine import beginnings, chooser, layout, quality, ratings, textfiles, transforms
 from tally_engine.datasets import name_and_label
+from tally_engine.procedures import run
 
 pd = pytest.importorskip("pandas")
 
@@ -139,3 +142,23 @@ def test_takings_are_added_up_by_the_day_though_the_time_is_beside_the_date(file
     df = pd.DataFrame({"Date": [f"{1 + i // 4:02d}/10/2025" for i in range(100)], "Time": [f"{8 + 3 * (i % 4):02d}:15:00" for i in range(100)], "Net": [5.25 + i * 7 % 40 for i in range(100)], "Depth": [5.25 + i * 7 % 40 for i in range(100)]})
     meta = files.adopt("takings", df, {}, {"kind": "upload"}, dates=True)
     assert [asked(files, meta, "series", {"series": [y], "time": ["Date"]})["kind"] for y in ("Net", "Depth")] == ["several_a_period", "date_in_parts"]
+
+
+def test_what_was_measured_at_each_visit_is_named_once_and_each_arms_change_is_told(files):
+    meta = trial(files)
+    wide = files.read_meta(transforms.apply(files, meta["id"], "restructure", {"to": "wide", "id": ["record_id", "arm"], "index": "event", "vars": ["score"]})["new_file"]["id"])
+    names = [v["name"] for v in wide["variables"] if v["name"].startswith("score")]
+    out = run("anova_repeated", {"slots": {"measures": names, "between": ["arm"]}, "options": {}}, files, wide)
+    said = next(b["text"] for b in out["blocks"] if b.get("plain"))
+    assert "the average of score went from" in said and "(Baseline) to" in said and "(Month 6) across 3 occasions" in said
+    assert re.search(r"not the same in every group of arm: down [78]\.\d+ for “Drug” and down [12]\.\d+ for “Placebo”, from Baseline to Month 6\.$", said), said
+    chart = next(b["chart"] for b in out["blocks"] if b["type"] == "chart")
+    assert chart["x"] == ["Baseline", "Month 3", "Month 6"] and chart["y_label"] == "Mean of score" and chart["headline"].startswith("score changed")
+    two = run("ttest_paired", {"slots": {"first": names[:1], "second": names[2:]}, "options": {}}, files, wide)
+    assert "the average of score went from" in next(b["text"] for b in two["blocks"] if b.get("plain"))
+
+
+def test_measures_of_one_thing():
+    assert ratings.of_one_thing(["score: Before", "score: After"]) == ("score", ["Before", "After"])
+    for apart in (["score: Before", "mood: After"], ["score", "mood"], ["score: Before"]):
+        assert ratings.of_one_thing(apart) == ("", apart)

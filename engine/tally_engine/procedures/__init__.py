@@ -360,6 +360,12 @@ class Ctx:
         key = str(json_value(value)) if isinstance(value, (dt.date, np.datetime64)) else code_key(value)       # a day, and not the midnight it began at
         return values[key] if key in values else short_decimal(value) if len(key) > 10 and name not in self._alike else key
 
+    def group_named(self, name: str, value, said: str = "") -> str:
+        """A group as the key of a chart has it, away from its variable's
+        name: arm 1, where 1 alone could be anything."""
+        said = said or self.vlabel(name, value)
+        return f"{self.short(name, 24)} {said}" if re.fullmatch(r"-?\d{1,3}", said) else said
+
     def words(self, *names: str) -> dict:
         """What the points of a rating say, for a chart's value axis to name
         them ({"1": "Never", ...}), where these variables all say the same."""
