@@ -253,6 +253,30 @@ def by_rater(files, meta: dict, variables: dict[str, dict], picked: list[str]) -
 _WHO_RATED = re.compile(r"\b(raters?|coders?|judges?|observers?|readers?|reviewers?|assessors?|examiners?|graders?|annotators?|scorers?|markers?|methods?|devices?|instruments?|labs?|laborator(y|ies)|by|who)\b", re.I)
 
 
+_ITS_UNIT = re.compile(r"(result )?(units?|uom)( of measure(ment)?)?", re.I)
+
+
+def in_other_units(files, meta: dict, variables: dict[str, dict], who: str | None, what: str, given: str) -> dict | None:
+    """Haemoglobin in g/L and potassium in mmol/L, in one column with the unit
+    beside each: which of them is the higher is no question."""
+    said = lambda n: str(variables[n].get("label") or n)
+    unit = next((n for n in variables if n not in (what, given) and variables[n]["type"] == "text" and _ITS_UNIT.fullmatch(said(n).replace("_", " ").strip())), None)
+    if unit is None or variables[given]["type"] != "number":
+        return None
+    d = in_use(files, meta, [what, unit, given]).dropna()
+    each = d.groupby(what, observed=True)[unit].agg(["nunique", "first"])
+    if not len(each) or each["nunique"].max() > 1 or each["first"].nunique() < 2:
+        return None
+    a, b = each.index[0], each.index[(each["first"] != each["first"].iloc[0]).argmax()]
+    named = lambda x: (variables[what].get("values") or {}).get(str(x), x)
+    text = f"{said(given)} is not in one unit: “{named(a)}” is in {each.loc[a, 'first']} and “{named(b)}” in {each.loc[b, 'first']}. Which of them is higher says nothing. "
+    if who is None:
+        return {"kind": "in_other_units", "variable": what, "goal": "describe", "fills": {"vars": [given], "by": [what]}, "text": f"{text}Each can be described by itself.", "fix_label": f"Describe each {said(what)} by itself"}
+    fix, made = laid_out(files, meta, variables, who, what, [given])
+    return {"kind": "in_other_units", "variable": what, "goal": "describe", "fills": {"vars": made[given], "by": []}, "fix": fix, "fix_label": f"Make a column for each {said(what)}",
+            "text": f"{text}With a row for each {said(who)} and a column for each {said(what)}, any of them can be compared between groups or set beside another."}
+
+
 def caution(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict[str, list[str]]) -> dict | None:
     """What to say, for a goal of the guide, of variables picked from a file
     with a row for each time."""
@@ -290,6 +314,8 @@ def caution(files, meta: dict, goal: str, variables: dict[str, dict], slots: dic
         if not others or variables[when]["type"] == "date" or not 2 <= groups_in(variables[when]) <= MOST_TIMES:
             return None
         who = who_comes_back(files, meta, variables, when, [*others, *(slots.get("allow") or [])], named=True)
+        if one := in_other_units(files, meta, variables, who, when, others[0]):
+            return one
         if who is None:
             return checked(several_each(files, meta, goal, variables, others, when), slots.get("allow"))
         fix, made = laid_out(files, meta, variables, who, when, others)

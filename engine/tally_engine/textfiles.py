@@ -99,7 +99,7 @@ HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(
 
 # Things that are added up across the rows of a list: what a fund-raiser, a shop or a payroll keeps. A rate or a price is not, and
 # neither is a person's pay or age, which is a fact about each.
-_ADDS_UP = re.compile(r"\b(amounts?|budget(ed)?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|votes|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours|(days|hours|shifts|fte) (lost|absent|off)|kwh|units used)\b|^\W*total\b.*[£$€]", re.I)
+_ADDS_UP = re.compile(r"\b(amounts?|budget(ed)?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|votes|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours|(days|hours|shifts|fte) (lost|absent|off)|kwh|units used)\b|^\W*total\b.*[£$€]|^\W*(?:gross|net|sub-?total|shipping|postage|vat|tips?)(?: (?:amount|total))?\W*$", re.I | re.M)
 _NOT_ADDED = re.compile(r"%|/|\b(rates?|price|unit (cost|value)|cost (each|price)|per|average|mean|median|each|hourly|scores?|balance|share|percent\w*|salary|pay|wages?|income|age|index|ratio)\b", re.I)
 # Counts of things, by a heading that is no more than their name: Nights, Guests, Visits
 _COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|(?:party|group|family|household) size|pax|covers|visits|sessions|lessons|appointments|goals|bedrooms|beds|baths|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity|stock|days|hours)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|lost|absent|off|in total|(on|in) (hand|stock|order)|left|ordered|delivered|returned|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$"
@@ -405,6 +405,8 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> lis
         numbers, sign = found
         if not sign and not (continental and continental[-1][0] == f"“{name}”") and not any(_SURE.search(a) for a in df.iloc[:, i].dropna().unique()):
             guessed.append((name, next(a.strip() for a in df.iloc[:, i].dropna() if "," in a)))
+        if _tenths(numbers) and _in_pence(df.iloc[:, i], numbers):
+            known.setdefault(name, {})["decimals"] = 2
         df.isetitem(i, numbers)
         if sign:
             about = known.setdefault(name, {})
@@ -520,6 +522,8 @@ def headings_at(rows: list[list]) -> int:
     over them tells them apart, above a column that holds numbers or dates. Without such a column nothing tells headings from
     answers, and the first row stands."""
     full = [sum(not (c is None or c != c or str(c).strip() == "") for c in r) for r in rows]
+    if _when_it_was_made(rows, full):
+        return 1
     for i, r in enumerate(rows[:TITLE_ROWS + 1]):
         below = sorted(n for n in full[i + 1:] if n)
         if i and len(r) > 3 and not _said(r[0]) and full[i] == len(r) - 1 and _years_running(r):          # nothing over the names of the rows
@@ -537,6 +541,19 @@ def headings_at(rows: list[list]) -> int:
             alike = 2 * len({_as_heading(h).casefold() for h in heads}) <= width          # conf beside each of several measures is only repeated
             return i if len(heads) == width and apart and (not alike or i > 1 and two_rows(rows[i - 1:])) else _under_a_title(rows, full)
     return _under_a_title(rows, full)
+
+
+def _when_it_was_made(rows: list[list], full: list[int]) -> bool:
+    """Whether the first row tells of the file and the second has the
+    headings: Glucose Data, Generated on, 14-03-2026 09:12 UTC, and under it
+    ten words, as a meter's own program writes. No heading is a date with a
+    word over the answers right under it, and a wider row of words below."""
+    if len(rows) < 4 or not 2 < full[0] < full[1] or full[1] < max(full):
+        return False
+    top, heads = [_said(c) for c in rows[0]], [_said(c) for c in rows[1] if _said(c)]
+    return (all(top[:full[0]]) and any(map(_a_date, top[:full[0]])) and all(map(_is_word, heads)) and not any(map(_a_date, heads))
+            and len({h.casefold() for h in heads}) == len(heads)
+            and any(_number(c) is not None or _a_date(c) for r in rows[2:5] for c in r))
 
 
 def _under_a_title(rows: list[list], full: list[int]) -> int:
@@ -896,7 +913,32 @@ class Table:
                 if far.any():
                     df[col] = df[col].mask(far)
                     self.notes.append(f"“{col}” holds infinity in {far.sum():,} case{'s' if far.sum() != 1 else ''}, which now count{'s' if far.sum() == 1 else ''} as missing.")
+        self._as_written(df)
         return df
+
+    def _as_written(self, df: pd.DataFrame) -> None:
+        """Has a price of 8.50 shown as 8.50, and not as 8.5 because no price
+        in the file has odd pence. As a number the two are the same, so how
+        many places there were is read from the first of the text."""
+        some = [c for c in df.columns if pd.api.types.is_float_dtype(df[c].dtype) and _tenths(df[c]) and "decimals" not in (self.known.get(c) or {})]
+        if not some:
+            return
+        for col, text in self._pass(some, dtype=str, nrows=2000).items():
+            if _in_pence(text, df[col].iloc[:2000]):
+                self.known.setdefault(col, {})["decimals"] = 2
+
+
+def _tenths(s: pd.Series) -> bool:
+    """Whether every number would do with one place, and some need it."""
+    x = s.dropna().to_numpy(dtype="float64")
+    x = x[np.isfinite(x)] * 10
+    return bool(len(x)) and bool(np.all(np.abs(x - np.round(x)) < 1e-6)) and bool(np.any(np.mod(np.round(x), 10)))
+
+
+def _in_pence(text: pd.Series, numbers: pd.Series) -> bool:
+    """Whether each of these was written with two places: 8.50 or £1,250.00."""
+    have = text[numbers.notna()]
+    return len(have) > 2 and bool(have.astype("string").str.contains(r"\.\d\d(?!\d)[^.]*$", na=False).all())
 
 
 def again(said: list, names: list[str]) -> dict[str, dict]:

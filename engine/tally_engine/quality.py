@@ -479,6 +479,15 @@ def _copies_and_blanks(table: Columns, variables: list[dict]) -> tuple[int, int]
     return int(pd.Series(key).duplicated(keep="first").sum()), int(blank.sum()) if other else 0
 
 
+def _by_the_item(df: Columns, variables: list[dict]) -> bool:
+    """Whether each row is one thing in an order, and the order is told of on its first row."""
+    from .layout import on_the_first_row
+    from .transforms import missing_mask
+
+    info = {v["name"]: v for v in variables}
+    return on_the_first_row(lambda n: (col := df.one(n)).mask(missing_mask(col, info[n])), list(info), len(df)) is not None
+
+
 def _cases(df: Columns, variables: list[dict]) -> list[dict]:
     out = []
     n = len(df)
@@ -486,6 +495,8 @@ def _cases(df: Columns, variables: list[dict]) -> list[dict]:
         return out
     ids = [v for v in variables if _is_id(v)]
     dup, empty = _copies_and_blanks(df, variables)
+    if dup and _by_the_item(df, variables):             # two mugs in one order are two mugs
+        dup = 0
     # Where a fifth of the cases or more repeat, repeats are what the file is (a few questions, many people), not a fault.
     if dup and dup / n <= 0.2:
         # Two people cannot share an identifier, or a measure that takes a different value for nearly everyone, by chance;
@@ -1170,7 +1181,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 "start_and_finish", "look", "A start and a finish for each of several times",
                 f"{_list(whats)} each have a start and a finish. The hours between can be a variable for each{', with one that adds them up' if amounts.adds_up(whats) else ''}{' and takes off the break' if any(x < 0 for x in amounts.adds_up(whats).values()) else ''}. A finish earlier on the clock than the start is taken to be the next day.",
                 [{"name": n, "note": "a time of day"} for a, b, _ in shifts for n in (a, b)], fix={"label": f"Work out the hours of all {len(shifts)}", "op": "time_between", "args": {"shifts": [[a, b] for a, b, _ in shifts]}}))
-    elif (shift := _next_wait({n: f"{by_name[n].get('label') or ''} {n}" for n in clocks}, by_name)):
+    elif (shift := _next_wait({n: f"{by_name[n].get('label') or ''} {n}" for n in clocks}, by_name, df)):
         start, end = shift
         out.append(_finding(
             "start_and_finish", "look", "A start and a finish time",
@@ -1294,11 +1305,25 @@ def _opening(meta: dict) -> list[dict]:
     return [_finding("opening", "note", "What Tally did when it opened this file", " ".join(said))] if said else []
 
 
-def _next_wait(clocks: dict[str, str], by_name) -> tuple[str, str] | None:
+def _there_already(df: Columns, by_name, start: str, end: str) -> bool:
+    """Whether a number in the file is the time from one to the other, under
+    whatever name: Variance, beside when a bus was due and when it came."""
+    at = [df.one(n).astype("string").str.extract(r"^\s*(\d{1,2}):(\d\d)").astype("float64") for n in (start, end)]
+    gone = (at[1][0] - at[0][0]) * 60 + at[1][1] - at[0][1]
+    for n, v in by_name.items():
+        if v["type"] != "number" or v.get("measure") == "nominal":
+            continue
+        both = pd.DataFrame({"gone": gone, "held": df.one(n).astype("float64")}).dropna()
+        if len(both) >= 5 and any(((both["gone"] - both["held"] * k).abs().mod(1440) <= 1).mean() >= 0.95 for k in (1, 60)) and both["held"].nunique() > 2:
+            return True
+    return False
+
+
+def _next_wait(clocks: dict[str, str], by_name, df: Columns) -> tuple[str, str] | None:
     """The start and the finish that nothing has been worked out from yet:
     Arrived and Seen, and once that is done Arrived and Left."""
     while shift := amounts.start_and_finish(clocks):
-        if not {f"{unit}_to_{shift[1]}"[:60] for unit in ("hours", "minutes")} & set(by_name):
+        if not {f"{unit}_to_{shift[1]}"[:60] for unit in ("hours", "minutes")} & set(by_name) and not _there_already(df, by_name, *shift):
             return shift
         clocks = {n: said for n, said in clocks.items() if n != shift[1]}
     return None
@@ -1523,12 +1548,23 @@ def _on_its_side(df: Columns, variables: list[dict]) -> list[dict]:
 
 def _named_once(df: Columns, variables: list[dict]) -> list[dict]:
     """Groups named on their first row only, and a button that fills the rest in."""
-    from .layout import written_once
+    from .layout import on_the_first_row, written_once
     from .transforms import missing_mask
 
     info = {v["name"]: v for v in variables}
     read = lambda n: (col := df.one(n)).mask(missing_mask(col, info[n]))
     names = written_once(read, list(info), len(df))
+    if not names and (found := on_the_first_row(read, list(info), len(df))):
+        key, once = found
+        fill, amounts_ = ([n for n in once if (info[n]["type"] != "number") == words] for words in (True, False))
+        if fill:
+            called = lambda some: _list([info[n].get("label") or n for n in some])
+            return [_finding(
+                "named_once", "fix", "Given on the first row of each only",
+                f"The rows go together by {info[key].get('label') or key}, and only the first of each has {called(fill)}. As it is, the other rows are left out of anything that uses {'it' if len(fill) == 1 else 'them'}. "
+                "Fill them in, and every row can be compared." + (f" {called(amounts_)} {'is' if len(amounts_) == 1 else 'are'} left on the first row, so that adding {'it' if len(amounts_) == 1 else 'them'} up counts each once." if amounts_ else ""),
+                [{"name": n, "note": "on the first row only"} for n in fill],
+                fix={"label": "Fill them in", "op": "fill_down", "args": {"vars": fill, "by": key}})]
     if not names:
         return []
     one = len(names) == 1

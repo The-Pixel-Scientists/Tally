@@ -1139,6 +1139,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return dates + bands + numbered + [c for c in together if c["kind"] != "few_cases"] + ([mix] if mix else [])
     if goal == "groups" and not (dates or bands or numbered) and (one := laid_in_blocks(files, meta, variables, slots)):
         together = [one, *(c for c in together if c["kind"] != "few_cases")]
+    elif goal in ("groups", "describe") and not (dates or bands or numbered) and (one := several_kinds(files, meta, goal, variables, slots)):
+        together = [one, *(c for c in together if c["kind"] != "few_cases")]
     out = dates + bands + numbered + out_of + together
     empty = [c for n in (as_list(slots.get("groups")) if goal == "groups" else ()) if n in variables and (c := gaps_beside(variables[n], int(meta.get("rows") or 0)))]
     if any(c["kind"] not in ("few_cases", "few_periods") for c in out):
@@ -2247,6 +2249,8 @@ def _some_of(files, meta: dict, count: str, of: str) -> bool:
     except Exception:       # noqa: BLE001 — then the count is taken as it is
         return False
     e, n = df[count], df[of]
+    if not whole(n) and any(re.search(r"total|£|\$|€", f"{v['name']} {v.get('label') or ''}", re.I) for v in meta["variables"] if v["name"] == of):
+        return False                                # an order that came to 37.95 is not what three mugs are out of
     return not (len(df) < 2 or (n == e).all() or not whole(e) or (n < e).any() or not (n > 0).any() or n.nunique() < 2 and n.max() < 10 or e.sum() == 0 or n.sum() < 2 * e.sum() and not (n == n.round()).all())
 
 
@@ -2569,7 +2573,7 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
                 s["options"]["horizon"] = season            # tomorrow, and not only its morning
 
 
-_TO_AVERAGE = re.compile(r"%|°|[µμumn]?g\s?(/|per )\s?(m³|m3|m\^3|d?l|ml|kg)(?![a-z])|\b(ppb|no2|nox|pm10|pm2\.?5|ozone|noise|db|concentration|temp(erature)?s?|humidity|rh|pressure|speed|pace|price|unit cost|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|confidence|mood|quality|balance|salary|wage)\b", re.I)
+_TO_AVERAGE = re.compile(r"%|°|[µμumn]?g\s?(/|per )\s?(m³|m3|m\^3|d?l|ml|kg)(?![a-z])|\b(ppb|no2|nox|pm10|pm2\.?5|ozone|noise|db|concentration|temp(erature)?s?|humidity|rh|pressure|speed|pace|price|unit cost|response|wait(ing|s)?|delays?|turnaround|duration|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|ratings?|stars?|scores?|confidence|mood|quality|balance|salary|wage)\b", re.I)
 
 
 def to_average(v: dict) -> bool:
@@ -2656,9 +2660,12 @@ def _at_no_set_time(when) -> str:
     more ("hour" for fewer days), and "" for readings taken on the hour, or
     for days with no time of day."""
     days, times = when.dt.normalize(), when.sort_values()
-    if not (when != days).any() or len(when) < 1.5 * days.nunique():
+    if not (when != days).any():
         return ""
     apart = times.diff().dropna()
+    if len(when) < 1.5 * days.nunique():            # a review whenever somebody wrote one, and not a reading taken each morning
+        secs = apart.dt.total_seconds()
+        return "day" if len(when) >= 30 and len(when) == when.nunique() and secs.std() > 0.6 * secs.mean() and (secs % 3600 != 0).mean() > 0.5 else ""
     if len(when) > 1.5 * when.nunique() or (apart == apart.mode().iloc[0]).mean() > 0.4:             # a few sensors on the hour, or one
         return ""
     return "day" if days.nunique() >= 8 else "hour" if when.dt.floor("h").nunique() >= 8 else ""
@@ -2697,6 +2704,15 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
     each = None if every else next((v for v in variables.values() if v["type"] == "text" and 2 <= (v.get("stats") or {}).get("distinct", 0) <= len(d) / FEW_PERIODS and (v.get("stats") or {}).get("valid", 0) >= 0.9 * len(d) and _one_each(files, meta, v["name"], name, time)), None)
     if to_average(variables[name]) or each and not adds_up(variables[name]):
         ways.reverse()
+    if (kinds := several_kinds(files, meta, "describe", variables, {"vars": [name]})) and not adds_up(variables[name]):          # haemoglobin and potassium, or rent and income
+        kind = variables[kinds["variable"]]
+        said, apart = kind.get("label") or kind["name"], kinds["text"].split(" One average")[0]
+        if not every and _one_each(files, meta, kind["name"], name, time):
+            fix, made = repeats.laid_out(files, meta, variables, time, kind["name"], [name])
+            return {"kind": "several_kinds", "variable": kind["name"], "text": f"{apart} Each has a series of its own. Tally can make a column for each in a new file, and leave this one as it is.",
+                    "fix": fix, "fills": {"series": made[name][0], "time": time}, "fix_label": f"Make a column for each {said}"}
+        return {"kind": "several_kinds", "variable": kind["name"], "text": f"{apart} Each has a series of its own. Average each by itself first, in a new file, and it can then have a column to itself.",
+                **one("mean"), "fix": {**one("mean")["fix"], "by": [time, kind["name"]]}, "fix_label": f"Average {what} for each {f'{every} and ' if every else ''}{said}"}
     return {"kind": "several_a_period", "variable": time, "text": f"{rows}. Add them up where they are parts of a whole, such as sales in each shop. "
                                                                   "Average them where they are not, such as a score or a price. Either makes a new file, and leaves this one as it is."
                                                                   + (f" Or look at one {each.get('label') or each['name']} at a time, as each has a series of its own: keep only its rows with Select cases." if each else "")
@@ -2887,6 +2903,47 @@ def laid_in_blocks(files, meta: dict, variables: dict[str, dict], slots: dict) -
                 "text": f"Each {said} has {every} in it, as a trial laid out in blocks does. {'One' if sure else 'If that is what they are, one'} may do better than the next whatever it was given, "
                         "and the test takes that for chance, which can hide a difference that is there."}
     return None
+
+
+# What a figure can be of, where a file has a row for each: times at 50 m and at 200 m, or glucose and cholesterol under Result
+_OF_A_KIND = re.compile(r"\b(events?|distance|stroke|tests?|analytes?|assay|measures?|metrics?|parameters?|indicators?|variables?|units?|products?|items?|sizes?|species|breed|crop|pollutants?|currency|course|discipline|kind|type|category|model)\b", re.I)
+
+
+def several_kinds(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Swimmers' times at three distances in one column: which distance it
+    was says nearly all of what a time is, so an average of them all is of
+    nothing, and a club that swam more long races looks slow."""
+    from .quality import ID_NAME
+
+    groups = goal == "groups"
+    of, by = ([n for n in dict.fromkeys(as_list(slots.get(r))) if n in variables] for r in (("outcome", "groups") if groups else ("vars", "by")))
+    if len(of) != 1 or bool(by) != groups or len(by) > 2 or as_list(slots.get("allow")) or variables[of[0]]["type"] != "number" or variables[of[0]].get("measure") != "scale" \
+            or ID_NAME.search(of[0]) or re.fullmatch(r"row (no|num|number)", str(variables[of[0]].get("label") or of[0]).replace("_", " "), re.I) or int(meta.get("rows") or 0) < 20:
+        return None
+    best = None
+    for v in variables.values():
+        said = f"{v['name']} {v.get('label') or ''}".replace("_", " ")
+        if v["name"] in (*of, *by) or v["type"] == "date" or v.get("measure") == "scale" or not 2 <= groups_in(v) <= 30 or not _OF_A_KIND.search(said):
+            continue
+        d = files.read_frame(meta, [of[0], v["name"], *by]).head(50_000).dropna()
+        y, each = d[of[0]].astype("float64"), d.groupby(v["name"], observed=True)[of[0]]
+        if each.ngroups < 2 or each.size().min() < 5 or not y.var():
+            continue
+        if any(d.groupby(b, observed=True)[v["name"]].nunique().min() < 2 or d.groupby(v["name"], observed=True)[b].nunique().min() < 2 for b in by):
+            continue                    # each group has one kind of its own, and there is nothing to hold steady
+        share = 1 - float(((y - each.transform("mean")) ** 2).sum() / ((y - y.mean()) ** 2).sum())
+        if share >= 0.8 and (best is None or share > best[0]):
+            best = (share, v, each.mean().sort_values())
+    if best is None:
+        return None
+    _, v, means = best
+    name, what = (x.get("label") or x["name"] for x in (v, variables[of[0]]))
+    shown = lambda x: str((v.get("values") or {}).get(_code(x), _code(x)))
+    apart = f"Which {name} it is decides most of {what}: it averages {_plain(means.iloc[0])} for “{shown(means.index[0])}” and {_plain(means.iloc[-1])} for “{shown(means.index[-1])}”."
+    if not groups:
+        return {"kind": "several_kinds", "variable": v["name"], "fills": {"by": [v["name"]]}, "fix_label": f"Describe each {name} by itself", "text": f"{apart} One average of them all says little of any of them."}
+    return {"kind": "several_kinds", "variable": v["name"], "fills": {"allow": [v["name"]]}, "fix_label": f"Hold {name} steady",
+            "text": f"{apart} A group with more of one than another can look different for that alone, and a real difference can be lost in it."}
 
 
 def by_the_hour(files, meta: dict, v: dict) -> dict | None:

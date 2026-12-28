@@ -469,6 +469,8 @@ const CAUTION_TITLES: Record<string, string> = {
   told_twice: msg('Perhaps one thing told twice'),
   times_apart: msg('Every time by itself'),
   in_blocks: msg('Laid out in blocks'),
+  several_kinds: msg('Different things in one column'),
+  in_other_units: msg('Measured in different units'),
   long_since: msg('A date, and not how long ago it was'),
   dates_to_time: msg('A date where a length of time is needed'),
   no_answer_codes: msg('A code for no answer, counted as a number'),
