@@ -1137,6 +1137,7 @@ def _with_bare(table: dict[str, float], unit: str, plain: list[str], label: str)
 
 
 _WET = re.compile(r"(?<![a-z])(?:rain(?:fall)?|snow(?:fall)?|precip\w*)(?![a-z])", re.I)
+_A_LITTLE_OF = {"g", "mg", "kg", "µg", "μg", "ug", "ml", "l", "%", "mg/l", "µg/l", "mg/ml", "g/l", "ppm", "ppb"}
 _NO_RAIN = {"nil", "none", "dry", "no rain"}
 _CENTILE = re.compile(r"(?:per)?centiles?(?![a-z])|(?<![a-z])%iles?(?![a-z])", re.I)
 _NTH = re.compile(r"^([<>]?)\s?(\d{1,2}(?:\.\d+)?|100)\s?(?:st|nd|rd|th)?(?: (?:per)?centile)?$", re.I)
@@ -1174,7 +1175,7 @@ def a_guess(said: str, label: str = "") -> bool:
         return False
     if (m := _TWO_GRADES.match(said)) and m[1] >= m[2]:                     # 7-6, two grades
         return False
-    if _WET.search(label) and said.strip().lower() in ("trace", "tr") or (_CENTILE.search(label) or _PAST.match(said.strip())) and said.strip()[:1] in "<>":
+    if said.strip().lower() == "trace" or _WET.search(label) and said.strip().lower() == "tr" or (_CENTILE.search(label) or _PAST.match(said.strip())) and said.strip()[:1] in "<>":
         return True
     if _CENTURY.match(said) or re.match(r"^(?:c|ca|circa)\.?\s?\d{4}|^\d{3}0s$", said, re.I):
         return True
@@ -1636,6 +1637,9 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         table = {**table, "0": 0.0}
     table = {**near(table, plain, unit), **below(table, plain, unit, label), **table}
     table = {**_bare_times(table, unit, plain), **table}
+    if unit in _A_LITTLE_OF and "trace" in {t.lower() for t in plain} and (some := [x for a, x in table.items() if x > 0 and a[:1] != "<"]):          # sugars of 6.2g, <0.5g and a trace
+        some += [_number(m[1]) for a in plain if (m := re.match(rf"^<\s?{_N}", a))]
+        table |= {t: min(some) / 2 for t in plain if t.lower() == "trace"}
     if _WET.search(label) and (some := [x for x in table.values() if x > 0]):                  # nil is no rain, and a trace is less than the least there was
         table |= {t: 0.0 if t.lower() in _NO_RAIN else min(some) / 2 for t in plain if t.lower() in _NO_RAIN | {"trace", "tr"}}
     return {a: table[t] for a, t in held.items() if t in table}, unit

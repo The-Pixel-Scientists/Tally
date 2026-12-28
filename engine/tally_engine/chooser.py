@@ -3044,7 +3044,7 @@ def grades_and_bands(files, meta: dict, these: list[dict]) -> list[tuple[str, tu
         asked = f"{v.get('label') or ''} {v['name']}"
         said = tuple(str(a) for a in files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique())
         if order := grades(said, asked):
-            found.append((v["name"], as_asked(order, asked).steps, "grades"))
+            found.append((v["name"], as_asked(order, asked).steps, "grades" if order.best_first else "bands"))
         elif in_bands(said) and (order := in_order(said)):
             found.append((v["name"], order.steps, "bands"))
     return found

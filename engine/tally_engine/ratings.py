@@ -153,7 +153,7 @@ RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] fo
 _LETTER = re.compile(r"^([a-gu])(\*{1,2}|[+-])?$")
 _CREDIT = re.compile(r"^([a-d])\1{0,2}([+-])?$")
 _AWARD = re.compile(r"(?:[pmd]\*?)+")               # P, M, D and D*, or DDM for a course worth three
-_IS_A_GRADE = re.compile(r"(?<![a-z])(?:grades?|graded|gcses?|a[ -]?levels?|as[ -]?levels?|btec|epc|energy (?:rating|efficiency|class|band))(?![a-z])", re.I)
+_IS_A_GRADE = re.compile(r"(?<![a-z])(?:grades?|graded|gcses?|a[ -]?levels?|as[ -]?levels?|btec|epc|nutri[ -]?score|eco[ -]?score|green[ -]?score|energy (?:rating|efficiency|class|band))(?![a-z])", re.I)
 _NOT_SAT = {"x", "q", "abs", "absent", "w", "not entered", "did not sit"}
 _STEPPED = re.compile(r"^(\d{1,2})([-=+])?$")
 _ROMAN = re.compile(r"^(?:([a-z]+) )?(x|ix|iv|v?i{0,3})([a-d])?$")
@@ -393,10 +393,30 @@ def _best_first(plain: dict[str, str], at: dict[str, float]) -> bool:
     return at == _marks(plain) and not any(_STEPPED.match(p) for p in plain.values()) or at == _awards(plain) or {"2:1", "2.1", "2i", "upper second", "upper second class"} & set(plain.values()) != set()
 
 
+_TAX_BAND = re.compile(r"council ?tax|(?<![a-z])(?:ctax|ct) ?band", re.I)
+_SOCIAL_GRADE = re.compile(r"(?<![a-z])(?:social (?:grade|class)|s[ce]g|nrs|abc1)(?![a-z])", re.I)
+_SOCIAL_GRADES = ("a", "ab", "b", "abc1", "c1", "c2", "c2de", "d", "de", "e")
+
+
+def _bands_in_letters(words, asked: str) -> Order | None:
+    """Council tax bands, A the cheapest home and H the dearest, and social
+    grades, AB at the top and DE at the foot."""
+    said = {w: re.sub(r"^band\s*", "", text_key(w)) for w in words}
+    if len(set(said.values())) < max(3, len(said)):
+        return None
+    if _TAX_BAND.search(asked) and all(re.fullmatch(r"[a-i]", s) for s in said.values()):
+        return Order(tuple(sorted(words, key=said.get)), (), False, False, True)
+    if _SOCIAL_GRADE.search(asked) and set(said.values()) <= set(_SOCIAL_GRADES) and {"c1", "c2", "c2de"} & set(said.values()):
+        return Order(tuple(sorted(words, key=lambda w: _SOCIAL_GRADES.index(said[w]))), (), False, False, True, True)
+    return None
+
+
 def grades(words, asked: str) -> Order | None:
     """School grades, best first: by their signs (A*, A+), or by letters
     alone where what was asked says that they are grades. An X, for an exam
     not sat, is no grade."""
+    if banded := _bands_in_letters(words, asked.replace("_", " ")):
+        return banded
     marks = [w for w in words if text_key(w) not in _NOT_SAT]
     found = in_order(tuple(marks)) if len(marks) >= 3 else None
     if found is None and len({text_key(w) for w in marks}) >= 4 and _IS_A_GRADE.search(asked.replace("_", " ")) and all(_LETTER.match(text_key(w)) for w in marks):
