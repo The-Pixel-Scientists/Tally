@@ -3,6 +3,7 @@
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import Study
 
 from tally_engine import amounts, chooser, quality, textfiles, transforms
 
@@ -55,3 +56,16 @@ def test_points_of_a_gala_are_added_up_for_each_club(files):
     assert meta["variables"][1]["measure"] == "scale"
     first = chooser.suggest_tried(files, meta, "describe", {"vars": ["Pts"], "by": ["Club"]})[0]
     assert first["title"] == "Totals and means" and first["options"]["total"]
+
+
+def test_the_unit_that_several_lines_share_is_told_once(files):
+    at = pd.date_range("2025-01-01", periods=10, freq="MS")
+    d = pd.DataFrame({"Month": at, "Lab": np.linspace(30, 21, 10), "Ref": np.linspace(20, 29, 10), "Turnout": np.linspace(50, 60, 10)})
+    known = {"Lab": {"label": "Lab (%)"}, "Ref": {"label": "Ref (%)"}}
+    s = Study(files, d.copy(), known=known)
+    out = s.run("chart", show=["Lab", "Ref"], along=["Month"])
+    (drawn,) = out.charts()
+    assert [x["name"] for x in drawn["series"]] == ["Lab", "Ref"] and drawn["y_label"] == "%" and drawn["headline"] == "Lab and Ref (%) by Month"
+    assert out.plain()[0] == "The figure went up most for “Ref”, which rose from 20.00% in January 2025 to 29.00% in October 2025. It went down most for “Lab”, which fell from 30.00% in January 2025 to 21.00% in October 2025."
+    (drawn,) = s.run("chart", show=["Lab", "Turnout"], along=["Month"]).charts()
+    assert [x["name"] for x in drawn["series"]] == ["Lab (%)", "Turnout"]

@@ -382,6 +382,8 @@ describe('charts', () => {
 
   it('writes days as people do, with the year on the first of each', () => {
     expect([...asDays(['2024-09-02', '2024-12-30', '2025-01-06', '2025-01-13'])!.values()]).toEqual(['2 Sep 2024', '30 Dec', '6 Jan 2025', '13 Jan']);
+    expect([...asDays(['2024-11', '2024-12', '2025-01', '2025-02'])!.values()]).toEqual(['Nov 2024', 'Dec', 'Jan 2025', 'Feb']);
+    expect([asDays(['2009-10', '2010-11', '2011-12']), asDays(['2024-13', '2024-14']), asDays(['2024-11', '2024-12-01'])]).toEqual([null, null, null]);
     expect([...asDays(['2024-09-02 09:00', '2024-09-02 17:30'])!.values()]).toEqual(['2 Sep 2024 09:00', '2 Sep 17:30']);
     expect(asDays(['2024-09-02', 'Week 2'])).toBeNull();
     expect([...asDays(['2024-12-30', '2024-09-02'])!.values()]).toEqual(['30 Dec 2024', '2 Sep 2024']);
