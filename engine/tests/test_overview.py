@@ -124,6 +124,8 @@ def test_its_chart_is_of_what_differs_most(study):
     for value, g in zip(chart["series"][0]["values"], (1, 2)):
         close(value, d.taller[d.gender == g].mean())
     chart = s.run("summary_table", vars=["satisfied"], by=["gender"]).charts()[0]
+    assert [x["name"] for x in chart["series"]] == ["1"] and chart["categories"] == ["Women", "Men"], "the yes alone, a bar for each group"
+    chart = s.run("summary_table", vars=["transport"], by=["gender"]).charts()[0]
     assert [x["name"] for x in chart["series"]] == ["Women", "Men"] and all(sum(x["values"]) == pytest.approx(100) for x in chart["series"])
     assert not s.run("summary_table", vars=["age", "taller"], by=[]).charts() and not s.run("summary_table", {"test": "none"}, vars=["age"], by=["gender"]).charts()
 

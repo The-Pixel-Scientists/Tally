@@ -1233,6 +1233,8 @@ def the_yes(answers: list[str]) -> int | None:
     if len(answers) != 2:
         return None
     said = [str(a).strip().lower() for a in answers]
+    if {"1", "2"} == set(said):
+        return None                 # codes with no labels: neither is known to be the yes
     return next((i for i in (0, 1) if said[i] in YES or said[1 - i] in NO), told_of(answers))
 
 
@@ -1243,6 +1245,8 @@ def answer_told(gaps, answers: list[str]) -> int:
     yes = the_yes(answers)
     if yes is not None:
         return yes
+    if len(answers) == 2 and np.isfinite(gaps[0]):
+        return 0
     return int(np.nanargmax(gaps))
 
 

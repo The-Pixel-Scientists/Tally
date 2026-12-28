@@ -12,9 +12,9 @@ from scipy import stats
 from .. import survey
 from ..datasets import Problem
 from ..models import holm
-from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, in_a_line, significant, told
+from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, in_a_line, significant, told, yes_chart
 from . import WEIGHT_COL as W, Opt, Slot, procedure
-from .describe import CAT, chi_square_table, describe_numbers, small_base_notice, too_large, weights_note
+from .describe import CAT, chi_square_table, describe_numbers, small_base_notice, the_yes, too_large, weights_note
 from .grid import mean_test
 
 MOST_GROUPS = 12
@@ -83,6 +83,8 @@ def most_apart(ctx, t: dict, by: str, heads: list[str], n: int) -> dict:
     sure = significant(t["p"])
     if "answers" in d:
         chart = bar_chart(f"{name}, by {b}", d["answers"], [{"name": h, "values": v} for h, v in zip(heads, d["values"])], x_label=name, y_label="% of each group", suffix="%", decimals=0, horizontal=len(d["answers"]) > 5)
+        if (yes := the_yes(d["answers"])) is not None:
+            chart = yes_chart(chart, d["answers"][yes], heads, [v[yes] for v in d["values"]])
     else:
         chart = bar_chart(f"{d['what']} {name}, by {b}", heads, [{"name": d["what"], "values": d["values"]}], x_label=b, y_label=f"{d['what']} {name}", decimals=d["decimals"], horizontal=len(heads) > 6)
     return told(chart, headline=f"{name} differs most between the groups of {b}" if sure else f"Nothing here clearly differs between the groups of {b}",
