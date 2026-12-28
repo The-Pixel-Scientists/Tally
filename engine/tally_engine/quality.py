@@ -1004,7 +1004,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     with_ends.append(name)
                     paired.append({"name": name, "note": f"such as {_show(like)}, {x:g} between {low:g} and {high:g}"})
                 else:
-                    paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{what}{x:g}' if what in ('£', '$', '€') else f'{x:g}' + ('' if what in ('figure', 'number', 'bracketed') else {'1min': ' at 1 minute', '5min': ' at 5 minutes', **({'pregnancies': ' pregnancy', 'births': ' birth'} if x == 1 else {})}.get(what, f' {what}')) for x, what in zip(halves[like], amounts.two_names(about, by_name, list(halves))))}"})
+                    paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{what}{x:g}' if what in ('£', '$', '€') else f'{x:g}' + ('' if what in ('figure', 'number', 'bracketed') else {'1min': ' at 1 minute', '5min': ' at 5 minutes', **{k: f' as the {k}' for k in ('mean', 'SD', 'SE', 'spread')}, **({'pregnancies': ' pregnancy', 'births': ' birth'} if x == 1 else {})}.get(what, f' {what}')) for x, what in zip(halves[like], amounts.two_names(about, by_name, list(halves))))}"})
             elif real >= 3 and not ok and (halves := number_and_word([spell[i] for i in real_at], about)):
                 like = next(iter(halves[0]))
                 if not all(n in by_name for n, _ in names_for(name, "", halves[1])):

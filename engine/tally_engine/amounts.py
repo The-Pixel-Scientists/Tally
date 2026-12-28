@@ -340,6 +340,22 @@ def _pregnancies(answers) -> dict[str, tuple[float, float]] | None:
     return two if len(two) >= max(3, 0.9 * len(answers)) else None
 
 
+_PLUS_MINUS = re.compile(r"^(-?\d+(?:\.\d+)?)\s?(?:±|\+\s?/\s?[-\u2212\u2013])\s?(\d+(?:\.\d+)?)$")
+_THE_SPREAD = re.compile(r"(?:±|\+\s?/\s?[-\u2212\u2013]|,|\(|\band\b|&)\s*(s\.?d\.?|s\.?e\.?m?\.?|std\.? ?(?:dev|err)\w*|standard (?:deviation|error))", re.I)
+
+
+def _plus_minus(answers) -> dict[str, tuple[float, float]] | None:
+    """5.48 ± 0.60, an average and its spread, as a paper's tables give them."""
+    two = {a: (float(m[1]), float(m[2])) for a in answers if (m := _PLUS_MINUS.match(str(a).strip()))}
+    return two if len(two) >= max(3, 0.9 * len(answers)) else None
+
+
+def _its_spread(label: str) -> str:
+    """Which spread it is, where the heading says so: mean ± SD, or mean ± SEM."""
+    said = re.sub(r"[^a-z]", "", m[1].lower()) if (m := _THE_SPREAD.search(label)) else ""
+    return "SE" if said.startswith(("se", "stderr", "stdandarderr", "standarde")) else "SD" if said else "spread"
+
+
 def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | None:
     """120/80, a blood pressure: two numbers in one answer, the higher first.
     Or 2-1, under a heading that says it is a score.
@@ -350,7 +366,7 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
     two = {a: (float(m[1]), float(m[3])) for a in answers if (m := _ANY_TWO.match(str(a).strip())) and m[2] in "/|"} if not _PRESSURE.search(label.replace("_", " ")) else {}
     if (both := _headed(label)) and ":" in both[0]:                  # 24:13 under GF:GA, and 12:3 under Win:Loss
         two = {a: (float(m[1]), float(m[2])) for a in answers if (m := _SCORE.match(str(a).strip())) and ":" in str(a)}
-    if ends := with_ends(answers) or _pregnancies(answers):
+    if ends := with_ends(answers) or _pregnancies(answers) or _plus_minus(answers):
         return ends
     if _APGAR.search(label) and len(two) >= max(FEWEST, 0.9 * len(answers)) and all(max(x) <= 10 for x in two.values()):
         return two                          # 7/9, at one minute and at five
@@ -389,6 +405,8 @@ def two_names(label: str, others=(), answers=()) -> tuple[str, str]:
         return "1min", "5min"
     if _pregnancies(answers):
         return "pregnancies", "births"
+    if _plus_minus(answers):
+        return "mean", _its_spread(label)
     if beside := _beside_brackets(answers):
         return beside[2] or ("number" if beside[1] == "percent" else "figure"), beside[1]
     if (both := _headed(label)) and not _PRESSURE.search(label.replace("_", " ")):
@@ -412,7 +430,9 @@ def half_named(name: str, label: str, what: str) -> str:
     of Score, and SBP and Temp_max where the heading, SBP/DBP or Temp
     max/min, names the two itself."""
     what = what.split(" in ")[0]                    # height in cm
-    alone = re.sub(r"\W+", "_", one_of_the_two(label, what)).strip("_")
+    if what in ("mean", "SD", "SE", "spread"):
+        return f"{re.sub(r'_(?:mean|average|avg|m)?_*(?:sd|sem?)?_*$', '', name, flags=re.I)[:50] or name[:50]}_{what}"
+    alone = re.sub(r"\W+", "_", one_of_the_two(re.sub(r"(?<=\w)\s*\([^()]{1,8}\)\s*$", "", label), what)).strip("_")          # Grip_L for the L of Grip L/R (kg)
     named = _headed(label) and alone.lower().endswith(what.lower()) and not alone.lower().startswith(re.sub(r"\W+", "_", label.lower()).strip("_"))
     what = {"£": "pounds", "$": "dollars", "€": "euros", "%": "percent"}.get(what, re.sub(r"[^\w\s]", "", what))         # Temp_C and Price_pounds, for °C and £
     return alone if named and re.fullmatch(r"[A-Za-z]\w{1,49}", alone) else f"{name[:50]}_{what.split()[0]}"
@@ -434,9 +454,11 @@ def one_of_the_two(label: str, what: str) -> str:
         return "Apgar at 1 minute" if what == "1min" else "Apgar at 5 minutes"
     if what in ("pregnancies", "births"):
         return what.capitalize()
+    if what in ("mean", "SD", "SE", "spread"):
+        return f"{re.sub(r'[(,]?[^(,]*(?:±|[+] ?/ ?[-−–]).*$', '', label).strip() or 'Value'} ({what})"
     if m := _OF_BOTH.fullmatch(label.strip()):
         return f"{m[1]}{m[2]}" if what in ("number", "figure") else f"{m[1]}({m[3]})" if m[3] == "%" else f"{m[1]}{m[3]}"
-    both = _THREE_NAMED.search(label) or _BOTH.search(label) or _ON_TWO_SIDES.search(label)
+    both = _THREE_NAMED.search(label) or _BOTH.search(label) or _BY_LETTER.search(label) or _ON_TWO_SIDES.search(label)
     if not both or not (both.re is _THREE_NAMED or _headed(label)):
         return f"{label} ({what})"
     return f"{label[:both.start()]}{what if both.start() else what[:1].upper() + what[1:]}{label[both.end():]}"
