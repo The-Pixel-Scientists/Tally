@@ -38,6 +38,8 @@ export interface Toast {
   onClose?: () => void;
   /** The file whose data it tells of a change to. The message goes once that change is taken back. */
   change?: string;
+  /** When it was said. */
+  at?: number;
 }
 
 export type Mode = 'basic' | 'expert';
@@ -328,9 +330,12 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const say = useCallback(
     (text: string, tone: Toast['tone'] = 'neutral', extra: Pick<Toast, 'action' | 'onClose' | 'change'> = {}) => {
       const id = ++toastId;
+      const now = Date.now();
+      // A message with nothing to press gives way once there has been time to read most of it: whoever does the next thing has moved on.
+      const still = shown.current.filter((t) => t.tone === 'danger' || t.action || t.onClose || now - (t.at ?? now) < Math.max(2500, t.text.length * 35));
       // Keep three at most; one pushed out closes as if it timed out.
-      const out = shown.current.slice(0, -2);
-      setShown([...shown.current.slice(-2), { id, tone, text, ...extra }]);
+      const out = still.slice(0, -2);
+      setShown([...still.slice(-2), { id, tone, text, at: now, ...extra }]);
       for (const t of out) t.onClose?.();
       return id;
     },
