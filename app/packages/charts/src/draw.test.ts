@@ -744,3 +744,10 @@ it('sets the name of a point clear of the level it has just passed', () => {
   expect(named(80).closest('[text-anchor="end"]')).toBeTruthy();
   expect(named(40).closest('[text-anchor="end"]')).toBeNull();
 });
+
+it('writes the name of each point over it where the chart asks for names', () => {
+  const chart: Chart = { kind: 'scatter', title: 'Questions', x_label: 'Share right (%)', y_label: 'Correlation with the rest', points: [[20, 0.4], [50, 0.1], [80, 0.35]], labels: ['Q1', 'Q2', 'Q3'], named: true };
+  const texts = (c: Chart) => [...build(c, palette, 680).plot!.querySelectorAll('text')].map((e) => e.textContent);
+  expect(texts(chart)).toEqual(expect.arrayContaining(['Q1', 'Q2', 'Q3']));
+  expect(texts({ ...chart, named: false })).not.toContain('Q1');
+});

@@ -33,7 +33,7 @@ What goes in its boxes:
 Its options:
 
 - **Items to reverse-score first (names, separated by commas)**: text. For items worded the other way round.
-- **Chart of the correlations between items**: off to start with.
+- **Chart of how the items go together**: off to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 

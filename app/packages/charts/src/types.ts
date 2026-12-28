@@ -107,6 +107,8 @@ export interface ScatterChart {
   /** A band around the first line, such as its 95% confidence band: [x, low, high] points. */
   band?: { name: string; points: [number, number, number][] };
   labels?: string[];
+  /** The labels are short, and each is written over its point. */
+  named?: boolean;
   /** Larger values sit lower, as in a funnel plot. */
   flip_y?: boolean;
   /** Arrows from the origin, each named at its tip, such as a biplot's variables. */

@@ -867,3 +867,25 @@ def test_a_tree_of_clusters_says_when_the_order_of_the_file_made_it(study):
     assert "other way up" not in said(rng.normal(size=(200, 4)), method="complete")
     apart = np.repeat([[1, 1, 1, 1], [5, 5, 5, 5], [1, 1, 5, 5]], 40, axis=0) + rng.integers(0, 2, (120, 4))
     assert "other way up" not in said(apart.astype(float), method="average")
+
+
+def answers(files, labels):
+    rng = np.random.default_rng(8)
+    skill, hard = rng.normal(0, 1, 300), np.linspace(-1.5, 1.5, 8)
+    X = (rng.random((300, 8)) < 1 / (1 + np.exp(-1.6 * (skill[:, None] - hard)))).astype(int)
+    X[:, 4] = rng.random(300) < 0.5                                   # one that nobody could do but by guessing
+    df = pd.DataFrame(X, columns=[f"Q{i}" for i in range(1, 9)])
+    return df, files.adopt("Quiz", df.copy(), {c: {"values": labels} for c in df} if labels else {}, {"kind": "upload"})
+
+
+@pytest.mark.parametrize("labels, share, said", [(None, "Share with 1", "Q1 has the most answers of 1"), ({"0": "Wrong", "1": "Right"}, "Share right", "Q1 was the easiest, with"), ({"0": "No", "1": "Yes"}, "Share Yes", "Q1 has the most answers of 1")])
+def test_reliability_of_a_test_marked_right_or_wrong(files, labels, share, said):
+    df, meta = answers(files, labels)
+    result = run_procedure("reliability", {"slots": {"items": list(df)}, "options": {"chart": True}}, files, meta)
+    each = next(b for b in result["blocks"] if b["type"] == "table" and b["title"] == "What each item adds")
+    assert [c["label"] for c in each["columns"]] == ["", share, "Correlation with the rest", "Alpha if item deleted"]
+    for row, name in zip(each["rows"], df):
+        close(row["mean"], 100 * df[name].mean()); close(row["r"], df[name].corr(df.drop(columns=name).sum(axis=1)))
+    assert said in " ".join(b["text"] for b in result["blocks"] if b.get("text"))
+    chart = next(b["chart"] for b in result["blocks"] if b["type"] == "chart")
+    assert chart["kind"] == "scatter" and chart["named"] and chart["labels"] == list(df) and chart["headline"] == "Q5 goes least with the rest"
