@@ -689,7 +689,7 @@ def test_correlation_scatter_band_is_the_least_squares_confidence_band(s):
 
 
 def test_linear_regression_coefficient_plot_reads_the_coefficients_table(s):
-    out = s.run("regression_linear", {"chart": False, "coefficients": True}, dependent=["score1"], covariates=["age", "income"], factors=["gender"])
+    out = s.run("regression_linear", {"chart": False, "effects": False, "coefficients": True}, dependent=["score1"], covariates=["age", "income"], factors=["gender"])
     [c] = out.charts()
     rows = [r for r in out.table("Coefficients")["rows"] if r["term"] != "(Intercept)"]
     assert c["kind"] == "forest" and c["ref"] == 0
@@ -699,6 +699,33 @@ def test_linear_regression_coefficient_plot_reads_the_coefficients_table(s):
         assert r["beta_lo"] / r["lo"] == pytest.approx(r["beta"] / r["b"]) and r["beta_hi"] / r["hi"] == pytest.approx(r["beta"] / r["b"])
     clear = sum(1 for r in rows if r["lo"] > 0 or r["hi"] < 0)
     assert c["headline"].startswith(f"{clear} of the {len(rows)}") if clear else c["headline"].startswith("No coefficient")
+
+
+def test_linear_regression_draws_its_answer_before_its_checks(s):
+    out = s.run("regression_linear", dependent=["score1"], covariates=["age", "income"], factors=["gender"])
+    c, checks = out.charts()
+    assert checks["kind"] == "residuals" and c["kind"] == "forest" and c["ref"] == 0
+    rows = [r for r in out.table("Coefficients")["rows"] if r["term"] != "(Intercept)"]
+    assert len(rows) == len(c["rows"])
+    steps = {}
+    for drawn, r in zip(c["rows"], rows):
+        # A group is drawn as its B, a measure as its B for about one standard deviation more, as its label says.
+        more = drawn["label"].removeprefix(r["term"])
+        step = float(more.split()[1].replace(",", "")) if more else 1.0
+        assert [drawn[k] for k in ("est", "lo", "hi")] == pytest.approx([r["b"] * step, r["lo"] * step, r["hi"] * step])
+        assert bool(more) == (r["term"] in ("age", "income"))
+        steps[r["term"]] = drawn["est"] / r["beta"]
+    assert steps["age"] == pytest.approx(steps["income"], rel=0.1), "each about one standard deviation, as Beta is"
+    assert c["note"].startswith("Each group is compared with its reference group: Gender = ")
+
+
+def test_linear_regression_on_one_measure_draws_the_cases_and_the_line(s):
+    out = s.run("regression_linear", {"chart": False}, dependent=["score1"], covariates=["age"])
+    b = {r["term"]: r["b"] for r in out.table("Coefficients")["rows"]}
+    [c] = out.charts()
+    assert c["kind"] == "scatter" and c["band"]
+    for x, y in c["lines"][0]["points"]:
+        assert y == pytest.approx(b["(Intercept)"] + b["age"] * x)
 
 
 def test_correlation_matrix_as_circles_keeps_the_table_values(s):
@@ -715,7 +742,7 @@ def test_linear_regression_four_checks_agree_with_the_unusual_cases_table(s):
     # R: ppoints(5) and ppoints(20).
     assert ppoints(5) == pytest.approx([0.1190476, 0.3095238, 0.5, 0.6904762, 0.8809524], abs=1e-7)
     assert ppoints(20)[0] == pytest.approx(0.025)
-    out = s.run("regression_linear", dependent=["score1"], covariates=["age", "income"], factors=["gender"])
+    out = s.run("regression_linear", {"effects": False}, dependent=["score1"], covariates=["age", "income"], factors=["gender"])
     [c] = out.charts()
     unusual = {r["what"]: r["value"] for r in out.table("Unusual cases")["rows"]}
     assert c["kind"] == "residuals" and c["n"] == len(c["points"])
