@@ -74,7 +74,7 @@ def padded(answers: pd.Series, heading="") -> bool:
     if len(answers) < 2 or not re.fullmatch(r"[0-9]{2,}" if _A_CODE.search(str(heading)) else r"[0-9]{4,}", str(answers.iloc[0]).strip()):         # most columns, told by one answer
         return False
     said = answers.astype(str).str.strip()
-    return bool(said.str.startswith("0").any()) and bool(said.str.fullmatch(r"[0-9]+").all()) and said.str.len().nunique() == 1 and said.nunique() > 1
+    return bool(said.str.startswith("0").any()) and bool(said.str.fullmatch(r"[0-9]+").all()) and said.str.len().nunique() == 1 and (said.nunique() > 1 or len(said.iloc[0]) > 5 and bool(said.iloc[0].strip("0")))            # one gauge's own number, 01646500
 
 
 def typed_codes(answers: pd.Series) -> bool:
@@ -1182,7 +1182,61 @@ def _comma_in_heading(rows: list[list[str]]) -> list[str] | None:
     return next(([c.strip() for c in made] for made in (inside, apart) if len(made) == len(head) - short and len({c.strip() for c in made}) == len(made)), None)
 
 
+_WIDTHS = re.compile(r"\d{1,3}[sdn]")                                                     # 5s, 15s, 20d under the headings: how wide each column is
+_A_SERIES = re.compile(r"#\s+(\d+)\s+(\d{5})(?:\s+(\d{5}))?\s+(\S.*?)\s*$")               # 68478  00060  00003  Discharge, cubic feet per second (Mean)
+MOST_REMARKED = 100_000_000
+
+
+def _past_remarks(open_: Callable) -> tuple[Callable, int, dict[str, str]] | None:
+    """The table under lines that begin with #, as a river gauge's, a
+    sequencer's and many a scientist's file has them: how to open it without
+    them, how many there were, and what they say of its columns. The last of
+    them is the headings where it has as many as the rows have values. One
+    line alone may be headings that begin with a #, and is left to the rest."""
+    remarks, first = [], ""
+    with open_() as f:
+        for line in itertools.islice(f, 5_000):
+            if line.startswith("#"):
+                remarks.append(line.rstrip("\r\n"))
+            elif line.strip():
+                first = line.rstrip("\r\n")
+                break
+    if len(remarks) < 2 or not first:
+        return None
+    with open_() as f:
+        text = f.read(MOST_REMARKED + 1)
+    if len(text) > MOST_REMARKED:
+        return None
+    lines = text.splitlines(keepends=True)
+    start = next(i for i, line in enumerate(lines) if line.strip() and not line.startswith("#"))
+    body = lines[start:]
+    sep = next((s for s in "\t,;|" if s in first), None)
+    cells = first.split(sep)
+    over = remarks[-1].lstrip("#").strip()
+    if len(over.split(sep)) == len(cells) > 1 and any(_number(c) is not None for c in cells) and all(_number(c) is None for c in over.split(sep)):
+        body.insert(0, (sep or " ").join(c.strip() for c in over.split(sep)) + "\n")
+    if len(body) > 2 and all(_WIDTHS.fullmatch(c.strip()) for c in body[1].split(sep)):
+        del body[1]
+    said = {"_".join(x for x in m.groups()[:3] if x): m[4] for r in remarks if (m := _A_SERIES.match(r))}
+    made = "".join(body)
+    return (lambda: io.StringIO(made, newline="")), len(remarks), said
+
+
 def look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
+    """The shape of a typed table, less any remarks over it."""
+    under = _past_remarks(open_)
+    if not under:
+        return _look(open_, ext, laid_out)
+    table = _look(under[0], ext, laid_out)
+    table.notes.insert(0, f"The {under[1]:,} lines that begin with # are remarks about the data, so they are not cases.")
+    for c in table.columns:
+        code, held = c.removesuffix("_cd"), table.known.get(c, {}).get("label", c)
+        if code in under[2] and held == c:
+            table.known[c] = {**table.known.get(c, {}), "label": under[2][code] + (", how good the reading is" if code != c else "")}
+    return table
+
+
+def _look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
     """The shape of a typed table. open_() opens it afresh as text.
     laid_out: whether it can have totals and notes in it."""
     with open_() as f:

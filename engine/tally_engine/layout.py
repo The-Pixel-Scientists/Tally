@@ -148,7 +148,7 @@ def not_cases(rows: list[list]) -> tuple[list[int], list[int], list[str]]:
             break
         if NOTE.match(words):
             under, end, pending = [*pending, *under, i], i, []
-        elif len(words) > 25 or words.endswith((".", ":")):
+        elif len(words) > 25 or words.endswith((".", ":")) or pending and usual >= 4:          # Pipeline by owner, over who made the report
             pending.append(i)               # only if an empty row, or a note, turns out to stand above it
         else:
             break
@@ -201,7 +201,8 @@ def not_cases(rows: list[list]) -> tuple[list[int], list[int], list[str]]:
     # The sum of them all with no word beside it, above the first case or under the last, as web analytics write it: ,,28114,15233
     for i in (next((i for i in range(end) if full[i]), 0), last):
         rest = [r for k, r in enumerate(rows[:end]) if full[k] and k != i and k not in totals]
-        if i not in totals and i < end and blank(rows[i][0]) and full[i] > 1 and len(rest) > 2 and not any(_word(c) for c in rows[i]) and not any(blank(r[0]) for r in rest) and _adds_up(rows[i], rest):
+        named = isinstance(rows[i][0], str) and bool(m := TOTAL.fullmatch(rows[i][0].strip())) and not m["of"]                  # Total,,,917060 over the videos
+        if i not in totals and i < end and (blank(rows[i][0]) or named) and full[i] > 1 and len(rest) > 2 and not any(_word(c) and any(x.isalpha() for x in c) for c in rows[i][named:]) and not any(blank(r[0]) for r in rest) and _adds_up(rows[i], rest):
             totals.append(i)
     totals.sort()
     if totals and (after := [i for i in range(totals[-1] + 1, end) if full[i]]) and len(after) == 1 and _shares_of_the_total(rows[after[0]], rows[totals[-1]]):
