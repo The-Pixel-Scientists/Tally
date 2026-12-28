@@ -628,6 +628,7 @@ def test_a_few_long_waits_put_the_test_on_ranks_first_and_it_says_why(files, stu
     assert asked("groups", outcome=["steady"], groups=["team"])[0]["procedure"] == "anova_oneway"
     assert asked("groups", outcome=["apart"], groups=["team"])[0]["procedure"] == "anova_oneway", "one team far above the rest is a difference"
     assert asked("relate", vars=["wait", "steady"])[0]["options"] == {"method": "spearman"}
+    assert asked("groups", outcome=["wait"], groups=["wait"]) is not None and asked("relate", vars=["wait", "wait"]) is not None, "same_twice says what is wrong with that"
     assert asked("relate", vars=["apart", "steady"])[0]["options"] == {"method": "pearson"}
 
 

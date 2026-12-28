@@ -480,7 +480,7 @@ def by_rank_first(found: list[dict], files, meta: dict, goal: str, slots: dict) 
     if not first or not ranks or found.index(first) > found.index(ranks) or design_of_file(meta)["weight"]:
         return
     names, by = first["slots"]["vars"], (first["slots"].get("by") or [None])[0]
-    if len(names) > (1 if by else 2):
+    if len(names) > (1 if by else 2) or by in names or len(set(names)) < len(names):
         return
     df = files.read_frame(meta, [*names, *([by] if by else [])]).dropna()
     for name in names:
