@@ -1951,6 +1951,9 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
         pairs = None if found or spans or clock else amounts.two_readings(answers.dropna().unique().tolist(), f"{label} {v['name']}")
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None
+    if spans and (made := next((x for x in meta["variables"] if x["name"] == f"{v['name'][:50]}_from" and x["type"] == "date"), None)):          # the button has been pressed already, in the data check or here
+        return {"kind": "period_dates", "variable": v["name"], "becomes": made["name"],
+                "text": f"{label} holds two dates as words. {made.get('label') or made['name']} is when each began, as a date.", "fix_label": f"Use {made.get('label') or made['name']}"}
     if spans:
         into = next(x for x in (f"{v['name'][:50]}_from", *(f"{v['name'][:50]}_from{k}" for k in range(2, 10_000))) if x.lower() not in {x["name"].lower() for x in meta["variables"]})
         return {"kind": "period_dates", "variable": v["name"], "becomes": into,
@@ -2871,6 +2874,9 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None
     by_the_clock = _at_no_set_time(pd.to_datetime(d[time])) if variables[time]["type"] == "date" else ""
+    if variables[name]["type"] == "text" and periods == len(d) and not by_the_clock and variables[time]["type"] == "date":                # words are no series, however evenly they came
+        days = pd.to_datetime(d[time]).dt.normalize()
+        by_the_clock = "day" if (days.max() - days.min()).days >= 8 * 7 or days.nunique() >= 8 and periods >= 5 * days.nunique() else ""
     if periods == len(d) and not by_the_clock or periods < FEW_PERIODS:
         return None
     what, when = (variables[n].get("label") or n for n in (name, time))

@@ -138,11 +138,11 @@ HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(
 
 # Things that are added up across the rows of a list: what a fund-raiser, a shop or a payroll keeps. A rate or a price is not, and
 # neither is a person's pay or age, which is a fact about each.
-_ADDS_UP = re.compile(r"\b(amounts?|budget(ed)?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|votes|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours|(days|hours|shifts|fte) (lost|absent|off)|kwh|units used)\b|^\W*total\b.*[£$€]|^\W*(?:gross|net|sub-?total|shipping|postage|vat|tips?)(?: (?:amount|total))?\W*$", re.I | re.M)
+_ADDS_UP = re.compile(r"(?m:^\W*pts\W*$)|\b(points (scored|won|earned|awarded)|amounts?|budget(ed)?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|votes|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours|(days|hours|shifts|fte) (lost|absent|off)|kwh|units used)\b|^\W*total\b.*[£$€]|^\W*(?:gross|net|sub-?total|shipping|postage|vat|tips?)(?: (?:amount|total))?\W*$", re.I | re.M)
 _NOT_ADDED = re.compile(r"%|/|\b(rates?|price|unit (cost|value)|cost (each|price)|per|average|mean|median|each|hourly|scores?|balance|share|percent\w*|salary|pay|wages?|income|age|index|ratio)\b", re.I)
 # Counts of things, by a heading that is no more than their name: Nights, Guests, Visits
 _COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*(?:no|num|nr)\.? of\b|^\s*#\s*of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|(?:party|group|family|household) size|pax|covers|visits|sessions|lessons|appointments|goals|bedrooms|beds|baths|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity|stock|days|hours)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|lost|absent|off|in total|(on|in) (hand|stock|order)|left|ordered|delivered|returned|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$"
-                      r"|^\W*(?:(?:total|raw|bird|animal|plant|egg|cell|colony|head|max|maximum|peak)[ -]?)?(?:counts?|abundance|individuals)\W*$|^\W*(?:number|no|count)\.? (?:seen|counted|observed|caught|found|spotted|trapped|ringed)\W*$"
+                      r"|^\W*(?:pts|points)(?: (?:scored|won|earned|awarded))?\W*$|^\W*(?:(?:total|raw|bird|animal|plant|egg|cell|colony|head|max|maximum|peak)[ -]?)?(?:counts?|abundance|individuals)\W*$|^\W*(?:number|no|count)\.? (?:seen|counted|observed|caught|found|spotted|trapped|ringed)\W*$"
                       r"|^\W*(?:(?:total|no|num|number|count)\.?(?: of)? )?(?:falls|incidents|accidents|errors|mistakes|complaints|(?:re)?admissions|deaths|births|injuries|crashes|collisions|defects|faults|breaches|episodes|seizures|relapses|attacks|fatalities|arrests|offences|siblings|offspring|"
                       r"leaves|flowers|fruits|seeds|pods|eggs|wins|losses|draws|(?:qty |quantity |units |number )?(?:in stock|on hand)|stock (?:level|count|on hand|held)|staff (?:planned|actual|present|on duty|on shift|rostered|needed))\W*$", re.I | re.M)
 
@@ -1648,12 +1648,14 @@ _DAY_AND_REST = re.compile(r"^(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([A-Za-z]{3,
 def two_dates(answers) -> dict[str, tuple[pd.Timestamp, pd.Timestamp]] | None:
     """Jan 22 - Feb 22, 01/03/2024 to 31/03/2024 and 3-9 March 2025: when each
     period began and ended. What the first leaves out is as in the second.
-    None unless all are written so, and none ends before it begins."""
+    One date alone among them, 4 Jan 2025, is a period of a day. None unless
+    all are written so, and none ends before it begins."""
     answers = [a for a in answers if isinstance(a, str) and a.strip()]
-    if len(answers) < 3 or not _FROM_ONE_TO.match(answers[0].strip()):
+    if len(answers) < 3 or not any(_FROM_ONE_TO.match(a.strip()) for a in answers[:20]):
         return None
-    parts = [_FROM_ONE_TO.match(a.strip()) for a in answers]
-    if not all(parts):
+    alone = lambda a: re.match(r"^((\S.*))$", a) if _DAY_AND_REST.match(a) else None
+    parts = [_FROM_ONE_TO.match(a.strip()) or alone(a.strip()) for a in answers]
+    if not all(parts) or 4 * sum(bool(_FROM_ONE_TO.match(a.strip())) for a in answers) < len(answers):
         return None
 
     def whole(said: str) -> str:

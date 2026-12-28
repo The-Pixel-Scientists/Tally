@@ -1128,8 +1128,9 @@ def _agrees(unit: str, label: str, with_it: int, without: int) -> bool:
     and 5 under Years at this address makes no month of those. Under one that
     names none, or this one among other lengths of time, most answers have to
     be typed with it."""
-    named = {u for u, said in _SAID.items() if said.search(label)}
-    ours = {u for u in named if _SAID[u].fullmatch(unit)}
+    ways = _SAID if unit.lower() in _USUAL else {**_SAID, **_ALSO_SAID}
+    named = {u for u, said in ways.items() if said.search(label)}
+    ours = {u for u in named if ways[u].fullmatch(unit)}
     if ours and ours <= _LONG.keys():
         named &= _LONG.keys()
     return with_it >= max(3, without) if not named or ours and len(named) > 1 and ours <= _LONG.keys() else bool(ours)
@@ -1182,7 +1183,7 @@ def _with_bare(table: dict[str, float], unit: str, plain: list[str], label: str)
     that those are minutes, and nothing is made of them. Where the
     heading asks for a unit of time the numbers are in that, and the rest are
     turned into it: 6 months beside 1, 2 and 5 years is half a year."""
-    if not unit or unit.startswith("out of") or unit.lower() not in _USUAL:        # “1068 again” is a slip, and no unit
+    if not unit or unit.startswith("out of") or unit.lower() not in _USUAL and _spelt(unit) not in _ALSO_SAID:        # “1068 again” is a slip, and no unit
         return table, unit
     bare = {a: _number(a) for a in plain if a not in table and _BARE.match(a)}
     if len(bare) > 1 and unit in _LONG and (asked := _asked_in(label)):
@@ -1779,6 +1780,9 @@ _DECADE = re.compile(r"^(?:(early|mid|late)[- ]?)?([1-9]0)'?s$", re.I)
 _AND_MORE = re.compile(r"^(\d{1,2}) ?(?:adults?)?(?: ?(?:\+|&|,|and) ?| )(\d{1,2}) ?(?:child(?:ren)?|kids?|infants?|bab(?:y|ies))?$")           # a party of 2+1, or 2 adults 1 child
 
 
+# How far one is in front of the next: a poll, a race, an election
+_AHEAD = re.compile(r"\b(?:lead|margin|majority|gap|ahead)$|^(?:lead|margin|majority|gap)\b", re.I)
+_NOBODY_AHEAD = {"tie", "tied", "level", "even", "draw", "dead heat", "neck and neck"}
 _THOUSANDS = re.compile(r"(\d+(?:\.\d+)?)(?:(\s?(?:-|\u2013|\u2014|to)\s?[£$€]?)(\d+(?:\.\d+)?))?\s?k\b", re.I)
 _OF_PAY = re.compile(r"[\s,]+(?:pro[- ]?rata|per annum|p\.?a\.?|(?:a|per) year|/\s?(?:year|yr)|gross|doe|ote|negotiable|neg\.?|(?:\+|plus|and) (?:bonus|benefits|commission|tips|ote))\s*$", re.I)
 
@@ -1822,6 +1826,8 @@ def roughly(answers, label: str) -> dict[str, float]:
             out[a] = _number(said)
         elif said in _WORDS:
             out[a] = _WORDS[said]
+        elif said in _NOBODY_AHEAD and _AHEAD.search(label):
+            out[a] = 0.0
         elif counted and (m := _AND_MORE.match(said)):
             out[a] = float(int(m[1]) + int(m[2]))
         elif counted and (m := re.match(r"^(\d{1,4}) ?(?:pairs?|prs?)$", said)):              # of birds
@@ -1833,7 +1839,8 @@ def roughly(answers, label: str) -> dict[str, float]:
                 ranges.add(said)
         elif (m := _DECADE.match(said)) and re.search(r"\b(age[ds]?|old)\b", label):
             out[a] = float(m[2]) + {"early": 2, "late": 8}.get(m[1], 5)
-    enough = 3 if signed or re.search(r"\bhow (many|much|long|often|far|old)\b|\bnumber of\b", label) or counted else 5
+    among = ranges and len(ranges) <= len(plain) / 2 and all({_number(x) for x in _BETWEEN.match(r).groups()} <= plain for r in ranges)          # 7-8 beside 7, 8 and 9
+    enough = 3 if signed or among or re.search(r"\bhow (many|much|long|often|far|old)\b|\bnumber of\b", label) or counted else 5
     return out | over if out and len(plain) >= enough and len(ranges) <= len(plain) / 2 else {}
 
 

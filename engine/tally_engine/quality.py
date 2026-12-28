@@ -995,7 +995,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     most = max(spell, key=lambda x: (len(apart[x]) in (2, 3), counts[x]))
                     together.append({"name": name, "note": f"such as {_show(' '.join(most.split())[:80])}"})
             elif real >= 3 and not ok and f"{name[:50]}_from" not in by_name and (ends := two_dates([spell[i] for i in real_at])):
-                like = next(iter(ends))
+                like = next((e for e, (began, over) in ends.items() if began < over), next(iter(ends)))
                 spans.append({"name": name, "note": f"such as {_show(like)}, from {_day(ends[like][0])} to {_day(ends[like][1])}"})
             elif ok < real and amounts.half_named(name, v.get("label") or name, amounts.two_names(about, by_name, [spell[i] for i in real_at])[0]) in by_name and amounts.two_readings([spell[i] for i in real_at], about):
                 pass                            # each reading has a variable of its own already, and these are the answers as typed
