@@ -21,7 +21,7 @@ import { OptionField } from './OptionField.tsx';
 import { GroupsField } from './GroupsField.tsx';
 import { PathsField } from './PathsField.tsx';
 import { TargetsField } from './TargetsField.tsx';
-import { crossed, defaults, emptySlot, heldPaths, missing, RECORDED, shown, thingsOf, toRun, withoutFactor } from './spec.ts';
+import { crossed, defaults, emptySlot, heldPaths, missing, offeredTo, RECORDED, shown, slotShown, stillThere, thingsOf, toRun, withoutFactor } from './spec.ts';
 import { Guide } from './Guide.tsx';
 import { SlotPicker } from './SlotPicker.tsx';
 import { SpecWarnings } from './SpecWarnings.tsx';
@@ -312,8 +312,8 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
               <h2 id="slots-heading" className="border-b border-divider pb-2 text-sm font-semibold tracking-wide text-muted uppercase">
                 {t('Variables')}
               </h2>
-              {procedure.slots.map((slot) => (
-                <SlotPicker key={slot.id} slot={slot} variables={variables} sets={file?.sets} elsewhere={Object.entries(slots).flatMap(([id, names]) => (id === slot.id ? [] : names))} chosen={slots[slot.id] ?? []} onChange={(names) => setSlots((s) => ({ ...s, [slot.id]: names }))} />
+              {procedure.slots.filter((slot) => slotShown(slot, slots)).map((slot) => (
+                <SlotPicker key={slot.id} slot={slot} variables={offeredTo(slot, slots, variables)} sets={file?.sets} elsewhere={slot.among ? [] : Object.entries(slots).flatMap(([id, names]) => (id === slot.id ? [] : names))} chosen={slots[slot.id] ?? []} onChange={(names) => setSlots((s) => stillThere(procedure, { ...s, [slot.id]: names }))} />
               ))}
               <SpecWarnings
                 procedure={procedure.id}

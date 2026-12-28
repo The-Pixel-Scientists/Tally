@@ -71,6 +71,7 @@ def test_a_measure_and_a_grouping_in_a_logistic_regression(files, people):
 
 def test_two_measures_and_a_weight(files, people):
     _, tables, _ = model(files, people, "regression_linear", {"dependent": ["score"], "covariates": ["age", "bmi"], "factors": [], "together": ["age", "bmi"]}, chart=False)
+    assert any("Those of age and bmi are high here because the two put together are made from them" in f for f in tables["Coefficients"]["footnotes"])
     assert len(expected(tables)) == 9 and "Low and High are a standard deviation below and above the average." in str(tables)
 
 

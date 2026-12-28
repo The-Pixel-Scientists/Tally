@@ -13,8 +13,8 @@ from ..ratings import in_order
 from ..results import col, few_pct, fmt_num, fmt_p, in_step, line_chart, significant, told
 from . import Problem, Slot
 
-TOGETHER = Slot("together", "Two of the predictors that may work together", types=("number", "text"), min=0, max=2,
-                hint="Two that are among the predictors already, such as arm and visit. The model then asks whether the effect of one depends on the other (their interaction)")
+TOGETHER = Slot("together", "Two that may work together", types=("number", "text"), min=0, max=2, among=("covariates", "factors"),
+                hint="Two of the predictors above, such as arm and visit, to ask whether the effect of one depends on the other (their interaction)")
 MOST_SHOWN = 60                 # combinations in the table; more than this is no table to read
 
 

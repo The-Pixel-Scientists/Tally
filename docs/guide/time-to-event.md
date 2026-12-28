@@ -45,7 +45,7 @@ What goes in its boxes:
 - **Whether the event happened** (one): any measure, numbers or text.
 - **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only.
 - **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text.
-- **Two of the predictors that may work together** (optional, up to two): any measure, numbers or text. Two that are among the predictors already, such as arm and visit. The model then asks whether the effect of one depends on the other (their interaction).
+- **Two that may work together** (optional, up to two): any measure, numbers or text. Two of the predictors above, such as arm and visit, to ask whether the effect of one depends on the other (their interaction).
 
 Its options:
 

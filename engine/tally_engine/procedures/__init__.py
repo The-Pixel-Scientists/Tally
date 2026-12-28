@@ -115,9 +115,10 @@ class Slot:
     hint: str = ""
     two: bool = False                   # a nominal number with two different answers fits as well: two are always in order
     most: int | None = None             # the most groups a variable here may have: the analysis refuses more (chooser.refusal says so first)
+    among: tuple = ()                   # the slots whose variables this one picks from; the dialog shows it once they hold enough
 
     def to_dict(self):
-        return {"id": self.id, "label": self.label, "measures": list(self.measures), "types": list(self.types), "min": self.min, "max": self.max, "hint": self.hint, **({"two": True} if self.two else {})}
+        return {"id": self.id, "label": self.label, "measures": list(self.measures), "types": list(self.types), "min": self.min, "max": self.max, "hint": self.hint, **({"two": True} if self.two else {}), **({"among": list(self.among)} if self.among else {})}
 
     def takes(self, var: dict) -> bool:
         """Whether a variable is at a level of measurement this is meant for."""

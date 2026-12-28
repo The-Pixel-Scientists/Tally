@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import recording from '../../fixtures/recorded-engine.json';
 import type { Catalogue, DataFile, Slot, Variable } from '../engine/types.ts';
-import { defaults, fits, missing, shown } from './spec.ts';
+import { defaults, fits, missing, offeredTo, shown, slotShown, stillThere } from './spec.ts';
 
 const catalogue = recording.catalogue as unknown as Catalogue;
 const file = recording.file as unknown as DataFile;
@@ -39,6 +39,20 @@ describe('analysis rules', () => {
     const p = { ...procedure('regression_linear'), one_of: [{ slots: ['covariates', 'factors'], message: 'Add at least one predictor.' }] };
     expect(missing(p, { dependent: ['score1'] })).toBe('Add at least one predictor.');
     expect(missing(p, { dependent: ['score1'], factors: ['region'] })).toBeNull();
+  });
+
+  it('offers two that work together from the predictors alone, once there are two', () => {
+    const p = procedure('regression_linear');
+    const together = p.slots.find((s) => s.id === 'together')!;
+    expect(slotShown(together, { covariates: ['age'] })).toBe(false);
+    const chosen = { dependent: ['score1'], covariates: ['age'], factors: ['region', 'gender'], together: ['age', 'region'] };
+    expect(slotShown(together, chosen)).toBe(true);
+    expect(offeredTo(together, chosen, file.variables).map((v) => v.name).sort()).toEqual(['age', 'gender', 'region']);
+    expect(offeredTo(p.slots[0]!, chosen, file.variables)).toBe(file.variables);
+    expect(missing(p, chosen)).toBeNull();
+    const without = stillThere(p, { ...chosen, factors: ['gender'] });
+    expect(without.together).toEqual(['age']);
+    expect(missing(p, without)).toBe('Add another variable to Two that may work together, or take the one there out.');
   });
 
   it('starts every option at its default', () => {
