@@ -1027,6 +1027,9 @@ def in_units_of_time(label: str) -> bool:
     return _asked_in(label.replace("_", " ")) in ("minutes", "hours", "days", "weeks", "months")
 
 
+_TIME_OFF = re.compile(r"(?<![a-z])(?:leave|holidays?|vacation|absen(?:t|ce)|sick(?:ness)?|time off|pto|toil)(?![a-z])", re.I)            # 26 days of it are not to be set beside 20:53 worked
+
+
 def in_one_unit(found: dict[str, tuple[str, float]], labels: dict[str, str]) -> dict[str, tuple[str, float]]:
     """Several variables of a file that hold lengths of time, all in the
     longest of their units, so that Estimate and Spent can be set side by
@@ -1034,7 +1037,7 @@ def in_one_unit(found: dict[str, tuple[str, float]], labels: dict[str, str]) -> 
     whose heading names a unit. found: by variable, the unit read gives and
     the middle one of its lengths. Returns the units, and what to multiply by."""
     size = {f"{unit}s": n for unit, n in _SECONDS.items() if unit != "week"}
-    times = {n for n, (unit, _) in found.items() if unit in size and not _asked_in(labels.get(n, "").replace("_", " "))}
+    times = {n for n, (unit, _) in found.items() if unit in size and not _TIME_OFF.search(labels.get(n, "").replace("_", " ")) and not _asked_in(labels.get(n, "").replace("_", " "))}
     into = max((found[n][0] for n in times), key=size.get, default="")
     if into in ("minutes", "seconds") and any(unit == "working hours" for unit, _ in found.values()):          # beside an estimate that has days of eight of them
         into = "hours"
@@ -1113,6 +1116,37 @@ def _with_bare(table: dict[str, float], unit: str, plain: list[str], label: str)
     return {**table, **bare} if all(as_typed(a) for a in table) else table, unit          # 1h 20m is 80 minutes, and no guide to a bare 40
 
 
+_WET = re.compile(r"(?<![a-z])(?:rain(?:fall)?|snow(?:fall)?|precip\w*)(?![a-z])", re.I)
+_NO_RAIN = {"nil", "none", "dry", "no rain"}
+_CENTILE = re.compile(r"(?:per)?centiles?(?![a-z])|(?<![a-z])%iles?(?![a-z])", re.I)
+_NTH = re.compile(r"^([<>]?)\s?(\d{1,2}(?:\.\d+)?|100)\s?(?:st|nd|rd|th)?(?: (?:per)?centile)?$", re.I)
+
+
+def _centiles(answers: list[str]):
+    """0.4th, 2nd, 25th and 99.6th on a growth chart, and <1st, which is
+    somewhere in the first of them. As words, 2nd comes after 16th."""
+    found = {a: m for a in answers if (m := _NTH.match(a))}
+    return ({a: float(m[2]) / 2 if m[1] == "<" else float(m[2]) for a, m in found.items()}, "") if any(a[-1:].isalpha() for a in found) else None
+
+
+TOLD_IN_YEARS = re.compile(r"\d{1,2};\s?(?:0?\d|1[01])(?:\.\d{1,2})?")
+
+
+def _years_and_after(answers: list[str]):
+    """5;09 as those who study how children talk write an age: five years and nine months."""
+    found = {a: a.split(";") for a in answers if TOLD_IN_YEARS.fullmatch(a)}
+    return ({a: 12.0 * int(y) + int(float(m)) for a, (y, m) in found.items()}, "months") if found else None
+
+
+_MANY_TIMES = re.compile(r"^(\d+(?:\.\d+)?)\s?[x×]$", re.I)
+
+
+def _so_many_times(answers: list[str]):
+    """3.4x, what came back for each pound spent, or a lens of 10x."""
+    found = {a: float(m[1]) for a in answers if (m := _MANY_TIMES.match(a))}
+    return (found, "times") if found else None
+
+
 def a_guess(said: str, label: str = "") -> bool:
     """Whether what near made of it is as near as can be: 10-15 units, 20+ hours, about 6 miles.
     Not 9:00-17:30, and not 7-15 under Weight (lb oz)."""
@@ -1120,6 +1154,8 @@ def a_guess(said: str, label: str = "") -> bool:
         return False
     if (m := _TWO_GRADES.match(said)) and m[1] >= m[2]:                     # 7-6, two grades
         return False
+    if _WET.search(label) and said.strip().lower() in ("trace", "tr") or _CENTILE.search(label) and said.strip()[:1] in "<>":
+        return True
     if _CENTURY.match(said) or re.match(r"^(?:c|ca|circa)\.?\s?\d{4}|^\d{3}0s$", said, re.I):
         return True
     return bool(re.search(r"\d\s?(?:[-\u2013\u2014]|to|or|and)\s?\d|\d\s?\+(?!\s?\d)|\d.* (?:or|and) (?:more|over)$|^<|^(?:under|less than|below)\b|^\W*(?:about|abt|approx|around|roughly|over|more than|at least|nearly|almost)\b", said, re.I)) and not re.search(r":\d|\d\s?[ap]\.?m", said, re.I)
@@ -1556,6 +1592,12 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (_millions, *(w for w in ways if w is not _money))
     if _DONE.search(label):
         ways = (*ways, _share_of)
+    if any(a[-1:] in "xX×" for a in plain[:20]):
+        ways = (*ways, _so_many_times)
+    if _CENTILE.search(label):
+        ways = (_centiles, *ways)
+    if any(";" in a for a in plain[:20]) and all(TOLD_IN_YEARS.fullmatch(a) for a in plain if ";" in a):
+        ways = (_years_and_after, *ways)
     if _HOW_OLD.search(label):
         ways = (lambda some: _spans(some, how_old=True), *ways)
     if SCHOOL_AGE.search(label):
@@ -1574,6 +1616,8 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         table = {**table, "0": 0.0}
     table = {**near(table, plain, unit), **below(table, plain, unit, label), **table}
     table = {**_bare_times(table, unit, plain), **table}
+    if _WET.search(label) and (some := [x for x in table.values() if x > 0]):                  # nil is no rain, and a trace is less than the least there was
+        table |= {t: 0.0 if t.lower() in _NO_RAIN else min(some) / 2 for t in plain if t.lower() in _NO_RAIN | {"trace", "tr"}}
     return {a: table[t] for a, t in held.items() if t in table}, unit
 
 

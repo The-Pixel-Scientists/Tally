@@ -1263,11 +1263,11 @@ def told_twice(files, meta: dict, goal: str, variables: dict, slots: dict) -> di
     """Attendance as a percentage, and the sessions missed that it was worked
     out from: that they go together says only how it was worked out."""
     names = [n for n in dict.fromkeys(as_list(slots.get("vars" if goal == "relate" else "outcome")) + as_list(slots.get("predictors"))) if variables.get(n, {}).get("type") == "number" and variables[n].get("measure") != "nominal"
-             and (variables[n].get("stats") or {}).get("distinct", 0) >= 8 and not re.search(r"(?<![a-z])(year|yr|time)(?![a-z])", f"{n} {variables[n].get('label') or ''}".replace("_", " "), re.I)]
+             and (variables[n].get("stats") or {}).get("distinct", 0) >= 3 and not re.search(r"(?<![a-z])(year|yr|time)(?![a-z])", f"{n} {variables[n].get('label') or ''}".replace("_", " "), re.I)]
     if not 2 <= len(names) <= 30 or not int(meta.get("rows") or 0) >= 10:
         return None
     r = files.read_frame(meta, names).head(50_000).astype("float64").corr(min_periods=10)
-    pairs = [(a, b) for i, a in enumerate(names) for b in names[i + 1:] if abs(r.loc[a, b]) >= 0.998 and not judged_the_same([variables[a], variables[b]])]
+    pairs = [(a, b) for i, a in enumerate(names) for b in names[i + 1:] if abs(r.loc[a, b]) >= (0.998 if min(variables[n]["stats"]["distinct"] for n in (a, b)) >= 8 else 0.999999) and not judged_the_same([variables[a], variables[b]])]
     if goal == "predict":                               # predictors that say the same as each other are told of by the model
         pairs = [p for p in pairs if p[0] in as_list(slots.get("outcome"))]
     if not pairs:

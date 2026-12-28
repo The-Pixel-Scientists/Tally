@@ -256,12 +256,12 @@ def or_more(answers, comma: bool | None = None) -> tuple[dict[str, float], str] 
     return {**rest, last: top}, str(last).strip()
 
 
-def nil_is_nought(answers) -> bool:
+def nil_is_nought(answers, about: str = "") -> bool:
     """Whether "nil" is nought, and not that nobody said: nearly all the other answers are numbers."""
     others = [a for a in map(str, answers) if text_key(a) not in NO_ANSWER_TEXT]
     if sum(_as_number(a) is not None for a in others) >= max(2, 0.9 * len(others)):
         return True
-    read = amounts.read(others)                 # beside 5 units and 14 units
+    read = amounts.read(others, about)          # beside 5 units and 14 units, or 2.4mm and a trace of rain
     return read is not None and len(read[0]) >= 0.9 * len(others)
 
 
@@ -923,7 +923,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             about = f"{v.get('label') or ''} {name}".replace("_", " ")
             if any(keys[i] == "none" for i in blank_at) and none_is_nought(spell, about):
                 blank_at = [i for i in blank_at if keys[i] != "none"]
-            if any(keys[i] == "nil" for i in blank_at) and nil_is_nought(spell):
+            if any(keys[i] == "nil" for i in blank_at) and nil_is_nought(spell, about):
                 blank_at = [i for i in blank_at if keys[i] != "nil"]                # nil beside 1, 2 and 5 is nought
             if NONE_IS_AN_ANSWER.search(about) or "some" in keys or any(keys[i] == "none" for i in blank_at) and len(spell) <= 12 and (
                     (turn := in_order(spell)) and any(text_key(x) == "none" for x in turn.steps)          # None, Mild, Moderate, Severe
@@ -939,7 +939,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 clocks.append(name)
             free = words_for_nought([spell[i] for i in real_at], about)
             labels = all(_NUMBERED.fullmatch(spell[i]) for i in real_at)
-            none, nil = none_is_nought(spell, about), nil_is_nought(spell)
+            none, nil = none_is_nought(spell, about), nil_is_nought(spell, about)
             nums = {i: None if labels else 0.0 if keys[i] == "none" and none or keys[i] == "nil" and nil or spell[i] in free else _as_number(spell[i], comma) for i in real_at}
             ok = sum(cases[i] for i in real_at if nums[i] is not None)
             how_many = a_count(f"{name}\n{v.get('label') or ''}")
@@ -1002,7 +1002,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 left = [spell[i] for i in real_at if spell[i] not in read[0] and nums[i] is None]
                 like = max(as_read, key=lambda a: (not amounts.a_guess(a, about), not a.lstrip("£$€-").replace(",", "").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
                 measured_in.append({"name": name, "_like": like, "_read": read[0][like], "_unit": (read[1], float(np.median(list(read[0].values())))), "_about": about,
-                                    "note": (f", with {_list([_show(x) for x in sorted(free)[:3]])} read as 0" if free else "") + (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")
+                                    "note": (f", with {_list([_show(x) for x in noughts[:3]])} read as 0" if (noughts := sorted(set(free) | {spell[i] for i in real_at if keys[i] in ("none", "nil") and nums[i] == 0})) else "") + (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")
                                     + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x, about)]) else "")
                                     + (f", and {_show(remarked[0])} as {_show(amounts.less_the_remark(remarked[0]))}" if (remarked := [x for x in as_read if x not in some and amounts.less_the_remark(x) != x]) else "")
                                     + (f", and {_show(bare[0])} with no unit as {_show(round(read[0][bare[0]], 2))}" if (bare := [spell[i] for i in real_at if nums[i] and spell[i] in read[0] and abs(read[0][spell[i]] - nums[i]) > 1e-9]) else "")})

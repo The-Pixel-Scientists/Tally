@@ -1902,7 +1902,7 @@ def as_numbers(meta, df, o):
         if none_is_nought(answers, said):
             nums = nums.where(nums.notna(), df[n].map(lambda a: 0.0 if isinstance(a, str) and text_key(a) == "none" else np.nan))
         marked = {text_key(str(m)) for m in missing_codes_of(var)}
-        if "nil" not in marked and nil_is_nought([a for a in answers if text_key(a) not in marked]):
+        if "nil" not in marked and nil_is_nought([a for a in answers if text_key(a) not in marked], said):
             nums = nums.where(nums.notna(), df[n].map(lambda a: 0.0 if isinstance(a, str) and text_key(a) == "nil" else np.nan))
         # its codes and labels, read the way its answers are, so “99” marked as missing is not 99 of something
         codes = {t: v for t, v in zip(df[n], nums) if isinstance(t, str) and v == v}

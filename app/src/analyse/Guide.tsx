@@ -756,7 +756,7 @@ function Footer({ goal }: { goal: Goal | null }) {
         <div className="flex items-center gap-3">
           {!next.ok && short && (
             <span key={asked} id={missing} role={asked ? 'alert' : undefined} className={cx('text-sm', asked ? 'font-medium text-danger' : 'text-muted')}>
-              {t('{role}: add a variable.', { role: tr(short.label) })}
+              {(guide.slots[short.id] ?? []).length ? t('{role}: add another variable.', { role: tr(short.label) }) : t('{role}: add a variable.', { role: tr(short.label) })}
             </span>
           )}
           <Button

@@ -138,6 +138,27 @@ def allowed_for(files, meta: dict, variables: dict[str, dict], slots: dict[str, 
     return None
 
 
+_THE_ORDER = re.compile(r"(?<![a-z])(trial|time|day|week|month|year|visit|session|block|wave|age|dose|set|round|lap|hour)(?![a-z])", re.I)
+
+
+def within_each(files, meta: dict, variables: dict[str, dict], names: list[str], allow: list[str]) -> dict | None:
+    """Two amounts that both go up and down within each person, as mood and
+    sleep do in a diary: averaging each one's rows would lose the link there
+    is to find, and a correlation of all the rows takes them for so many
+    people."""
+    if meta.get("weight") or any(variables[n]["type"] != "number" or variables[n].get("measure") == "nominal" for n in names) or any(variables[n]["type"] == "date" for n in allow):
+        return None
+    said = lambda n: variables[n].get("label") or n
+    of, y = names if not _THE_ORDER.search(said(names[1]).replace("_", " ")) or _THE_ORDER.search(said(names[0]).replace("_", " ")) else names[::-1]
+    for who, d in their_rows(files, meta, variables, list(dict.fromkeys([*names, *allow]))):
+        if who not in allow and all((d.groupby(who, observed=True)[n].nunique() > 1).mean() > 0.5 for n in names):
+            return {"kind": "several_each", "variable": who, "goal": "predict", "fills": {"outcome": [y], "predictors": [of, *allow], "cluster": [who]},
+                    "text": f"By {said(who)}, these {len(d):,} rows come from only {d[who].nunique():,}, several from each. A correlation takes every row for a separate one, so chance can pass for a link, "
+                            f"and what sets one apart from another can hide the link within each. Tally can ask how {said(y)} goes with {said(of)}, allowing for which rows go together.",
+                    "fix_label": f"Allow for {said(who)}"}
+    return None
+
+
 def several_each(files, meta: dict, goal: str, variables: dict[str, dict], names: list[str], group: str | None, kinds: list[str] = ()) -> dict | None:
     """What to say where the tests would take many readings of a few people
     for as many people: trials in an experiment, or visits by a patient. For
@@ -327,7 +348,7 @@ def caution(files, meta: dict, goal: str, variables: dict[str, dict], slots: dic
                 "text": f"By {said(who)}, the same {'ones' if (things := _NOT_PEOPLE.search(said(who).replace('_', ' '))) else 'people'} are in more than one group of {said(when)}. The tests here take the groups for different {'ones' if things else 'people'}, and can miss a change that comparing each with themselves would find.",
                 "fix_label": "Compare each with themselves"}
     if goal == "relate" and len(slots.get("vars") or []) == 2:
-        return checked(several_each(files, meta, goal, variables, slots["vars"], None), slots.get("allow"))
+        return checked(several_each(files, meta, goal, variables, slots["vars"], None), slots.get("allow")) or within_each(files, meta, variables, slots["vars"], slots.get("allow") or [])
     if goal == "predict":
         return allowed_for(files, meta, variables, slots)
     return None
