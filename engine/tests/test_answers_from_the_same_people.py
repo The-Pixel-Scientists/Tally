@@ -22,6 +22,7 @@ def test_each_has_a_percentage(files, right, wrong, called):
     new = files.read_meta(made["new_file"]["id"])
     df = files.read_frame(new)
     held = files.read_frame(meta)
+    assert next(v["label"] for v in new["variables"] if v["name"] == one["fills"]["outcome"][0]) == {"correct": "% correct"}.get(called, f"accuracy: % {called}")
     assert len(df) == 40 and one["fills"]["outcome"][0] in df
     first = held[(held["participant"] == 1) & (held["condition"] == "easy")]["accuracy"].eq(right).mean() * 100
     assert df[one["fills"]["outcome"][0]].iloc[0] == pytest.approx(first)

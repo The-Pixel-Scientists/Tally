@@ -1423,6 +1423,9 @@ def made_with(rows: int, left: int, names: list[str], what: str = "case") -> str
     return said
 
 
+_NEEDS_NO_QUESTION = re.compile(r"(in)?correct|pass(ed)?|fail(ed)?|successful|unsuccessful", re.I)
+
+
 def answer_named(var: dict, answer) -> str:
     """An answer as people see it: its label, or itself."""
     return str((var.get("values") or {}).get(code_key(answer)) or code_key(answer))
@@ -1543,7 +1546,9 @@ def aggregate(meta, df, o):
             col = col.reindex(sizes.index).to_numpy()
             known[name] = {"label": "" if fn == "share" else f"{AGG[fn][0]} of {info[n].get('label') or n}", "measure": "scale"}
         if fn == "share":
-            known[name]["label"] = f"{info[n].get('label') or n}: % {answer_named(info[n], m['is'])}"
+            called = answer_named(info[n], m["is"])
+            alone = sum(other.get("fn") == "share" for other in measures) == 1 and _NEEDS_NO_QUESTION.fullmatch(called.strip())          # % correct, and not "accuracy: % correct"
+            known[name]["label"] = f"% {called}" if alone else f"{info[n].get('label') or n}: % {called}"
         out[name] = col
     if dated and len(by) == 1:
         whole = pd.period_range(out[by[0]].min(), out[by[0]].max(), freq=EVERY[every])
