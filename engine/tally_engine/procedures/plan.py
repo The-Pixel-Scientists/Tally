@@ -147,9 +147,9 @@ def least_effect(power_at, power: float, top: float = 50.0) -> float:
              Opt("groups", "Number of groups (ANOVA)", "number", 3, min=2, max=50, show_if={"test": "anova"}), Opt("df", "Degrees of freedom (chi-square)", "number", 1, min=1, max=1000, show_if={"test": "chisquare"}),
              Opt("ratio", "Second group's size as a multiple of the first", "number", 1, min=0.05, max=20, show_if={"test": ["ttest_ind", "proportions"]}),
              Opt("lost", "Share of cases you expect to lose", "number", 0, min=0, max=95, share=True, hint="Those who drop out, or whose answers cannot be used. 0.2 and 20 both mean 20%"),
-             Opt("whole", "Whole classes, practices or villages are allocated", "check", False, show_if={"test": ["ttest_ind", "proportions", "anova"]}, hint="And not each person by themselves. People of one are alike, so the study needs more of them"),
-             Opt("size", "How many cases in each of them", "number", 20, min=2, max=100_000, show_if={"whole": True, "test": ["ttest_ind", "proportions", "anova"]}),
-             Opt("icc", "How alike the cases of one are (ICC)", "number", 0.05, min=0, max=1, show_if={"whole": True, "test": ["ttest_ind", "proportions", "anova"]}, hint="0 for no more alike than anybody else. Often 0.01 to 0.05 for people of one practice, and 0.1 to 0.2 for the test scores of one school"),
+             Opt("whole", "Whole classes, practices or villages are allocated", "check", False, show_if={"test": ["ttest_ind", "proportions", "anova"]}, hint="Rather than each person separately. People in the same one are alike, so the study needs more of them"),
+             Opt("size", "Cases in each class, practice or village", "number", 20, min=2, max=100_000, show_if={"whole": True, "test": ["ttest_ind", "proportions", "anova"]}),
+             Opt("icc", "How alike the cases in one are (ICC)", "number", 0.05, min=0, max=1, show_if={"whole": True, "test": ["ttest_ind", "proportions", "anova"]}, hint="0 for no more alike than anybody else. Often 0.01 to 0.05 for the health of people in one practice, and 0.1 to 0.2 for the test scores of pupils in one school"),
              Opt("deff", "Design effect", "number", 1, min=1, max=50, hint="1 for a simple random sample. A weighted survey is worth fewer cases than it has: cases divided by effective sample size, often 1.3 to 2 for a national survey")],
     weights="none", needs_file=False, split=False,
     about="Works out the sample size, the power or the smallest detectable effect for the commonest tests (two-sided), allowing for a survey's design effect, for cases that are lost, and for whole classes or practices that are allocated together, if you say so.",
@@ -204,7 +204,7 @@ def power(ctx, slots, o):
         else:
             es = least_effect(lambda e: strength(n, e), pw) if whole else solve_effect(test, n * left / deff, pw, alpha, **kw)
             achieved = pw
-    allows = [f"a design effect of {deff:g}"] * (deff != 1) + [f"{size:,} in each that is allocated as a whole, with an ICC of {float(o['icc']):g}"] * whole + [f"{100 * lost:g}% lost"] * (lost > 0)
+    allows = [f"a design effect of {deff:g}"] * (deff != 1) + [f"an ICC of {float(o['icc']):g}"] * whole + [f"{100 * lost:g}% lost"] * (lost > 0)
     allowing = f", allowing for {in_a_line(allows)}" if allows else ""
     groups = kw.get("k", 2 if test in ("ttest_ind", "proportions") else 1)
     n2 = math.ceil(n * kw.get("ratio", 1.0) - 1e-9) if test in ("ttest_ind", "proportions") else None
@@ -235,7 +235,7 @@ def power(ctx, slots, o):
     if o["solve"] == "n":
         res.plain((f"You need {n / size:,.0f} classes, practices or the like in {f'the first group and {k2:,.0f} in the second' if k2 != n / size else 'each group'}, with {size:,} cases in each: {total:,.0f} cases in all" if whole else
                    f"You need {n:,.0f} cases {where}".rstrip() + (f", {total:,.0f} in all" if total != n else "")) + (f", which leaves {total * left:,.0f} once {100 * lost:g}% are lost" if lost else "") + f". If what you are looking for is there and as large as you said, a study that big would show it {shows}.")
-        res.sentence(f"To detect an effect of {es_name} = {es:.3g} with {pw * 100:.0f}% power at the {alpha:g} level, the study needs {n:,.0f} cases {where}" + (f" ({total:,.0f} in total)" if total != n else "") + f"{allowing}; that gives {achieved * 100:.1f}% power.")
+        res.sentence(f"To detect an effect of {es_name} = {es:.3g} with {pw * 100:.0f}% power at the {alpha:g} level, the study needs " + (f"{n / size:,.0f} classes, practices or the like {where}, of {size:,} cases each: " if whole and k2 == n / size else "") + f"{n:,.0f} cases {where}" + (f" ({total:,.0f} in total)" if total != n else "") + f"{allowing}; that gives {achieved * 100:.1f}% power.")
     elif o["solve"] == "power":
         res.plain(f"If what you are looking for is there and as large as you said, a study with {n:,.0f} cases {where}".rstrip() + f" would show it {shows}" + (". Most people aim for at least 80, so this one could easily miss it." if achieved < 0.8 else "."))
         res.sentence(f"With {n:,.0f} cases {where}{allowing}, a study has {achieved * 100:.1f}% power to detect an effect of {es_name} = {es:.3g} at the {alpha:g} level" + (", short of the usual 80%." if achieved < 0.8 else "."))

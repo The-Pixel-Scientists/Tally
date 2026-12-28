@@ -38,9 +38,9 @@ Its options:
 - **Degrees of freedom (chi-square)**: a number from 1 to 1000; 1 to start with.
 - **Second group's size as a multiple of the first**: a number from 0.05 to 20; 1 to start with.
 - **Share of cases you expect to lose**: a number from 0 to 95; 0 to start with. Those who drop out, or whose answers cannot be used. 0.2 and 20 both mean 20%.
-- **Whole classes, practices or villages are allocated**: off to start with. And not each person by themselves. People of one are alike, so the study needs more of them.
-- **How many cases in each of them**: a number from 2 to 100000; 20 to start with.
-- **How alike the cases of one are (ICC)**: a number from 0 to 1; 0.05 to start with. 0 for no more alike than anybody else. Often 0.01 to 0.05 for people of one practice, and 0.1 to 0.2 for the test scores of one school.
+- **Whole classes, practices or villages are allocated**: off to start with. Rather than each person separately. People in the same one are alike, so the study needs more of them.
+- **Cases in each class, practice or village**: a number from 2 to 100000; 20 to start with.
+- **How alike the cases in one are (ICC)**: a number from 0 to 1; 0.05 to start with. 0 for no more alike than anybody else. Often 0.01 to 0.05 for the health of people in one practice, and 0.1 to 0.2 for the test scores of pupils in one school.
 - **Design effect**: a number from 1 to 50; 1 to start with. 1 for a simple random sample. A weighted survey is worth fewer cases than it has: cases divided by effective sample size, often 1.3 to 2 for a national survey.
 
 It reads no cases, so a weight makes no difference.

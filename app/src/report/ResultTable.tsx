@@ -110,7 +110,9 @@ export function ResultTable({ block }: { block: TableBlock }) {
                       scope="col"
                       aria-sort={ariaSort(sort, c.key)}
                       className={cx(
-                        'border-b-2 border-ink/80 py-1.5 align-bottom text-xs font-semibold whitespace-nowrap text-muted first:pl-0',
+                        'border-b-2 border-ink/80 align-bottom text-xs font-semibold whitespace-nowrap text-muted first:pl-0',
+                        // Where no column has a name there is only the line over the first row.
+                        block.columns.some((k) => k.label) ? 'py-1.5' : 'py-0 leading-none',
                         names > 1 ? 'px-3' : 'px-4',
                         numeric[i] ? 'text-right' : 'text-left',
                         // The first column names the rows, so it stays put while the rest scroll.

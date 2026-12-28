@@ -636,8 +636,14 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     marks.push(Plot.dot(full, { x: 'x', y: 'y', r: 5, fill: own, stroke: p.surface, strokeWidth: 2 }), Plot.dot(open, { x: 'x', y: 'y', r: 4.5, fill: p.surface, stroke: own, strokeWidth: 2 }));
     // Near the right edge a name goes to the left of its point, where there is room for it.
     const late = (m: (typeof marked)[number]) => category && c.x.map(String).indexOf(String(m.x)) > (c.x.length - 1) * 0.75;
-    for (const [some, side] of [[marked.filter((m) => !late(m)), 1], [marked.filter(late), -1]] as const)
-      marks.push(Plot.text(some, { x: 'x', y: 'y', text: 'label', dx: 9 * side, dy: 10, textAnchor: side > 0 ? 'start' : 'end', fill: p.ink, stroke: p.surface, strokeWidth: 4, fontSize: 11 }));
+    // A level just under a point on a rising line, such as the power wanted, would run through a name set there: it goes above, on the side the line leaves free.
+    const height = (c.y_max ?? 0) - (c.y_min ?? 0);
+    const struck = (m: (typeof marked)[number]) => {
+      const i = c.x.findIndex((x) => Number(x) >= Number(m.x));
+      return !category && height > 0 && i > (c.x.length - 1) * 0.2 && series.some((s) => s.name !== m.series && s.values[i] != null && m.y >= s.values[i]! && m.y - s.values[i]! < height * 0.1);
+    };
+    for (const [some, side, dy] of [[marked.filter((m) => !late(m) && !struck(m)), 1, 10], [marked.filter((m) => !late(m) && struck(m)), -1, -10], [marked.filter(late), -1, 10]] as const)
+      marks.push(Plot.text(some, { x: 'x', y: 'y', text: 'label', dx: 9 * side, dy, textAnchor: side > 0 ? 'start' : 'end', fill: p.ink, stroke: p.surface, strokeWidth: 4, fontSize: 11 }));
   }
   marks.push(
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),

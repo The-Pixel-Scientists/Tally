@@ -733,3 +733,14 @@ it('keeps the figure and the letter of a bar below nought out of the dark of the
   expect(start).toBeGreaterThan(0);
   for (const said of ['-4.4', 'b']) expect(heightOf(texts.find((e) => e.textContent!.replace('−', '-') === said))).toBeLessThan(start + 0.6);
 });
+
+it('sets the name of a point clear of the level it has just passed', () => {
+  const chart = (wanted: number): Chart => ({
+    kind: 'line', title: 'Power', x_label: 'Cases', y_label: 'Power', x: [50, 100, 150, 200, 250], x_type: 'number', suffix: '%', decimals: 0, y_min: 0, y_max: 100,
+    series: [{ name: 'Power', values: [20, 50, 70, 82, 90] }, { name: 'Wanted', values: [wanted, wanted, wanted, wanted, wanted], dashed: true }],
+    points: [{ series: 'Power', x: 200, y: 82, label: '200 cases: 82%' }],
+  });
+  const named = (wanted: number) => [...build(chart(wanted), palette, 680).plot!.querySelectorAll('text')].find((e) => e.textContent === '200 cases: 82%')!;
+  expect(named(80).closest('[text-anchor="end"]')).toBeTruthy();
+  expect(named(40).closest('[text-anchor="end"]')).toBeNull();
+});
