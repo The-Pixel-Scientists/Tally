@@ -220,6 +220,8 @@ def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tup
             low = bool(m[1]) and m[1].lower() in ("<", "<=", "≤", "less than", "under", "below")
             out[a] = (at / 2 if low and at > 0 and not OF_AGE.search(label) else at, low)
     figures = {x for a in answers if (x := _as_number(a, comma)) is not None}
+    if out and len(figures) >= 3 and all(low and str(a).strip()[:1] in "<≤" for a, (_, low) in out.items()) and all(2 * at <= min((x for x in figures if x > 0), default=0.0) for at, _ in out.values()) and not OF_AGE.search(label):
+        return out                              # <1 beside 0, 1, 2 and 3, as Google Trends has it: with the sign there it is no group
     if len(figures) < (3 if not out and any(x != int(x) for x in figures) or _A_P_VALUE.search(label.replace("_", " ")) and max(figures, default=2) <= 1 else MANY):            # trace beside 0.4 and 12.6 is rain; beside 1, 2 and 3 it is a test strip
         return {}
     for words, low in ((_TOO_LITTLE, True), (_TOO_MANY, False)):            # a laboratory's own words for past the limit
@@ -1509,7 +1511,7 @@ def _not_whole(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
 
 _SAYS_WHAT = re.compile(r"(?:the )?(indicators?|measures?|metrics?|statistics?|series|variables?|parameters?|topic|analyte|test|pollutant|subject)(?: (?:name|title|label|description))?|name of (?:the )?(?:indicator|measure)", re.I)
 _SAYS_UNIT = re.compile(r"units?(?: (?:name|label|of measure(?:ment)?|measure))?|uom", re.I)
-_JUST_A_VALUE = re.compile(r"(?:(?:obs|observation|data|indicator|reported|numeric) ?)?(?:value|val|figure|observation|result|reading)(?: ?numeric)?", re.I)
+_JUST_A_VALUE = re.compile(r"(?:(?:obs|observation|data|fact|indicator|reported|numeric) ?)?(?:value|val|figure|observation|result|reading)(?: ?numeric)?", re.I)
 
 
 def _said_beside(df: Columns, variables: list[dict]) -> list[dict]:

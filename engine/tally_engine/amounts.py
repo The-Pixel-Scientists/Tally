@@ -980,6 +980,11 @@ def a_unit(word: str) -> bool:
     return any(said.fullmatch(word.strip()) for said in _SAID.values())
 
 
+def a_kind_of_unit(word: str) -> bool:
+    """The same of areas, powers, speeds and the rest that no heading is asked about."""
+    return any(said.fullmatch(word.strip()) for said in _ALSO_SAID.values())
+
+
 def _unlike(answers: list[str]):
     """72 kg beside 11 st 4 lb, or 1.8 m beside 178 cm and 5'11": lengths or
     weights people gave in the units they think in, all in the commonest."""

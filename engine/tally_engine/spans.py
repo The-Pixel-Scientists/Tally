@@ -64,7 +64,10 @@ def held(variables: list[dict]) -> dict | None:
     if len(number) < LEAST:
         return None
     heads = {v["name"]: _said(v) for v in number}
+    a_quiz = any(v["type"] == "text" and re.fullmatch(r"Q\d", _said(v).strip(), re.I) for v in variables)              # Q1, right or wrong, beside Time Q1
     for kind, shapes in _SHAPES.items():
+        if kind == "quarter" and a_quiz:
+            continue
         found: dict[str, dict[str, str]] = {}
         called: dict[str, str] = {}
         for v in number:
