@@ -19,11 +19,11 @@ import secrets
 import numpy as np
 import pandas as pd
 
-from . import amounts, beginnings, cells, counted, dated, duck, later, one_choice, opentext, personal, published, register, repeats, same_words, studies, survey, syntax, textfiles, ticks, waves
+from . import amounts, beginnings, cells, counted, dated, duck, later, one_choice, opentext, personal, published, register, repeats, same_words, studies, survey, syntax, textfiles, ticks, waves, worked_out
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
-from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, past_limits, text_key, to_numbers, words_for_nought
+from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, or_more, past_limits, text_key, to_numbers, words_for_nought
 from .ratings import as_asked, grades, in_order, months
 from .worded import names_for, number_and_word
 
@@ -1886,7 +1886,10 @@ def as_numbers(meta, df, o):
             var["label"] = label
         said = f"{var.get('label') or ''} {n}".replace("_", " ")
         answers = [a for a in df[n].dropna().unique() if isinstance(a, str)]
-        if (limit := past_limits(answers, said)) and nums.isna().sum() > df[n].isna().sum():
+        steps = or_more(answers) if nums.isna().sum() > df[n].isna().sum() else None
+        if steps:
+            nums = nums.where(nums.notna(), df[n].map(steps[0])).astype("float64")
+        elif (limit := past_limits(answers, said)) and nums.isna().sum() > df[n].isna().sum():
             nums = nums.where(nums.notna(), df[n].map({a: at for a, (at, _) in limit.items()}))
             for low, what in ((True, "below a limit now half of it" if not OF_AGE.search(said) else "below a limit now the limit"), (False, "above a limit now the limit")):
                 if count := int(df[n].isin([a for a, (_, below) in limit.items() if below is low]).sum()):
@@ -1911,8 +1914,12 @@ def as_numbers(meta, df, o):
             continue
         lost += int((nums.isna() & df[n].notna()).sum())
         out[n] = nums
+        if steps:
+            labels.setdefault(code_key(max(steps[0].values())), steps[1])
         var.update({"type": "number", "missing": list(dict.fromkeys(marked)), "values": labels})
         var.pop("measure", None)
+        if steps:
+            var["measure"] = "ordinal"
         if n in amount and alike[n][0] and not labels and nums.nunique() > 2:        # 45m and 2h are amounts, however few there are
             var["measure"] = "scale"
         var.pop("decimals", None)
@@ -2583,13 +2590,14 @@ OPS = {
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "one_choice": one_choice.one_choice,
+    "undilute": worked_out.undilute,
     "attendance": register.attendance,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 
 
-COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "as_dates", "tidy_text", "fill_down", "swap_dates", "date_groups", "time_between", "age", "first_part", "codes_for_people"}
+COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "as_dates", "tidy_text", "fill_down", "swap_dates", "date_groups", "time_between", "age", "first_part", "codes_for_people", "undilute"}
 
 
 def _named(value) -> list[str]:
@@ -2626,6 +2634,8 @@ def narrow_change(files, meta: dict, op: str, o: dict, by: str | None = None) ->
         wanted = _named(o.get("vars")) + _named(o.get("var")) + _named(o.get("by")) + _named(o.get("into")) + _named(o.get("start")) + _named(o.get("end")) + [n for pair in (o["shifts"] if isinstance(o.get("shifts"), list) else []) for n in _named(pair)] + _named(o.get("into_event"))
         if op in ("bins", "standardise", "rank"):               # these go by the filter and the weight (_in_use)
             wanted += _safe_names((meta.get("filter") or {}).get("expr") or "") + _named(meta.get("weight"))
+        if op == "undilute":
+            wanted += [n for k in ("count", "dilution", "volume") for n in _named(o.get(k))]
     cols = [n for n in dict.fromkeys(wanted) if n in have] or [meta["variables"][0]["name"]]
     df = files.read_frame(meta, cols)
     work = copy.deepcopy(meta)

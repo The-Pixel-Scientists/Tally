@@ -29,7 +29,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import amounts, counted, dated, one_choice, personal, published, same_words, studies
+from . import amounts, counted, dated, one_choice, personal, published, same_words, studies, worked_out
 from .datasets import TICK_BOX, apply_missing, best_spelling, clean_name, code_key, json_value, one_answer, text_key
 from .expressions import FormulaError, names_used
 from .opentext import made_from
@@ -41,7 +41,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 41
+RULES = 42
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -230,6 +230,30 @@ def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tup
                 at = (min(stated) if stated else min(reading) / 2) if low else max(stated or reading)
                 out |= {a: (at, low) for a in said}
     return out
+
+
+def or_more(answers, comma: bool | None = None) -> tuple[dict[str, float], str] | None:
+    """A count whose highest answer is open, 1, 2, 3 and "4+": each answer as
+    a number, 4 for the last, and that last answer as it was typed. The families
+    with the most children would be gone if "4+" were read as no number."""
+    comma = comma_is_decimal(answers) if comma is None else comma
+    tops, rest = [], {}
+    for a in answers:
+        said = str(a).strip()
+        if (x := _as_number(a, comma)) is not None:
+            rest[a] = x
+        elif text_key(a) in ("none", "nil"):
+            rest[a] = 0.0
+        elif (m := _LIMIT.match(said)) and (at := _as_number(m[2] or m[3], comma)) is not None and not (m[1] and m[1].lower() in ("<", "<=", "≤", "less than", "under", "below")):
+            tops.append((a, at + 1 if m[1] and m[1].lower() in (">", "more than", "over", "above") else at))
+        elif text_key(a) not in NO_ANSWER_TEXT:
+            return None
+    if len(tops) != 1:
+        return None
+    (last, top), below = tops[0], set(rest.values())
+    if len(below) < 2 or not 3 <= top <= 15 or max(below) >= top or min(below) not in (0, 1) or any(x != int(x) for x in (*below, top)) or len(below) < (top - min(below)) / 2:
+        return None
+    return {**rest, last: top}, str(last).strip()
 
 
 def nil_is_nought(answers) -> bool:
@@ -665,6 +689,23 @@ def _distinct(var: dict, s: pd.Series) -> int:
     return int(s.nunique())
 
 
+_A_FAULT = re.compile(r"fault|error|fail|missing|invalid|offline|no (reading|signal|data)|disconnect|calibrat|unknown|estimat|n/?a(?![a-z])|not ", re.I)
+
+
+def _of_its_own_kind(df, variables: list[dict], s: pd.Series, a: float) -> bool:
+    """Whether a figure that comes again and again has a reason beside it:
+    2,150.00 is always BACS SALARY, and nothing else is. Not where that
+    reason is that there was no reading."""
+    at = s.index[s == a]
+    for v in variables:
+        if v["type"] == "text" and v["name"] != s.name and 2 <= (v.get("stats") or {}).get("distinct", 0) <= 200:
+            beside = df.one(v["name"]).loc[s.index]
+            given = beside.loc[at].dropna().unique()
+            if len(given) == 1 and beside.loc[at].notna().all() and not (beside.drop(at) == given[0]).any() and not _A_FAULT.search(str(given[0])) and text_key(given[0]) not in NO_ANSWER_TEXT:
+                return True
+    return False
+
+
 def taken_back(df, variables: list[dict], name: str, s: pd.Series, codes: list) -> bool:
     """Whether -1 and -3 under Qty are goods brought back, and not codes for
     no answer: every case that has one is below nought in another variable
@@ -753,6 +794,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     n = len(df)
     with_ends: list[str] = []
     one_value: list[dict] = []
+    open_top: list[dict] = []
+    money = worked_out.money_in_and_out(df.read, variables, made_already=True) or {}
+    in_and_out = {money.get("in"), money.get("out")}
     empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, by_hand, spans, paired, clocks, ticked_or_blank, so_many_of, worded = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     part_dates: list[dict] = []
     no_year: list[dict] = []
@@ -808,7 +852,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             always = (v.get("values") or {}).get(code_key(s.iloc[0])) or json_value(s.iloc[0])          # a code, such as an account number, has no commas
             constant.append({"name": name, "note": f"always {int(always) if v['measure'] == 'nominal' and isinstance(always, float) and always.is_integer() else _show(always)}"})
         if n and have / n < 1 - MOSTLY_MISSING and not (ticked_or_blank and ticked_or_blank[-1]["name"] == name):
-            mostly.append({"name": name, "note": f"{100 * (1 - have / n):.0f}% missing", "_gap": 1 - have / n})
+            if name not in in_and_out:
+                mostly.append({"name": name, "note": f"{100 * (1 - have / n):.0f}% missing", "_gap": 1 - have / n})
 
         if kind == "number":
             found = _no_answer_codes(v, s, distinct)
@@ -839,6 +884,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 x = s[~_among(s, found)].to_numpy(dtype="float64") if found else s.to_numpy(dtype="float64")
                 above, below = standing_apart(x), -standing_apart(-x)
                 again = [float(side[0]) for side in (below, above) if len(side) >= 3 and side.min() == side.max()]
+                if again and (kinds := [a for a in again if _of_its_own_kind(df, variables, s, a)]):          # a salary among the other money paid in
+                    above, below = above[~np.isin(above, kinds)], below[~np.isin(below, kinds)]
+                    again = [a for a in again if a not in kinds]
                 if again and (within := x[~np.isin(x, again)]).size and (again := [a for a in again if a < within.min() or a >= 5 * within.max() > 0]):
                     one_value.append({"name": name, "note": f"{' and '.join(f'{_show(a)} ({_n(int((x == a).sum()), "case")})' for a in again)}, beside {_show(float(within.min()))} to {_show(float(within.max()))}",
                                       "_cases": int(np.isin(x, again).sum()), "_codes": again})
@@ -927,6 +975,10 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 most = sorted((i for i in real_at if nums[i] is None and spell[i] in near), key=lambda i: -cases[i])
                 left = [spell[i] for i in real_at if nums[i] is None and spell[i] not in near]
                 by_hand.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(near[spell[i]])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(guessed, 'case')}, {100 * guessed / real:.0f}%)" + (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")})
+            elif real >= 3 and not coded and ok < real and (steps := or_more([spell[i] for i in real_at], comma)):
+                last, top = steps[1], max(steps[0].values())
+                left = [spell[i] for i in real_at if spell[i] not in steps[0]]
+                open_top.append({"name": name, "note": f"{_show(last)} read as {_show(top)}, and still called {_show(last)} ({_n(sum(cases[i] for i in real_at if spell[i].strip() == last), 'case')})" + (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")})
             elif real and not coded and stated >= real / 2 and stated / 4 <= ok < real and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * stated:
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
                 left = [spell[i] for i in real_at if nums[i] is None and spell[i] not in limit]
@@ -1087,6 +1139,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             f"{_n(len(limited), 'variable')} {'holds' if one else 'hold'} numbers beside answers such as “<0.5” or “>200”, which say only that the true value is lower or higher. Text cannot be averaged or used as a measure, and leaving those answers out would lose the lowest or the highest cases. "
             "Read as numbers, one below a limit is half of it, as laboratories do, and one above a limit is the limit. The median and tests by rank hold up well to that. An average is a little off, and more so the more of them there are.",
             limited, fix={"label": "Read them as numbers, limits too", "op": "as_numbers", "args": {"vars": [i["name"] for i in limited]}}))
+    if open_top:
+        one = len(open_top) == 1
+        out.append(_finding(
+            "or_more", "fix", "Counts that end in “or more”",
+            f"{_n(len(open_top), 'variable')} {'holds' if one else 'hold'} numbers beside an answer such as “4+” or “5 or more”. Text cannot be averaged or used as a measure, and leaving that answer out would lose the highest cases. "
+            "Read as numbers, “4+” is 4 and keeps its name in tables and charts. An average is a little low, as some of those had more.",
+            open_top, fix={"label": "Read them as numbers, the highest too", "op": "as_numbers", "args": {"vars": [i["name"] for i in open_top]}}))
     if by_hand:
         one = len(by_hand) == 1
         out.append(_finding(
@@ -1274,6 +1333,24 @@ def _date_in_parts(df: Columns, variables: list[dict]) -> list[dict]:
     return [_finding("date_in_parts", "note", "A date in parts",
                      f"{' and '.join([', '.join(names[:-1]), names[-1]])} each hold a part of the date, so no variable says when each case was. Put together, they give the cases an order in time, for a trend or a chart.",
                      [{"name": n, "note": f"the {part}"} for part, n in found.items()], fix={"label": "Make one date of them", "op": "one_date", "args": found})]
+
+
+def _worked_out(df: Columns, variables: list[dict]) -> list[dict]:
+    """What the owner of the file would work out first, from columns that say a part each (worked_out.py)."""
+    out = []
+    if plates := worked_out.diluted_counts(df.read, variables):
+        of = {v["name"]: str(v.get("label") or v["name"]) for v in variables}
+        out.append(_finding("diluted_counts", "look", "Colonies on plates that were diluted differently",
+                            f"{of[plates['count']]} is what was on each plate, and {of[plates['dilution']]} says how many times over each sample was diluted first. The plates cannot be averaged or compared until each count is multiplied up by its dilution"
+                            + (" and divided by the volume on the plate" if plates.get("volume") else "") + ". Plates with fewer than 30 colonies or more than 300 are left out, as is usual, unless hardly any would be left.",
+                            [{"name": plates[k], "note": note} for k, note in (("count", "the colonies"), ("dilution", "how diluted it was"), ("volume", "how much was plated")) if plates.get(k)],
+                            fix={"label": "Work out the colonies per ml" if plates.get("volume") else "Multiply each count by its dilution", "op": "undilute", "args": plates}))
+    if money := worked_out.money_in_and_out(df.read, variables):
+        out.append(_finding("in_and_out", "note", "Money in and money out, each in its own column",
+                            "Each row has one or the other. One variable with what came in above nought and what went out below it can be added up, to say how much was left each month.",
+                            [{"name": money["in"], "note": "what came in"}, {"name": money["out"], "note": "what went out"}],
+                            fix={"label": "Make one amount of them", "op": "compute", "args": {k: money[k] for k in ("target", "expr", "label")}}))
+    return out
 
 
 def _from_one_day_to_another(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
@@ -1505,8 +1582,9 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
         timed = []                          # sales in each region and month can be counts to table and a series to draw
     named = [] if waiting else _on_a_plate(df, variables) or _in_pairs(df, variables) or _a_row_for_each_thing(df, variables) or _on_its_side(df, variables) or _named_once(df, variables)
     parts = [] if waiting or named else _sections(df, meta, variables)
-    apart = {v["name"] for f in added + named + kept for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
-    findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting else _from_one_day_to_another(df, meta, variables)) + ([] if waiting or added else _studies(meta, variables)) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
+    reckoned = [] if waiting else _worked_out(df, variables)
+    apart = {v["name"] for f in reckoned if f["id"] == "diluted_counts" for v in f["vars"][:1]} | {v["name"] for f in added + named + kept for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
+    findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting else _from_one_day_to_another(df, meta, variables)) + reckoned + ([] if waiting or added else _studies(meta, variables)) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))
     counts = {level: sum(1 for f in findings if f["level"] == level) for level in LEVELS}
     return {"signature": signature(meta), "rules": RULES, "cases": int(len(df)), "variables": len(variables), "counts": counts, "findings": findings}

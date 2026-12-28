@@ -30,7 +30,7 @@ import re
 import threading
 from collections import OrderedDict
 
-from . import amounts, counted, studies
+from . import amounts, counted, studies, worked_out
 from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
@@ -1063,6 +1063,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                                   "Cut it into bands first, the same ones as in the figures you have, such as 18 to 34 and 35 to 54. As it is, it will be left out."})
     if not numbered:
         bands += [number_as_groups(variables, n, goal, slots) for r in ("by", "groups") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables and to_be_cut(variables[n], r, goal)]
+    if goal in ("groups", "relate", "predict", "describe", "series") and (one := diluted_first(files, meta, slots)):
+        return [*dates, one]
     if goal in ("repeated", "groups", "relate") and all(c["kind"] == "case_number" for c in numbered) and (one := months_in_words(files, meta, goal, variables, slots)):
         return [*dates, one]
     if goal in ("repeated", "groups", "relate", "agree") and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
@@ -1507,8 +1509,8 @@ def row_for_each_time(files, meta: dict, goal: str, variables: dict[str, dict], 
         return None
 
 
-_BEGAN = re.compile(r"(^|[^a-z])(created?|open(ed)?|start(ed)?|beg[au]n|begins?|reported|received|raised|booked|ordered|admi(tted|ssion)|joined|hired|diagnos(ed|is)|submitted|logged|registered|sent|issued|referr(ed|al)|enrol(led|ment)?|entry|baseline|randomi[sz]ed|moved in|from)($|[^a-z])", re.I)
-_ENDED = re.compile(r"(^|[^a-z])(closed?|end(ed)?|finish(ed)?|completed?|left|leaving|died|death|returned|resolved|delivered|dispatched|discharged?|paid|answered|fixed|cancelled|moved out|to)($|[^a-z])", re.I)
+_BEGAN = re.compile(r"(^|[^a-z])(created?|applied|application|arriv(ed|al)|open(ed)?|start(ed)?|beg[au]n|begins?|reported|received|raised|booked|ordered|admi(tted|ssion)|joined|hired|diagnos(ed|is)|submitted|logged|registered|sent|issued|referr(ed|al)|enrol(led|ment)?|entry|baseline|randomi[sz]ed|moved in|from)($|[^a-z])", re.I)
+_ENDED = re.compile(r"(^|[^a-z])(closed?|decided|decision|granted|depart(ed|ure)|withdrawn|end(ed)?|finish(ed)?|completed?|left|leaving|died|death|returned|resolved|delivered|dispatched|discharged?|paid|answered|fixed|cancelled|moved out|to)($|[^a-z])", re.I)
 _PLANNED = re.compile(r"(^|[^a-z])(due|deadline|target|planned|expected|estimated|scheduled|updated|modified|birth|dob|born)($|[^a-z])", re.I)
 
 
@@ -2547,6 +2549,26 @@ def _one_each(files, meta: dict, of: str, name: str, time: str) -> bool:
 
     d = repeats.in_use(files, meta, [of, name, time]).dropna(subset=[of, name, time])
     return len(d) > 0 and not d.duplicated([of, time]).any()
+
+
+def diluted_first(files, meta: dict, slots: dict) -> dict | None:
+    """The colonies on plates of samples diluted by different amounts, chosen
+    as they are: 40 at a thousandth is more than 200 at a hundredth."""
+    chosen = {n for names in slots.values() for n in as_list(names)}
+    if not any(worked_out.is_a_plate_count(v) for v in meta["variables"] if v["name"] in chosen):
+        return None
+    plates = worked_out.diluted_counts(lambda names: files.read_frame(meta, names), meta["variables"])
+    if not plates or plates["count"] not in chosen or plates["dilution"] in chosen:
+        return None
+    from .transforms import free_name
+
+    info = {v["name"]: v for v in meta["variables"]}
+    count, dilution = (info[plates[k]].get("label") or plates[k] for k in ("count", "dilution"))
+    into = free_name("CFU_per_ml", info)
+    return {"kind": "diluted_counts", "text": f"{count} is what was on each plate, and {dilution} says the samples were diluted by different amounts first, so 40 on one plate can stand for more than 200 on another. "
+                                               f"Tally can multiply each count up by its dilution{', and divide it by the volume plated,' if plates.get('volume') else ''} and use that. Plates with fewer than 30 or more than 300 are left out.",
+            "fills": {r: [into if n == plates["count"] else n for n in as_list(names)] for r, names in slots.items() if plates["count"] in as_list(names)},
+            "fix": {"op": "undilute", **plates, "into": into}, "fix_label": "Work out the colonies per ml" if plates.get("volume") else "Multiply each count by its dilution"}
 
 
 def _at_no_set_time(when) -> str:
