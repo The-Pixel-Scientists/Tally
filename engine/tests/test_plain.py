@@ -515,6 +515,12 @@ def test_a_column_of_small_figures_keeps_enough_places_to_tell_them_apart():
     assert export.table_cells(made) == [["North", "0.00194", "0.000348", "0.00200", ""], ["West", "0.00286", "0.000371", "1.500", "0.000"]]
 
 
+def test_figures_in_one_column_have_the_same_places():
+    made = results.Result("T").table("Ranks", [results.col("g", "Group", "text"), results.col("rank", "Mean rank"), results.col("median", "Median"), results.col("w", "W"), results.col("b", "B")], [
+        {"g": "North", "rank": 87.4838, "median": 3.0, "w": 0.4567, "b": 0.0312}, {"g": "West", "rank": 105.0, "median": 2.5, "w": 0.31, "b": 310.5}]).to_dict()["blocks"][0]
+    assert export.table_cells(made) == [["North", "87.48", "3.00", "0.457", "0.031"], ["West", "105.00", "2.50", "0.310", "310.50"]]
+
+
 def test_a_single_predictor_is_not_told_as_one_of_several(study):
     rng = np.random.default_rng(3)
     df = pd.DataFrame({"hours": rng.normal(20, 5, 200), "age": rng.normal(40, 9, 200), "school": np.repeat(np.arange(10), 20)})

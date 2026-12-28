@@ -1136,7 +1136,8 @@ def back_to_front(ctx: Ctx, res: Result, names: list[str]) -> None:
 
 # Where several lines of one question go in together, the box they go in. Each is then called by what it asks, and the question is told once.
 ONE_QUESTION = {"descriptives": ("vars",), "explore": ("vars",), "means": ("vars",), "correlations": ("vars",), "net_score": ("vars",), "reliability": ("items",), "factor": ("vars",), "friedman": ("measures",), "cochran_q": ("measures",),
-                "anova_repeated": ("measures",), "ttest_paired": ("first", "second"), "wilcoxon": ("first", "second")}
+                "anova_repeated": ("measures",), "ttest_paired": ("first", "second"), "wilcoxon": ("first", "second"),
+                **dict.fromkeys(("ttest_independent", "mann_whitney", "kruskal_wallis", "median_test", "anova_oneway"), ("vars",))}
 
 
 def _say_the_question(blocks: list[dict], stem: str) -> None:
@@ -1145,7 +1146,7 @@ def _say_the_question(blocks: list[dict], stem: str) -> None:
         table["footnotes"] = [*(table.get("footnotes") or []), f"Each of these is a line of “{stem}”."]
     for b in blocks:
         if b["type"] == "chart":
-            b["chart"]["title"] = f"{b['chart']['title']}: {stem}" if b["chart"].get("title") else stem
+            b["chart"]["title"] = f"{stem}{'' if stem[-1] in '.?!:' else ':'} {b['chart']['title']}" if b["chart"].get("title") else stem
 
 
 def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bool = False, offers: list | None = None) -> dict:

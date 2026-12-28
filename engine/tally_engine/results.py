@@ -44,6 +44,10 @@ def like_a_year(v) -> bool:
     return ends is not None and isinstance(v, (int, float)) and not isinstance(v, bool) and ends[0] <= v <= ends[1]
 
 
+# What is one of the answers people gave, or halfway between two
+_AN_ANSWER = re.compile(r"\b(median|percentile|quartile|minimum|maximum|lowest|highest|mode|range)\b", re.I)
+
+
 def small_figures(column: dict, rows: list[dict]) -> dict:
     """The column, with the places its figures need where all of them are
     under a hundredth: 0.00194, 0.00262 and 0.00286, not 0.002, 0.003 and
@@ -56,6 +60,11 @@ def small_figures(column: dict, rows: list[dict]) -> dict:
         return column
     here = [abs(v) for r in rows if not r.get("_format") and isinstance(v := r.get(column["key"]), (int, float)) and not isinstance(v, bool)]
     biggest = max(here, default=0.0)
+    if column.get("format", "num") == "num" and here:
+        least = min((v for v in here if v), default=0.0)
+        # 87.48 over 105.00, and not 87.484 over 105.00. A median of ratings is 3.00 or 2.75, and never 3.000.
+        if biggest >= 100 > least >= 1 or biggest < 100 and _AN_ANSWER.search(column.get("label") or "") and all(abs(v - round(v, 2)) < 1e-9 for v in here):
+            return column | {"format": "num2"}
     if not 1e-7 <= biggest < 0.01:
         return column
     places = 2 - math.floor(math.log10(biggest))
