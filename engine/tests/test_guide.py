@@ -504,7 +504,7 @@ def test_amounts_are_added_up_for_each_group(files):
     out = s.run("means", first["options"], **first["slots"])
     table = next(b for b in out.result["blocks"] if b["type"] == "table")
     assert [(r["g0"], r["sum"], round(r["share"], 6)) for r in table["rows"]] == [("Food", 187.5, 75), ("Roof", 50, 20), ("Trips", 12.5, 5), ("Total", 250, 100)]
-    assert "comes to 250.00 over 30 cases. The most is from “Food” (187.50, 75%) and the least from “Trips” (12.50, 5%)" in out.result["blocks"][0]["text"]
+    assert "comes to £250.00 over 30 cases. The most is from “Food” (£187.50, 75%) and the least from “Trips” (£12.50, 5%)" in out.result["blocks"][0]["text"]
     # A rate is not added up, nor anything in a weighted sample; and with no groups the sum is in the one table.
     assert chooser.fitting(s.meta, "describe", {"vars": [rate], "by": ["fund"]})[0]["procedure"] == "explore"
     assert "sum" in chooser.fitting(s.meta, "describe", {"vars": [money], "by": []})[0]["options"]["stats"]
