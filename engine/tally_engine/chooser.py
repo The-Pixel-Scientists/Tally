@@ -68,7 +68,7 @@ GOALS = [
     {"id": "survival", "label": "Time until something happens", "about": "How long until an event, when some cases have not got there yet?",
      "roles": [role("time", "Time", 1, 1), role("event", "Whether it happened", 1, 1), role("by", "Compared or predicted by", 0, None)]},
     {"id": "series", "label": "A series over time", "about": "Trend, season and forecasts for values in time order.",
-     "roles": [role("series", "The series", 1, 1), role("time", "Time order", 0, 1)]},
+     "roles": [role("series", "The series", 1, 6, "One to forecast, or several to compare on one chart"), role("time", "Time order", 0, 1)]},
     {"id": "missing", "label": "Look at what is missing", "about": "How much is missing, whether it is at random, and filling gaps.",
      "roles": [role("vars", "Variables to look at")]},
     {"id": "population", "label": "Weight my sample to a population", "about": "Make the sample match shares you know, such as census figures for age, gender and region.",
@@ -954,7 +954,11 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
     elif goal == "series":
         base = {"series": got["series"], "time": got["time"]}
         short = 0 < min((((variables[n].get("stats") or {}).get("valid") or 0) for n in got["series"]), default=0) < 8
-        line = got["series"] and got["time"] and {"show": got["series"][:1], "along": got["time"][:1], "colour": []}
+        line = got["series"] and got["time"] and {"show": got["series"], "along": got["time"][:1], "colour": []}
+        if len(got["series"]) > 1:
+            if line:
+                add("chart", "Draws a line for each on one chart, to see how they went beside one another. For a trend or a forecast of one of them, choose it alone.", line, {"kind": "line", "figure": "mean"})
+            return out
         if line and short:
             add("chart", "A line shows how it went. There are too few periods here to work out a trend or a forecast from.", line, {"kind": "line", "figure": "mean"})
         add("smoothing", "A forecast from the level, trend and season of the series, with little to decide.", base)

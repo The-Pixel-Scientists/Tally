@@ -16,9 +16,9 @@ import pandas as pd
 from .. import survey
 from ..datasets import Problem
 from ..published import across_two, through_a_day
-from ..ratings import one_after_another
-from ..results import Result, bar_chart, box_chart, col, date_in_words, fmt_n, histogram, in_step, line_chart, listed, rain_chart, scatter_chart, told
-from . import WEIGHT_COL as W, Opt, Slot, of_years, procedure
+from ..ratings import of_one_thing, one_after_another
+from ..results import Result, bar_chart, box_chart, col, date_in_words, fmt_n, histogram, in_a_line, in_step, line_chart, listed, rain_chart, scatter_chart, told
+from . import WEIGHT_COL as W, Opt, Slot, cut_apart, of_years, procedure
 from .describe import CAT, describe_numbers, logit_ci, proportion_ci, small_base_notice, weights_note
 
 ANY = ("nominal", "ordinal", "scale")
@@ -33,7 +33,7 @@ SPREADS = {"hist": "A histogram", "box": "Box plots", "rain": "Raincloud plots"}
 
 @procedure(
     "chart", "describe", "Chart", "What does this look like as a chart?",
-    slots=[Slot("show", "What to show", measures=ANY, types=("number", "text"), hint="A measure, such as income, or a question people answered"),
+    slots=[Slot("show", "What to show", measures=ANY, types=("number", "text"), max=MOST_COLOURS, hint="A measure, such as income, or a question people answered. Several measures are set side by side, each in a colour of its own"),
            Slot("along", "Along the bottom", measures=ANY, types=("number", "text", "date"), min=0, hint="Groups, dates or another measure"),
            Slot("colour", "In different colours", measures=CAT, types=("number", "text"), min=0, most=MOST_COLOURS, hint="Groups to compare")],
     options=[
@@ -48,6 +48,8 @@ SPREADS = {"hist": "A histogram", "box": "Box plots", "rain": "Raincloud plots"}
 )
 def chart(ctx, slots, o):
     show, along, colour = (next(iter(slots[k]), None) for k in ("show", "along", "colour"))
+    if len(slots["show"]) > 1:
+        return _several(ctx, slots["show"], along, colour, o)
     if len({n for n in (show, along, colour) if n}) < sum(1 for n in (show, along, colour) if n):
         raise Problem("The same variable is in two places. Choose another for one of them, or leave it empty.")
     kind, measure = o["kind"], _is_measure(ctx, show)
@@ -198,15 +200,9 @@ def _bases(ctx, df: pd.DataFrame, by: str) -> tuple[list, list, list | None]:
     return [ctx.vlabel(by, k) for k, _ in parts], [len(p) for _, p in parts], [survey.kish_n(ctx.w(p)) for _, p in parts] if ctx.weighted else None
 
 
-def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
-    figure = o["figure"] if o["figure"] != "auto" else "percent" if o["answer"] or not measure else "mean"
-    if figure == "mean":
-        _need_measure(ctx, show, "an average")
-    counted = ctx.counted_codes([show]) if figure != "mean" else []
-    df = ctx.frame([n for n in (show, along, colour) if n], numeric=[show] if figure == "mean" else None, codes=counted)
-    if not len(df):
-        raise Problem("No case has a value for all of these.")
-    said = pd.Series([""] * len(df), index=df.index)                    # for one figure over everybody
+def _places(ctx, df: pd.DataFrame, kind, along, colour) -> tuple[list[tuple], str]:
+    """The places along the bottom, each with its name, and the day, month or
+    hours that dates are put together by. The dates in df become those."""
     period = ""
     if along and ctx.var(along)["type"] == "date":
         a_day = pd.to_datetime(df[along]).dt.normalize()
@@ -225,6 +221,19 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
         places = [(v, f"{v:.0f}" if of_years(ctx.meta, [along]) else v) for v in ctx.levels(along, df[along])]         # in proportion, so any number of them can be read
     else:
         places = _groups(ctx, df, along, 24 * 12 if kind == "line" and through_a_day(ctx.var(along)) else MOST_PLACES, "along the bottom") if along else []
+    return places, period
+
+
+def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
+    figure = o["figure"] if o["figure"] != "auto" else "percent" if o["answer"] or not measure else "mean"
+    if figure == "mean":
+        _need_measure(ctx, show, "an average")
+    counted = ctx.counted_codes([show]) if figure != "mean" else []
+    df = ctx.frame([n for n in (show, along, colour) if n], numeric=[show] if figure == "mean" else None, codes=counted)
+    if not len(df):
+        raise Problem("No case has a value for all of these.")
+    said = pd.Series([""] * len(df), index=df.index)                    # for one figure over everybody
+    places, period = _places(ctx, df, kind, along, colour)
     colours = _groups(ctx, df, colour, MOST_COLOURS, "colours") if colour else []
     of_answers = figure != "mean" and not o["answer"]
     only = _answer(ctx, df, show, o["answer"]) if figure == "percent" and o["answer"] else None
@@ -296,7 +305,115 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
     res.code = ctx.code_intro([n for n in (show, along, colour) if n], counted) + _sketch(ctx, figure, show, along, colour, only, period, kind)
 
 
-def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bool) -> None:
+def _several(ctx, shows: list[str], along, colour, o) -> Result:
+    """Several measures on one chart: a line or a set of bars for each, over
+    the same places, or a box for each with nothing along the bottom."""
+    if colour or along in shows:
+        raise Problem("With several under What to show, each has a colour of its own. Leave In different colours empty, or show one of them." if colour else f"{ctx.short(along)} is in two places. Take it out of one of them.")
+    for name in shows:
+        _need_measure(ctx, name, "setting several side by side")
+    kind, figure = o["kind"], "percent" if o["answer"] else "mean"
+    if o["figure"] in ("percent", "count") and not o["answer"]:
+        raise Problem("Several together are shown by their averages, or by how many gave one answer, which goes under Only one answer. For every answer to each, choose Question grid.")
+    if kind == "scatter":
+        raise Problem("Points take one measure up the side. Choose lines, or show one of them.")
+    if kind == "auto":
+        dated = along and (ctx.var(along)["type"] == "date" or of_years(ctx.meta, [along]) or through_a_day(ctx.var(along)))
+        kind = "line" if dated else "bar" if along or o["answer"] or o["figure"] == "mean" else "box"
+    res = Result("Chart")
+    ctx.shared["no_margins"] = True
+    common, called = of_one_thing([ctx.label(n) for n in shows])
+    called = [cut_apart(c, called, 40) for c in called]
+    names = in_a_line([ctx.short(n, 30) for n in shows], 4)
+    if kind in SPREADS:
+        if along:
+            raise Problem(f"{SPREADS[kind]} of several measures have nothing along the bottom. Take {ctx.short(along)} out, or show one of them.")
+        df = ctx.frame(shows, drop=False)
+        parts = [(c, df[df[n].notna()], n) for c, n in zip(called, shows)]
+        if any(not len(part) for _, part, _ in parts):
+            raise Problem("One of these has no values among the cases used. Take it out.")
+        if kind == "hist":
+            for c, part, n in parts:
+                h = histogram(ctx.short(n), part[n].to_numpy(), x_label=ctx.short(n), weights=ctx.w(part) if ctx.weighted else None, normal=False)
+                res.chart(told(h, f"How {ctx.short(n)} is spread", f"A histogram of {ctx.short(n)}, {fmt_n(len(part))} cases, from {float(part[n].min()):,.6g} to {float(part[n].max()):,.6g}.", n=len(part)))
+        else:
+            made = box_chart(common or "Side by side", [(c, part[n].to_numpy()) for c, part, n in parts], y_label=common, x_label="") if kind == "box" else rain_chart(common or "Side by side", [(c, part[n].to_numpy(), ctx.w(part) if ctx.weighted else None) for c, part, n in parts], x_label=common, y_label="")
+            res.chart(told(made, f"How {names} are spread", f"{SPREADS[kind]} of {names}, side by side.", n=len(df)))
+            if ctx.weighted:
+                res.notice("The boxes count each case once, whatever its weight.")
+            _unlike(ctx, res, shows, [float(part[n].abs().median()) for _, part, n in parts])
+        res.code = ctx.code_intro(shows) + f"print(df[{shows!r}].describe())\n" + _to_draw(f"df[{shows!r}].{'hist' if kind == 'hist' else 'boxplot'}()")
+        return res
+    df = ctx.frame([*shows, *([along] if along else [])], drop=False)
+    df = df[df[shows].notna().any(axis=1) & (df[along].notna() if along else True)].copy()
+    if not len(df):
+        raise Problem("No case has a value for all of these.")
+    answers = {n: _answer(ctx, df[df[n].notna()], n, o["answer"]) for n in shows} if figure == "percent" else {}
+    places, period = _places(ctx, df, kind, along, None) if along else ([], "")
+    if not along:                                                       # one bar for each
+        places = list(zip(shows, called))
+    here = (lambda n, p: (df[along] == p).to_numpy() & df[n].notna().to_numpy()) if along else (lambda n, p: (df[n].notna() & (n == p)).to_numpy())
+    w = ctx.w(df) if ctx.weighted else df[W].to_numpy(dtype="float64")
+
+    def cell(n: str, p) -> dict:
+        at = here(n, p)
+        if answers:
+            return _share(ctx, at & (df[n] == answers[n][0]).to_numpy(), w, at, figure)
+        d = describe_numbers(df[n].to_numpy(dtype="float64")[at], ctx.w(df[at]) if ctx.weighted else None)
+        return {"v": d.get("mean"), "lo": d.get("ci_lo"), "hi": d.get("ci_hi"), "n": d["n"]}
+
+    colours = list(zip(shows, called)) if along else [("", common or "Average")]
+    cells = [[cell(n, p) for p, _ in places] for n in shows] if along else [[cell(n, n) for n in shows]]
+    alone = bool(along) and not answers and all(r["n"] <= 1 for row in cells for r in row)
+    ci, suffix, decimals = bool(o["ci"]) and not alone, "%" if answers else "", 1 if answers else 2
+    up = f"% who answered “{next(iter(answers.values()))[1]}”" if answers else common if alone else f"Average {common}".strip()
+    across = ctx.short(along) + (f" ({period})" if period and period != "day" and period not in ctx.short(along).casefold() else "") if along else ""
+    series = [{"name": str(c), "values": [r["v"] for r in row]} for (_, c), row in zip(colours, cells)]
+    title = f"{common or names}" + (f" by {ctx.short(along)}" if along else "")
+    if kind == "line":
+        if len(places) < 2 or not along:
+            raise Problem("A line needs at least two places along the bottom. Choose bars, or add a date, a year or another variable along the bottom.")
+        if ci:
+            for one, row in zip(series, cells):
+                one.update(lo=[r["lo"] for r in row], hi=[r["hi"] for r in row])
+        numeric = _is_measure(ctx, along)
+        c = line_chart(title, [float(v) for v, _ in places] if numeric else [str(l) for _, l in places], series, x_label=across, y_label=up, numeric_x=numeric, suffix=suffix, decimals=decimals)
+    else:
+        words = [str(l) for _, l in places]
+        flat = len(words) > 8 or max(len(x) for x in words) > 18
+        c = bar_chart(title, words, series, x_label=across, y_label=up, suffix=suffix, decimals=decimals, horizontal=flat and len(series) == 1,
+                      errors=[[[r["lo"], r["hi"]] if r["lo"] is not None and r["lo"] == r["lo"] else None for r in row] for row in cells] if ci else None)
+    pairs = [(f"{l}, {k}" if len(colours) > 1 else str(l), r["v"]) for (_, k), row in zip(colours, cells) for (_, l), r in zip(places, row) if r["v"] is not None and r["v"] == r["v"]]
+    res.chart(told(c, title, f"{'Lines' if kind == 'line' else 'Bars'} for {names}" + (f", for each {period or 'group'} of {ctx.short(along)}" if along else "") + (", with 95% confidence intervals" if ci else "") + f": {listed(pairs, suffix=suffix, most=8, decimals=decimals)}.", n=len(df)))
+    if kind == "line":
+        _from_first_to_last(ctx, res, shows[0], along, places, colours, cells, alone, common or ("The figure" if alone else "The average"))
+    if not answers:
+        _unlike(ctx, res, shows, [float(np.nanmedian(np.abs([r["v"] if r["v"] is not None else np.nan for r in row]))) for row in (cells if along else [[r] for r in cells[0]])])
+    if o["table"]:
+        fmt = "pct" if answers else "num"
+        rows = [{"in": str(k), "at": str(l), **{x: r[x] for x in ("v", "lo", "hi", "n")}} for (_, k), row in zip(colours, cells) for (_, l), r in zip(places, row)]
+        res.table(title, [*([col("in", "", "text", merge=True)] if len(colours) > 1 else []), col("at", across, "text"), col("v", "Percentage" if answers else "Value" if alone else "Average", fmt), *([col("lo", "95% CI from", fmt), col("hi", "to", fmt)] if ci else []), col("n", "Cases", "int")], rows,
+                  [weights_note(ctx, len(df), what="percentages are weighted" if answers else "averages are weighted")])
+    each = "" if not answers else "# 100 where it is that answer, and 0 where it is another\n" + "".join(f"df[{n!r}] = (df[{n!r}] == {float(a[0])!r}).where(df[{n!r}].notna()) * 100.0\n" for n, a in answers.items())
+    form = {"day": "%Y-%m-%d", "month": "%Y-%m", "year": "%Y"}.get(period, "%Y-%m-%d %H:%M") if period else ""
+    hours = f".dt.floor('{re.match(r'[0-9]*', period)[0] or 1}h')" if ":" in form else ""
+    dates = f"df[{along!r}] = pd.to_datetime(df[{along!r}]){hours}.dt.strftime({form!r})\n" if form else ""
+    if ctx.weighted:
+        mean = f"pd.DataFrame({{n: (df[n] * df[{ctx.weight!r}]).groupby(df[{along!r}]).sum() / df[{ctx.weight!r}].where(df[n].notna()).groupby(df[{along!r}]).sum() for n in {shows!r}}})" if along else f"pd.Series({{n: (df[n] * df[{ctx.weight!r}]).sum() / df[{ctx.weight!r}].where(df[n].notna()).sum() for n in {shows!r}}})"
+    else:
+        mean = f"df.groupby({along!r})[{shows!r}].mean()" if along else f"df[{shows!r}].mean()"
+    res.code = ctx.code_intro([*shows, *([along] if along else [])]) + dates + each + f"figures = {mean}\nprint(figures)\n" + _to_draw(f"figures.plot{'' if kind == 'line' else '.bar'}()")
+    return res
+
+
+def _unlike(ctx, res, shows: list[str], sizes: list[float]) -> None:
+    """Said where one of them is so much larger that another lies flat along the bottom."""
+    held = [(s, n) for s, n in zip(sizes, shows) if s == s and s > 0]
+    if len(held) > 1 and max(held)[0] > 30 * min(held)[0]:
+        res.notice(f"{ctx.short(max(held)[1])} is so much larger than {ctx.short(min(held)[1])} that little can be seen of how the smaller one goes. Chart it by itself to see that.")
+
+
+def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bool, called: str = "") -> None:
     """How far each line went, in words, where what is along the bottom runs in time."""
     dated = ctx.var(along)["type"] == "date"
     if through_a_day(ctx.var(along)):
@@ -320,7 +437,7 @@ def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bo
         return
     spread = float(np.std([v for _, a, b, _ in ends for v in (a[1], b[1])])) or 1.0
     fig = in_step([spread])
-    what = ctx.short(show) if alone else f"The average of {ctx.short(show)}"
+    what = called or (ctx.short(show) if alone else f"The average of {ctx.short(show)}")
     went = lambda by, a, b: f"{'rose' if by > 0 else 'fell'} from {fig(a[1])} {at_} {a[0]} to {fig(b[1])} {at_} {b[0]}" if fig(a[1]) != fig(b[1]) else f"was {fig(a[1])} both {at_} {a[0]} and {at_} {b[0]}"
     if len(ends) == 1:
         _, a, b, by = ends[0]
