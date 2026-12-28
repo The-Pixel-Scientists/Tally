@@ -16,6 +16,15 @@ _A_MONTH = re.compile(r"\W*(month|mm|mon|mnth)s?( ?(no|num|number|name))?\W*(of 
 _A_DAY = re.compile(r"\W*(day|dd|dom|day ?of ?(the ?)?month|date)\W*(of (birth|death|survey|visit|interview|sale))?\W*", re.I)
 
 
+_A_TARGET = re.compile(r"(?<![a-z])(due|deadline|targets?|planned|expected|estimated|scheduled|promised)(?![a-z])", re.I)
+
+
+def against_a_target(start: str, end: str) -> bool:
+    """Whether what lies between the two dates is how late something was: from
+    the day it was due to the day it came. Early is then as real as late."""
+    return bool(_A_TARGET.search(start.replace("_", " ")) and not _A_TARGET.search(end.replace("_", " ")))
+
+
 def month_number(said) -> float:
     """1 to 12 of 3, 3.0, Mar or March."""
     if isinstance(said, str):

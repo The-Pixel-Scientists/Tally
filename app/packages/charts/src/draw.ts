@@ -41,6 +41,8 @@ export interface Drawn {
 let target: Document | undefined;
 /** Below the drawing: a row for the ticks and one for the axis's name. Plot's own 30 pixels let the two touch. */
 const BELOW = 40;
+/** How long a line of the figures that pop up may be, in ems: at Plot's own 20, 3,428,386 to 9,471,614 was cut short. */
+const TIP = 34;
 const render = (options: Plot.PlotOptions) => {
   const named = options.marginBottom === undefined && options.x?.label && options.x.axis !== 'top';
   const o = named ? { ...options, marginBottom: BELOW, ...(options.height === undefined ? {} : { height: options.height + BELOW - 30 }) } : options;
@@ -322,7 +324,7 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
       const value = s.values[ci] ?? null;
       const lo = c.errors?.[si]?.[ci]?.[0];
       const hi = c.errors?.[si]?.[ci]?.[1];
-      return { at: ci, category: cat, series: s.name, value: value ?? 0, lo, hi, top: Math.max(value ?? 0, Math.min(hi ?? value ?? 0, reach?.[1] ?? Infinity)), empty: value === null };
+      return { at: ci, category: cat, series: s.name, value: value ?? 0, lo, hi, top: Math.max(0, value ?? 0, Math.min(hi ?? value ?? 0, reach?.[1] ?? Infinity)), empty: value === null };
     }),
   ).filter((r) => !r.empty); // a group with nothing to show has no bar, which is not a bar of nought
   const names = series.map((s) => s.name);
@@ -340,7 +342,7 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
       Figure: calledBy('value', c.y_label || 'Value'),
       ...(both.length ? { Interval: { value: (d: (typeof rows)[number]) => (typeof d.lo === 'number' && typeof d.hi === 'number' ? `${fmt(d.lo)} to ${fmt(d.hi)}` : null), label: c.credible ? 'Credible interval' : 'Confidence interval' } } : {}),
     },
-    tip: { format: { fill: false, x: false, y: false, fx: false, fy: false, Figure: fmt } },
+    tip: { lineWidth: TIP, format: { fill: false, x: false, y: false, fx: false, fy: false, Figure: fmt } },
   } as const;
   const marks: Plot.Markish[] = [];
   const figures: Plot.Markish[] = [];
@@ -438,10 +440,10 @@ function box(c: BoxChart, p: ChartTheme, width: number): Built {
     marks: [
       Plot.gridY({ stroke: p.grid, strokeOpacity: 1, ticks: axis.y.ticks }),
       Plot.ruleX(g, { x: 'name', y1: 'lo', y2: 'hi', stroke: p.ink, strokeWidth: 1.25 }),
-      Plot.barY(g, { x: 'name', y1: 'q1', y2: 'q3', fill: p.surface, stroke: p.ink, strokeWidth: 1.5, rx: 3, tip: { channels: { Group: calledBy('name', c.x_label || 'Group'), Median: 'median', Mean: 'mean', N: 'n', Q1: 'q1', Q3: 'q3' }, format: { y1: false, y2: false, x: false } } }),
+      Plot.barY(g, { x: 'name', y1: 'q1', y2: 'q3', fill: p.surface, stroke: p.ink, strokeWidth: 1.5, rx: 3, tip: { lineWidth: TIP, channels: { Group: calledBy('name', c.x_label || 'Group'), Median: 'median', Mean: 'mean', N: 'n', Q1: 'q1', Q3: 'q3' }, format: { y1: false, y2: false, x: false } } }),
       Plot.tickY(g, { x: 'name', y: 'median', stroke: p.ink, strokeWidth: 2.5 }),
       Plot.dot(g, { x: 'name', y: 'mean', symbol: 'diamond2', r: 3.5, fill: p.ink }),
-      Plot.dot(outliers, { x: 'name', y: 'v', r: 2.5, stroke: p.muted, fill: 'none', channels: { Of: calledBy('name', c.x_label || 'Group'), Is: calledBy('v', c.y_label || 'Value') }, tip: { format: { x: false, y: false } } }),
+      Plot.dot(outliers, { x: 'name', y: 'v', r: 2.5, stroke: p.muted, fill: 'none', channels: { Of: calledBy('name', c.x_label || 'Group'), Is: calledBy('v', c.y_label || 'Value') }, tip: { lineWidth: TIP, format: { x: false, y: false } } }),
     ],
   });
   return { plot, legend: [] };
@@ -450,7 +452,7 @@ function box(c: BoxChart, p: ChartTheme, width: number): Built {
 function hist(c: HistChart, p: ChartTheme, width: number): Built {
   const marks: Plot.Markish[] = [
     Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }),
-    Plot.rectY(c.bins, { x1: 'x0', x2: 'x1', y: 'count', channels: { Cases: 'count', Values: (d: { x0: number; x1: number }) => `${Number(d.x0.toPrecision(5))} to ${Number(d.x1.toPrecision(5))}` }, fill: p.mark, fillOpacity: 0.85, insetLeft: 1, insetRight: 1, rx: 2, tip: { format: { x1: false, x2: false, x: false, y: false } } }),
+    Plot.rectY(c.bins, { x1: 'x0', x2: 'x1', y: 'count', channels: { Cases: 'count', Values: (d: { x0: number; x1: number }) => `${Number(d.x0.toPrecision(5))} to ${Number(d.x1.toPrecision(5))}` }, fill: p.mark, fillOpacity: 0.85, insetLeft: 1, insetRight: 1, rx: 2, tip: { lineWidth: TIP, format: { x1: false, x2: false, x: false, y: false } } }),
     Plot.ruleY([0], { stroke: p.muted }),
   ];
   if (c.curve) marks.push(Plot.line(c.curve, { x: '0', y: '1', stroke: p.series[0], strokeWidth: 2, curve: 'basis' }));
@@ -482,7 +484,7 @@ function heatCircles(c: HeatChart, p: ChartTheme, width: number): Built {
     r: { type: 'sqrt', domain: [0, top], range: [0, size * 0.42] },
     marks: [
       Plot.cell(cells, { x: 'col', y: 'r', fill: p.grid, fillOpacity: 0.35, inset: 1, rx: 3 }),
-      Plot.dot(circles, { x: called('col', 'Column'), y: called('r', 'Row'), r: (d: { v: number }) => Math.abs(d.v), fill: 'v', stroke: p.ink, strokeOpacity: 0.25, channels: { Value: 'v' }, tip: { format: { r: false, fill: false, Value: (v: number) => figure(v, c.decimals) } } }),
+      Plot.dot(circles, { x: called('col', 'Column'), y: called('r', 'Row'), r: (d: { v: number }) => Math.abs(d.v), fill: 'v', stroke: p.ink, strokeOpacity: 0.25, channels: { Value: 'v' }, tip: { lineWidth: TIP, format: { r: false, fill: false, Value: (v: number) => figure(v, c.decimals) } } }),
       Plot.text(figures, { x: 'col', y: 'r', text: (d: { v: number }) => figure(d.v, c.decimals), fill: p.ink, fontSize: 11 }),
     ],
   });
@@ -537,7 +539,7 @@ function heat(c: HeatChart, p: ChartTheme, width: number): Built {
     y: { label: c.y_label || null, labelAnchor: 'center', labelArrow: 'none', domain: c.rows, tickFormat: left.label },
     color: shades,
     marks: [
-      Plot.cell(cells, { x: called('col', 'Column'), y: called('r', 'Row'), fill: called('v', 'Value'), inset: 1, rx: 3, tip: { format: { fill: (v: number) => figure(v, c.decimals) } } }),
+      Plot.cell(cells, { x: called('col', 'Column'), y: called('r', 'Row'), fill: called('v', 'Value'), inset: 1, rx: 3, tip: { lineWidth: TIP, format: { fill: (v: number) => figure(v, c.decimals) } } }),
       Plot.text(cells, { x: 'col', y: 'r', text: (d: { v: number | null }) => (d.v === null ? '' : figure(d.v, c.decimals)), fill: (d: { v: number | null }) => (d.v === null ? p.ink : clearerOn(String(shade.apply(d.v)), p)), fontSize: 11 }),
     ],
   });
@@ -635,7 +637,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   }
   marks.push(
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
-    Plot.tip(rows, Plot.pointer({ x: 'x', y: 'y', channels: { Is: calledBy('y', c.y_label || 'Value'), At: calledBy('x', c.x_label || 'At'), ...(c.series.length > 1 ? { Group: 'series' } : {}) }, format: { x: false, y: false, Is: (v: number) => `${figure(v, Math.max(1, c.decimals))}${c.suffix}`, At: days ? longDay : true } })),
+    Plot.tip(rows, Plot.pointer({ x: 'x', y: 'y', lineWidth: TIP, channels: { Is: calledBy('y', c.y_label || 'Value'), At: calledBy('x', c.x_label || 'At'), ...(c.series.length > 1 ? { Group: 'series' } : {}) }, format: { x: false, y: false, Is: (v: number) => `${figure(v, Math.max(1, c.decimals))}${c.suffix}`, At: days ? longDay : true } })),
   );
   const plot = render({
     width,
@@ -810,7 +812,7 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
         stroke: dense && !places ? 'none' : p.surface,
         strokeWidth: 1,
         channels,
-        tip: { format: { x: false, y: false, r: false, Across: c.x_days ? (d: Date) => longDay(isoDay(d)) : true, Up: true } },
+        tip: { lineWidth: TIP, format: { x: false, y: false, r: false, Across: c.x_days ? (d: Date) => longDay(isoDay(d)) : true, Up: true } },
       }),
       // A confidence band sits over the cases, light enough to see them through it.
       ...(c.band ? [Plot.areaY(c.band.points.map(([x, lo, hi]) => [onDay(x), lo, hi]), { x: '0', y1: '1', y2: '2', fill: p.series[0], fillOpacity: BAND_OPACITY })] : []),
@@ -906,9 +908,9 @@ function forest(c: ForestChart, p: ChartTheme, width: number): Built {
       r: (d: (typeof rows)[number]) => (top > 0 ? 3 + 5 * Math.sqrt((d.weight ?? 0) / top) : 4.5),
       fill: p.mark,
       channels: { Row: 'name', ...tipChannels },
-      tip: { format: { y: false, x: false, r: false, Estimate: fmt, From: fmt, To: fmt } },
+      tip: { lineWidth: TIP, format: { y: false, x: false, r: false, Estimate: fmt, From: fmt, To: fmt } },
     }),
-    Plot.dot(pooled, { y: 'key', x: 'est', symbol: 'diamond2', r: 7, fill: p.series[0], channels: { Row: 'name', ...tipChannels }, tip: { format: { y: false, x: false, Estimate: fmt, From: fmt, To: fmt } } }),
+    Plot.dot(pooled, { y: 'key', x: 'est', symbol: 'diamond2', r: 7, fill: p.series[0], channels: { Row: 'name', ...tipChannels }, tip: { lineWidth: TIP, format: { y: false, x: false, Estimate: fmt, From: fmt, To: fmt } } }),
   ];
   // Each study's share of the pooled result, written at the right as a forest plot's weight column.
   const sum = weights.reduce((a, b) => a + b, 0);
@@ -978,7 +980,7 @@ function diverging(c: DivergingChart, p: ChartTheme, width: number): Built {
         insetLeft: 1,
         insetRight: 1,
         channels: { Item: 'item', Answer: 'answer', Share: 'share' },
-        tip: { format: { y: false, x1: false, x2: false, fill: false, Share: fmt } },
+        tip: { lineWidth: TIP, format: { y: false, x1: false, x2: false, fill: false, Share: fmt } },
       }),
       Plot.text(
         rows.filter((r) => r.share >= 7 && r.index !== c.neutral),
@@ -1027,7 +1029,7 @@ function rain(c: RainChart, p: ChartTheme, width: number): Built {
         stroke: p.ink,
         strokeWidth: 1.5,
         channels: { Group: 'name', N: 'n', Median: 'median', Mean: 'mean', Q1: 'q1', Q3: 'q3' },
-        tip: { format: { x1: false, x2: false, y1: false, y2: false } },
+        tip: { lineWidth: TIP, format: { x1: false, x2: false, y1: false, y2: false } },
       }),
       Plot.ruleX(g.map((x, i) => ({ ...x, y1: i + 0.01, y2: i + 0.11 })), { x: 'median', y1: 'y1', y2: 'y2', stroke: p.ink, strokeWidth: 2.5 }),
       Plot.dot(rainDrops, { x: 'v', y: 'y', r: 1.8, fill: p.mark, fillOpacity: 0.55 }),
@@ -1075,7 +1077,7 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
         stroke: p.surface,
         strokeWidth: 2,
         channels: { Variable: 'label', Estimate: 'est', ...(held.length ? { From: 'lo', To: 'hi' } : {}), N: 'n' },
-        tip: { format: { y: false, x: false, Estimate: fmt, From: fmt, To: fmt } },
+        tip: { lineWidth: TIP, format: { y: false, x: false, Estimate: fmt, From: fmt, To: fmt } },
       }),
       rows.some((r) => r.letters) ? Plot.text(rows, { y: 'key', x: 'est', text: (r) => r.letters ?? '', dy: -11, fill: p.muted, fontSize: 11, fontWeight: 600 }) : null,
     ],
@@ -1150,7 +1152,7 @@ function estimation(c: EstimationChart, p: ChartTheme, width: number): Built {
         stroke: p.surface,
         strokeWidth: 2,
         channels: { Group: 'name', N: 'n', Mean: 'mean', From: 'lo', To: 'hi' },
-        tip: { format: { x: false, y: false, Mean: fmt, From: fmt, To: fmt } },
+        tip: { lineWidth: TIP, format: { x: false, y: false, Mean: fmt, From: fmt, To: fmt } },
       }),
       Plot.ruleX(diff, { x: 'x', y1: 'y1', y2: 'y2', stroke: p.ink, strokeWidth: 2 }),
       Plot.dot(diff, {
@@ -1161,7 +1163,7 @@ function estimation(c: EstimationChart, p: ChartTheme, width: number): Built {
         stroke: p.surface,
         strokeWidth: 2,
         channels: { Difference: 'label', Estimate: 'est', From: 'lo', To: 'hi' },
-        tip: { format: { x: false, y: false, Estimate: fmt, From: fmt, To: fmt } },
+        tip: { lineWidth: TIP, format: { x: false, y: false, Estimate: fmt, From: fmt, To: fmt } },
       }),
       Plot.axisY({ anchor: 'left', label: axisLabel(c.y_label) }),
       Plot.axisY(L.ticks.map((t) => L.base + t), { anchor: 'right', tickFormat: (v: number) => figure(v - L.base, stepDecimals), label: 'Difference', labelAnchor: 'top' }),
@@ -1226,7 +1228,7 @@ function slope(c: SlopeChart, p: ChartTheme, width: number): Built {
         stroke: p.surface,
         strokeWidth: 2,
         channels: { Measure: 'name', [centre]: 'mean', From: 'lo', To: 'hi' },
-        tip: { format: { x: false, y: false, [centre]: fmt, From: fmt, To: fmt } },
+        tip: { lineWidth: TIP, format: { x: false, y: false, [centre]: fmt, From: fmt, To: fmt } },
       }),
     ],
   });
@@ -1686,7 +1688,7 @@ function residuals(c: ResidualsChart, p: ChartTheme, width: number): Built {
     if (i === 3)
       for (const k of c.contours)
         for (const sign of [1, -1]) marks.push(Plot.line(k.points.map(([h, r]) => [h, sign * r]), { x: '0', y: '1', stroke: p.series[1], strokeWidth: 1.25, strokeDasharray: k.cook < 1 ? '4,3' : undefined, clip: true }));
-    marks.push(Plot.dot(pn.pts, { x: pn.x, y: pn.y, r: dense ? 1.8 : 2.6, fill: p.mark, fillOpacity: dense ? 0.4 : 0.6, channels: { "Cook's distance": 'cook' }, tip: { format: { "Cook's distance": (v: number) => figure(v, 3) } } }));
+    marks.push(Plot.dot(pn.pts, { x: pn.x, y: pn.y, r: dense ? 1.8 : 2.6, fill: p.mark, fillOpacity: dense ? 0.4 : 0.6, channels: { "Cook's distance": 'cook' }, tip: { lineWidth: TIP, format: { "Cook's distance": (v: number) => figure(v, 3) } } }));
     if (pn.line) marks.push(Plot.line(pn.line, { x: '0', y: '1', stroke: p.series[0], strokeWidth: 2, clip: true }));
     const xs = pn.pts.map((d) => d[pn.x]);
     const ys = pn.pts.map((d) => d[pn.y]);
@@ -1766,7 +1768,7 @@ function mosaic(c: MosaicChart, p: ChartTheme, width: number): Built {
         insetTop: 1,
         insetBottom: 1,
         channels: { Group: 'col', Answer: 'row', Share: 'share', 'Share of cases': 'width' },
-        tip: { format: { x1: false, x2: false, y1: false, y2: false, fill: false, Share: fmt, 'Share of cases': fmt } },
+        tip: { lineWidth: TIP, format: { x1: false, x2: false, y1: false, y2: false, fill: false, Share: fmt, 'Share of cases': fmt } },
       }),
     ],
   });

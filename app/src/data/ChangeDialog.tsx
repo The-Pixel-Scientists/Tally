@@ -158,34 +158,54 @@ function SummariesInput({ variables, summaries, onChange }: { variables: Variabl
       <p className="-mt-1 text-xs text-muted">{t('Each makes a variable in the new file, such as income_mean. The number of cases in each group is always there.')}</p>
       {summaries.map((m, i) => {
         const v = variables.find((x) => x.name === m.var);
+        const labels = Object.entries(v?.values ?? {});
         return (
-          <div key={i} className="flex items-center gap-2">
-            <select aria-label={t('Kind of summary {n}', { n: i + 1 })} value={m.fn} onChange={(e) => edit(i, { fn: e.target.value })} className="min-h-control w-56 shrink-0 rounded-md border border-edge bg-surface px-2.5 text-sm">
-              {SUMMARIES.map((s) => (
-                <option key={s.value} value={s.value} disabled={s.numbers && v !== undefined && v.type !== 'number'}>
-                  {tr(s.label)}
-                </option>
-              ))}
-            </select>
-            <span className="shrink-0 text-sm text-muted">{t('of##a summary of a variable')}</span>
-            <select aria-label={t('Variable for summary {n}', { n: i + 1 })} value={m.var} onChange={(e) => edit(i, { var: e.target.value })} className={input}>
-              <option value="">{t('Choose a variable')}</option>
-              {variables.map((x) => (
-                <option key={x.name} value={x.name} disabled={x.type !== 'number' && SUMMARIES.find((s) => s.value === m.fn)?.numbers}>
-                  {x.name}
-                  {x.label ? ` (${x.label})` : ''}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => onChange(summaries.filter((_, j) => j !== i))}
-              disabled={summaries.length === 1}
-              className="inline-flex min-h-control min-w-control shrink-0 items-center justify-center rounded-md text-muted hover:bg-danger-soft hover:text-danger disabled:opacity-40"
-            >
-              <Icon name="trash" />
-              <span className="sr-only">{t('Remove summary {n}', { n: i + 1 })}</span>
-            </button>
+          <div key={i} className="grid gap-2">
+            <div className="flex items-center gap-2">
+              <select aria-label={t('Kind of summary {n}', { n: i + 1 })} value={m.fn} onChange={(e) => edit(i, { fn: e.target.value })} className="min-h-control w-64 shrink-0 rounded-md border border-edge bg-surface px-2.5 text-sm">
+                {SUMMARIES.map((s) => (
+                  <option key={s.value} value={s.value} disabled={s.numbers && v !== undefined && v.type !== 'number'}>
+                    {tr(s.label)}
+                  </option>
+                ))}
+              </select>
+              <span className="shrink-0 text-sm text-muted">{t('of##a summary of a variable')}</span>
+              <select aria-label={t('Variable for summary {n}', { n: i + 1 })} value={m.var} onChange={(e) => edit(i, { var: e.target.value, is: '' })} className={input}>
+                <option value="">{t('Choose a variable')}</option>
+                {variables.map((x) => (
+                  <option key={x.name} value={x.name} disabled={x.type !== 'number' && SUMMARIES.find((s) => s.value === m.fn)?.numbers}>
+                    {x.name}
+                    {x.label ? ` (${x.label})` : ''}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => onChange(summaries.filter((_, j) => j !== i))}
+                disabled={summaries.length === 1}
+                className="inline-flex min-h-control min-w-control shrink-0 items-center justify-center rounded-md text-muted hover:bg-danger-soft hover:text-danger disabled:opacity-40"
+              >
+                <Icon name="trash" />
+                <span className="sr-only">{t('Remove summary {n}', { n: i + 1 })}</span>
+              </button>
+            </div>
+            {m.fn === 'share' && v && (
+              <label className="flex items-center gap-2 text-sm">
+                <span className="shrink-0 text-muted">{t('The answer')}</span>
+                {labels.length > 0 ? (
+                  <select value={m.is ?? ''} onChange={(e) => edit(i, { is: e.target.value })} className={input}>
+                    <option value="">{t('Choose an answer')}</option>
+                    {labels.map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input value={m.is ?? ''} onChange={(e) => edit(i, { is: e.target.value })} placeholder={t('As it is in the data, such as Yes')} spellCheck={false} className={input} />
+                )}
+              </label>
+            )}
           </div>
         );
       })}

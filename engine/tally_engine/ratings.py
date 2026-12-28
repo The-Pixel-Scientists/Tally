@@ -796,6 +796,20 @@ _READING = re.compile(r"(.*?[^\W\d_])[\s_.\-]*(?:\b|_)(?:rep(?:licate|eat)?|read
 _A_NUMBERED_TIME = re.compile(r"(?:^|[^a-z])(t|w|d|m|q|h|week|day|month|year|yr|wave|round|visit|session|time|hour|hr|min|minute|quarter|phase|stage|term|step|item|question|no|age|year ?group)$", re.I)
 
 
+def of_the_same(word: str, words: list[str]) -> tuple[str, list[int]] | None:
+    """What a reading is one of, and where all of them are, in turn: Titre 1
+    (cm3) is the first of Titre 1, 2 and 3. Week 1 and Item 1 are something else."""
+    def taken(w: str):
+        bare, unit = re.fullmatch(r"(.*?)\s*(\([^()]*\))?", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w.strip())).groups()
+        m = _READING.fullmatch(bare)
+        return (m[1].replace("_", " ").strip(), unit, int(m[2])) if m and not _A_NUMBERED_TIME.search(m[1]) else None
+
+    if not (this := taken(word)):
+        return None
+    at = {one[2]: i for i, w in enumerate(words) if (one := taken(w)) and one[:2] == this[:2]}
+    return (this[0], [at[k] for k in sorted(at)]) if 2 <= len(at) <= 6 and sorted(at) == list(range(1, len(at) + 1)) else None
+
+
 def taken_again(words: list[str]) -> dict[str, list[int]] | None:
     """The same few readings taken again of each of several things: WT_1, WT_2,
     WT_3, KO_1, KO_2 and KO_3 are three of WT and three of KO. Where each

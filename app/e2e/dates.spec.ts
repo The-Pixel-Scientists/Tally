@@ -73,3 +73,24 @@ test('how long something took is worked out from two dates, where a length of ti
   await page.getByRole('button', { name: 'Run Kaplan-Meier survival' }).click();
   await expect(page.getByRole('article', { name: 'Kaplan-Meier survival' }).getByText(/^After \d+ days, half of “(North|South)” had had the event/)).toBeVisible();
 });
+
+test('a measure beside its date is offered as a series, or by month as the groups that were asked about', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
+  await page.goto('/');
+  await expect(page.getByText('Engine ready')).toBeVisible();
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'e2e gifts.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await expect(page.getByRole('heading', { name: 'e2e gifts', level: 1 })).toBeVisible();
+  await page.keyboard.press('Control+2');
+  await page.getByRole('button', { name: /^See whether/ }).click();
+  await page.getByRole('button', { name: /^Add a/ }).first().click();
+  await page.getByRole('option', { name: /Date of visit/ }).click();
+  await page.getByRole('option', { name: /Amount given/ }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Look at these variables' }).click();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await expect(page.getByText('No test fits these variables yet').last()).toBeVisible();
+  await expect(page.getByText(/You can still go on/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Look at Amount given over time' })).toBeVisible();
+  await page.getByRole('button', { name: 'Group Date of visit by month' }).click();
+  await expect(page.getByRole('button', { name: 'Run Means' })).toBeVisible();
+});

@@ -37,6 +37,24 @@ def test_three_answers_are_warned_of_and_no_more(files):
     assert "fix" not in one and "only 20" in one["text"]
 
 
+def test_the_answer_is_found_as_it_was_typed(files):
+    f = pd.DataFrame({"g": ["a", "a", "b", "b"], "x": ["Yes", "No", "Yes", "Yes "], "n": [1.0, 2.0, 2.0, None]})
+    meta = files.adopt("s", f, {"n": {"values": {"1": "Agree", "2": "Disagree", "3": "Neither"}}}, {"kind": "upload"})
+    df = files.read_frame(meta)
+
+    def share(var, said):
+        made = transforms.aggregate(meta, df, {"by": ["g"], "measures": [{"var": var, "fn": "share", "is": said}]})["new_file"]
+        return made["df"].iloc[:, -1].tolist(), list(made["known"].values())[-1]["label"]
+
+    assert share("n", "agree") == share("n", "1") == share("n", 1.0) == ([50.0, 0.0], "n: % Agree")
+    assert share("n", "3") == share("n", "neither ") == ([0.0, 0.0], "n: % Neither")
+    assert share("x", "yes")[0][0] == 50.0
+    with pytest.raises(Exception, match="No case has the answer “Maybe” to x. Its answers are"):
+        share("x", "Maybe")
+    with pytest.raises(Exception, match="Say which answer to x"):
+        share("x", " ")
+
+
 def test_a_share_with_a_weight_and_with_gaps(files):
     f = pd.DataFrame({"g": ["a", "a", "a", "b", "b"], "x": ["y", "n", None, "y", "y"], "w": [3.0, 1.0, 9.0, 1.0, 1.0]})
     meta = files.adopt("s", f, {}, {"kind": "upload"})

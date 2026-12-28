@@ -74,6 +74,8 @@ export function ruleTo(raw: string): unknown {
 export interface Summary {
   var: string;
   fn: string;
+  /** For the percentage giving one answer: that answer, or its label. */
+  is?: string;
 }
 
 export const SUMMARIES: { value: string; label: string; numbers: boolean }[] = [
@@ -84,6 +86,7 @@ export const SUMMARIES: { value: string; label: string; numbers: boolean }[] = [
   { value: 'min', label: msg('Minimum'), numbers: true },
   { value: 'max', label: msg('Maximum'), numbers: true },
   { value: 'pct_gt0', label: msg('Percentage above zero'), numbers: true },
+  { value: 'share', label: msg('Percentage giving one answer'), numbers: false },
   { value: 'n', label: msg('Number of valid cases'), numbers: false },
   { value: 'first', label: msg('First value'), numbers: false },
   { value: 'last', label: msg('Last value'), numbers: false },
@@ -524,7 +527,7 @@ export const CHANGES: Change[] = [
       { kind: 'measures', id: 'measures', label: msg('Summaries') },
       { kind: 'text', id: 'name', label: msg('Name of the new file'), placeholder: msg('Optional') },
     ],
-    body: (v, file) => ({ by: many(v, 'by'), ...(byADate(v, file) && one(v, 'every') ? { every: one(v, 'every') } : {}), measures: measuresOf(v).filter((m) => m.var && m.fn), ...(text(v, 'name') ? { name: text(v, 'name') } : {}) }),
+    body: (v, file) => ({ by: many(v, 'by'), ...(byADate(v, file) && one(v, 'every') ? { every: one(v, 'every') } : {}), measures: measuresOf(v).filter((m) => m.var && m.fn).map((m) => ({ var: m.var, fn: m.fn, ...(m.fn === 'share' ? { is: (m.is ?? '').trim() } : {}) })), ...(text(v, 'name') ? { name: text(v, 'name') } : {}) }),
     verb: msg('Make the file'),
   },
   {
@@ -865,6 +868,8 @@ export function needs(field: Field, v: Values): string | null {
   if (field.kind === 'text' && field.required && !text(v, field.id)) return t('Fill in {field}.', { field: tr(field.label) });
   if (field.kind === 'rules' && !rulesOf(v).some((r) => r.from.trim() && r.to.trim())) return t('Add at least one rule: an old value and its new value.');
   if (field.kind === 'measures' && !measuresOf(v, field.id).some((m) => m.var && m.fn)) return t('Choose at least one variable to summarise.');
+  const unsaid = field.kind === 'measures' ? measuresOf(v, field.id).find((m) => m.var && m.fn === 'share' && !m.is?.trim()) : undefined;
+  if (unsaid) return t('Say which answer to {name} to give the percentage of.', { name: unsaid.var });
   return null;
 }
 

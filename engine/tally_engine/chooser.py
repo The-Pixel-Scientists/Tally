@@ -30,7 +30,7 @@ import re
 import threading
 from collections import OrderedDict
 
-from . import amounts, counted, studies
+from . import amounts, counted, dated, studies, worked_out
 from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
@@ -1055,6 +1055,10 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if names and goal not in ("missing", "population", "structure") and (one := two_currencies(files, meta, variables, names)):
         return [one]
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
+    if goal == "relate" and dates and (one := along_its_dates(variables, as_list(slots.get("vars")), dates[0])):
+        return [one]
+    if goal in ("groups", "predict") and (one := readings_of_one_thing(files, meta, variables, slots)):
+        return [*dates, one]
     bands = []
     for v in (variables[n] for n in names if goal == "population"):
         if v["type"] != "text" and v["type"] != "date" and v.get("measure") == "scale":
@@ -1063,6 +1067,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                                   "Cut it into bands first, the same ones as in the figures you have, such as 18 to 34 and 35 to 54. As it is, it will be left out."})
     if not numbered:
         bands += [number_as_groups(variables, n, goal, slots) for r in ("by", "groups") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables and to_be_cut(variables[n], r, goal)]
+    if goal in ("groups", "relate", "predict", "describe", "series") and (one := diluted_first(files, meta, slots)):
+        return [*dates, one]
     if goal in ("repeated", "groups", "relate") and all(c["kind"] == "case_number" for c in numbered) and (one := months_in_words(files, meta, goal, variables, slots)):
         return [*dates, one]
     if goal in ("repeated", "groups", "relate", "agree") and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
@@ -1073,6 +1079,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
     if goal in ("repeated", "scale") and not numbered and (one := a_score_each(files, meta, goal, variables, list(dict.fromkeys(as_list(slots.get("items" if goal == "scale" else "measures")))))):
         return [*dates, one]
+    if goal == "series" and not numbered:
+        numbered += ratings_in_words(files, meta, [variables[n] for n in as_list(slots.get("series")) if n in variables], False)
     if goal in ("groups", "relate", "predict") and not numbered:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("outcome", "vars") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables and _numbers_with_ends(files, meta, variables[n])], False)
     if goal in ("groups", "relate", "predict", "repeated") and not numbered and not (design_of_file(meta)["weight"] and design_of_file(meta)["kind"] == "survey"):
@@ -1083,6 +1091,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if goal == "describe" and (one := one_date_then_another(files, meta, variables, {"measures": slots.get("vars"), "groups": slots.get("by")})):
         return [one]
     if goal == "repeated" and (one := one_date_then_another(files, meta, variables, slots)):
+        return [one]
+    if goal == "relate" and (one := one_date_then_another(files, meta, variables, {"measures": slots.get("vars")})):
         return [one]
     if goal == "repeated" and not numbered:
         numbered += unlike([variables[n] for n in dict.fromkeys(as_list(slots.get("measures"))) if n in variables])
@@ -1337,7 +1347,6 @@ def only_climbs(files, meta: dict, variables: dict, slots: dict) -> dict | None:
 
 
 def _date_in_parts(files, meta: dict) -> dict | None:
-    from . import dated
     from .transforms import free_name
 
     try:
@@ -1507,8 +1516,8 @@ def row_for_each_time(files, meta: dict, goal: str, variables: dict[str, dict], 
         return None
 
 
-_BEGAN = re.compile(r"(^|[^a-z])(created?|open(ed)?|start(ed)?|beg[au]n|begins?|reported|received|raised|booked|ordered|admi(tted|ssion)|joined|hired|diagnos(ed|is)|submitted|logged|registered|sent|issued|referr(ed|al)|enrol(led|ment)?|entry|baseline|randomi[sz]ed|moved in|from)($|[^a-z])", re.I)
-_ENDED = re.compile(r"(^|[^a-z])(closed?|end(ed)?|finish(ed)?|completed?|left|leaving|died|death|returned|resolved|delivered|dispatched|discharged?|paid|answered|fixed|cancelled|moved out|to)($|[^a-z])", re.I)
+_BEGAN = re.compile(r"(^|[^a-z])(created?|applied|application|arriv(ed|al)|open(ed)?|start(ed)?|beg[au]n|begins?|reported|received|raised|booked|ordered|admi(tted|ssion)|joined|hired|diagnos(ed|is)|submitted|logged|registered|sent|issued|referr(ed|al)|enrol(led|ment)?|entry|baseline|randomi[sz]ed|moved in|from)($|[^a-z])", re.I)
+_ENDED = re.compile(r"(^|[^a-z])(closed?|decided|decision|granted|depart(ed|ure)|withdrawn|end(ed)?|finish(ed)?|completed?|left|leaving|died|death|returned|resolved|delivered|dispatched|discharged?|paid|answered|fixed|cancelled|moved out|to)($|[^a-z])", re.I)
 _PLANNED = re.compile(r"(^|[^a-z])(due|deadline|target|planned|expected|estimated|scheduled|updated|modified|birth|dob|born)($|[^a-z])", re.I)
 
 
@@ -1536,14 +1545,15 @@ def two_dates(files, meta: dict, variables: dict[str, dict], slots: dict) -> lis
             return bool(_PLANNED.search(name)), not (_ENDED if begins else _BEGAN).search(name), near(n)
         pair = given if len(given) == 2 else [given[0], min((n for n in others if frame[[given[0], n]].notna().all(axis=1).any()), key=likely)]
         gap = (frame[pair[1]] - frame[pair[0]]).dropna()
-        first, last = pair if (gap >= pd.Timedelta(0)).mean() >= 0.5 else pair[::-1]
+        late = [p for p in (pair, pair[::-1]) if dated.against_a_target(said(p[0]), said(p[1])) and not _BEGAN.search(said(p[1]).replace("_", " "))] if len(given) == 2 or _PLANNED.search(said(given[0]).replace("_", " ")) else []
+        first, last = late[0] if late else pair if (gap >= pd.Timedelta(0)).mean() >= 0.5 else pair[::-1]
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return [{"kind": "dates_to_time", "variable": given[0], "text": f"{said(given[0])} is a date, and this needs a length of time, such as the days from one date to another. This file has no second date to work it out from."}]
     if not len(gap):
         return []
     taken = {n.lower() for n in variables}
     free = lambda stem: next(x for x in (stem, *(f"{stem}{i}" for i in range(2, 10_000))) if x.lower() not in taken)
-    into, over = free(f"days_to_{last}"[:60]), free(f"{last[:50]}_yet")
+    into, over = free((f"days_after_{first}" if late else f"days_to_{last}")[:60]), free(f"{last[:50]}_yet")
     fills = {"time": into} | ({} if event in variables and event not in given else {"event": over})
     open_ = int((frame[first].notna() & frame[last].isna()).sum())
     return [{"kind": "dates_to_time", "variable": given[0], "fills": fills,
@@ -1596,8 +1606,9 @@ def one_date_then_another(files, meta: dict, variables: dict[str, dict], slots: 
         return None
     first, last, into, unit, open_ = _best_told_in(files, meta, variables, one[0]["fix"])
     said = lambda n: variables[n].get("label") or n
+    late = dated.against_a_target(said(first), said(last))
     return {"kind": "dates_to_time", "variable": pair[0], "goal": "groups" if groups else "describe", "fills": {"outcome": [into], "groups": groups} if groups else {"vars": [into]},
-            "text": f"{said(first)} and {said(last)} are dates, and an average of dates says little. Tally can work out the {unit} from the one to the other for each case."
+            "text": f"{said(first)} and {said(last)} are dates, and an average of dates says little. Tally can work out {f'how many {unit} after {said(first)} each came, below 0 for early' if late else f'the {unit} from the one to the other for each case'}."
                     + (f" {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet and {'is' if open_ == 1 else 'are'} left out." if open_ else ""),
             "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": f"Work out the {unit} from {said(first)} to {said(last)}"}
 
@@ -1955,6 +1966,50 @@ def taken_again(variables: dict[str, dict], names: list[str]) -> dict | None:
     many = f"{('two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten')[k - 2] if (k := each.pop()) <= 10 else k} readings" if len(each) == 1 else "more than one reading"
     return {"kind": "taken_again", "text": f"There look to be {many} each of {in_a_line(list(sets))}. Compared as they are, a difference between two readings of the same thing counts as much as one between {in_a_line(list(sets))}. Average the readings first, and each is compared once.",
             "fix": {"op": "averages", "sets": into}, "fills": {"measures": list(into)}, "fix_label": "Average the readings"}
+
+
+def along_its_dates(variables: dict[str, dict], names: list[str], month: dict) -> dict | None:
+    """A measure and the date it was taken: how it went over time, and the
+    months second, which would leave twelve averages of it."""
+    pair = [variables[n] for n in dict.fromkeys(names) if n in variables]
+    if len(pair) != 2 or month.get("fix", {}).get("op") != "date_groups" or sorted(v["type"] for v in pair) != ["date", "number"]:
+        return None
+    when, what = sorted(pair, key=lambda v: v["type"])
+    if what.get("measure") == "nominal" or (when.get("stats") or {}).get("distinct", 0) < FEW_PERIODS:
+        return None
+    said = [v.get("label") or v["name"] for v in (what, when)]
+    return {"kind": "dates_apart", "variable": when["name"], "text": f"{said[1]} is a date, so {said[0]} beside it is a series: how it went over time. Or put the dates in groups, and compare those.",
+            "goal": "series", "fills": {"series": [what["name"]], "time": [when["name"]]}, "fix_label": f"Look at {said[0]} over time",
+            "or": {k: x for k, x in month.items() if k in ("fix", "fix_label", "becomes", "fills")}}
+
+
+def readings_of_one_thing(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Titre 1, 2 and 3 of each sample, where groups are compared on them:
+    three tries at one figure, which their average gives best. Only where they
+    are as alike as tries at one thing are, and not three marks."""
+    from .ratings import of_the_same
+
+    chosen = list(dict.fromkeys(n for n in as_list(slots.get("outcome")) if n in variables))
+    plain = [n for n, v in variables.items() if v["type"] == "number" and not v.get("values") and v.get("measure") == "scale"]
+    if not chosen or not set(chosen) <= set(plain):
+        return None
+    found = of_the_same(str(variables[chosen[0]].get("label") or chosen[0]), [str(variables[n].get("label") or n) for n in plain])
+    if not found or not set(chosen) <= (names := {plain[i] for i in found[1]}):
+        return None
+    names, stem = [plain[i] for i in found[1]], found[0]
+    if any(str(v.get("label") or "").endswith("(average)") and str(v["label"]).startswith(stem) for v in variables.values()):
+        return None
+    try:
+        x = files.read_frame(meta, names).astype("float64").dropna()
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    if len(x) < 3 or not x.var(axis=1).mean() < 0.1 * x.mean(axis=1).var():
+        return None
+    from .transforms import free_name
+
+    into = free_name(re.sub(r"\W+", "_", stem).strip("_")[:50] or "Average", variables)
+    return {"kind": "taken_again", "text": f"{in_a_line([variables[n].get('label') or n for n in names])} are close to each other in every case, as {len(names)} readings of one thing are. Their average is a better figure than any one of them, and each case is then compared once.",
+            "fix": {"op": "averages", "sets": {into: names}}, "fills": {"outcome": [into]}, "fix_label": "Average the readings"}
 
 
 def unlike(variables: list[dict]) -> list[dict]:
@@ -2487,7 +2542,7 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
                 s["options"]["horizon"] = season            # tomorrow, and not only its morning
 
 
-_TO_AVERAGE = re.compile(r"%|°|\b(temp(erature)?s?|humidity|rh|pressure|speed|pace|price|unit cost|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|confidence|mood|quality|balance|salary|wage)\b", re.I)
+_TO_AVERAGE = re.compile(r"%|°|[µμumn]?g\s?(/|per )\s?(m³|m3|m\^3|d?l|ml|kg)(?![a-z])|\b(ppb|no2|nox|pm10|pm2\.?5|ozone|noise|db|concentration|temp(erature)?s?|humidity|rh|pressure|speed|pace|price|unit cost|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|confidence|mood|quality|balance|salary|wage)\b", re.I)
 
 
 def to_average(v: dict) -> bool:
@@ -2547,6 +2602,26 @@ def _one_each(files, meta: dict, of: str, name: str, time: str) -> bool:
 
     d = repeats.in_use(files, meta, [of, name, time]).dropna(subset=[of, name, time])
     return len(d) > 0 and not d.duplicated([of, time]).any()
+
+
+def diluted_first(files, meta: dict, slots: dict) -> dict | None:
+    """The colonies on plates of samples diluted by different amounts, chosen
+    as they are: 40 at a thousandth is more than 200 at a hundredth."""
+    chosen = {n for names in slots.values() for n in as_list(names)}
+    if not any(worked_out.is_a_plate_count(v) for v in meta["variables"] if v["name"] in chosen):
+        return None
+    plates = worked_out.diluted_counts(lambda names: files.read_frame(meta, names), meta["variables"])
+    if not plates or plates["count"] not in chosen or plates["dilution"] in chosen:
+        return None
+    from .transforms import free_name
+
+    info = {v["name"]: v for v in meta["variables"]}
+    count, dilution = (info[plates[k]].get("label") or plates[k] for k in ("count", "dilution"))
+    into = free_name("CFU_per_ml", info)
+    return {"kind": "diluted_counts", "text": f"{count} is what was on each plate, and {dilution} says the samples were diluted by different amounts first, so 40 on one plate can stand for more than 200 on another. "
+                                               f"Tally can multiply each count up by its dilution{', and divide it by the volume plated,' if plates.get('volume') else ''} and use that. Plates with fewer than 30 or more than 300 are left out.",
+            "fills": {r: [into if n == plates["count"] else n for n in as_list(names)] for r, names in slots.items() if plates["count"] in as_list(names)},
+            "fix": {"op": "undilute", **plates, "into": into}, "fix_label": "Work out the colonies per ml" if plates.get("volume") else "Multiply each count by its dilution"}
 
 
 def _at_no_set_time(when) -> str:

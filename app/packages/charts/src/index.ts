@@ -11,6 +11,7 @@ export type { ChartTable } from './describe.ts';
 export { applyEdits, canHighlight, canNote, canOrder, categoriesOf, hasAxes, SIZES } from './edits.ts';
 export type { ChartEdits, ChartSize } from './edits.ts';
 export { commas, fixed } from './number.ts';
+export { keepTipsIn } from './tips.ts';
 export { themeFromCss } from './theme.ts';
 export type { ChartTheme } from './theme.ts';
 export type * from './types.ts';
