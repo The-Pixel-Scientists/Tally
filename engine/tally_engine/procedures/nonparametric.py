@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from ..datasets import Problem
+from ..datasets import Problem, is_a_place
 from ..happened import told_of
 from ..ratings import side_by_side
 from ..results import Result, as_named, bar_chart, chance, box_chart, col, diverging_chart, dot_chart, fmt_n, fmt_num, in_a_line, in_step, fmt_p, higher_or_lower, histogram, line_chart, listed, significant, size_word, slope_chart, told
@@ -364,7 +364,10 @@ def mann_whitney(ctx, slots, o):
                   ["p is from the normal approximation with a correction for ties and continuity. Effect size r = z / √N: about 0.1 is small, 0.3 medium, 0.5 large."])
         m1, m2 = float(np.median(x1)), float(np.median(x2))
         fig = in_step([r["q3"] - r["q1"] for r in group_rows], [m1, m2])
-        res.plain(f"Take one case from “{la}” and one from “{lb}” at random: the one from “{la}” has the higher {ctx.short(name)} {fmt_num(100 * u1 / (n1 * n2), 0)}% of the time "
+        over, more = 100 * u1 / (n1 * n2), f"has the higher {ctx.short(name)}"
+        if is_a_place(ctx.var(name)):               # 1st is the lowest number and the best
+            over, more = 100 - over, "is placed ahead"
+        res.plain(f"Take one case from “{la}” and one from “{lb}” at random: the one from “{la}” {more} {fmt_num(over, 0)}% of the time "
                   f"(a tie counts as half, and 50% would mean no difference). {chance(float(t.pvalue))}")
         if significant(t.pvalue):
             res.sentence(f"{ctx.short(name)} was significantly {'higher' if ranks[:n1].mean() > ranks[n1:].mean() else 'lower'} for “{la}” (Mdn = {fig(m1)}) than for “{lb}” (Mdn = {fig(m2)}), U = {fmt_num(u, 0)}, z = {fmt_num(z)}, {fmt_p(float(t.pvalue))}, r = {fmt_num(r)} (a {size_word(r, R_CUTS)} difference).")
@@ -449,7 +452,11 @@ def kruskal_wallis(ctx, slots, o):
         said = {float(c): f"“{w}”" for c, w in ctx.words(name).items()}
         middle = [said.get(r["median"], fig(r["median"])) for r in (top, bottom)]
         medians = f" (medians {middle[0]} and {middle[1]})" if fig(top["median"]) != fig(bottom["median"]) else ""
-        res.plain(f"Of the {k} groups of {ctx.short(by)}, “{top['group']}” tended to give the highest {ctx.short(name)} and “{bottom['group']}” the lowest{medians}. {chance(p)}")
+        if is_a_place(ctx.var(name)):
+            medians = f" (median places {middle[1]} and {middle[0]})" if medians else ""
+            res.plain(f"Of the {k} groups of {ctx.short(by)}, “{bottom['group']}” tended to be placed best and “{top['group']}” worst{medians}. {chance(p)}")
+        else:
+            res.plain(f"Of the {k} groups of {ctx.short(by)}, “{top['group']}” tended to give the highest {ctx.short(name)} and “{bottom['group']}” the lowest{medians}. {chance(p)}")
         if significant(p):
             sig = [f"“{labels[x['i']]}” and “{labels[x['j']]}”" for x in sorted(pairs, key=lambda x: x["p"]) if significant(x["p"])]
             res.sentence(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}, H({k - 1}) = {fmt_num(H)}, {fmt_p(p)}, ε² = {fmt_num(eps, 3)}."

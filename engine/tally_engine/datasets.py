@@ -383,6 +383,14 @@ _OR_HOW_MANY = re.compile(r"(?:the )?(?:school|family)(?: ?(?:code|id|no|number)
 
 
 _PLACED = re.compile(r"(?:(?:overall|final|finishing|finish|league|race) )?(?:place|position|rank|ranking)", re.I)
+
+
+def is_a_place(var: dict) -> bool:
+    """Whether a variable says who came first, second and third, so that the lowest is the best."""
+    ends = var.get("stats") or {}
+    return var["type"] == "number" and ends.get("min") == 1 and ends.get("distinct", 0) > 10 and not var.get("values") and bool(_PLACED.fullmatch(str(var.get("label") or var["name"]).replace("_", " ").strip()))
+
+
 _SO_MANY_CASES = re.compile(r"(?<!per )\b(cases|near misses|infections|errors|incidents|complaints|deaths|falls|admissions|referrals|absences|accidents|breaches|rejects|failures|defects)\s*$", re.I | re.M)
 
 

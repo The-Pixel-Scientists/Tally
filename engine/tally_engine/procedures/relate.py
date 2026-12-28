@@ -10,7 +10,7 @@ import pandas as pd
 from scipy import stats
 
 from .. import survey
-from ..datasets import Problem
+from ..datasets import Problem, is_a_place
 from ..models import must_leave_some, must_vary
 from ..results import ENOUGH, Result, chance, col, fmt_n, fmt_num, fmt_p, fit_band, heat_chart, in_a_line, resting, scatter_chart, significant, size_word, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
@@ -65,7 +65,10 @@ def together(ctx, a, b, r: float) -> str:
     if abs(r) < 0.1:
         return f"{ctx.short(a)} and {ctx.short(b)} barely move together: as one goes up, the other shows little or no tendency to rise or fall."
     way = "higher" if r > 0 else "lower"
-    return (f"Cases with a higher {ctx.short(a)} tended to have a {way} {ctx.short(b)}: a {strength(r)} link, "
+    first, second = (is_a_place(ctx.var(v)) for v in (a, b))           # 1st is the lowest number and the best
+    who = f"Cases further down by {ctx.short(a)}" if first else f"Cases with a higher {ctx.short(a)}"
+    did = f"be {'further down' if r > 0 else 'nearer the top'} by {ctx.short(b)}" if second else f"have a {way} {ctx.short(b)}"
+    return (f"{who} tended to {did}: a {strength(r)} link, "
             f"{fmt_num(r)} on a scale where 0 is none and {'1' if r > 0 else '-1'} is a perfect line.")
 
 
