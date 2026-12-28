@@ -3,7 +3,8 @@
 A file typed by people holds `1h 20m`, `£1.2k` and `Fri 3 Jan` where a test
 wants numbers and dates. Tally leaves the file as it came. **Data check** then
 lists the columns it can read, shows an example of each, and one press reads
-them. **Steps** takes any of it back.
+them. Where there are several, one button at the top makes them all, and one Undo
+takes them all back. **Steps** takes back any of it too.
 
 This page lists the ways of writing that Tally knows. The heading matters: `2-1`
 is a score under Result and a range elsewhere, so give a column the name of what
@@ -30,6 +31,9 @@ it holds.
 | Height | 5'11", 5'4", 6'0" | 71, 64, 72 | inches |
 | Site area | 0.4ha, 450 sqm, 1.2 ha | 0.4, 0.045, 1.2 | ha |
 | Download | 512MB, 1.2GB, 200MB | 512, 1200, 200 | MB |
+| Upload speed | 596 Kbps, 1.2 Mbps, 20 Mbps, 3.4 Mbps | 0.6, 1.2, 20, 3.4 | Mbps |
+| Distance | 2m, 2m4f, 2m 3½f, 1m7f | 16, 20, 19.5, 15 | furlongs |
+| Beaten by | nk, hd, 1¼, 3½ | 0.3, 0.2, 1.25, 3.5 | lengths |
 | Capacity | 500 kW, 1.2 MW, 3 MW | 0.5, 1.2, 3 | MW |
 | Engine | 1.6L, 1998cc, 1.4L | 1.6, 2, 1.4 | l |
 | Quality | 7, 8/10, 9, 6/10 | 7, 8, 9, 6 | out of 10 |
@@ -68,6 +72,7 @@ Tally reads the day first, and Data check offers to swap.
 | Heading | Typed | Read as |
 | --- | --- | --- |
 | Blood pressure | 120/80, 135/85, 118/76 | systolic and diastolic |
+| Battery | 34% → 80%, 20% → 55%, 8% → 100% | before and after |
 | Apgar | 8/10, 7/9, 9/10, 6/8 | 1min and 5min |
 | Size (L x W) | 30 x 40, 25 x 60, 32 x 41 | length and width |
 | Height/Weight | 170cm/72kg, 182cm/95kg, 165cm/70kg | height in cm and weight in kg |
@@ -76,6 +81,9 @@ Tally reads the day first, and Data check offers to swap.
 Each gets a variable of its own. So do a number and a word together: `41F` under
 Age/Sex is an age and a sex, and `SW 4` under Wind is a direction and a speed.
 Where some say `Yes (20)` and some `No`, the answer and the amount part too.
+
+Three or more numbers part in the same way: `7/2/11` under K/D/A, and `E4V5M6` under GCS,
+which has its total too.
 
 One amount told twice, such as `10 miles (16 km)`, is one number, in the metric unit.
 

@@ -172,6 +172,8 @@ interface Store {
   steps: Step[];
   /** Goes back to just before a step of the open file: the newest by default. */
   undoChange: (to?: string) => Promise<void>;
+  /** Does what the data check offers for each of these findings, one after another, with one message and one way back. */
+  mendAll: (findings: string[]) => Promise<void>;
   /** Does again the change undone last, or that many of them. */
   redoChange: (times?: number) => Promise<void>;
   /** Ctrl+Z outside a text box: brings back what was just removed, or takes back the last change to the data. */
@@ -1234,9 +1236,9 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [file, redoIn, say],
   );
 
-  /** Goes back to just before a step: the newest by default. */
+  /** Goes back to just before a step: the newest by default. many: how many changes that takes back, where it is known. */
   const undoChange = useCallback(
-    async (to?: string) => {
+    async (to?: string, many?: number) => {
       if (!engine || !file) return;
       const id = file.id;
       try {
@@ -1251,7 +1253,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         showChanged(back);
         setShown(shown.current.filter((shownToast) => shownToast.change !== id));
         // One Undo too many, or the wrong step: the way back is beside the words.
-        const gone = (file.steps?.length ?? 0) - (back.steps?.length ?? 0);
+        const gone = many ?? (file.steps?.length ?? 0) - (back.steps?.length ?? 0);
         const change = lastChange.current;
         say(words, 'success', back.redo ? { change: id, action: { label: t('Redo'), run: () => void redoIn(id, change === lastChange.current ? Math.max(1, gone) : 1) } } : undefined);
       } catch (error) {
@@ -1345,6 +1347,42 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [offerDuckdb, engine, file, fail, say, undoChange, openFile, showFiles, showChanged, setShown],
   );
 
+  const mendAll = useCallback(
+    async (findings: string[]) => {
+      if (!engine || !file) return;
+      const id = file.id;
+      let latest: DataFile | null = null;
+      let first: string | undefined;
+      let made = 0;
+      try {
+        for (const each of findings) {
+          // Asked again each time: what one mends may be part of what the next would.
+          const fix = (await engine.check(id)).findings.find((f) => f.id === each)?.fix;
+          if (!fix) continue;
+          const { file: next, say: words } = await engine.transform(id, { op: fix.op, ...fix.args });
+          latest = next;
+          first ??= next.steps?.at(-1)?.id;
+          made += 1;
+          const change = ++lastChange.current;
+          setKept((all) => ({ ...all, [id]: [...(all[id] ?? []), { id: `session-${change}`, op: fix.op, say: words, at: new Date().toISOString() }] }));
+        }
+      } catch (error) {
+        fail(error);
+      }
+      if (!latest) return;
+      showChanged(latest);
+      const change = lastChange.current;
+      say(plural(made, '{n} fix made. It is under Steps.', '{n} fixes made. Each is under Steps.'), 'success', {
+        change: id,
+        action: {
+          label: t('Undo'),
+          run: () => (change === lastChange.current ? void undoChange(first, made) : say(t('Only the last change can be undone from here. Earlier ones are under Steps.'))),
+        },
+      });
+    },
+    [engine, file, fail, say, showChanged, undoChange],
+  );
+
   const [mode, setModeState] = useState<Mode | null>(readMode);
   const setMode = useCallback((next: Mode) => {
     setModeState(next);
@@ -1387,8 +1425,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, [guided, fileId, file?.variables]);
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, openSeveral, pasteTable, openSample, startEmpty, wantedChange, setWantedChange, justStarted, setJustStarted, finding, setFinding, renameFile, duplicateFile, removeFile, removedFiles, bringBack, forgetRemoved, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, redoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, openSeveral, pasteTable, openSample, startEmpty, wantedChange, justStarted, finding, renameFile, duplicateFile, removeFile, removedFiles, bringBack, forgetRemoved, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, redoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, life, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, openSeveral, pasteTable, openSample, startEmpty, wantedChange, setWantedChange, justStarted, setJustStarted, finding, setFinding, renameFile, duplicateFile, removeFile, removedFiles, bringBack, forgetRemoved, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, mendAll, steps, undoChange, redoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, openSeveral, pasteTable, openSample, startEmpty, wantedChange, justStarted, finding, renameFile, duplicateFile, removeFile, removedFiles, bringBack, forgetRemoved, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, mendAll, steps, undoChange, redoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, life, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

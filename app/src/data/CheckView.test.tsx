@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { render, renderHook, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { usePreview } from '../analyse/usePreview.ts';
@@ -24,6 +24,31 @@ describe('a finding about more variables than it names', () => {
     expect(screen.getByText('and 2 more')).toBeTruthy();
     rerender(<CheckView check={{ ...whole, findings: [{ ...whole.findings[0]!, more: 0 }] }} error={null} />);
     expect(screen.queryByText(/more$/)).toBeNull();
+  });
+});
+
+describe('several fixes at once', () => {
+  const finding = (id: string, level: 'fix' | 'look', op: string | null) => ({ id, level, title: id, detail: '', vars: [], more: 0, ...(op ? { fix: { label: `Mend ${id}`, op, args: {} } } : { fix: null }) });
+  const whole = (...findings: unknown[]) => ({ cases: 10, variables: 3, counts: { fix: 2, look: 1, note: 0 }, findings }) as unknown as Check;
+
+  it('are made by one button, but for those that change what a row is', async () => {
+    const mendAll = vi.fn(async () => undefined);
+    Object.assign(store, { mendAll });
+    const many = whole(finding('amounts', 'fix', 'as_numbers'), finding('turned', 'fix', 'transpose'), finding('dates', 'fix', 'as_dates'), finding('bands', 'look', 'autorecode'));
+    const { rerender } = render(<CheckView check={many} error={null} />);
+    const all = screen.getByRole('button', { name: 'Make both fixes' });
+    all.focus();
+    fireEvent.click(all);
+    expect(mendAll).toHaveBeenCalledWith(['amounts', 'dates']);
+    await screen.findByRole('button', { name: 'Make both fixes' });
+    rerender(<CheckView check={whole(finding('turned', 'fix', 'transpose'))} error={null} />);
+    expect(screen.queryByRole('button', { name: /^Make/ })).toBeNull();
+    expect(document.activeElement?.textContent).toMatch(/^1 thing to look at/);
+  });
+
+  it('are left to their own button where there is only one', () => {
+    render(<CheckView check={whole(finding('amounts', 'fix', 'as_numbers'), finding('bands', 'look', 'autorecode'))} error={null} />);
+    expect(screen.queryByRole('button', { name: /^Make/ })).toBeNull();
   });
 });
 
