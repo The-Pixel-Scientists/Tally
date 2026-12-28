@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tally_engine import quality, transforms
+from tally_engine import chooser, quality, transforms
 from tally_engine.datasets import read_upload
 
 RNG = np.random.default_rng(71)
@@ -44,3 +44,28 @@ def test_a_table_of_days_under_a_table_of_pages(tmp_path, days, second):
     df, _, about = read_upload(str(p), "web.csv")
     assert any("A second table starts in row" in n and "Day Index" in n for n in about["notes"]) == second
     assert len(df) == 12 or not second
+
+
+def test_three_mugs_are_not_out_of_what_the_order_came_to(files):
+    meta = orders(files)
+    assert not chooser.set_against(files, meta, "groups", {"outcome": ["Quantity"], "groups": ["Item"]})
+    whole = files.adopt("calls", pd.DataFrame({"Falls": RNG.integers(0, 9, 40), "Total": RNG.integers(60, 200, 40), "Ward": list("ABCD") * 10}), {}, {"kind": "upload"})
+    assert chooser.set_against(files, whole, "groups", {"outcome": ["Falls"], "groups": ["Ward"]})["base"] == ["Total"]
+
+
+def reviews(files, minutes):
+    at = pd.Timestamp("2025-06-01 08:10") + pd.to_timedelta(np.sort(minutes), unit="min")
+    return files.adopt("reviews", pd.DataFrame({"Created": at, "Rating": RNG.choice([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], len(at)) / 2}), {}, {"kind": "upload"})
+
+
+def test_reviews_come_when_they_come(files):
+    said = lambda m: [c for c in chooser.cautions(files, m, "series", {"series": ["Rating"], "time": ["Created"]}) if c["kind"] == "several_a_period"]
+    one = said(reviews(files, RNG.choice(500_000, 180, replace=False)))[0]
+    assert one["fix"]["every"] == "month" and one["fix"]["measures"][0]["fn"] == "mean"
+    assert not said(reviews(files, 1440 * np.arange(180) + RNG.integers(0, 50, 180)))           # one each morning is a series as it is
+
+
+@pytest.mark.parametrize("word, measure", [("Gross", "scale"), ("Net", "scale"), ("Net promoter group", "ordinal")])
+def test_money_by_its_short_name(files, word, measure):
+    meta = files.adopt("pay", pd.DataFrame({word: RNG.choice([5, 10, 20, 25, 50, 100], 90)}), {}, {"kind": "upload"})
+    assert meta["variables"][0]["measure"] == measure
