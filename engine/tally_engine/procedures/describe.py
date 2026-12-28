@@ -367,7 +367,14 @@ def frequencies(ctx, slots, o):
         most, tops = _most_common(ctx, name, grouped["sum"])
         tied = np.isclose(grouped["sum"].to_numpy(dtype="float64"), float(grouped["sum"].max()), rtol=1e-9, atol=0)
         at_top = shown.index.isin(grouped.index[tied])
-        if not veil[: len(shown)][at_top].any():
+        # Seven in a hundred were opened again: that is what is wanted, and not that No is the commoner answer.
+        said = [ctx.vlabel(name, v) for v in grouped.index]
+        yes = the_yes(said) if len(said) == 2 and not counted and not veil.any() and len(tops) == 1 else None
+        if yes is not None:
+            share = fmt_num(100 * float(grouped["sum"].iloc[yes]) / w_valid, 1)
+            found = f"{share}% have “{said[yes]}” for {ctx.short(name)}"
+            res.sentence(f"{share}% of the {fmt_n(n_valid)} cases with an answer have “{said[yes]}” for {ctx.short(name)}" + (f" ({fmt_n(gone)} were missing)." if gone else "."))
+        elif not veil[: len(shown)][at_top].any():
             res.sentence(f"{most} {fmt_num(100 * grouped['sum'].max() / w_valid, 1)}% of the "
                      + (f"{fmt_n(n_valid)} cases asked, {_marked_words(ctx, name)} included" + (f" ({fmt_n(gone)} were not asked or left it blank)." if gone else ".")
                         if counted else
@@ -397,7 +404,7 @@ def frequencies(ctx, slots, o):
             (held.append if o["chart"] == "scale" else res.chart)(told(bar_chart(ctx.label(name), [ctx.vlabel(name, v) for v in shown.index], [{"name": drawn, "values": [None if gone else 100 * v / w_valid for v, gone in zip(shown["sum"], veil)]}],
                                      y_label=drawn, suffix="%", horizontal=len(shown) > 8 or max(len(ctx.vlabel(name, v)) for v in shown.index) > 18,
                                      errors=[[None if r["lo"] == STAR else [r["lo"], r["hi"]] for r in rows[:len(shown)]]] if o["ci"] else None),       # design-based with a weight on
-                           headline=_most_common_headline(ctx.short(name), tops, len(grouped)) if tops else f"The answers to {ctx.short(name)}, small numbers hidden",
+                           headline=found if yes is not None else _most_common_headline(ctx.short(name), tops, len(grouped)) if tops else f"The answers to {ctx.short(name)}, small numbers hidden",
                            description=f"A bar chart of {ctx.short(name)}, as a percentage of the {fmt_n(n_valid)} cases {'asked' if counted else 'with an answer'}: {listed(ranked)}." + (" Small numbers are hidden." if secret else ""),
                            n=n_valid))
         elif o["chart"] in ("bar", "scale") and few and var["type"] == "number":

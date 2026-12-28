@@ -485,7 +485,7 @@ def by_rank_first(found: list[dict], files, meta: dict, goal: str, slots: dict) 
     df = files.read_frame(meta, [*names, *([by] if by else [])]).dropna()
     for name in names:
         y = df[name].astype(float)
-        if len(y) < 20 or not y.min() >= 0 or not y.median() > 0 or y.median() * 1.4 > y.mean() or not y.skew() > 2:
+        if len(y) < 20 or (y < 0).mean() > 0.05 or not y.median() > 0 or y.median() * 1.4 > y.mean() or not y.skew() > 2:
             continue
         if by:                  # one group far above the rest is a difference, and not a long tail
             each = y.groupby(df[by], observed=True).agg(["mean", "median", "size"])
@@ -647,7 +647,7 @@ _TURNS = re.compile(r"\b(months?|weeks?|days?|weekdays?|quarters?|years?|terms?|
 
 def adds_up(v: dict) -> bool:
     """Whether the numbers of a variable are plainly amounts to add together."""
-    return v["type"] == "number" and v.get("measure") == "scale" and amounts_to_add(f"{v['name']} {v.get('label') or ''}")
+    return v["type"] == "number" and v.get("measure") == "scale" and amounts_to_add(f"{v['name']}\n{v.get('label') or ''}")
 
 
 _SPENT = re.compile(r"\b(duration|time( spent)?|hours|hrs|minutes|mins|logged|tracked)\b", re.I)

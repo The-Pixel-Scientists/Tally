@@ -591,6 +591,8 @@ def test_a_count_is_told_from_a_statement(opened, heading, is_count):
 
 def test_a_total_adds_up_only_when_it_is_money():
     assert textfiles.amounts_to_add("total Total (£)") and textfiles.amounts_to_add("Total cost") and textfiles.amounts_to_add("total_raised")
+    assert all(map(textfiles.amounts_to_add, ("Net\nNet (£)", "VAT ($)", "Invoice value", "order_total", "Net amount")))
+    assert not any(map(textfiles.amounts_to_add, ("Net promoter score", "Value", "Net weight", "Average order value", "Time from Invoice date to Date paid (days)")))
     assert not textfiles.amounts_to_add("Total cholesterol") and not textfiles.amounts_to_add("total_bilirubin")
 
 
