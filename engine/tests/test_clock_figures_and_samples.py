@@ -80,3 +80,25 @@ def test_the_mean_of_a_mean_is_said_once(files):
     meta = files.adopt("means", d, {"m": {"label": "Mean of Weight"}}, {"kind": "upload"})
     out = str(run("anova_oneway", {"slots": {"vars": ["m"], "by": ["g"]}, "options": {}}, files, meta))
     assert "Mean of Weight" in out and "ean of Mean of" not in out and "On average, Weight" in out
+
+
+def test_both_knees_of_each_patient(files):
+    d = pd.DataFrame({"Pt": np.repeat(range(1, 23), 2), "Side": ["L", "R"] * 22, "Bend": RNG.normal(100, 9, 44)})
+    said = chooser.cautions(files, files.adopt("knees", d, {}, {"kind": "upload"}), "groups", {"outcome": ["Bend"], "groups": ["Side"]})[0]
+    assert said["kind"] == "same_people" and "By Pt" in said["text"]
+
+
+@pytest.mark.parametrize("answers, first", [(["Dry 12°C", "Wet 8°C", "Dry -2°C", "Light rain 10°C"], ("Dry", 12)), (["12C, sunny", "8C, light rain", "-2C, snow", "9C, sunny"], ("Sunny", 12))])
+def test_the_weather_and_how_warm_it_was(files, answers, first):
+    meta = files.adopt("runs", pd.DataFrame({"Weather": answers * 5}), {}, {"kind": "upload"})
+    found = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "number_and_word")
+    transforms.apply(files, meta["id"], found["fix"]["op"], found["fix"]["args"])
+    made = files.read_meta(meta["id"])
+    row = files.read_frame(made).iloc[0]
+    assert (row["Weather_conditions"], row["Weather_temperature"]) == first
+    assert next(v["label"] for v in made["variables"] if v["name"] == "Weather_temperature") == "Weather temperature (°C)"
+
+
+def test_a_condition_with_a_number_is_no_weather(files):
+    meta = files.adopt("clinic", pd.DataFrame({"Condition": ["Stage 1", "Stage 2", "Type 2", "Grade 3"] * 5}), {}, {"kind": "upload"})
+    assert "number_and_word" not in [f["id"] for f in quality.check(meta, files.read_frame(meta))["findings"]]
