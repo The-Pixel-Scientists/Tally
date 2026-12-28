@@ -407,7 +407,7 @@ def test_a_published_table_says_where_men_and_women_part(files):
 def test_half_days_added_up_need_one_place(files):
     s = Study(files, pd.DataFrame({"Reason": ["Cold", "Back", "Cold", "Back"], "Days lost": [1.5, 2, 3, 4], "Cost (£)": [10.5, 20, 30, 40]}))
     said = " ".join(s.run("means", {"total": True}, vars=[v["name"] for v in s.meta["variables"][1:]], by=["Reason"]).plain())
-    assert "comes to 10.5 over" in said and "comes to 100.50 over" in said
+    assert "comes to 10.5 over" in said and "Cost comes to £100.50 over" in said
 
 
 def test_a_field_trial_in_blocks_is_not_called_too_small(files):

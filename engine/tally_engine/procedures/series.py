@@ -19,6 +19,7 @@ from ..ratings import MOST_IN_TURN
 from ..ratings import in_order as in_turn
 from ..results import (
     Result,
+    as_said,
     bar_chart,
     col,
     date_in_words,
@@ -443,6 +444,7 @@ def next_plain(ctx, slots, labels, mean, lo, hi, y) -> str:
     what it rests on. Visitors are whole, and nobody expects 155.72 of them."""
     what, labels = ctx.short(slots["series"][0], 40), [when(ctx, slots, x) for x in labels]
     fig = (lambda v: fmt_num(v, 0)) if np.all(y == np.round(y)) and mean[0] - lo[0] >= 5 else ahead_in_step(mean, lo)
+    what, fig = as_said(what, fig)
     say = lambda i: f"{fig(float(mean[i]))} for {labels[i]}, and most likely between {fig(float(lo[i]))} and {fig(float(hi[i]))}"
     first, last = ([fig(float(x[i])) for x in (mean, lo, hi)] for i in (0, -1))
     if len(labels) > 1 and first == last and not labels[-1].endswith("periods on"):            # a level forecast is told once
@@ -584,7 +586,8 @@ def decomposition(ctx, slots, o):
     fig = in_step([float(np.nanstd(y))])
     swing = fig if o["model"] == "additive" else fmt_num
     level = abs(change) < np.nanstd(y - d.trend - d.seasonal if o["model"] == "additive" else y - d.trend * d.seasonal)       # less than one period strays by
-    res.plain(f"With the season taken out, {ctx.short(name, 40)} " + (f"stayed about level, near {fig(float(np.mean(t_ok)))}. " if level else f"went {'up' if change > 0 else 'down'} from {fig(t_ok[0])} to {fig(t_ok[-1])}. ")
+    what, say = as_said(ctx.short(name, 40), fig)
+    res.plain(f"With the season taken out, {what} " + (f"stayed about level, near {say(float(np.mean(t_ok)))}. " if level else f"went {'up' if change > 0 else 'down'} from {say(t_ok[0])} to {say(t_ok[-1])}. ")
               + (f"It is usually highest {in_season(labels, hi, period)} and lowest {in_season(labels, lo, period)}, and that pattern is strong." if strength > 0.64 else
                  f"It tends to be highest {in_season(labels, hi, period)} and lowest {in_season(labels, lo, period)}, though not every time." if strength > 0.4 else "There is hardly any pattern by season."))
     res.sentence(f"Over the series the trend {'rose' if change > 0 else 'fell'} from {fig(t_ok[0])} to {fig(t_ok[-1])}. The season is {'strong' if strength > 0.64 else 'moderate' if strength > 0.4 else 'weak'} (strength {fmt_num(strength)}): "

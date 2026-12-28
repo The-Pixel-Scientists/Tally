@@ -10,7 +10,7 @@ import numpy as np
 from scipy import stats
 
 from ..datasets import Problem
-from ..results import Result, col, date_in_words, fmt_n, fmt_num, in_a_line, in_step, line_chart, told
+from ..results import Result, as_said, col, date_in_words, fmt_n, fmt_num, in_a_line, in_step, line_chart, told
 from . import Opt, Slot, procedure
 from .rate import _per, once_each
 from .series import SERIES, TIME, file_order, ordered
@@ -275,6 +275,8 @@ def _script(ctx, name: str, base: str | None, time: list[str], kind: str, parts:
 
 def _in_words(called, found, seen, values, mid, lo, hi, fig, own, level, n, change, way) -> str:
     """What the chart says, for somebody who has not seen one."""
+    label = called
+    (called, fig), (_, own) = as_said(label, fig), as_said(label, own)
     if found and all(s["what"].startswith("near") for s in found):
         s = found[0]
         return f"There is a faint sign of a change in {called}: {s['n']} of 3 figures in a row, from {seen[s['from']]}, are close to {s['what'].removeprefix('near ')} limit. By itself that is weak evidence, so see what comes next."

@@ -16,7 +16,7 @@ from .. import survey
 from ..datasets import Problem
 from ..happened import control_of, told_of
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, left_by, must_leave_some, must_vary, roc_points, vif
-from ..results import Result, a_step, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, few_pct, fit_band, forest_chart, format_value, histogram, in_a_line, in_step, line_chart, residual_check, scatter_chart, significant, size_word, told
+from ..results import Result, a_step, as_said, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, few_pct, fit_band, forest_chart, format_value, histogram, in_a_line, in_step, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, cut_short, procedure, short_decimal
 from .sketch import clustered, clustered_sketch, literal, target, terms
 from .describe import weights_note
@@ -373,9 +373,10 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bo
     else:
         step, more = (1.0, "") if group else a_step(taken(d, name))
         b = r["b"] * step
-        size = fmt_effect(abs(b), 2 if abs(b) < 1000 else 0)
-        said = (f"{outcome} was {size} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
-                else f"{more} of {it} goes with {outcome} {size} {'higher' if b > 0 else 'lower'}")
+        what, say = as_said(outcome, lambda v: fmt_effect(v, 2 if v < 1000 else 0))
+        size = say(abs(b))
+        said = (f"{what} was {size} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
+                else f"{more} of {it} goes with {what} {size} {'higher' if b > 0 else 'lower'}")
     if alone:
         return f"{said if group and odds_of is None else said[0].upper() + said[1:]}."          # a sentence that starts with a variable's name keeps the name as it is
     return f"The clearest link is with {name}: {said}, other things held steady." + may_be_chance(whole)
@@ -497,12 +498,12 @@ def regression_linear(ctx, slots, o):
     if fixed:
         res.sentence(f"With fixed effects for {' and '.join(ctx.short(v, 30) for v in fixed)}, the predictors explained {fmt_num(within * 100, 1)}% of the variation in {ctx.short(y_name)} within groups{'' if significant(pF) else ', no more than could be expected by chance'} "
                      f"(within R² = {fmt_num(within, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)}). " + effects_sentence(d, rows) + (pair["sentence"] if pair else ""))
-        res.plain(f"Among cases with the same {in_a_line([ctx.short(v, 30) for v in fixed])}, {'this accounts' if only_one(rows, d) else 'these account'} for {'less than 1' if within < 0.005 else f'{within * 100:.0f}'}% of the differences in {ctx.short(y_name)}. " + (pair["plain"] if pair else plain_link(rows, ctx.short(y_name), d=d, held=True)))
+        res.plain(f"Among cases with the same {in_a_line([ctx.short(v, 30) for v in fixed])}, {'this accounts' if only_one(rows, d) else 'these account'} for {'less than 1' if within < 0.005 else f'{within * 100:.0f}'}% of the differences in {as_said(ctx.short(y_name))[0]}. " + (pair["plain"] if pair else plain_link(rows, ctx.short(y_name), d=d, held=True)))
     else:
         res.sentence(f"The model explained {fmt_num(f.r2 * 100, 1)}% of the variation in {ctx.short(y_name)}{'' if significant(pF) else ', no more than could be expected by chance'} (R² = {fmt_num(f.r2, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)})"
                      + (f", a {size_word(f.r2, R2_CUTS)} effect. " if significant(pF) else ". ") + effects_sentence(d, rows) + (pair["sentence"] if pair else ""))
         alone = only_one(rows, d)
-        res.plain(f"{f'On its own, {alone} accounts' if alone else 'Together, these account'} for {'less than 1' if f.r2 < 0.005 else f'{f.r2 * 100:.0f}'}% of the differences in {ctx.short(y_name)}. " + (pair["plain"] if pair else plain_link(rows, ctx.short(y_name), d=d, whole=pF)))
+        res.plain(f"{f'On its own, {alone} accounts' if alone else 'Together, these account'} for {'less than 1' if f.r2 < 0.005 else f'{f.r2 * 100:.0f}'}% of the differences in {as_said(ctx.short(y_name))[0]}. " + (pair["plain"] if pair else plain_link(rows, ctx.short(y_name), d=d, whole=pF)))
     if o["effects"] and not together and len(rows) <= MOST_EFFECTS:
         res.chart(line_through(ctx, df, f, y_name, covs[0], band=plain) if len(covs) == 1 and not factors and not fixed else effects_chart(d, rows, w, ctx.short(y_name), int(n)))
     if o["coefficients"]:

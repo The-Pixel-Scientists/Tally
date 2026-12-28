@@ -12,7 +12,7 @@ from scipy import stats
 from .. import survey
 from ..datasets import Problem, is_a_place
 from ..models import must_leave_some, must_vary
-from ..results import ENOUGH, Result, chance, col, fmt_n, fmt_num, fmt_p, fit_band, heat_chart, in_a_line, resting, scatter_chart, significant, size_word, told
+from ..results import ENOUGH, Result, as_said, chance, col, fmt_n, fmt_num, fmt_p, fit_band, heat_chart, in_a_line, resting, scatter_chart, significant, size_word, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 
 R_CUTS = (0.1, 0.3, 0.5)
@@ -62,12 +62,13 @@ def strength(r: float) -> str:
 
 def together(ctx, a, b, r: float) -> str:
     """How two measures move together, in everyday words (#275)."""
+    one, other = (as_said(ctx.short(v))[0] for v in (a, b))
     if abs(r) < 0.1:
-        return f"{ctx.short(a)} and {ctx.short(b)} barely move together: as one goes up, the other shows little or no tendency to rise or fall."
+        return f"{one} and {other} barely move together: as one goes up, the other shows little or no tendency to rise or fall."
     way = "higher" if r > 0 else "lower"
     first, second = (is_a_place(ctx.var(v)) for v in (a, b))           # 1st is the lowest number and the best
-    who = f"Cases further down by {ctx.short(a)}" if first else f"Cases with a higher {ctx.short(a)}"
-    did = f"be {'further down' if r > 0 else 'nearer the top'} by {ctx.short(b)}" if second else f"have a {way} {ctx.short(b)}"
+    who = f"Cases further down by {one}" if first else f"Cases with a higher {one}"
+    did = f"be {'further down' if r > 0 else 'nearer the top'} by {other}" if second else f"have a {way} {other}"
     return (f"{who} tended to {did}: a {strength(r)} link, "
             f"{fmt_num(r)} on a scale where 0 is none and {'1' if r > 0 else '-1'} is a perfect line.")
 

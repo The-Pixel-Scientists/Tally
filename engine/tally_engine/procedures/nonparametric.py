@@ -13,7 +13,7 @@ from scipy import stats
 from ..datasets import Problem, is_a_place
 from ..happened import told_of
 from ..ratings import side_by_side
-from ..results import Result, as_named, bar_chart, chance, box_chart, col, diverging_chart, dot_chart, fmt_n, fmt_num, in_a_line, in_step, fmt_p, higher_or_lower, histogram, line_chart, listed, significant, size_word, slope_chart, told
+from ..results import Result, as_named, as_said, bar_chart, chance, box_chart, col, diverging_chart, dot_chart, fmt_n, fmt_num, in_a_line, in_step, fmt_p, higher_or_lower, histogram, line_chart, listed, significant, size_word, slope_chart, told
 from . import Opt, Slot, plain_code, procedure
 from .compare import two_groups, who_differed
 from .describe import proportion_ci, shape
@@ -450,13 +450,14 @@ def kruskal_wallis(ctx, slots, o):
         top, bottom = max(group_rows, key=lambda r: r["mean_rank"]), min(group_rows, key=lambda r: r["mean_rank"])
         fig = in_step([r["q3"] - r["q1"] for r in group_rows], [r["median"] for r in group_rows])
         said = {float(c): f"“{w}”" for c, w in ctx.words(name).items()}
-        middle = [said.get(r["median"], fig(r["median"])) for r in (top, bottom)]
+        what, say = as_said(ctx.short(name), fig)
+        middle = [said.get(r["median"], say(r["median"])) for r in (top, bottom)]
         medians = f" (medians {middle[0]} and {middle[1]})" if fig(top["median"]) != fig(bottom["median"]) else ""
         if is_a_place(ctx.var(name)):
             medians = f" (median places {middle[1]} and {middle[0]})" if medians else ""
             res.plain(f"Of the {k} groups of {ctx.short(by)}, “{bottom['group']}” tended to be placed best and “{top['group']}” worst{medians}. {chance(p)}")
         else:
-            res.plain(f"Of the {k} groups of {ctx.short(by)}, “{top['group']}” tended to give the highest {ctx.short(name)} and “{bottom['group']}” the lowest{medians}. {chance(p)}")
+            res.plain(f"Of the {k} groups of {ctx.short(by)}, “{top['group']}” tended to give the highest {what} and “{bottom['group']}” the lowest{medians}. {chance(p)}")
         if significant(p):
             sig = [x for x in pairs if significant(x["p"])]
             res.sentence(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}, H({k - 1}) = {fmt_num(H)}, {fmt_p(p)}, ε² = {fmt_num(eps, 3)}."
