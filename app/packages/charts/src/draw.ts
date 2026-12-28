@@ -337,12 +337,12 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
   const lit = (d: (typeof rows)[number]) => !c.highlight?.length || c.highlight.includes(d.category);
   const common = { fill: (d: (typeof rows)[number]) => (lit(d) ? colour[d.series] : p.grid), rx: 3, 
     channels: {
-      Category: calledBy('category', c.x_label || 'Category'),
-      ...(many ? { Series: called('series', 'Series') } : {}),
+      Category: calledBy('category', c.x_label), // with no name for them, the group says enough by itself
+      ...(many ? { Series: called('series', '') } : {}),
       Figure: calledBy('value', c.y_label || 'Value'),
       ...(both.length ? { Interval: { value: (d: (typeof rows)[number]) => (typeof d.lo === 'number' && typeof d.hi === 'number' ? `${fmt(d.lo)} to ${fmt(d.hi)}` : null), label: c.credible ? 'Credible interval' : 'Confidence interval' } } : {}),
     },
-    tip: { lineWidth: TIP, format: { fill: false, x: false, y: false, fx: false, fy: false, Figure: fmt } },
+    tip: { lineWidth: TIP, format: { fill: false, x: false, y: false, fx: false, fy: false, Category: true, ...(many ? { Series: true } : {}), Figure: fmt } }, // which bar, then how much
   } as const;
   const marks: Plot.Markish[] = [];
   const figures: Plot.Markish[] = [];
@@ -641,7 +641,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   }
   marks.push(
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
-    Plot.tip(rows, Plot.pointer({ x: 'x', y: 'y', lineWidth: TIP, channels: { Is: calledBy('y', c.y_label || 'Value'), At: calledBy('x', c.x_label || 'At'), ...(c.series.length > 1 ? { Group: 'series' } : {}) }, format: { x: false, y: false, Is: (v: number) => `${figure(v, Math.max(1, c.decimals))}${c.suffix}`, At: days ? longDay : true } })),
+    Plot.tip(rows, Plot.pointer({ x: 'x', y: 'y', lineWidth: TIP, channels: { Is: calledBy('y', c.y_label || 'Value'), At: calledBy('x', c.x_label), ...(c.series.length > 1 ? { Group: called('series', '') } : {}) }, format: { x: false, y: false, At: days ? longDay : true, ...(c.series.length > 1 ? { Group: true } : {}), Is: (v: number) => `${figure(v, Math.max(1, c.decimals))}${c.suffix}` } })),
   );
   const plot = render({
     width,
@@ -989,8 +989,8 @@ function diverging(c: DivergingChart, p: ChartTheme, width: number): Built {
         fill: (d: (typeof rows)[number]) => fill[d.index],
         insetLeft: 1,
         insetRight: 1,
-        channels: { Item: 'item', Answer: 'answer', Share: 'share' },
-        tip: { lineWidth: TIP, format: { y: false, x1: false, x2: false, fill: false, Share: fmt } },
+        channels: { Item: called('item', ''), Answer: called('answer', ''), Share: 'share' },
+        tip: { lineWidth: TIP, format: { y: false, x1: false, x2: false, fill: false, Item: true, Answer: true, Share: fmt } },
       }),
       Plot.text(
         rows.filter((r) => r.share >= 7 && r.index !== c.neutral),
