@@ -66,6 +66,6 @@ def test_the_unit_that_several_lines_share_is_told_once(files):
     out = s.run("chart", show=["Lab", "Ref"], along=["Month"])
     (drawn,) = out.charts()
     assert [x["name"] for x in drawn["series"]] == ["Lab", "Ref"] and drawn["y_label"] == "%" and drawn["headline"] == "Lab and Ref (%) by Month"
-    assert out.plain()[0] == "The figure went up most for “Ref”, which rose from 20.00% in January 2025 to 29.00% in October 2025. It went down most for “Lab”, which fell from 30.00% in January 2025 to 21.00% in October 2025."
+    assert out.plain()[0] == "The figure went up most for “Ref”, which rose from 20% in January 2025 to 29% in October 2025. It went down most for “Lab”, which fell from 30% in January 2025 to 21% in October 2025."
     (drawn,) = s.run("chart", show=["Lab", "Turnout"], along=["Month"]).charts()
     assert [x["name"] for x in drawn["series"]] == ["Lab (%)", "Turnout"]

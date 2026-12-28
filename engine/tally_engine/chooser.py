@@ -38,6 +38,7 @@ from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
 from .occasions import a_score_each, one_time_only
 from .ratings import as_asked, ends_in_words, grades, in_bands, in_order
 from .ratings import months as ratings_months
+from .ratings import one_question as said_of_one_question
 from .worded import names_for, number_and_word, yes_and_how_many
 from .results import in_a_line
 
@@ -421,7 +422,7 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             if not as_list(slots.get("groups")) and not answers_in_columns(found, files, meta, list(dict.fromkeys(as_list(slots.get("measures"))))):
                 each_added_up(found, meta, slots)
             who_stayed(found, files, meta)
-        if goal == "describe":
+        if goal in ("describe", "groups"):
             what_is_ticked(found, files, meta)
         if goal == "relate":
             share_of_yes(found, files, meta, slots)
@@ -732,6 +733,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             add("summary_table", f"You picked measures of different kinds, so one table holds them all: percentages or averages for each group of {label(g)}, each with a test of whether the groups differ.", {"vars": [n for n in ys if n in cat + num + ordi], "by": [g]})
         if cat:
             add("crosstabs", "Shows the share giving each answer in each group, and checks whether the groups differ by more than chance would give.", {"rows": cat, "cols": [g], **({"layer": [gs[1]]} if len(gs) > 1 else {})})
+        if len(cat) >= 3 and len(cat) == len(ys) and len(gs) == 1 and not allow and levels(g) <= 20 and not one_question(ys) and all(levels(n) == 2 for n in cat) and said_of_one_question([variables[n].get("label") or n for n in cat])[0]:
+            add("multiple_response", f"If these are the tick-boxes of one “tick all that apply” question, this sets the groups of {label(g)} side by side on all of them.", {"vars": cat, "by": [g]})          # what_is_ticked looks at what they hold
         measures = num + ordi
         if measures and (len(gs) > 1 or allow):
             how = ("There are two or more grouping factors, so a factorial ANOVA tests each one and how they combine." if not allow
@@ -2250,6 +2253,14 @@ def what_is_ticked(found: list[dict], files, meta: dict) -> None:
             s["why"] = "If these are the first, second and third choices of one question, this counts how many people chose each at all."
         else:
             found.remove(s)
+            continue
+        stem = ratings.one_question([variables[n].get("label") or n for n in names])[0]
+        if s["options"].get("kind", "dichotomy") == "dichotomy" and yes and stem and found[0]["procedure"] in ("frequencies", "crosstabs"):              # Which do you use? [Bus], and [Train], and [Bike]
+            by = s["slots"].get("by") or []
+            split = (variables[by[0]].get("label") or by[0]) if by else ""
+            s["why"] = f"These are the answers to one question, “{stem}”, so one table says how many said yes to each" + (f", for each group of {f'“{split}”' if a_question(split) else split}." if by else ".")
+            found.remove(s)
+            found.insert(0, s)
 
 
 def _code(x) -> str:

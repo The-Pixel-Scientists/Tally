@@ -305,7 +305,7 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
     res.code = ctx.code_intro([n for n in (show, along, colour) if n], counted) + _sketch(ctx, figure, show, along, colour, only, period, kind)
 
 
-_ITS_UNIT = re.compile(r"^(\S.*?)\s*\(([^()]{1,12})\)$")
+_ITS_UNIT = re.compile(r"^(\S.*?)\s*\(([^()]{1,30})\)$")
 
 
 def _several(ctx, shows: list[str], along, colour, o) -> Result:
@@ -446,6 +446,9 @@ def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bo
         return
     spread = float(np.std([v for _, a, b, _ in ends for v in (a[1], b[1])])) or 1.0
     figure = in_step([spread])
+    told_of = [v for _, a, b, _ in ends for v in (a[1], b[1])]
+    if alone and all(float(v).is_integer() for v in told_of) and max(map(abs, told_of)) < 1e15:                      # 23 searches that week, and not 23.00
+        figure = lambda v: f"{v:,.0f}" if float(v).is_integer() else in_step([spread])(v)
     fig = lambda v: measured.replace("{}", figure(v))
     what = called or (ctx.short(show) if alone else f"The average of {ctx.short(show)}")
     went = lambda by, a, b: f"{'rose' if by > 0 else 'fell'} from {fig(a[1])} {at_} {a[0]} to {fig(b[1])} {at_} {b[0]}" if fig(a[1]) != fig(b[1]) else f"was {fig(a[1])} both {at_} {a[0]} and {at_} {b[0]}"

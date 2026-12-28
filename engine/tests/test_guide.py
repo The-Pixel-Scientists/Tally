@@ -942,7 +942,7 @@ def test_a_line_that_dips_and_comes_back_says_when(files):
         return Study(files, pd.DataFrame({"When": when, "Max": figures})).run("chart", {"kind": "line", "figure": "mean"}, show=["Max"], along=["When"]).plain()
 
     assert said(["1 Dec", "2 Dec", "3 Dec", "4 Dec"], [8.2, 4.9, 7.7, 10.3]) == ["Max rose from 8.20 on 1 Dec to 10.30 on 4 Dec. It was lowest on 2 Dec (4.90)."]
-    assert said(["Week 9", "Week 10", "Week 11"], [3.0, 5.0, 9.0]) == ["Max rose from 3.00 in Week 9 to 9.00 in Week 11."]
+    assert said(["Week 9", "Week 10", "Week 11"], [3.0, 5.0, 9.0]) == ["Max rose from 3 in Week 9 to 9 in Week 11."]
     assert said(["North", "South", "West"], [3.0, 5.0, 9.0]) == [], "places are in no order"
 
 
