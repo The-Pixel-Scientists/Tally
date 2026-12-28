@@ -2525,10 +2525,11 @@ def fill_down(meta, df, o):
     names = _need(meta, o.get("vars"))
     if not names:
         raise Problem("Choose the variables to fill down.")
+    by = _one(meta, o["by"]) if o.get("by") else None                 # an order's own first row, and not the one before it
     out, filled = df.copy(), 0
     for n in names:
         col = df[n].mask(df[n].astype(str).str.strip().eq("")) if _vars(meta)[n]["type"] == "text" else df[n]
-        new = col.ffill()
+        new = col.fillna(col.groupby(df[by]).ffill()) if by else col.ffill()
         filled += int((col.isna() & new.notna()).sum())
         out[n] = new
     if not filled:

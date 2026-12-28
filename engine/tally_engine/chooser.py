@@ -2247,6 +2247,8 @@ def _some_of(files, meta: dict, count: str, of: str) -> bool:
     except Exception:       # noqa: BLE001 — then the count is taken as it is
         return False
     e, n = df[count], df[of]
+    if not whole(n) and any(re.search(r"total|£|\$|€", f"{v['name']} {v.get('label') or ''}", re.I) for v in meta["variables"] if v["name"] == of):
+        return False                                # an order that came to 37.95 is not what three mugs are out of
     return not (len(df) < 2 or (n == e).all() or not whole(e) or (n < e).any() or not (n > 0).any() or n.nunique() < 2 and n.max() < 10 or e.sum() == 0 or n.sum() < 2 * e.sum() and not (n == n.round()).all())
 
 
@@ -2656,9 +2658,12 @@ def _at_no_set_time(when) -> str:
     more ("hour" for fewer days), and "" for readings taken on the hour, or
     for days with no time of day."""
     days, times = when.dt.normalize(), when.sort_values()
-    if not (when != days).any() or len(when) < 1.5 * days.nunique():
+    if not (when != days).any():
         return ""
     apart = times.diff().dropna()
+    if len(when) < 1.5 * days.nunique():            # a review whenever somebody wrote one, and not a reading taken each morning
+        secs = apart.dt.total_seconds()
+        return "day" if len(when) >= 30 and len(when) == when.nunique() and secs.std() > 0.6 * secs.mean() and (secs % 3600 != 0).mean() > 0.5 else ""
     if len(when) > 1.5 * when.nunique() or (apart == apart.mode().iloc[0]).mean() > 0.4:             # a few sensors on the hour, or one
         return ""
     return "day" if days.nunique() >= 8 else "hour" if when.dt.floor("h").nunique() >= 8 else ""

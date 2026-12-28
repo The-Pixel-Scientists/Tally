@@ -312,7 +312,9 @@ def _other_headings(heads: list, rows: list[list], first: int) -> tuple[set[int]
         if any(str(r[j]).strip().casefold() == rows[i][j].strip().casefold() for part in (above, below) for r in part for j in filled[1:]):        # a heading is not an answer too
             continue
         # "Dan, absent" after a gap is a case. A table of its own has a column more, or one that holds something else.
-        if not any(blank(heads[j]) or (j in a) != (j in b) and all(sum(not blank(r[j]) for r in part) >= 2 for part in (above, below)) for j in filled):
+        if not any(blank(heads[j]) or (j in a) != (j in b) and all(sum(not blank(r[j]) for r in part) >= 2 for part in (above, below)) for j in filled) \
+                and not (len(below) >= 3 and [names[j] for j in filled] != [rows[i][j].strip() for j in filled] and all({j for j, c in enumerate(r) if not blank(c)} == set(filled) for r in below)
+                         and all(sum(not blank(c) for c in r) > len(filled) for r in above if not all(blank(c) for c in r))):          # pages and eight figures for each, and then days and one
             continue
         gone |= set(range(top - 1, len(rows)))
         while top > 1 and all(blank(c) for c in rows[top - 2]):
@@ -469,6 +471,27 @@ def written_once(read, names: list[str], rows: int) -> list[str]:
             break
         found.append(n)
     return found
+
+
+def on_the_first_row(read, names: list[str], rows: int) -> tuple[str, list[str]] | None:
+    """The variable that says whose each row is, and those given on the first
+    of its rows only: a shop writes an order so, with a row for each thing in
+    it, and who bought it and when beside the first."""
+    if not 12 <= rows <= MOST:
+        return None
+    for key in names[:3]:
+        col = read(key)
+        if col.isna().any():
+            continue
+        whose = col.astype(str)
+        first = (whose != whose.shift()).to_numpy()
+        if first.sum() < 5 or (~first).sum() < 3 or first.sum() != whose.nunique():             # the rows of each are together
+            continue
+        held = {n: read(n).notna().to_numpy() for n in names if n != key}
+        once = [n for n, has in held.items() if not has[~first].any() and has[first].any()]
+        if sum(held[n][first].mean() >= 0.95 for n in once) >= 2 and any(has[~first].mean() >= 0.95 for has in held.values()):
+            return key, once
+    return None
 
 
 def parts_above(read, names: list[str], rows: int) -> list[int]:

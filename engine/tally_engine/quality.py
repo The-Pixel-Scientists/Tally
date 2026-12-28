@@ -479,6 +479,15 @@ def _copies_and_blanks(table: Columns, variables: list[dict]) -> tuple[int, int]
     return int(pd.Series(key).duplicated(keep="first").sum()), int(blank.sum()) if other else 0
 
 
+def _by_the_item(df: Columns, variables: list[dict]) -> bool:
+    """Whether each row is one thing in an order, and the order is told of on its first row."""
+    from .layout import on_the_first_row
+    from .transforms import missing_mask
+
+    info = {v["name"]: v for v in variables}
+    return on_the_first_row(lambda n: (col := df.one(n)).mask(missing_mask(col, info[n])), list(info), len(df)) is not None
+
+
 def _cases(df: Columns, variables: list[dict]) -> list[dict]:
     out = []
     n = len(df)
@@ -486,6 +495,8 @@ def _cases(df: Columns, variables: list[dict]) -> list[dict]:
         return out
     ids = [v for v in variables if _is_id(v)]
     dup, empty = _copies_and_blanks(df, variables)
+    if dup and _by_the_item(df, variables):             # two mugs in one order are two mugs
+        dup = 0
     # Where a fifth of the cases or more repeat, repeats are what the file is (a few questions, many people), not a fault.
     if dup and dup / n <= 0.2:
         # Two people cannot share an identifier, or a measure that takes a different value for nearly everyone, by chance;
@@ -1523,12 +1534,23 @@ def _on_its_side(df: Columns, variables: list[dict]) -> list[dict]:
 
 def _named_once(df: Columns, variables: list[dict]) -> list[dict]:
     """Groups named on their first row only, and a button that fills the rest in."""
-    from .layout import written_once
+    from .layout import on_the_first_row, written_once
     from .transforms import missing_mask
 
     info = {v["name"]: v for v in variables}
     read = lambda n: (col := df.one(n)).mask(missing_mask(col, info[n]))
     names = written_once(read, list(info), len(df))
+    if not names and (found := on_the_first_row(read, list(info), len(df))):
+        key, once = found
+        fill, amounts_ = ([n for n in once if (info[n]["type"] != "number") == words] for words in (True, False))
+        if fill:
+            called = lambda some: _list([info[n].get("label") or n for n in some])
+            return [_finding(
+                "named_once", "fix", "Given on the first row of each only",
+                f"The rows go together by {info[key].get('label') or key}, and only the first of each has {called(fill)}. As it is, the other rows are left out of anything that uses {'it' if len(fill) == 1 else 'them'}. "
+                "Fill them in, and every row can be compared." + (f" {called(amounts_)} {'is' if len(amounts_) == 1 else 'are'} left on the first row, so that adding {'it' if len(amounts_) == 1 else 'them'} up counts each once." if amounts_ else ""),
+                [{"name": n, "note": "on the first row only"} for n in fill],
+                fix={"label": "Fill them in", "op": "fill_down", "args": {"vars": fill, "by": key}})]
     if not names:
         return []
     one = len(names) == 1
