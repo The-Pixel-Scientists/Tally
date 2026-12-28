@@ -71,11 +71,11 @@ describe('copying a result table', () => {
 });
 
 describe('one row of many figures', () => {
-  const wide = (n: number): TableBlock => ({ type: 'table', title: 'Reliability', columns: Array.from({ length: n }, (_, i) => ({ key: `k${i}`, label: `Figure ${i}`, format: 'int' as const })), rows: [Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, i]))] });
+  const wide = (n: number): TableBlock => ({ type: 'table', title: 'Reliability', columns: Array.from({ length: n }, (_, i) => ({ key: `k${i}`, label: `Figure number ${i}`, format: 'int' as const })), rows: [Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, i]))] });
   it('is read down the page, and not off to the right', () => {
     render(<ResultTable block={wide(10)} />);
     expect(screen.getAllByRole('row')).toHaveLength(10);
-    expect(within(screen.getByRole('row', { name: /^Figure 7/ })).getByRole('cell').textContent).toBe('7');
+    expect(within(screen.getByRole('row', { name: /^Figure number 7/ })).getByRole('cell').textContent).toBe('7');
   });
   it('says what each end of an interval is the end of', () => {
     const ten = wide(10);

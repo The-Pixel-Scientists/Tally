@@ -161,16 +161,17 @@ def in_parts(blocks: list[dict]) -> list[tuple[list[tuple[int, dict]], bool]]:
 def answer_first(blocks: list[dict]) -> list[tuple[int, dict]]:
     """Basic's order, as answerFirst has it in the page's ResultCard.tsx: the
     sentence that answers the question, any warning, the chart, and the
-    statistics after them, under each group's heading. Several measures
+    statistics and the charts that check them, under each group's heading. Several measures
     taken in turn are read one after another, each with its own chart."""
     out: list[tuple[int, dict]] = []
     for part, answered in in_parts(blocks):
         said = [n for n, b in part if b.get("type") == "sentence"]
         lead = next((n for n in said if blocks[n].get("plain")), said[0] if said and not answered else None)
 
-        def turn(n: int, kind) -> int:
-            return 0 if kind == "heading" else 1 if n == lead else 2 if kind in ("notice", "chart") else 3
-        out += sorted(part, key=lambda x: turn(x[0], x[1].get("type")))         # sorted keeps the order within a turn
+        def turn(n: int, b: dict) -> int:
+            kind = b.get("type")
+            return 0 if kind == "heading" else 1 if n == lead else 2 if kind == "notice" or kind == "chart" and not b.get("check") else 3
+        out += sorted(part, key=lambda x: turn(*x))         # sorted keeps the order within a turn
     return out
 
 

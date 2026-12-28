@@ -1190,7 +1190,7 @@ def test_many_schools_among_the_predictors_are_allowed_for(files):
     first = chooser.suggest_tried(files, s.meta, "predict", said[0]["fills"] | {"outcome": ["after"]})[0]
     assert first["procedure"] == "mixed" and "refused" not in first
     out = s.run("mixed", first["options"], **first["slots"])
-    assert next(b for b in out.result["blocks"] if b["type"] == "chart")["chart"]["headline"] == "The coefficient of before was clear of zero"
+    assert next(b for b in out.result["blocks"] if b["type"] == "chart")["chart"]["headline"] == "The one clear difference in after was with 0.98 more of before: 0.46 higher"
     assert not [c for c in chooser.cautions(files, s.meta, "predict", {"outcome": ["after"], "predictors": ["before"]}) if c["kind"] == "comes_in_clusters"]
 
 

@@ -123,9 +123,12 @@ def test_a_model_draws_its_own_coefficients(files, procedure, options, est):
     out = the_case(files, procedure, **options)
     c = [c for c in out.charts() if c["kind"] in ("forest", "dots")][0]
     rows = [r for r in out.table("Each predictor" if est == "mid" else "Fixed effects" if procedure == "mixed" else "Coefficients")["rows"] if r["term"] != "(Intercept)"]
-    assert sorted(r["est"] for r in c["rows"]) == pytest.approx(sorted(r[est] for r in rows))
+    # A measure in a chart of differences is drawn for about one standard deviation more, as its label says: "age, 18 more".
+    said = [re.fullmatch(r"(.*), ([\d,.]+) more", r["label"]) for r in c["rows"]] if est == "b" else []
+    step = {m[1]: float(m[2].replace(",", "")) for m in said if m}
+    assert sorted(r["est"] for r in c["rows"]) == pytest.approx(sorted(r[est] * step.get(r.get("term"), 1) for r in rows))
     low = {"exp": "exp_lo"}.get(est, "lo")
-    assert sorted(r["lo"] for r in c["rows"]) == pytest.approx(sorted(r[low] for r in rows))
+    assert sorted(r["lo"] for r in c["rows"]) == pytest.approx(sorted(r[low] * step.get(r.get("term"), 1) for r in rows))
     assert c["log"] is (est == "exp") if c["kind"] == "forest" else c["credible"] and c["ref"]["value"] == 0
 
 

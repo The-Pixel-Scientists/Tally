@@ -478,9 +478,10 @@ class Result:
         self.blocks.append({"type": "notice", "level": level, "text": text})
         return self
 
-    def chart(self, chart: dict) -> Result:
+    def chart(self, chart: dict, check: bool = False) -> Result:
+        """check: it says whether the analysis suits the data, and not what was found, so it is read after the tables."""
         chart = {k: once_averaged(v) if isinstance(v, str) else v for k, v in chart.items()}
-        return self._add({"type": "chart", "chart": clean(of_years(drawn_in_step(chart)))})
+        return self._add({"type": "chart", "chart": clean(of_years(drawn_in_step(chart))), **({"check": True} if check else {})})
 
     def extend(self, other: Result) -> Result:
         self.blocks.extend(other.blocks)

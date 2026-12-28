@@ -530,18 +530,18 @@ def regression_linear(ctx, slots, o):
                                     "A normal Q-Q plot of the standardised residuals: they follow the diagonal when the errors are roughly normal. "
                                     "Scale-location, the square root of the size of each standardised residual against the predicted value: a flat line means even spread. "
                                     f"Standardised residuals against leverage, with Cook's distance 0.5 and 1 marked: the largest Cook's distance is {fmt_num(sm_['max_cook'])}."),
-                       n=len(f.resid)))
+                       n=len(f.resid)), check=True)
     elif o["chart"]:
         res.chart(told(scatter_chart("Residuals against predicted values", f.fitted, f.resid, x_label="Predicted", y_label="Residual", lines=[{"name": "Zero", "points": [[float(f.fitted.min()), 0.0], [float(f.fitted.max()), 0.0]]}]),
                        headline=f"What the model of {ctx.short(y_name)} missed, case by case",
                        description=f"A scatter plot of each case's residual (observed minus predicted {ctx.short(y_name)}) against its predicted value, for {fmt_n(len(f.resid))} cases, "
                                    "with a line at zero. A model that fits leaves an even band around the line with no curve or funnel.",
-                       n=len(f.resid)))
+                       n=len(f.resid)), check=True)
         hres = histogram("Residuals", f.resid, x_label="Residual", weights=None if w is None else np.asarray(w))
         if hres:
             res.chart(told(hres, headline=f"How far the model of {ctx.short(y_name)} was out",
                            description=f"A histogram of the {fmt_n(len(f.resid))} residuals (observed minus predicted {ctx.short(y_name)}). A model that fits leaves them centred on zero and roughly bell-shaped.",
-                           n=len(f.resid)))
+                           n=len(f.resid)), check=True)
     if o["save"]:
         res.save = to_save(df, ctx.short(y_name), f.fitted, y)
         if not ctx.weighted and not fixed:

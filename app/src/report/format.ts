@@ -54,7 +54,11 @@ export function headingsOver(block: TableBlock): ColumnHeading[] {
   return block.spanner && from > 0 ? [{ text: block.spanner, from, to: block.columns.length }] : [];
 }
 
-const MANY_COLUMNS = 8;
+/** What a table has room for in a result beside the menu, in pixels, and what its headings and figures take. */
+const ROOM = 880;
+const HEADING = { letter: 6.6, most: 96 };
+const FIGURE = 8.4;
+const BETWEEN = 32;
 
 /**
  * One row of ten figures runs out of sight to the right, so it is read down
@@ -64,7 +68,10 @@ const MANY_COLUMNS = 8;
  */
 export function downThePage(block: TableBlock): string[] | null {
   const labels = block.columns.map((c) => c.label);
-  if (block.rows.length !== 1 || labels.length < MANY_COLUMNS || !labels.every(Boolean) || headingsOver(block).length) return null;
+  if (block.rows.length !== 1 || !labels.every(Boolean) || headingsOver(block).length) return null;
+  const figures = tableCells(block)[0]!;
+  const wide = labels.map((label, i) => Math.max(Math.min(label.length * HEADING.letter, HEADING.most), figures[i]!.length * FIGURE) + BETWEEN);
+  if (wide.reduce((a, b) => a + b, 0) <= ROOM) return null;
   return labels.map((label, i) => (label === 'to' && labels[i - 1]?.endsWith(' from') ? `${labels[i - 1]!.replace(/ from$/, '')} to` : label));
 }
 
