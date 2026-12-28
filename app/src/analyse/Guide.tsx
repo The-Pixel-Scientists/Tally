@@ -466,6 +466,7 @@ const CAUTION_TITLES: Record<string, string> = {
   over_time: msg('A column for each time'),
   date_of_birth: msg('A date of birth, not an age'),
   dates_apart: msg('A date, day by day'),
+  told_twice: msg('Perhaps one thing told twice'),
   times_apart: msg('Every time by itself'),
   in_blocks: msg('Laid out in blocks'),
   long_since: msg('A date, and not how long ago it was'),

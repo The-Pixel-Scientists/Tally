@@ -102,4 +102,4 @@ def test_the_wait_for_an_appointment(files, extra, offered):
 def test_amounts_run_along_the_foot_of_the_chart(files):
     out = run("anova_factorial", {"slots": {"dependent": ["Yield"], "factors": ["Variety", "Nitrogen"]}}, files, wheat(files))
     chart = next(b for b in out["blocks"] if b["type"] == "chart")["chart"]
-    assert "Nitrogen on Yield" in chart["headline"] and [str(x) for x in chart["categories"]] == ["0", "100", "200"]
+    assert "Nitrogen on Yield" in chart["headline"] and [str(x) for x in chart["x"]] == ["0", "100", "200"]

@@ -25,7 +25,7 @@ import re
 import pandas as pd
 
 from .amounts import _FEET, _STONES, a_unit, multiplied
-from .datasets import Problem, clean_name, code_key, missing_mask, safe_var_name, text_key
+from .datasets import Problem, clean_name, code_key, missing_mask, plain_letters, safe_var_name, text_key
 
 SEPARATORS = {";": "semicolons", "|": "bars", "\n": "new lines", ",": "commas", "/": "slashes"}
 _NOT_A_THING = re.compile(r"\d|^.?$|^(yes|no|n/?a|none|other|and|or|he|she|they|him|her|them|male|female)$", re.I)
@@ -285,7 +285,7 @@ def _in_order(rows: list[list[str]], times: list[int], uses: collections.Counter
 
 def _short(text: str, most: int) -> str:
     """The first words of a question, to begin its answers' names with."""
-    words = re.sub(r"[^A-Za-z0-9]+", " ", str(text)).split()
+    words = re.sub(r"[^A-Za-z0-9]+", " ", plain_letters(str(text))).split()
     out = ""
     for w in words:
         if out and len(out) + 1 + len(w) > most:

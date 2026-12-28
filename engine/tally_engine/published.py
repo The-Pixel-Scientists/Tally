@@ -359,10 +359,26 @@ def periods(variables: list[dict]) -> tuple[str, list[str]] | None:
     return kind, sorted(dated.values(), key={x: turn[n] for n, x in dated.items()}.get)
 
 
-def finding(df, variables: list[dict]) -> dict | None:
+_COUNTED = re.compile(r"(week|wk|day|month|mth|period|hour|hr|quarter|qtr|year|yr)[ _]*(\d{1,3})", re.I)
+_IN_FULL = {"wk": "Week", "mth": "Month", "hr": "Hour", "qtr": "Quarter", "yr": "Year"}
+
+
+def counted(variables: list[dict]) -> tuple[str, list[str]] | None:
+    """Wk 1 to Wk 12, as periods() gives them. People asked again each week
+    are laid out so too, and rightly, so this is only for somebody who has
+    asked for a trend."""
+    at = {v["name"]: m for v in variables if v["type"] == "number" and (m := _COUNTED.fullmatch(said(v)) or _COUNTED.fullmatch(v["name"]))}
+    turn = {n: int(m[2]) for n, m in at.items()}
+    words = {m[1].casefold() for m in at.values()}
+    if len(at) < 3 or len(words) > 1 or len(set(turn.values())) < len(at):
+        return None
+    return _IN_FULL.get(word := words.pop(), word.capitalize()), sorted(at, key=turn.get)
+
+
+def finding(df, variables: list[dict], found: tuple[str, list[str]] | None = None) -> dict | None:
     """What the data check says of a table with a column for each year, and
     the change that gives each year a row."""
-    found = periods(variables)
+    found = found or periods(variables)
     if not found:
         return None
     from .spans import added_up, left_out

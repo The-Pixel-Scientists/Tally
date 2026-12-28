@@ -1112,6 +1112,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered.append(one)
     if goal == "relate" and not numbered and (one := both_climb(files, meta, variables, slots)):
         numbered.append(one)
+    if goal in ("relate", "predict") and not numbered and (one := told_twice(files, meta, goal, variables, slots)):
+        numbered.append(one)
     if goal == "series" and not numbered and (one := periods_left_out(files, meta, variables, slots)):
         out_of = [one]
     else:
@@ -1251,6 +1253,25 @@ _A_METER = re.compile(r"(?<![a-z])(readings?|meter|odometer|mileage|mileometer|c
 
 
 _AN_AMOUNT_GIVEN = re.compile(r"\b(dose|dosage|conc|concentration|dilution|titre|titer|[mnuµμ]?[mg]/(kg|m?l|l)|[nuµμm]m|mg|ug|µg|ng|moi|cfu|ppm|ppb|strength)\b", re.I)
+
+
+def told_twice(files, meta: dict, goal: str, variables: dict, slots: dict) -> dict | None:
+    """Attendance as a percentage, and the sessions missed that it was worked
+    out from: that they go together says only how it was worked out."""
+    names = [n for n in dict.fromkeys(as_list(slots.get("vars" if goal == "relate" else "outcome")) + as_list(slots.get("predictors"))) if variables.get(n, {}).get("type") == "number" and variables[n].get("measure") != "nominal"
+             and (variables[n].get("stats") or {}).get("distinct", 0) >= 8 and not re.search(r"(?<![a-z])(year|yr|time)(?![a-z])", f"{n} {variables[n].get('label') or ''}".replace("_", " "), re.I)]
+    if not 2 <= len(names) <= 30 or not int(meta.get("rows") or 0) >= 10:
+        return None
+    r = files.read_frame(meta, names).head(50_000).astype("float64").corr(min_periods=10)
+    pairs = [(a, b) for i, a in enumerate(names) for b in names[i + 1:] if abs(r.loc[a, b]) >= 0.998 and not judged_the_same([variables[a], variables[b]])]
+    if goal == "predict":                               # predictors that say the same as each other are told of by the model
+        pairs = [p for p in pairs if p[0] in as_list(slots.get("outcome"))]
+    if not pairs:
+        return None
+    a, b = (variables[n].get("label") or n for n in pairs[0])
+    way = "" if r.loc[pairs[0]] > 0 else ", one falling as the other rises"
+    return {"kind": "told_twice", "variable": pairs[0][1], "text": f"{a} and {b} go together almost exactly{way}. If one was worked out from the other, as a percentage is from a count, or they are one thing in two units, "
+                                                                   f"a test of the two says nothing new, and {'one of them is enough' if goal == 'relate' else f'{b} leaves the other predictors nothing to explain'}."}
 
 
 def both_climb(files, meta: dict, variables: dict, slots: dict) -> dict | None:
@@ -1500,12 +1521,13 @@ def over_time(files, meta: dict, goal: str, names: list[str]) -> dict | None:
     from . import published, quality, spans
 
     try:
-        found = published.periods(meta["variables"])
+        found = published.periods(meta["variables"]) or (published.counted(meta["variables"]) if goal == "series" else None)
         apart = None if found else spans.held(meta["variables"])
         held = found[1] if found else [n for at in apart["of"].values() for n in at.values()] if apart else []
         if not held or len(set(names) & set(held)) < (1 if goal == "series" else 3):
             return None
-        found = (published if found else spans).finding(quality.Columns.of(files.read_frame(meta)), meta["variables"])
+        columns = quality.Columns.of(files.read_frame(meta))
+        found = published.finding(columns, meta["variables"], found) if found else spans.finding(columns, meta["variables"])
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None
     return found and {"kind": "over_time", "text": found["detail"], "fix": {"op": found["fix"]["op"], **found["fix"]["args"]}, "fix_label": found["fix"]["label"]}
