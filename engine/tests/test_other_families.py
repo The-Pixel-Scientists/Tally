@@ -4,6 +4,7 @@ missing data, power, meta-analysis and matching, checked against R."""
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from conftest import Study, data, ref
 from test_compare import KNOWN, close
@@ -548,6 +549,46 @@ def test_power_allows_for_a_design_effect():
     # left at 1, nothing about a design effect is said and the figures are the old ones
     result, rows = power(test="ttest_ind", solve="n", effect=0.5, power=0.8)
     assert "Design effect" not in rows and "design effect" not in result["blocks"][1]["text"] and rows["Cases in each group"] == "64"
+
+
+def test_power_makes_up_for_cases_that_are_lost():
+    result, rows = power(test="ttest_ind", solve="n", effect=0.3, power=0.8, lost=20)
+    assert rows["Cases in each group"] == "220" and rows["Cases left in each group"] == "176" and rows["Share lost"] == "20%"
+    assert "440 in all, which leaves 352 once 20% are lost" in result["blocks"][0]["text"]
+    assert power(test="ttest_ind", solve="n", effect=0.3, power=0.8, lost=0.2)[1] == rows
+    # shares as percentages are the same shares
+    assert power(test="proportions", solve="n", p1=60, p2=45)[1] == power(test="proportions", solve="n", p1=0.6, p2=0.45)[1]
+
+
+def test_power_where_whole_classes_are_allocated():
+    """The power the sums give is the power a t-test or an ANOVA of the class
+    averages has when the study is run many times over."""
+    from tally_engine.procedures.plan import power_of_whole
+
+    rng = np.random.default_rng(4)
+    size, icc, runs = 25, 0.1, 20_000
+    worth = size / (1 + (size - 1) * icc)
+    def averages(k, by):
+        return by + rng.normal(0, np.sqrt(icc), (runs, k)) + rng.normal(0, np.sqrt((1 - icc) / size), (runs, k))
+    p = stats.ttest_ind(averages(9, 0.0), averages(9, 0.5), axis=1).pvalue
+    assert abs((p < 0.05).mean() - power_of_whole("ttest_ind", 0.5, 9, worth, 0.05)) < 0.012
+    p = stats.ttest_ind(averages(6, 0.0), averages(12, 0.5), axis=1).pvalue
+    assert abs((p < 0.05).mean() - power_of_whole("ttest_ind", 0.5, 6, worth, 0.05, ratio=2)) < 0.012
+    p = stats.f_oneway(averages(7, 0.0), averages(7, 0.3), averages(7, 0.6), axis=1).pvalue
+    assert abs((p < 0.05).mean() - power_of_whole("anova", np.std([0.0, 0.3, 0.6]), 7, worth, 0.05, groups=3)) < 0.012
+
+    result, rows = power(test="ttest_ind", solve="n", effect=0.3, power=0.8, whole=True, size=25, icc=0.1)
+    k = int(rows["Classes, practices or the like in each group"])
+    assert power_of_whole("ttest_ind", 0.3, k, worth, 0.05) >= 0.8 > power_of_whole("ttest_ind", 0.3, k - 1, worth, 0.05)
+    assert rows["Cases in each group"] == str(k * 25) and f"You need {k} classes, practices or the like in each group, with 25 cases in each" in result["blocks"][0]["text"]
+    assert f"worth = {worth:.6g} " in result["code"] and f"print(power({k}))" in result["code"]
+    # part of a class is no class, and one class cannot be told from its group
+    assert power(test="ttest_ind", solve="power", effect=0.3, n=210, whole=True, size=25)[1]["Cases in each group"] == "200"
+    with pytest.raises(Problem, match="fewer than two of them"):
+        power(test="ttest_ind", solve="power", effect=0.3, n=30, whole=True, size=25)
+    # it is of no account to a test that has no groups
+    assert power(test="correlation", solve="n", effect=0.3, whole=True)[1] == power(test="correlation", solve="n", effect=0.3)[1]
+
 
 
 def test_meta_analysis(study):

@@ -114,6 +114,7 @@ CASES = {
     "non-response in groups": ("nonresponse", {"answered": ["satisfied"], "factors": ["gender", "region"], "covariates": ["score1"], "start": ["wt"]}, {"groups": 4, "event": "0"}, {}),
     "careless, with the time taken": ("careless", {"vars": ITEMS, "time": ["time"]}, {"run": 3, "blank": 20}, {}),
     "power, cases needed": ("power", {}, {"test": "ttest_ind", "effect": 0.35, "deff": 1.4}, {}),
+    "power, with some lost": ("power", {}, {"test": "ttest_ind", "effect": 0.35, "deff": 1.4, "lost": 20}, {}),
     "power, of an anova": ("power", {}, {"test": "anova", "solve": "power", "effect": 0.2, "n": 60, "groups": 4}, {}),
     "power, of two shares": ("power", {}, {"test": "proportions", "p1": 0.4, "p2": 0.52, "power": 0.9}, {}),
     "power, the least correlation": ("power", {}, {"test": "correlation", "solve": "effect", "n": 120}, {}),

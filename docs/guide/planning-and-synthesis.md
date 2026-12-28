@@ -22,21 +22,25 @@ The rest of this guide is in the [index](README.md).
 
 *How many cases does a study need, or how much could it detect?*
 
-Works out the sample size, the power or the smallest detectable effect for the commonest tests (two-sided), allowing for a survey's design effect if you give one.
+Works out the sample size, the power or the smallest detectable effect for the commonest tests (two-sided), allowing for a survey's design effect, for cases that are lost, and for whole classes or practices that are allocated together, if you say so.
 
 Its options:
 
 - **The test you plan**: “Two separate groups (independent t-test)” (to start with), “One group, or the same people twice (one-sample or paired t-test)”, “Three or more groups (one-way ANOVA)”, “A correlation”, “Two proportions” or “A chi-square test”.
 - **Work out**: “How many cases I need” (to start with), “The power I would have” or “The smallest effect I could detect”.
 - **Effect size expected**: a number from 0.0001 to 50; 0.5 to start with. d: 0.2 small, 0.5 medium, 0.8 large. f: 0.1, 0.25, 0.4. r and w: 0.1, 0.3, 0.5.
-- **Or, for two proportions: the first share (0 to 1)**: a number from 0 to 1.
-- **and the second share**: a number from 0 to 1.
+- **Or, for two proportions: the first share**: a number from 0 to 100. 0.3 and 30 both mean 30%.
+- **and the second share**: a number from 0 to 100.
 - **Cases (in each group, or in all for one group, a correlation or chi-square)**: a number from 3 to 10000000; 50 to start with.
 - **Power wanted**: a number from 0.05 to 0.9999; 0.8 to start with.
 - **Significance level**: a number from 0.0001 to 0.5; 0.05 to start with.
 - **Number of groups (ANOVA)**: a number from 2 to 50; 3 to start with.
 - **Degrees of freedom (chi-square)**: a number from 1 to 1000; 1 to start with.
 - **Second group's size as a multiple of the first**: a number from 0.05 to 20; 1 to start with.
+- **Share of cases you expect to lose**: a number from 0 to 95; 0 to start with. Those who drop out, or whose answers cannot be used. 0.2 and 20 both mean 20%.
+- **Whole classes, practices or villages are allocated**: off to start with. And not each person by themselves. People of one are alike, so the study needs more of them.
+- **How many cases in each of them**: a number from 2 to 100000; 20 to start with.
+- **How alike the cases of one are (ICC)**: a number from 0 to 1; 0.05 to start with. 0 for no more alike than anybody else. Often 0.01 to 0.05 for people of one practice, and 0.1 to 0.2 for the test scores of one school.
 - **Design effect**: a number from 1 to 50; 1 to start with. 1 for a simple random sample. A weighted survey is worth fewer cases than it has: cases divided by effective sample size, often 1.3 to 2 for a national survey.
 
 It reads no cases, so a weight makes no difference.

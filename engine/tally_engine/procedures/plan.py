@@ -13,7 +13,7 @@ from .. import studies
 from ..datasets import Problem
 from ..happened import treated_of
 from ..models import build_design, fit_glm, must_vary
-from ..results import Result, chance, col, fmt_n, fmt_num, fmt_p, forest_chart, line_chart, scatter_chart, significant, size_word, told
+from ..results import Result, chance, col, fmt_n, fmt_num, fmt_p, forest_chart, in_a_line, line_chart, scatter_chart, significant, size_word, told
 from . import Opt, Slot, procedure
 from .sketch import target, terms
 from .predict import binary_outcome
@@ -79,9 +79,51 @@ def solve_n(test, es, power, alpha, **kw) -> float:
     return float(optimize.brentq(f, lo, hi, xtol=1e-10))
 
 
+def power_of_whole(test: str, es: float, k: float, worth: float, alpha: float, groups: int = 3, ratio: float = 1.0) -> float:
+    """Power where whole classes, practices or villages are allocated: k in
+    each group, each worth so many separate cases. What is compared is their
+    averages, so it is how many of them there are that counts for the t and F
+    (Donner and Klar 2000), and not how many people are in them."""
+    if test == "anova":
+        df1, df2 = groups - 1, groups * (k - 1)
+        return float(stats.ncf.sf(stats.f.ppf(1 - alpha, df1, df2), df1, df2, es * es * groups * k * worth))
+    dfree = k * (1 + ratio) - 2
+    nc = abs(es) * math.sqrt(k * worth * ratio / (1 + ratio))
+    tc = stats.t.ppf(1 - alpha / 2, dfree)
+    return float(stats.nct.sf(tc, dfree, nc) + stats.nct.cdf(-tc, dfree, nc))
+
+
+def _whole_code(test, es, worth, alpha, k, given) -> str:
+    if test == "anova":
+        body = f"    df1, df2 = {given['groups'] - 1}, {given['groups']} * (k - 1)\n    return stats.ncf.sf(stats.f.ppf(1 - {alpha}, df1, df2), df1, df2, effect**2 * {given['groups']} * k * worth)\n"
+    else:
+        ratio = given["ratio"]
+        body = (f"    df, nc = k * {1 + ratio:g} - 2, effect * np.sqrt(k * worth * {ratio:g} / {1 + ratio:g})\n    t = stats.t.ppf(1 - {alpha} / 2, df)\n"
+                "    return stats.nct.sf(t, df, nc) + stats.nct.cdf(-t, df, nc)\n")
+    return (f"import numpy as np\nfrom scipy import stats\n\neffect = {es:.6g}\nworth = {worth:.6g}  # separate cases that one class or practice is worth: its size / (1 + (size - 1) * ICC)\n\n"
+            f"def power(k):  # k classes or practices in each group\n{body}\nprint(power({k}))\n")
+
+
+def solve_whole(test, es, worth, power, alpha, **kw) -> int:
+    """The fewest classes in each group that give the power."""
+    f = lambda k: power_of_whole(test, es, k, worth, alpha, **kw) >= power
+    lo, hi = 1, 2
+    while not f(hi):
+        lo, hi = hi, hi * 2
+        if hi > 1e8:
+            raise Problem("An effect that small would need more than a hundred million of them.")
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        lo, hi = (lo, mid) if f(mid) else (mid, hi)
+    return hi
+
+
 def solve_effect(test, n, power, alpha, **kw) -> float:
-    top = 0.999999 if test == "correlation" else 50.0
-    f = lambda es: power_of(test, es, n, alpha, **kw) - power
+    return least_effect(lambda es: power_of(test, es, n, alpha, **kw), power, 0.999999 if test == "correlation" else 50.0)
+
+
+def least_effect(power_at, power: float, top: float = 50.0) -> float:
+    f = lambda es: power_at(es) - power
     lo, hi = 1e-9, 0.01
     while True:                                  # power rises with the effect: step up until it is reached
         v = f(min(hi, top))
@@ -99,14 +141,18 @@ def solve_effect(test, n, power, alpha, **kw) -> float:
     options=[Opt("test", "The test you plan", "select", "ttest_ind", tuple((k, v[0]) for k, v in TESTS.items())),
              Opt("solve", "Work out", "select", "n", (("n", "How many cases I need"), ("power", "The power I would have"), ("effect", "The smallest effect I could detect"))),
              Opt("effect", "Effect size expected", "number", 0.5, min=0.0001, max=50, show_if={"solve": ["n", "power"]}, hint="d: 0.2 small, 0.5 medium, 0.8 large. f: 0.1, 0.25, 0.4. r and w: 0.1, 0.3, 0.5"),
-             Opt("p1", "Or, for two proportions: the first share (0 to 1)", "number", None, min=0, max=1, show_if={"test": "proportions"}), Opt("p2", "and the second share", "number", None, min=0, max=1, show_if={"test": "proportions"}),
+             Opt("p1", "Or, for two proportions: the first share", "number", None, min=0, max=100, share=True, show_if={"test": "proportions"}, hint="0.3 and 30 both mean 30%"), Opt("p2", "and the second share", "number", None, min=0, max=100, share=True, show_if={"test": "proportions"}),
              Opt("n", "Cases (in each group, or in all for one group, a correlation or chi-square)", "number", 50, min=3, max=10_000_000, show_if={"solve": ["power", "effect"]}),
              Opt("power", "Power wanted", "number", 0.8, min=0.05, max=0.9999, show_if={"solve": ["n", "effect"]}), Opt("alpha", "Significance level", "number", 0.05, min=0.0001, max=0.5),
              Opt("groups", "Number of groups (ANOVA)", "number", 3, min=2, max=50, show_if={"test": "anova"}), Opt("df", "Degrees of freedom (chi-square)", "number", 1, min=1, max=1000, show_if={"test": "chisquare"}),
              Opt("ratio", "Second group's size as a multiple of the first", "number", 1, min=0.05, max=20, show_if={"test": ["ttest_ind", "proportions"]}),
+             Opt("lost", "Share of cases you expect to lose", "number", 0, min=0, max=95, share=True, hint="Those who drop out, or whose answers cannot be used. 0.2 and 20 both mean 20%"),
+             Opt("whole", "Whole classes, practices or villages are allocated", "check", False, show_if={"test": ["ttest_ind", "proportions", "anova"]}, hint="And not each person by themselves. People of one are alike, so the study needs more of them"),
+             Opt("size", "How many cases in each of them", "number", 20, min=2, max=100_000, show_if={"whole": True, "test": ["ttest_ind", "proportions", "anova"]}),
+             Opt("icc", "How alike the cases of one are (ICC)", "number", 0.05, min=0, max=1, show_if={"whole": True, "test": ["ttest_ind", "proportions", "anova"]}, hint="0 for no more alike than anybody else. Often 0.01 to 0.05 for people of one practice, and 0.1 to 0.2 for the test scores of one school"),
              Opt("deff", "Design effect", "number", 1, min=1, max=50, hint="1 for a simple random sample. A weighted survey is worth fewer cases than it has: cases divided by effective sample size, often 1.3 to 2 for a national survey")],
     weights="none", needs_file=False, split=False,
-    about="Works out the sample size, the power or the smallest detectable effect for the commonest tests (two-sided), allowing for a survey's design effect if you give one.",
+    about="Works out the sample size, the power or the smallest detectable effect for the commonest tests (two-sided), allowing for a survey's design effect, for cases that are lost, and for whole classes or practices that are allocated together, if you say so.",
 )
 def power(ctx, slots, o):
     test = o["test"]
@@ -131,18 +177,39 @@ def power(ctx, slots, o):
     # A design effect: the cases of a weighted or clustered survey are worth cases / deff equally weighted
     # ones, so the tests' own sums are done on that many and the cases to collect are that many times more.
     deff = float(o.get("deff") or 1.0)
-    if o["solve"] == "n":
-        n_exact = solve_n(test, es, pw, alpha, **kw)
-        n = math.ceil(n_exact * deff - 1e-9)
-        achieved = power_of(test, es, n / deff, alpha, **kw)
-    elif o["solve"] == "power":
-        pw = achieved = power_of(test, es, n / deff, alpha, **kw)
+    lost = float(o.get("lost") or 0.0)
+    whole, size = bool(o.get("whole")) and test in ("ttest_ind", "proportions", "anova"), int(o.get("size") or 1)
+    left = 1 - lost
+    if whole:                   # what one class is worth in separate cases, once some of it is lost
+        held = max(1.0, size * left)
+        spread = 1 + (held - 1) * float(o["icc"])
+        worth = held / (deff * spread)
+        given = {"groups": kw["k"]} if test == "anova" else {"ratio": kw["ratio"]}
+        strength = lambda n, es: power_of_whole(test, es, n / size, worth, alpha, **given)
     else:
-        es = solve_effect(test, n / deff, pw, alpha, **kw)
-        achieved = pw
-    allowing = f", allowing for a design effect of {deff:g}" if deff != 1 else ""
+        strength = lambda n, es: power_of(test, es, n * left / deff, alpha, **kw)
+    if o["solve"] == "n":
+        if whole:
+            n = solve_whole(test, es, worth, pw, alpha, **given) * size
+        else:
+            n = math.ceil(solve_n(test, es, pw, alpha, **kw) * deff / left - 1e-9)
+        achieved = strength(n, es)
+    else:
+        if whole:
+            if n < 2 * size:
+                raise Problem(f"With {size:,} cases in each class or practice, {n:,.0f} in a group is fewer than two of them, and what they differ by cannot be told from what the groups do. Allow for at least two in each group.")
+            n = float(n // size * size)
+        if o["solve"] == "power":
+            pw = achieved = strength(n, es)
+        else:
+            es = least_effect(lambda e: strength(n, e), pw) if whole else solve_effect(test, n * left / deff, pw, alpha, **kw)
+            achieved = pw
+    allows = [f"a design effect of {deff:g}"] * (deff != 1) + [f"{size:,} in each that is allocated as a whole, with an ICC of {float(o['icc']):g}"] * whole + [f"{100 * lost:g}% lost"] * (lost > 0)
+    allowing = f", allowing for {in_a_line(allows)}" if allows else ""
     groups = kw.get("k", 2 if test in ("ttest_ind", "proportions") else 1)
     n2 = math.ceil(n * kw.get("ratio", 1.0) - 1e-9) if test in ("ttest_ind", "proportions") else None
+    if whole and n2 is not None:
+        n2 = math.ceil(n / size * kw["ratio"] - 1e-9) * size
     total = n + n2 if n2 is not None else n * groups if test == "anova" else n
     rows = [{"what": "Test", "value": title}, {"what": f"Effect size ({es_name})", "value": f"{es:.4g} ({size_word(es, cuts)})"}, {"what": "Significance level (two-sided)", "value": f"{alpha:g}"},
             {"what": "Power", "value": f"{achieved:.4f}"}, {"what": f"Cases {where}", "value": f"{n:,.0f}" + (f" and {n2:,.0f}" if n2 is not None and n2 != n else "")}, {"what": "Cases in total", "value": f"{total:,.0f}"}]
@@ -154,12 +221,20 @@ def power(ctx, slots, o):
         rows.insert(1, {"what": "Shares compared", "value": f"{o['p1']:g} and {o['p2']:g}"})
     notes = ["Two-sided tests. Effect sizes follow Cohen's conventions; the label (small, medium, large) is a rule of thumb, not a law."]
     if deff != 1:
-        rows += [{"what": "Design effect", "value": f"{deff:g}"}, {"what": f"Effective sample size {where}", "value": f"{n / deff:,.0f}"}]
+        rows += [{"what": "Design effect", "value": f"{deff:g}"}, {"what": f"Effective sample size {where}", "value": f"{n * left / deff:,.0f}"}]
         notes.append("The design effect is the cases divided by their effective sample size: the cases counted are the ones to collect, and the power is that of the effective sample size.")
+    if whole:
+        k2 = n2 / size if n2 is not None else n / size
+        rows += [{"what": "Classes, practices or the like in each group", "value": f"{n / size:,.0f}" + (f" and {k2:,.0f}" if k2 != n / size else "")}, {"what": "Cases in each of those", "value": f"{size:,}"}, {"what": "ICC", "value": f"{float(o['icc']):g}"},
+                 {"what": "Design effect of allocating them as a whole", "value": f"{spread:.3g}"}]
+        notes.append("What is compared is the average of each class or practice, so the test's degrees of freedom are of how many of those there are (Donner and Klar). It takes them to be about the same size: uneven ones need a few more.")
+    if lost:
+        rows += [{"what": "Share lost", "value": f"{100 * lost:g}%"}, {"what": f"Cases left {where}", "value": f"{n * left:,.0f}"}]
     res.table("Result", [col("what", "", "text"), col("value", "", "text")], rows, notes)
     shows = f"{min(round(achieved * 100), 99)} times in 100"
     if o["solve"] == "n":
-        res.plain(f"You need {n:,.0f} cases {where}".rstrip() + (f", {total:,.0f} in all" if total != n else "") + f". If what you are looking for is there and as large as you said, a study that big would show it {shows}.")
+        res.plain((f"You need {n / size:,.0f} classes, practices or the like in {f'the first group and {k2:,.0f} in the second' if k2 != n / size else 'each group'}, with {size:,} cases in each: {total:,.0f} cases in all" if whole else
+                   f"You need {n:,.0f} cases {where}".rstrip() + (f", {total:,.0f} in all" if total != n else "")) + (f", which leaves {total * left:,.0f} once {100 * lost:g}% are lost" if lost else "") + f". If what you are looking for is there and as large as you said, a study that big would show it {shows}.")
         res.sentence(f"To detect an effect of {es_name} = {es:.3g} with {pw * 100:.0f}% power at the {alpha:g} level, the study needs {n:,.0f} cases {where}" + (f" ({total:,.0f} in total)" if total != n else "") + f"{allowing}; that gives {achieved * 100:.1f}% power.")
     elif o["solve"] == "power":
         res.plain(f"If what you are looking for is there and as large as you said, a study with {n:,.0f} cases {where}".rstrip() + f" would show it {shows}" + (". Most people aim for at least 80, so this one could easily miss it." if achieved < 0.8 else "."))
@@ -168,13 +243,13 @@ def power(ctx, slots, o):
         res.plain(f"With {n:,.0f} cases {where}".rstrip() + f", the smallest effect the study would show {shows} is {es_name} = {es:.3g}. A smaller one would show less often.")
         res.sentence(f"With {n:,.0f} cases {where}{allowing} and {pw * 100:.0f}% power at the {alpha:g} level, the smallest effect the study could detect is {es_name} = {es:.3g} (a {size_word(es, cuts)} effect).")
     top = max(n * 2.5, 20)
-    start = {"correlation": 5, "chisquare": 2}.get(test, 3) * deff
+    start = 2 * size if whole else {"correlation": 5, "chisquare": 2}.get(test, 3) * deff / left
     grid = np.unique(np.linspace(start, max(top, start + 1), 60).round())
-    grid = grid[grid / deff >= start / deff]
+    grid = grid[grid >= start]
     goal = 80.0 if o["solve"] == "power" else pw * 100
     goal_name = "80%, the usual aim" if o["solve"] == "power" else f"{goal:.0f}%, the power wanted"
     here = [{"series": "Power", "x": float(n), "y": achieved * 100, "label": f"{n:,.0f} cases: {achieved * 100:.1f}%"}]
-    res.chart(told(line_chart("Power by sample size", [float(g) for g in grid], [{"name": "Power", "values": [100 * power_of(test, es, float(g) / deff, alpha, **kw) for g in grid]}, {"name": goal_name, "values": [goal] * len(grid), "dashed": True}],
+    res.chart(told(line_chart("Power by sample size", [float(g) for g in grid], [{"name": "Power", "values": [100 * strength(float(g), es) for g in grid]}, {"name": goal_name, "values": [goal] * len(grid), "dashed": True}],
                          x_label=f"Cases {where}", y_label="Power", numeric_x=True, suffix="%", decimals=0, studio=False, y_min=0, y_max=100, points=here),
                    (f"The smallest effect {n:,.0f} cases {where} could detect is {es_name} = {es:.3g}" if o["solve"] == "effect"
                     else f"{n:,.0f} cases {where} give {achieved * 100:.1f}% power"),
@@ -183,7 +258,10 @@ def power(ctx, slots, o):
           "anova": f"FTestAnovaPower().solve_power(effect_size={es:.4g}, nobs=None, alpha={alpha}, power={pw}, k_groups={kw.get('k', 3)})  # total cases", "proportions": f"NormalIndPower().solve_power(effect_size={es:.4g}, nobs1=None, alpha={alpha}, power={pw}, ratio={kw.get('ratio', 1.0)})",
           "chisquare": f"GofChisquarePower().solve_power(effect_size={es:.4g}, nobs=None, alpha={alpha}, power={pw}, n_bins={kw.get('df', 1) + 1})", "correlation": f"NormalIndPower().solve_power(effect_size=np.arctanh({es:.4g}), nobs1=None, alpha={alpha}, power={pw}, ratio=0) + 3  # Fisher z approximation"}[test]
     res.code = f"import numpy as np\nfrom statsmodels.stats.power import FTestAnovaPower, GofChisquarePower, NormalIndPower, TTestIndPower, TTestPower\nprint({sm})\n" + (
-        f"# With a design effect of {deff:g}: the cases to collect are {deff:g} times the cases this gives.\n" if deff != 1 else "")
+        f"# With a design effect of {deff:g}: the cases to collect are {deff:g} times the cases this gives.\n" if deff != 1 else "") + (
+        f"# With {100 * lost:g}% lost: divide the cases by {left:g}.\n" if lost else "")
+    if whole:
+        res.code = _whole_code(test, es, worth, alpha, int(n // size), given)
     return res
 
 
