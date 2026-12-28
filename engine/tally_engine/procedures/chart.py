@@ -235,8 +235,9 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
     said = pd.Series([""] * len(df), index=df.index)                    # for one figure over everybody
     places, period = _places(ctx, df, kind, along, colour)
     colours = _groups(ctx, df, colour, MOST_COLOURS, "colours") if colour else []
-    of_answers = figure != "mean" and not o["answer"]
-    only = _answer(ctx, df, show, o["answer"]) if figure == "percent" and o["answer"] else None
+    asked = o["answer"] if figure == "percent" else ""                    # one answer has a share; a count is of every answer
+    of_answers = figure != "mean" and not asked
+    only = _answer(ctx, df, show, asked) if asked else None
     if of_answers and along and colour:
         raise Problem(f"With {ctx.short(along)} along the bottom and {ctx.short(colour)} in colour there is room for one answer. Name it under Only one answer, or take one of the two out.")
     if of_answers:                                                      # each answer has its place: along the bottom, or in a colour of its own
@@ -293,6 +294,14 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
     ctx.shared["no_margins"] = not ci
     if figure == "mean" and kind == "line" and not colour or alone and kind == "line":
         _from_first_to_last(ctx, res, show, along, places, colours, cells, alone)
+    elif of_answers:
+        _commonest(ctx, res, show, along, colour, places, colours, cells, figure, kind == "line")
+    elif not colour and along and not alone:
+        what, shown = (f"The share answering “{only[1]}” to {ctx.short(show)}", "{}%") if only else ("", "{}")
+        if kind == "line":
+            _from_first_to_last(ctx, res, show, along, places, colours, cells, alone, called=what, measured=shown)
+        else:
+            _highest_and_lowest(ctx, res, show, places, cells[0], what, shown)
     if figure != "count" and not alone:
         for by in dict.fromkeys(n for n in (along, colour) if n and not (n == along and (period or kind == "line"))):
             small_base_notice(res, ctx, by, *_bases(ctx, df, by))
@@ -422,6 +431,54 @@ def _unlike(ctx, res, shows: list[str], sizes: list[float]) -> None:
         res.notice(f"{ctx.short(max(held)[1])} is so much larger than {ctx.short(min(held)[1])} that little can be seen of how the smaller one goes. Chart it by itself to see that.")
 
 
+def _highest_and_lowest(ctx, res, show, places, row, what: str, shown: str) -> None:
+    """Which bar is the tallest and which the shortest, in words."""
+    held = [(str(at), r["v"]) for (_, at), r in zip(places, row) if r["v"] is not None and r["v"] == r["v"]]
+    if len(held) < 2:
+        return
+    high, low = max(held, key=lambda h: h[1]), min(held, key=lambda h: h[1])
+    figure = (lambda v: f"{v:.1f}") if shown == "{}%" else in_step([float(np.std([v for _, v in held])) or 1.0])
+    name, fig = as_said(ctx.short(show), figure) if not what else ("", lambda v: shown.replace("{}", figure(v)))
+    if fig(high[1]) != fig(low[1]):
+        res.plain(f"{what or f'The average of {name}'} was highest for “{high[0]}” ({fig(high[1])}) and lowest for “{low[0]}” ({fig(low[1])}).")
+
+
+def _commonest(ctx, res, show, along, colour, places, colours, cells, figure: str, line: bool) -> None:
+    """The answer given most, and whether that is so in every group or at every
+    time. cells: a row for each of colours, with a figure for each of places."""
+    v = np.array([[r["v"] if r["v"] is not None else np.nan for r in row] for row in cells], dtype="float64")
+    said = (lambda x: f"{x:.1f}%") if figure == "percent" else (lambda x: f"{x:,.0f} cases")
+    answers, groups, by = ([str(n) for _, n in colours], [str(n) for _, n in places], along) if along else ([str(n) for _, n in places], [str(n) for _, n in colours], colour)
+    v = v if along else v.T                                             # a row for each answer, a column for each group
+    asked = ~np.isnan(v).all(axis=0)
+    v, groups = v[:, asked], [g for g, some in zip(groups, asked) if some]
+    if len(answers) < 2 or not v.shape[1] or np.isnan(v).any():
+        return
+    if not by:
+        order = np.argsort(-v[:, 0], kind="stable")
+        if said(v[order[0], 0]) != said(v[order[1], 0]):
+            res.plain(f"“{answers[order[0]]}” was the most common answer to {ctx.short(show)} ({said(v[order[0], 0])}), and then “{answers[order[1]]}” ({said(v[order[1], 0])}).")
+        return
+    first = [int(np.argmax(v[:, j])) if (v[:, j] == v[:, j].max()).sum() == 1 else -1 for j in range(v.shape[1])]
+    best = max(set(first) - {-1}, key=first.count, default=None)
+    if best is None:
+        return
+    among, all_of = first.count(best), len(first)
+    times = line and (ctx.var(along)["type"] == "date" or of_years(ctx.meta, [along]))
+    what = f"the {all_of} times" if times else f"the {all_of} groups of {ctx.short(by)}"
+    low, high = float(v[best].min()), float(v[best].max())
+    span = "" if among < all_of else f", with {said(low)}" if said(low) == said(high) else f", with {said(low).removesuffix(' cases')} to {said(high)}"
+    at = "at" if times else "in"
+    where = f"{at} {'both' if all_of == 2 else f'all {all_of}'} {what.split(' ', 2)[2]}" if among == all_of else f"{at} {among} of {what}"
+    if all_of <= 3 and among < all_of and -1 not in first and not times:
+        res.plain(f"The most common answer to {ctx.short(show)} was {in_a_line([f'“{answers[a]}” for “{g}”' for a, g in zip(first, groups)])}.")
+        return
+    if 2 * among <= all_of:
+        res.plain(f"No one answer to {ctx.short(show)} was the most common {at} more than half of {what}.")
+        return
+    res.plain(f"“{answers[best]}” was the most common answer to {ctx.short(show)} {where}{span}.")
+
+
 def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bool, called: str = "", measured: str = "{}") -> None:
     """How far each line went, in words, where what is along the bottom runs in time."""
     dated = ctx.var(along)["type"] == "date"
@@ -446,7 +503,7 @@ def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bo
     if not ends:
         return
     spread = float(np.std([v for _, a, b, _ in ends for v in (a[1], b[1])])) or 1.0
-    figure = in_step([spread])
+    figure = in_step([spread]) if measured != "{}%" else lambda v: f"{v:.1f}"
     told_of = [v for _, a, b, _ in ends for v in (a[1], b[1])]
     if alone and all(float(v).is_integer() for v in told_of) and max(map(abs, told_of)) < 1e15:                      # 23 searches that week, and not 23.00
         figure = lambda v: f"{v:,.0f}" if float(v).is_integer() else in_step([spread])(v)

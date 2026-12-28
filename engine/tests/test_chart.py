@@ -135,3 +135,19 @@ def test_a_table_of_the_figures_is_there_for_the_asking(study):
     rows = out.table("average")["rows"]
     assert [r["v"] for r in rows] == [v for x in only(out)["series"] for v in x["values"]] and len(rows) == 8
     assert not s.run("chart", show=["score1"]).tables()
+
+
+def test_a_chart_says_what_it_shows(study):
+    df = pd.DataFrame({"day": pd.to_datetime(["2025-01-04", "2025-02-01", "2025-03-01"]).repeat(20), "outcome": (["Fixed"] * 12 + ["Not"] * 8) + (["Fixed"] * 15 + ["Not"] * 5) + (["Fixed"] * 11 + ["Not"] * 9),
+                       "item": (["Lamp"] * 10 + ["Bike"] * 10) * 3, "mins": np.tile([10.0, 20.0], 30) + np.tile(np.repeat([0.0, 30.0], 10), 3) + np.arange(60) % 7})
+    s = study(df)
+    say = lambda options=None, **slots: s.run("chart", options or {}, **slots).plain()
+    assert say(show=["outcome"]) == ["“Fixed” was the most common answer to outcome (63.3%), and then “Not” (36.7%)."]
+    assert say(show=["outcome"], along=["day"]) == ["“Fixed” was the most common answer to outcome at all 3 times, with 55.0% to 75.0%."]
+    assert say({"figure": "count"}, show=["outcome"], along=["day"]) == ["“Fixed” was the most common answer to outcome at all 3 times, with 11 to 15 cases."]
+    assert say(show=["outcome"], along=["item"]) == ["The most common answer to outcome was “Not” for “Bike” and “Fixed” for “Lamp”."]
+    assert say({"answer": "Fixed"}, show=["outcome"], along=["item"])[0].startswith("The share answering “Fixed” to outcome was highest for “Lamp” (100.0%)")
+    assert say({"answer": "Fixed"}, show=["outcome"], along=["day"])[0].startswith("The share answering “Fixed” to outcome fell from 60.0% on 4 January 2025 to 55.0% on 1 March 2025. It was highest on 1 February 2025 (75.0%)")
+    assert say(show=["mins"], along=["item"])[0].startswith("The average of mins was highest for “Bike” (")
+    # an answer named and then left behind when the figure is changed to counts
+    assert s.run("chart", {"figure": "count", "answer": "Fixed"}, show=["outcome"]).plain() == ["“Fixed” was the most common answer to outcome (38 cases), and then “Not” (22 cases)."]
