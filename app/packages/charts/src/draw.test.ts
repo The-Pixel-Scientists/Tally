@@ -701,3 +701,14 @@ it('draws dots with no interval where none was worked out, and their letters', (
   expect(drawChart(some, { theme: palette, width: 640, document }).legend).toHaveLength(1);
   expect(chartTable(some)!.rows[0]!.slice(2, 4)).toEqual(['', '']);
 });
+
+it('keeps the figure and the letter of a bar below nought out of the dark of the bar', () => {
+  const chart: Chart = { kind: 'bar', title: 'Days late', x_label: '', y_label: '', categories: ['Householder', 'Major'], series: [{ name: 'Mean', values: [-4.4, 2.2] }], stacked: false, horizontal: false, suffix: '', decimals: 1, errors: [[[-6, -2.7], [-3, 7.7]]], letters: ['b', 'a'] };
+  const plot = build(chart, palette, 680).plot!;
+  const heightOf = (e: Element | undefined) => Number(/translate\([^,]+,\s*(-?[\d.]+)/.exec(e?.getAttribute('transform') ?? '')?.[1]);
+  const texts = [...plot.querySelectorAll('text')];
+  const hanging = [...plot.querySelectorAll('g[aria-label="bar"] path, g[aria-label="bar"] rect')][0]!;
+  const start = Number(hanging.getAttribute('y') ?? /M[^,]+,(-?[\d.]+)/.exec(hanging.getAttribute('d') ?? '')?.[1]);
+  expect(start).toBeGreaterThan(0);
+  for (const said of ['-4.4', 'b']) expect(heightOf(texts.find((e) => e.textContent!.replace('−', '-') === said))).toBeLessThan(start + 0.6);
+});

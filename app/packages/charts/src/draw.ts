@@ -324,7 +324,7 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
       const value = s.values[ci] ?? null;
       const lo = c.errors?.[si]?.[ci]?.[0];
       const hi = c.errors?.[si]?.[ci]?.[1];
-      return { at: ci, category: cat, series: s.name, value: value ?? 0, lo, hi, top: Math.max(value ?? 0, Math.min(hi ?? value ?? 0, reach?.[1] ?? Infinity)), empty: value === null };
+      return { at: ci, category: cat, series: s.name, value: value ?? 0, lo, hi, top: Math.max(0, value ?? 0, Math.min(hi ?? value ?? 0, reach?.[1] ?? Infinity)), empty: value === null };
     }),
   ).filter((r) => !r.empty); // a group with nothing to show has no bar, which is not a bar of nought
   const names = series.map((s) => s.name);
