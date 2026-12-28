@@ -14,7 +14,7 @@ from scipy import stats
 from .. import survey
 from ..happened import control_of, happened_of, told_of
 from ..datasets import Problem, code_key, missing_mask
-from ..ratings import ends_in_words
+from ..ratings import ends_in_words, in_order
 from ..results import (Result, in_step, like_a_year, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, listed, rain_chart, rare_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure
 from .small import HIDE, STAR, hidden_in, hidden_in_banner, note as small_note, to_hide
@@ -314,8 +314,11 @@ def frequencies(ctx, slots, o):
         if too_many:
             shown = grouped.sort_values("sum", ascending=False, kind="mergesort").iloc[:150]
         # With the marked codes counted, "valid" would be the wrong word for a column that has "don't know" in it.
-        of_valid = "Percent of those asked" if counted else "Valid percent"
-        cols = [col("value", ctx.short(name)), col("count", "Count", "n"), col("pct", "Percent", "pct"), col("valid_pct", of_valid, "pct"), col("cum_pct", "Cumulative percent", "pct")]
+        nobody_missing = len(df) == n_valid                # and the two percentages are one
+        of_valid = "Percent" if nobody_missing else "Percent of those asked" if counted else "Valid percent"
+        cols = [col("value", ctx.short(name)), col("count", "Count", "n"), *([] if nobody_missing else [col("pct", "Percent", "pct")]), col("valid_pct", of_valid, "pct")]
+        if var.get("measure") != "nominal" or in_order(tuple(str(ctx.vlabel(name, v)) for v in grouped.index)) is not None:             # so much of the way through regions says nothing
+            cols.append(col("cum_pct", "Cumulative percent", "pct"))
         if o["ci"]:
             cols += [col("lo", "95% CI from", "pct"), col("hi", "to", "pct")]
         rows, cum = [], 0.0
@@ -387,14 +390,15 @@ def frequencies(ctx, slots, o):
             res.notice(f"{ctx.short(name)} is left out of the chart of all the items, because some of its numbers are hidden.")
         elif o["chart"] == "scale":
             scale.append((name, {v: 100 * w / w_valid for v, w in grouped["sum"].items()}, n_valid))
+        drawn = "% of those asked" if counted else "% of cases" if nobody_missing else "% of cases with an answer"
         if o["chart"] in ("bar", "scale") and len(shown) <= 40:
             secret = {v for v, gone in zip(shown.index, veil) if gone}
             ranked = [(ctx.vlabel(name, v), 100 * w / w_valid) for v, w in grouped["sum"].sort_values(ascending=False, kind="mergesort").items() if v not in secret]
-            (held.append if o["chart"] == "scale" else res.chart)(told(bar_chart(ctx.label(name), [ctx.vlabel(name, v) for v in shown.index], [{"name": of_valid, "values": [None if gone else 100 * v / w_valid for v, gone in zip(shown["sum"], veil)]}],
-                                     y_label=of_valid, suffix="%", horizontal=len(shown) > 8 or max(len(ctx.vlabel(name, v)) for v in shown.index) > 18,
+            (held.append if o["chart"] == "scale" else res.chart)(told(bar_chart(ctx.label(name), [ctx.vlabel(name, v) for v in shown.index], [{"name": drawn, "values": [None if gone else 100 * v / w_valid for v, gone in zip(shown["sum"], veil)]}],
+                                     y_label=drawn, suffix="%", horizontal=len(shown) > 8 or max(len(ctx.vlabel(name, v)) for v in shown.index) > 18,
                                      errors=[[None if r["lo"] == STAR else [r["lo"], r["hi"]] for r in rows[:len(shown)]]] if o["ci"] else None),       # design-based with a weight on
                            headline=_most_common_headline(ctx.short(name), tops, len(grouped)) if tops else f"The answers to {ctx.short(name)}, small numbers hidden",
-                           description=f"A bar chart of {ctx.short(name)}, as a {of_valid.lower()} of the {fmt_n(n_valid)} cases {'asked' if counted else 'with an answer'}: {listed(ranked)}." + (" Small numbers are hidden." if secret else ""),
+                           description=f"A bar chart of {ctx.short(name)}, as a percentage of the {fmt_n(n_valid)} cases {'asked' if counted else 'with an answer'}: {listed(ranked)}." + (" Small numbers are hidden." if secret else ""),
                            n=n_valid))
         elif o["chart"] in ("bar", "scale") and few and var["type"] == "number":
             res.notice(f"{ctx.short(name)} has no chart: it has too many values for a bar each, and the bars of a histogram would show the small numbers.")
