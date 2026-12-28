@@ -1055,6 +1055,10 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if names and goal not in ("missing", "population", "structure") and (one := two_currencies(files, meta, variables, names)):
         return [one]
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
+    if goal == "relate" and dates and (one := along_its_dates(variables, as_list(slots.get("vars")), dates[0])):
+        return [one]
+    if goal in ("groups", "predict") and (one := readings_of_one_thing(files, meta, variables, slots)):
+        return [*dates, one]
     bands = []
     for v in (variables[n] for n in names if goal == "population"):
         if v["type"] != "text" and v["type"] != "date" and v.get("measure") == "scale":
@@ -1962,6 +1966,50 @@ def taken_again(variables: dict[str, dict], names: list[str]) -> dict | None:
     many = f"{('two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten')[k - 2] if (k := each.pop()) <= 10 else k} readings" if len(each) == 1 else "more than one reading"
     return {"kind": "taken_again", "text": f"There look to be {many} each of {in_a_line(list(sets))}. Compared as they are, a difference between two readings of the same thing counts as much as one between {in_a_line(list(sets))}. Average the readings first, and each is compared once.",
             "fix": {"op": "averages", "sets": into}, "fills": {"measures": list(into)}, "fix_label": "Average the readings"}
+
+
+def along_its_dates(variables: dict[str, dict], names: list[str], month: dict) -> dict | None:
+    """A measure and the date it was taken: how it went over time, and the
+    months second, which would leave twelve averages of it."""
+    pair = [variables[n] for n in dict.fromkeys(names) if n in variables]
+    if len(pair) != 2 or month.get("fix", {}).get("op") != "date_groups" or sorted(v["type"] for v in pair) != ["date", "number"]:
+        return None
+    when, what = sorted(pair, key=lambda v: v["type"])
+    if what.get("measure") == "nominal" or (when.get("stats") or {}).get("distinct", 0) < FEW_PERIODS:
+        return None
+    said = [v.get("label") or v["name"] for v in (what, when)]
+    return {"kind": "dates_apart", "variable": when["name"], "text": f"{said[1]} is a date, so {said[0]} beside it is a series: how it went over time. Or put the dates in groups, and compare those.",
+            "goal": "series", "fills": {"series": [what["name"]], "time": [when["name"]]}, "fix_label": f"Look at {said[0]} over time",
+            "or": {k: x for k, x in month.items() if k in ("fix", "fix_label", "becomes", "fills")}}
+
+
+def readings_of_one_thing(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Titre 1, 2 and 3 of each sample, where groups are compared on them:
+    three tries at one figure, which their average gives best. Only where they
+    are as alike as tries at one thing are, and not three marks."""
+    from .ratings import of_the_same
+
+    chosen = list(dict.fromkeys(n for n in as_list(slots.get("outcome")) if n in variables))
+    plain = [n for n, v in variables.items() if v["type"] == "number" and not v.get("values") and v.get("measure") == "scale"]
+    if not chosen or not set(chosen) <= set(plain):
+        return None
+    found = of_the_same(str(variables[chosen[0]].get("label") or chosen[0]), [str(variables[n].get("label") or n) for n in plain])
+    if not found or not set(chosen) <= (names := {plain[i] for i in found[1]}):
+        return None
+    names, stem = [plain[i] for i in found[1]], found[0]
+    if any(str(v.get("label") or "").endswith("(average)") and str(v["label"]).startswith(stem) for v in variables.values()):
+        return None
+    try:
+        x = files.read_frame(meta, names).astype("float64").dropna()
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    if len(x) < 3 or not x.var(axis=1).mean() < 0.1 * x.mean(axis=1).var():
+        return None
+    from .transforms import free_name
+
+    into = free_name(re.sub(r"\W+", "_", stem).strip("_")[:50] or "Average", variables)
+    return {"kind": "taken_again", "text": f"{in_a_line([variables[n].get('label') or n for n in names])} are close to each other in every case, as {len(names)} readings of one thing are. Their average is a better figure than any one of them, and each case is then compared once.",
+            "fix": {"op": "averages", "sets": {into: names}}, "fills": {"outcome": [into]}, "fix_label": "Average the readings"}
 
 
 def unlike(variables: list[dict]) -> list[dict]:

@@ -1362,6 +1362,8 @@ def _from_one_day_to_another(df: Columns, meta: dict, variables: list[dict]) -> 
     of = {v["name"]: str(v.get("label") or v["name"]) for v in variables}
     days = {v["name"]: re.sub(r"([a-z])([A-Z])", r"\1 \2", of[v["name"]].replace("_", " ")) for v in variables if v["type"] == "date"}
     first, last = ([n for n, said in days.items() if way.search(said) and not _PLANNED.search(said)] for way in (_BEGAN, _ENDED))
+    if len(first) > 1 and len(last) == 1 and re.search(r"(?<![a-z])depart", days[last[0]], re.I):          # booked, and then a stay
+        first = [n for n in first if re.search(r"(?<![a-z])arriv", days[n], re.I)]
     out = _how_late(df, of, days, last[0]) if len(last) == 1 else []
     if len(first) != 1 or len(last) != 1 or first == last or any(re.fullmatch(r"(days|hours|minutes|weeks|months|years)_(to|from|since)_.*", n, re.I) for n in of) or any(_LASTED.search(said) for n, said in of.items() if not n.startswith(("days_after_", "hours_after_", "minutes_after_"))):
         return out
