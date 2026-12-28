@@ -1047,6 +1047,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 either.append({"name": name, "note": f"read as {_day(when.min())} to {_day(when.max())}"})
             if len(when):
                 early = int((when < pd.Timestamp(1900, 1, 1)).sum())
+                if early > len(when) / 2 and when.nunique() > 10 and when.value_counts().iloc[0] < early / 2:            # a parish register is all of it as old as that, and no slip
+                    early = 0
                 to_come = _STILL_TO_COME.search(f"{v.get('label') or ''} {name}".replace("_", " ")) is not None
                 late = int((when > pd.Timestamp(today) + pd.Timedelta(days=366 * (150 if to_come else 1))).sum())
                 if early or late:

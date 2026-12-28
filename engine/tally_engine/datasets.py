@@ -552,6 +552,24 @@ def without_noise(df: pd.DataFrame, info: dict) -> pd.DataFrame:
     return df
 
 
+_ITS_FIGURE = re.compile(r"\d[\d.,]*(?:\s?(?:-|\u2013|to)\s?\d[\d.,]*)?\+?")
+
+
+def _as_the_rest_of_them(variables: list[dict]) -> None:
+    """R 250 Hz, with nine different answers, is a number as much as R 4000 Hz
+    is, with twenty: what is headed alike but for its figure is measured alike,
+    where most of it is plainly numbers, or some and it goes past 10, as no rating does."""
+    alike: dict[str, list[dict]] = {}
+    for v in variables:
+        if v["type"] == "number" and not v["values"] and (kind := _ITS_FIGURE.sub("#", said := (v["label"] or v["name"]).replace("_", " "))) != said and sum(c.isalpha() for c in kind) > 1:           # X1 to X5 may be five unlike things
+            alike.setdefault(kind, []).append(v)
+    for them in alike.values():
+        sure = sum(v["measure"] == "scale" for v in them)
+        for v in them:
+            if len(them) >= 3 and v["measure"] == "ordinal" and (sure > len(them) / 2 or sure >= len(them) / 4 and (v["stats"].get("max") or 0) > 10):
+                v["measure"] = "scale"
+
+
 def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> list[dict]:
     """The variables list for a frame, keeping what is already known about
     each (label, value labels, missing codes, measure) and filling the rest."""
@@ -594,6 +612,7 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
             if isinstance(k.get("cuts"), list) and 0 < len(k["cuts"]) < 100 and all(isinstance(c, (int, float)) and np.isfinite(c) for c in k["cuts"]):
                 v["cuts"] = [float(c) for c in k["cuts"]]
         out.append(v)
+    _as_the_rest_of_them([v for v in out if known.get(v["name"], {}).get("measure") not in MEASURES])
     return out
 
 
