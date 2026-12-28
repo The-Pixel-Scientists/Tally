@@ -533,6 +533,17 @@ describe('charts', () => {
     expect(Number(build({ ...long, rows: rows.slice(0, 5) } as Chart, palette, 600).plot!.getAttribute('height'))).toBeGreaterThan(320);
   });
 
+  it('stands the dots of groups that share a place side by side, so that none is hidden', () => {
+    // Three judges who gave the same mark at seven places, and one place where the second gave a mark of its own.
+    const points = [1, 2, 3, 4, 5, 6, 7].flatMap((x) => [0, 1, 2].map((g) => [x, 0, g])).concat([[4, 1, 1], [4, 1, 1]]);
+    const c = { kind: 'scatter', title: 'Marks', x_label: 'Average', y_label: 'Above it', groups: ['A', 'B', 'C'], points } as Chart;
+    const { plot } = build(c, palette, 600);
+    const dots = [...plot!.querySelectorAll('g[aria-label="dot"] circle')].map((d) => ['cx', 'cy', 'r'].map((k) => Number(d.getAttribute(k))));
+    expect(dots).toHaveLength(22);
+    for (const [i, a] of dots.entries()) for (const b of dots.slice(i + 1)) expect(Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!)).toBeGreaterThan(4);
+    expect([...plot!.querySelectorAll('g[aria-label="x-axis tick label"] text')].map((t) => t.textContent)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+  });
+
   it('draws points that share a place as one dot, larger for more, with ticks at whole numbers', () => {
     // Two ratings from 1 to 5: 60 people at 6 places.
     const at = [[1, 1, 25], [2, 2, 15], [3, 3, 10], [4, 4, 5], [5, 5, 4], [5, 1, 1]] as const;
