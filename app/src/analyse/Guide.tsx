@@ -487,6 +487,7 @@ const CAUTION_TITLES: Record<string, string> = {
   long_since: msg('A date, and not how long ago it was'),
   dates_to_time: msg('A date where a length of time is needed'),
   no_answer_codes: msg('A code for no answer, counted as a number'),
+  neither_yes_nor_no: msg('Neither yes nor no'),
   numbers_as_text: msg('Numbers stored as text'),
   dates_as_text: msg('Dates stored as text'),
   gaps_or_none: msg('One answer, and gaps'),

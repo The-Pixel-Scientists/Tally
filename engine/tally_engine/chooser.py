@@ -1272,6 +1272,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return one                      # until there is a time, nothing else about these can be judged
     if goal not in ("population", "plan") and (one := codes_for_none(files, meta, [variables[n] for r in roles if r["id"] not in (*GROUP_ROLES, "event") for n in dict.fromkeys(as_list(slots.get(r["id"]))) if n in variables and (goal != "describe" or variables[n].get("measure") == "scale")])):
         numbered.insert(0, one)
+    if goal in ("groups", "relate", "predict", "repeated") and not numbered and (one := neither_yes_nor_no(files, meta, goal, variables, slots)):
+        numbered.append(one)
     if goal in ("groups", "relate", "predict") and (one := not_all_over(files, meta, variables, goal, slots)):
         return [*dates, one]
     if goal == "predict" and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
@@ -3416,6 +3418,57 @@ def ratings_in_words(files, meta: dict, these: list[dict], scale: bool) -> list[
         return [{"kind": "ratings_as_words", "text": "These hold words, and a scale adds up numbers. Numbering the two answers keeps the words as their labels.",
                  "fix": {"op": "autorecode", "vars": pairs, "replace": True}, "fix_label": "Number their answers"}] if scale else []
     return [] if one is None else [{"kind": "ratings_as_words", "text": one["detail"], "fix": {"op": one["fix"]["op"], **one["fix"]["args"]}, "fix_label": one["fix"]["label"]}]
+
+
+# Why nobody knows how it came out. "Don't know" is what somebody said, and stays an answer.
+_NOT_KNOWN = re.compile(r"(lost( to (f/?u|follow[- ]?up))?|ltfu|withdr(ew|awn)|dropped out|drop[- ]?out|(not|never|un) ?(known|recorded|reported|assessed|tested|measured|followed( up)?|available|contacted|reached|returned|completed)|"
+                        r"(no|awaiting) (outcome|result|data|record|follow[- ]?up|contact)( recorded| yet| known)?|(result |outcome )?(pending|missing)|did not (attend|respond|reply|return)|non[- ]?respon(se|der)|inconclusive|void|dna|moved away|uncontactable|unable to contact)( \(.*\))?", re.I)
+
+
+_BAD_NEWS = re.compile(r"\b(died?|dead|death|mortality|relapsed?|readmi\w+|fell|falls?|infect\w+|complications?|adverse|reoffend\w*|re-?arrest\w*|injur\w+|harm\w*|recurr\w+|failed|failure|smok\w+|symptoms?|pain)\b", re.I)
+
+
+def neither_yes_nor_no(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Quit smoking: Yes, No, and Lost to follow up. Left as it is that is a
+    third answer, with a share of its own and a test of three. The two usual
+    ways are to leave those cases out, and to count them as No."""
+    from .procedures.describe import the_yes
+    from .transforms import answer_named
+
+    role = {"groups": "outcome", "predict": "outcome", "relate": "vars", "repeated": "measures"}[goal]
+    chosen = list(dict.fromkeys(as_list(slots.get(role))))
+    found = []
+    for name in chosen:
+        v = variables.get(name)
+        if not v or v["type"] not in ("text", "number") or not 3 <= (v.get("stats") or {}).get("distinct", 0) <= 5:
+            continue
+        s = files.read_frame(meta, [name])[name].dropna()
+        s = s[~s.isin(v.get("missing") or [])]
+        count = s.value_counts()
+        said = {code: answer_named(v, code).strip() for code in count.index}
+        lost = [c for c in said if _NOT_KNOWN.fullmatch(said[c])]
+        rest = [c for c in said if c not in lost]
+        if not lost or len(rest) != 2 or (yes := the_yes([said[c] for c in rest])) is None:
+            continue
+        found.append((name, lost, rest[yes], rest[1 - yes], said, int(count[lost].sum()), len(s)))
+    if not found:
+        return None
+    first, lost, yes, no, said, many, of = found[0]
+    alike = [f for f in found if [f[4][c] for c in f[1]] == [said[c] for c in lost] and f[4][f[3]] == said[no] and f[1:4] == (lost, yes, no)]
+    called = in_a_line([variables[f[0]].get("label") or f[0] for f in alike])
+    names = [f[0] for f in alike]
+    plain = lambda c: c.item() if hasattr(c, "item") else c
+    words = in_a_line([f"“{said[c]}”" for c in lost])
+    into = [f"{n}_lost_as_{re.sub(r'[^a-z0-9]+', '_', said[no].lower()).strip('_')[:12] or 'no'}" for n in names]
+    made = [n in variables for n in into]          # from the last time this was asked
+    good = (all(made) or not any(made)) and not _BAD_NEWS.search(f"{first} {called}".replace("_", " "))
+    return {"kind": "neither_yes_nor_no", "variable": first,
+            "text": f"{words} is neither “{said[yes]}” nor “{said[no]}”: nobody knows which it was. As {'it is' if len(names) == 1 else 'they are'}, {called} {'has' if len(names) == 1 else 'have'} a third answer, given by {f'{many:,} of {of:,} cases' if len(names) == 1 else f'{many:,} of {of:,} cases in the first'}. "
+                    + (f"Leave those cases out, or count them as “{said[no]}”, as trials often do where “{said[yes]}” is the good news." if good else "Leave those cases out, and say how many there were."),
+            "fix": {"op": "missing_codes", "items": [{"name": n, "codes": [plain(c) for c in f[1]]} for n, f in zip(names, alike)]}, "fix_label": "Leave them out",
+            **({} if not good else {"or": {**({} if all(made) else {"fix": {"op": "recode", "vars": names, "into": into, "rules": [*({"from": plain(c), "to": plain(no)} for c in lost), {"from": "missing", "to": "missing"}, {"from": "else", "to": "copy"}],
+                           "labels": [f"{variables[n].get('label') or n} ({in_a_line([said[c] for c in lost])} counted as {said[no]})" for n in names]}}),
+                   "fills": {role: [into[names.index(n)] if n in names else n for n in chosen]}, "fix_label": f"Count them as “{said[no]}”"}})}
 
 
 def codes_for_none(files, meta: dict, these: list[dict]) -> dict | None:
