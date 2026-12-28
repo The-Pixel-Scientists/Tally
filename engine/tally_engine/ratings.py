@@ -881,6 +881,28 @@ def one_question(labels: list[str]) -> tuple[str, list[str]]:
     return stem, parts
 
 
+_WHEN_ASKED = re.compile(r"\b(?:(?:before|prior to|after|following|during|at the (?:start|beginning|end) of)\b(?: [\w'’-]+){0,4}?(?=\s*(?:[,?:;(]|$)| (?:how|what|did|do|were|are|was|is|would|have|had|could|can|i|you|my|your)\b)|(?:right )?now\b|today\b|at present\b|currently\b)", re.I)
+_TENSES = {"was", "were", "is", "are", "am", "do", "does", "did", "have", "had", "has", "be", "been", "feel", "felt", "would", "will", "you", "i"}
+
+
+def asked_again(labels: list[str]) -> tuple[str, list[str]]:
+    """One question asked before something and again after it: how confident
+    are you?, with Before the session and After the session, of "Before the
+    session, how confident were you?" and "After the session, how confident
+    are you?". "" where they are not."""
+    none = "", list(labels)
+    found = [list(_WHEN_ASKED.finditer(x)) for x in labels]
+    if len(labels) < 2 or not all(len(f) == 1 for f in found):
+        return none
+    parts = [f[0][0].strip() for f in found]
+    rest = [" ".join(re.sub(r"\s+(?=[?,.])", "", x[:f[0].start()] + x[f[0].end():]).split()).strip(" ,;:-\u2013\u2014") for x, f in zip(labels, found)]
+    asked = {tuple(w[:4] for w in re.findall(r"\w+", x.lower()) if w not in _TENSES) for x in rest}
+    if len(asked) != 1 or len(rest[0].split()) < 3 or len({p.lower() for p in parts}) < len(parts):
+        return none
+    stem = max(reversed(rest), key=lambda x: bool(re.search(r"\b(?:is|are|am|do|does)\b", x, re.I)))              # as it is asked today
+    return stem[0].upper() + stem[1:], [p[0].upper() + p[1:] for p in parts]
+
+
 _AGED_BETWEEN = re.compile(r"\bage[ds]?\b\W*(?:\d{1,3} ?(?:-|–|to|and) ?\d{1,3}\b|\d{1,3} ?(?:\+|plus\b|(?:and|or) (?:over|older|above|under|younger|below)\b)|(?:under|over|below|above) \d{1,3}\b)"
                            r"|\b(?:under|over)[ -]\d{1,3}s\b", re.I)
 

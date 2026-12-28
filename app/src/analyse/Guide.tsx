@@ -766,6 +766,7 @@ function Footer({ goal }: { goal: Goal | null }) {
       ) : (
         <span />
       )}
+      {guide.step === 'choose' && <Button onClick={() => go('goal')}>{t('Ask another question')}</Button>}
       {next && (
         <div className="flex items-center gap-3">
           {!next.ok && short && (

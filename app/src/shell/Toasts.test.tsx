@@ -3,7 +3,7 @@
 // Toasts keep clear of an open dialog's buttons (#115), and close themselves
 // on time however busy the window is.
 
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
@@ -87,6 +87,26 @@ it('closes a toast after five seconds while the window keeps drawing', async () 
     });
   }
   expect(screen.queryByText('Opened study.csv.')).toBeNull();
+});
+
+it('holds the clock while the pointer is on a toast, and does not wind it back', async () => {
+  vi.useFakeTimers();
+  render(
+    <StoreProvider engine={recordedEngine(recording as unknown as Recording)}>
+      <Busy />
+    </StoreProvider>,
+  );
+  const on = async (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  await on(2500);
+  const said = () => screen.queryByText('Opened study.csv.');
+  fireEvent.mouseEnter(said()!.closest('.animate-rise')!);
+  await on(20_000);
+  expect(said()).toBeTruthy();
+  fireEvent.mouseLeave(said()!.closest('.animate-rise')!);
+  await on(2000);
+  expect(said()).toBeTruthy();
+  await on(1000);
+  expect(said()).toBeNull();
 });
 
 /** Says one thing after another, as the clock is moved on. */

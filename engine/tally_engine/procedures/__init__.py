@@ -49,7 +49,7 @@ import pandas as pd
 from .. import survey
 from ..datasets import Problem, apply_missing, base_of_file, code_key, json_value, missing_mask
 from ..expressions import FormulaError, mask as formula_mask, names_used
-from ..ratings import in_order, no_answer, of_one_thing, one_question, sort_words
+from ..ratings import asked_again, in_order, no_answer, of_one_thing, one_question, sort_words
 from ..results import ENOUGH, Result, resting, stamp_charts, years
 
 FAMILIES = [
@@ -303,6 +303,7 @@ class Ctx:
         self.meta = meta
         # what the contexts of one run share (the groups of a split file): the sample's strata and clusters, read once
         self.called: dict[str, str] = {}            # what each line of one question asks (asked_of)
+        self.asked_when = False                     # or when it was asked: Before the course
         self.shared: dict = shared if shared is not None else {}
         # every variable read for this analysis: what a script needs to know to run it again (reading_of)
         self.used: set = used if used is not None else set()
@@ -340,7 +341,11 @@ class Ctx:
     def asked_of(self, names: list[str]) -> str:
         """The question that all of these are a line of, or "". From here on
         each is called by what it asks alone, so say the question once."""
-        stem, parts = one_question([self.label(n) for n in names])
+        said = [self.label(n) for n in names]
+        stem, parts = one_question(said)
+        if not stem:
+            stem, parts = asked_again(said)
+            self.asked_when = bool(stem)
         self.called |= dict(zip(names, parts)) if stem else {}
         return stem
 
@@ -355,7 +360,7 @@ class Ctx:
         label reads the same as far as the cut, it keeps the part that tells
         them apart (issue #320)."""
         said = cut_apart(self.label(name), [self.label(n) for n in self.beside if n != name], limit)
-        if a_question(said):
+        if a_question(said) or self.asked_when and name in self.called:             # “After the course” was higher
             self.shared.setdefault("questions", set()).add(said)
         return said
 
@@ -1140,10 +1145,10 @@ ONE_QUESTION = {"descriptives": ("vars",), "explore": ("vars",), "means": ("vars
                 **dict.fromkeys(("summary_table", "ttest_independent", "mann_whitney", "kruskal_wallis", "median_test", "anova_oneway"), ("vars",))}
 
 
-def _say_the_question(blocks: list[dict], stem: str) -> None:
+def _say_the_question(blocks: list[dict], stem: str, when: bool = False) -> None:
     """The question that all of them ask, under the first table and over each chart."""
     if table := next((b for b in blocks if b["type"] == "table"), None):
-        table["footnotes"] = [*(table.get("footnotes") or []), f"Each of these is a line of “{stem}”."]
+        table["footnotes"] = [*(table.get("footnotes") or []), f"Each of these is {'when people were asked' if when else 'a line of'} “{stem}”."]
     for b in blocks:
         if b["type"] == "chart":
             b["chart"]["title"] = f"{stem}{'' if stem[-1] in '.?!:' else ':'} {b['chart']['title']}" if b["chart"].get("title") else stem
@@ -1185,7 +1190,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
             stem = c.asked_of(lines) if c is not None and len(lines) > 1 and not of_one_thing([c.label(n) for n in lines])[0] else ""
             r = proc.fn(c, spec["slots"], spec["options"])
             if stem:
-                _say_the_question(r.blocks, stem)
+                _say_the_question(r.blocks, stem, c.asked_when)
             warned = [] if c is None else [*gaps_warning(c, r.blocks), *few_warning(c, r.blocks), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]
             try:
                 r.r = rsketch.write(proc, c, spec["slots"], spec["options"])
