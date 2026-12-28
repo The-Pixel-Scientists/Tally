@@ -1065,7 +1065,7 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
     height: Math.max(120, rows.length * 30 + 56),
     marginLeft: left.margin,
     style: { color: p.muted, background: 'transparent' },
-    x: { label: axisLabel(c.x_label), ...(ends ? { domain: ends } : { nice: true }) },
+    x: { label: axisLabel(c.x_label), ...(ends ? { domain: ends } : { nice: true, inset: c.ref ? 12 : 0 }) }, // a line at the very end would pass for the axis
     y: { domain: rows.map((r) => r.key), tickFormat: (k: string) => left.label(names.get(k) ?? ''), label: null, tickSize: 0, padding: 0.4 },
     marks: [
       Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),

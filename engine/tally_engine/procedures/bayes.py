@@ -591,7 +591,7 @@ def bayes_crosstab(ctx, slots, o):
 @procedure(
     "bayes_proportion", "bayes", "Bayesian test of a share", "How strong is the evidence that a share differs from one you name, or that it does not?",
     slots=[Slot("vars", "Variable with two categories", **ANY, max=None)],
-    options=[Opt("proportion", "Expected share (0 to 1)", "number", 0.5, min=0.0001, max=0.9999), Opt("category", "Category to count (empty: the first)", "text", "", levels_of="vars"),
+    options=[Opt("proportion", "Expected share", "number", 0.5, min=0.0001, max=99.99, share=True, hint="0.08 and 8 both mean 8%"), Opt("category", "Category to count (empty: the first)", "text", "", levels_of="vars"),
              sides("A difference either way", "A share above it", "A share below it"), PRIOR, ROBUST, CHART],
     weights="ignored",
     about="The Bayesian form of the binomial test.",

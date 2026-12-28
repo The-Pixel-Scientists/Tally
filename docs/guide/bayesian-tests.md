@@ -162,7 +162,7 @@ What goes in its boxes:
 
 Its options:
 
-- **Expected share (0 to 1)**: a number from 0.0001 to 0.9999; 0.5 to start with.
+- **Expected share**: a number from 0.0001 to 99.99; 0.5 to start with. 0.08 and 8 both mean 8%.
 - **Category to count (empty: the first)**: text.
 - **What to look for**: “A difference either way” (to start with), “A share above it” or “A share below it”. Choose a direction only if you expected it before seeing the data.
 - **Sizes expected beforehand (the prior)**: “Medium (the usual choice)” (to start with), “Wide” or “Very wide”. How large an effect you thought likely before seeing the data. A wider prior expects larger effects, and so counts a small one as weaker evidence.

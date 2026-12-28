@@ -33,7 +33,7 @@ from collections import OrderedDict
 from . import amounts, beginnings, counted, dated, studies, worked_out
 from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
-from .datasets import Problem, a_questions_mark
+from .datasets import Problem, a_questions_mark, code_key
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
 from .occasions import a_score_each, one_time_only
 from .ratings import as_asked, ends_in_words, grades, in_bands, in_order
@@ -490,7 +490,7 @@ def _try_each(key: str, found: list[dict], files, meta: dict, enough: threading.
                 if s.get("ask", {}).get("option") == "margin":
                     s["ask"].update(starting_margin(run(p.id, {"slots": s["slots"], "options": {**s["options"], "margin": 0.5, "units": "sd"}}, files, meta), s))
                 elif s.get("ask", {}).get("option") == "proportion":
-                    counted_as_yes(s, lambda category: run(p.id, {"slots": s["slots"], "options": {**s["options"], "category": category}}, files, meta))
+                    counted_as_yes(s, _yes_said(files, meta, s), lambda category: run(p.id, {"slots": s["slots"], "options": {**s["options"], "category": category}}, files, meta))
                 else:
                     run(p.id, {"slots": s["slots"], "options": s["options"]}, files, meta)
             except Problem as e:
@@ -529,12 +529,26 @@ def starting_margin(result: dict, s: dict) -> dict:
     return {"start": start, "text": f"{MARGIN_ASKED} As a guide, {start:g} would be half the usual spread of {'the changes' if 'first' in s['slots'] else 'the answers'} (half a standard deviation), where people often start when they know nothing better."}
 
 
-def counted_as_yes(s: dict, tried) -> None:
+def _yes_said(files, meta: dict, s: dict) -> str:
+    """The yes of the two answers a test of a share is of, as they are said: Y, or Cancer beside No cancer."""
+    from .procedures.describe import the_yes
+
+    names = s["slots"].get("vars") or []
+    v = next((x for x in meta["variables"] if x["name"] in names[:1]), None)
+    if not v or len(names) != 1:
+        return ""
+    said = {str(k): str(label) for k, label in (v.get("values") or {}).items()}
+    answers = [said.get(code_key(x), code_key(x)) for x in files.read_frame(meta, names)[names[0]].dropna().unique()]
+    yes = the_yes(answers)
+    return "" if yes is None else answers[yes]
+
+
+def counted_as_yes(s: dict, yes: str, tried) -> None:
     """For a test of a share, which of the two answers is counted: the yes of
     a yes and no, or the 1 of a 0 and 1, and the first otherwise. The words
     that ask for the share have to say which it is, or the person cannot know
-    whose share to give. tried: runs the test counting an answer."""
-    for category in ("yes", "true", "1", ""):
+    whose share to give. yes: what that answer is, if known. tried: runs the test counting an answer."""
+    for category in dict.fromkeys((*([yes] if yes else []), "yes", "true", "1", "")):
         try:
             result = tried(category)
         except Problem:
@@ -549,7 +563,7 @@ def counted_as_yes(s: dict, tried) -> None:
 
 
 def share_asked(answer: str) -> str:
-    return f"The share {f'who answered “{answer}”' if answer else 'who gave the first of the two answers'} to compare yours with, from 0 to 1: 0.5 is half of them. It might be a target, last year's share or a published one."
+    return f"The share {f'who answered “{answer}”' if answer else 'who gave the first of the two answers'} to compare yours with: 0.08 and 8 both mean 8%. It might be a target, last year's share or a published one."
 
 
 VALUE_ASKED = "The figure to compare your average with. It might be a target, last year's average or a published one."

@@ -149,6 +149,7 @@ class Opt:
     start_from: str = ""
     required: str = ""                  # for a number the person has to decide on: what to say while its box is empty, where others go back to the default
     above: float | None = None          # and the number it must be more than
+    share: bool = False                 # a share, which people give as a percentage as often: 8 is 0.08
 
     def to_dict(self):
         more = {"of": self.of, "crossed_when": {k: [v] for k, v in (self.crossed_when or {}).items()}, "start_from": self.start_from} if self.type == "targets" else {"of": self.of} if self.type == "groups" else {"of": self.of, "with": self.with_} if self.type == "paths" else {}
@@ -962,6 +963,8 @@ def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
                     raise Problem(o.required)
                 if o.min is not None and v < o.min or o.max is not None and v > o.max:
                     raise Problem(f"“{o.label}” must be between {o.min:g} and {o.max:g}." if o.min is not None and o.max is not None else f"“{o.label}” is out of range.")
+                if o.share and v >= 1:
+                    v /= 100
         elif o.type == "select":
             allowed = [c[0] for c in o.choices]
             if v not in allowed:

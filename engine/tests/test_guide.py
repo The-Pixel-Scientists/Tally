@@ -318,7 +318,7 @@ def test_shares_and_effect_sizes_keep_three_places():
 def test_a_test_against_a_figure_asks_for_the_figure(files):
     """It ran against nought, and then said "against the 0 you named" to a person who had named nothing."""
     rng = np.random.default_rng(11)
-    df = pd.DataFrame({"score": rng.normal(6, 1, 60).round(2), "came": rng.choice(["Yes", "No"], 60), "ticked": rng.integers(0, 2, 60).astype(float), "side": rng.choice(["Left", "Right"], 60)})
+    df = pd.DataFrame({"score": rng.normal(6, 1, 60).round(2), "came": rng.choice(["Yes", "No"], 60), "ticked": rng.integers(0, 2, 60).astype(float), "side": rng.choice(["Left", "Right"], 60), "late": rng.choice(["N", "Y"], 60)})
     s = Study(files, df, known={"ticked": {"measure": "nominal"}})
 
     def asked(name):
@@ -331,11 +331,13 @@ def test_a_test_against_a_figure_asks_for_the_figure(files):
     assert "ask" not in score["normality"]
     # A share is of one answer, so the words say which, and it is the yes of a yes and no.
     for p in ("binomial_test", "bayes_proportion"):
-        for name, answer in (("came", "Yes"), ("ticked", "1"), ("side", "Left")):
+        for name, answer in (("came", "Yes"), ("ticked", "1"), ("side", "Left"), ("late", "Y")):
             s_ = asked(name)[p]
             assert f"who answered “{answer}”" in s_["ask"]["text"] and s_["ask"]["start"] == 0.5, (p, name)
             said = next(b["text"] for b in run(p, {"slots": s_["slots"], "options": {**s_["options"], "proportion": 0.4}}, s.files, s.meta)["blocks"] if b.get("plain"))
             assert f"“{answer}”" in said and "the 40% you named" in said
+            as_a_percentage = run(p, {"slots": s_["slots"], "options": {**s_["options"], "proportion": 40}}, s.files, s.meta)["blocks"]
+            assert next(b["text"] for b in as_a_percentage if b.get("plain")) == said, "40 is 40%"
 
 
 def test_what_a_test_leaves_out_is_said(files):
