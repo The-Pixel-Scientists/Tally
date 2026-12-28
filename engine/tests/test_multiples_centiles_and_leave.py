@@ -77,3 +77,31 @@ def test_yes_and_how_much_is_in_order(steps):
 def test_yes_and_which_is_not():
     assert ratings.in_order(("No", "Yes - email", "Yes - phone")) is None
     assert ratings.in_order(("No", "Yes - current", "Yes - previous")) is None
+
+
+def test_a_flag_beside_a_reading_past_the_limit():
+    table, _ = amounts.as_written(["1.2", "4", "5", "6 H", "9 H", "<1", ">200 H"], "CRP")
+    assert (table["6 H"], table["<1"], table[">200 H"]) == (6, 0.5, 200) and amounts.a_guess("<1", "CRP")
+
+
+def test_pregnancies_and_births(files):
+    said = RNG.choice(["G1P0", "G2P1", "G3P1+1", "G4 P2"], 40).tolist()
+    meta, one = finding(files, "G/P", said, "two_readings")
+    out = transforms.apply(files, meta["id"], one["fix"]["op"], one["fix"]["args"])
+    made = [v for v in files.read_meta(meta["id"])["variables"] if v["type"] == "number"]
+    got = files.read_frame(files.read_meta(meta["id"]), [v["name"] for v in made])
+    assert out and [v["label"] for v in made] == ["Pregnancies", "Births"]
+    assert got.iloc[:, 0].tolist() == [int(s[1]) for s in said] and got.iloc[:, 1].tolist() == [int(s.replace(" ", "")[3]) for s in said]
+
+
+@pytest.mark.parametrize("form, days", [("%a", 21), ("%A", 21)])
+def test_the_day_of_the_week_says_the_year(files, form, days):
+    at = pd.date_range("2021-11-03", periods=days)
+    d = pd.DataFrame({"Date": at.strftime("%d %b"), "Day": at.strftime(form), "Steps": RNG.integers(2000, 9000, days)})
+    meta = files.adopt("f", d.copy(), {}, {"kind": "upload"}, dates=True)
+    one = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "dates_no_year")
+    assert one["fix"]["args"]["year"] == 2021 and "when the days were those in Day" in str(one) and "right days of the week" in str(one)
+    d["Day"] = RNG.permutation(d["Day"])                    # not the days of these dates in any year
+    meta = files.adopt("f", d.copy(), {}, {"kind": "upload"}, dates=True)
+    one = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "dates_no_year")
+    assert "when the days were" not in str(one)

@@ -331,6 +331,13 @@ def in_two_units(answers) -> tuple[dict[str, tuple[float, float]], tuple[str, st
 
 
 _APGAR = re.compile(r"(?<![a-z])apgars?(?![a-z])", re.I)
+_G_AND_P = re.compile(r"^G\s?(\d{1,2})[\s,]*P\s?(\d{1,2})(?:\s?\+\s?\d{1,2})?$", re.I)              # G3P1+1: pregnancies, births, and those lost
+
+
+def _pregnancies(answers) -> dict[str, tuple[float, float]] | None:
+    """G2P1, as a maternity ward writes two pregnancies and one birth."""
+    two = {a: (float(m[1]), float(m[2])) for a in answers if (m := _G_AND_P.match(str(a).strip()))}
+    return two if len(two) >= max(3, 0.9 * len(answers)) else None
 
 
 def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | None:
@@ -343,7 +350,7 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
     two = {a: (float(m[1]), float(m[3])) for a in answers if (m := _ANY_TWO.match(str(a).strip())) and m[2] in "/|"} if not _PRESSURE.search(label.replace("_", " ")) else {}
     if (both := _headed(label)) and ":" in both[0]:                  # 24:13 under GF:GA, and 12:3 under Win:Loss
         two = {a: (float(m[1]), float(m[2])) for a in answers if (m := _SCORE.match(str(a).strip())) and ":" in str(a)}
-    if ends := with_ends(answers):
+    if ends := with_ends(answers) or _pregnancies(answers):
         return ends
     if _APGAR.search(label) and len(two) >= max(FEWEST, 0.9 * len(answers)) and all(max(x) <= 10 for x in two.values()):
         return two                          # 7/9, at one minute and at five
@@ -380,6 +387,8 @@ def two_names(label: str, others=(), answers=()) -> tuple[str, str]:
         return each[1]
     if _APGAR.search(label):
         return "1min", "5min"
+    if _pregnancies(answers):
+        return "pregnancies", "births"
     if beside := _beside_brackets(answers):
         return beside[2] or ("number" if beside[1] == "percent" else "figure"), beside[1]
     if (both := _headed(label)) and not _PRESSURE.search(label.replace("_", " ")):
@@ -423,6 +432,8 @@ def one_of_the_two(label: str, what: str) -> str:
         return bare if what == "estimate" else f"{bare}, {'lower' if what == 'low' else 'upper'} end" + (f" of {level[0]} interval" if level else "")
     if what in ("1min", "5min") and _APGAR.search(label):
         return "Apgar at 1 minute" if what == "1min" else "Apgar at 5 minutes"
+    if what in ("pregnancies", "births"):
+        return what.capitalize()
     if m := _OF_BOTH.fullmatch(label.strip()):
         return f"{m[1]}{m[2]}" if what in ("number", "figure") else f"{m[1]}({m[3]})" if m[3] == "%" else f"{m[1]}{m[3]}"
     both = _THREE_NAMED.search(label) or _BOTH.search(label) or _ON_TWO_SIDES.search(label)
@@ -625,6 +636,9 @@ def currencies(answers) -> dict[str, str]:
 _FLAGGED = re.compile(rf"^(-?){_N}\s?\*?\s?\(?(H|L|HH|LL|N)\)?\s?\*?$")
 
 
+_PAST = re.compile(rf"^([<>])\s?{_N}(?:\s?[HL])?$")
+
+
 def _flagged(answers: list[str]):
     """5.2 H and 3.1 L beside 4.4, as a laboratory marks what is high or low."""
     bare = [_number(a) for a in answers if _BARE.match(a)]
@@ -632,7 +646,8 @@ def _flagged(answers: list[str]):
     high, low = ([n for _, (mark, n) in marked.items() if mark == which] for which in "HL")
     if len(bare) < 3 or not high or statistics.median(high) <= statistics.median(bare) or low and statistics.median(low) >= statistics.median(bare):
         return None
-    return {a: n for a, (_, n) in marked.items()} | {a: _number(a) for a in answers if _BARE.match(a)}, ""
+    past = {a: _number(m[2]) / (2 if m[1] == "<" else 1) for a in answers if (m := _PAST.match(a))}              # <1 beside 5.3 H is half of it, as laboratories do
+    return {a: n for a, (_, n) in marked.items()} | {a: _number(a) for a in answers if _BARE.match(a)} | past, ""
 
 
 _SIGNIFICANT = re.compile(rf"^(-?){_N}\s?(\*{{1,4}}|[†‡§]{{1,2}})$")
@@ -1154,7 +1169,7 @@ def a_guess(said: str, label: str = "") -> bool:
         return False
     if (m := _TWO_GRADES.match(said)) and m[1] >= m[2]:                     # 7-6, two grades
         return False
-    if _WET.search(label) and said.strip().lower() in ("trace", "tr") or _CENTILE.search(label) and said.strip()[:1] in "<>":
+    if _WET.search(label) and said.strip().lower() in ("trace", "tr") or (_CENTILE.search(label) or _PAST.match(said.strip())) and said.strip()[:1] in "<>":
         return True
     if _CENTURY.match(said) or re.match(r"^(?:c|ca|circa)\.?\s?\d{4}|^\d{3}0s$", said, re.I):
         return True

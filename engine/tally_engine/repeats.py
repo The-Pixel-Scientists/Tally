@@ -138,7 +138,14 @@ def allowed_for(files, meta: dict, variables: dict[str, dict], slots: dict[str, 
     return None
 
 
-_THE_ORDER = re.compile(r"(?<![a-z])(trial|time|day|week|month|year|visit|session|block|wave|age|dose|set|round|lap|hour)(?![a-z])", re.I)
+_THE_ORDER = re.compile(r"(?<![a-z])(trial|go|day|week|month|year|visit|session|block|wave|round|lap|attempt)(?![a-z])", re.I), re.compile(r"(?<![a-z])(time|age|dose|hour|minute)(?![a-z])", re.I)
+
+
+def _what_moves(names: list[str]) -> list[str]:
+    """Of two amounts, the one that sets the pace first, such as the trial or the dose, and what came of it."""
+    said = [n.replace("_", " ") for n in names]
+    pace = [next((i for i, p in enumerate(_THE_ORDER) if p.search(s)), len(_THE_ORDER)) for s in said]
+    return names[::-1] if pace[1] < pace[0] else names
 
 
 def within_each(files, meta: dict, variables: dict[str, dict], names: list[str], allow: list[str]) -> dict | None:
@@ -149,7 +156,7 @@ def within_each(files, meta: dict, variables: dict[str, dict], names: list[str],
     if meta.get("weight") or any(variables[n]["type"] != "number" or variables[n].get("measure") == "nominal" for n in names) or any(variables[n]["type"] == "date" for n in allow):
         return None
     said = lambda n: variables[n].get("label") or n
-    of, y = names if not _THE_ORDER.search(said(names[1]).replace("_", " ")) or _THE_ORDER.search(said(names[0]).replace("_", " ")) else names[::-1]
+    of, y = _what_moves(names)
     for who, d in their_rows(files, meta, variables, list(dict.fromkeys([*names, *allow]))):
         if who not in allow and all((d.groupby(who, observed=True)[n].nunique() > 1).mean() > 0.5 for n in names):
             return {"kind": "several_each", "variable": who, "goal": "predict", "fills": {"outcome": [y], "predictors": [of, *allow], "cluster": [who]},

@@ -136,7 +136,8 @@ def test_a_link_with_what_never_changes_for_a_person(study):
     s = study(trials())
     one, = said(s, "relate", vars=["Time_ms", "Age"])
     assert one["fills"] == {"vars": ["Time_ms_mean", "Age_mean"]} and "pass for a link" in one["text"]
-    assert not said(s, "relate", vars=["Time_ms", "Go"]), "that link is within each person"
+    one, = said(s, "relate", vars=["Time_ms", "Go"])                     # that link is within each person, and an average of each would lose it
+    assert one["goal"] == "predict" and one["fills"] == {"outcome": ["Time_ms"], "predictors": ["Go"], "cluster": ["Participant"]}
     left, = said(s, "groups", outcome=["Time_ms"], groups=["Sex"], allow=["Go"])
     assert left["kind"] == "several_each" and "fix" not in left, "the new file would have no Go to allow for"
 

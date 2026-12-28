@@ -804,6 +804,26 @@ def beside_words(name: str, s: pd.Series):
     return None if NO_DATE.search(name.replace("_", " ")) else dates_beside_words(s)
 
 
+_A_WEEKDAY = {d[:k]: i for i, d in enumerate(("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")) for k in (2, 3, 4, 5, len(d))} | {"weds": 2}
+
+
+def _year_by_the_day(df: Columns, variables: list[dict], name: str, latest: int) -> tuple[int, str] | None:
+    """The year that 3 Nov is of, where a column beside it says that it was
+    a Monday, and that column's name. Not a rota, whose days are not its dates' own."""
+    for v in variables:
+        if v["type"] != "text" or v["name"] == name or not 3 <= (v.get("stats") or {}).get("distinct", 0) <= 7:
+            continue
+        both = df.read([name, v["name"]]).dropna()
+        day = both[v["name"]].map(lambda x: _A_WEEKDAY.get(str(x).strip().lower().rstrip(".")))
+        if day.isna().any() or not len(both):
+            continue
+        for year in range(latest, latest - 11, -1):
+            read = days_of_no_year(both[name], year)
+            if read and (read[0].dt.weekday == day).mean() >= 0.95:
+                return year, v.get("label") or v["name"]
+    return None
+
+
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
     with_ends: list[str] = []
@@ -952,7 +972,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             if (part := beside_words(name, s)) is not None:
                 part_dates.append({"name": name, "note": f"{_list([_show(x) for x in part[2][:3]])}{' and more' if len(part[2]) > 3 else ''} beside {_n(int(part[0].notna().sum()), 'date')}"})
             elif not ok and real >= 3 and (found := days_of_no_year(s)):
-                no_year.append({"name": name, "note": f"such as {_show(spell[real_at[0]])}, read as {span_of(found[0])}", "_year": found[1]})
+                known = _year_by_the_day(df, variables, name, found[1])
+                found = known and days_of_no_year(s, known[0]) or found
+                no_year.append({"name": name, "note": f"such as {_show(spell[real_at[0]])}, read as {span_of(found[0])}" + (f", when the days were those in {known[1]}" if known else ""), "_year": found[1]})
             elif len(real_at) > 2 and not any(n.startswith(f"{name[:50]}_year") for n in by_name) and in_order(tuple(spell[i] for i in real_at)) is None and (years := years_typed([spell[i] for i in real_at])) \
                     and not ((made := amounts.read([spell[i] for i in real_at], about)) and len(made[0]) >= len(years) and all(1000 <= x <= 2100 for x in made[0].values())):
                 left = [spell[i] for i in real_at if spell[i] not in years]
@@ -980,7 +1002,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     with_ends.append(name)
                     paired.append({"name": name, "note": f"such as {_show(like)}, {x:g} between {low:g} and {high:g}"})
                 else:
-                    paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{what}{x:g}' if what in ('£', '$', '€') else f'{x:g}' + ('' if what in ('figure', 'number', 'bracketed') else {'1min': ' at 1 minute', '5min': ' at 5 minutes'}.get(what, f' {what}')) for x, what in zip(halves[like], amounts.two_names(about, by_name, list(halves))))}"})
+                    paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{what}{x:g}' if what in ('£', '$', '€') else f'{x:g}' + ('' if what in ('figure', 'number', 'bracketed') else {'1min': ' at 1 minute', '5min': ' at 5 minutes', **({'pregnancies': ' pregnancy', 'births': ' birth'} if x == 1 else {})}.get(what, f' {what}')) for x, what in zip(halves[like], amounts.two_names(about, by_name, list(halves))))}"})
             elif real >= 3 and not ok and (halves := number_and_word([spell[i] for i in real_at], about)):
                 like = next(iter(halves[0]))
                 if not all(n in by_name for n, _ in names_for(name, "", halves[1])):
@@ -1247,9 +1269,10 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             far))
     if no_year:
         one, year = len(no_year) == 1, max(i.pop("_year") for i in no_year)
+        by_day = " and fall on the right days of the week" if any("when the days were" in i["note"] for i in no_year) else ""
         out.append(_finding(
             "dates_no_year", "fix", "Dates with no year",
-            f"{_n(len(no_year), 'variable')} {'holds' if one else 'hold'} the day and the month and says no year, as Excel shows a date typed without one. As text they are in no order. Tally takes them as the latest that are not still to come. If they are of an earlier year, put the year in the file first.",
+            f"{_n(len(no_year), 'variable')} {'holds' if one else 'hold'} the day and the month and says no year, as Excel shows a date typed without one. As text they are in no order. Tally takes them as the latest that are not still to come{by_day}. If they are of an earlier year, put the year in the file first.",
             no_year, fix={"label": "Read them as dates", "op": "as_dates", "args": {"vars": [i["name"] for i in no_year], "year": year}}))
     if any_way:
         one = len(any_way) == 1
