@@ -398,12 +398,28 @@ _SOCIAL_GRADE = re.compile(r"(?<![a-z])(?:social (?:grade|class)|s[ce]g|nrs|abc1
 _SOCIAL_GRADES = ("a", "ab", "b", "abc1", "c1", "c2", "c2de", "d", "de", "e")
 
 
+# Plants in a quadrat from rare to dominant, and how awake a patient is
+_BY_LETTER_ALONE = (
+    (re.compile(r"dafor", re.I), ("n", "absent", "r", "o", "f", "a", "d")),
+    (re.compile(r"braun|blanquet", re.I), ("r", "+", "1", "2m", "2", "2a", "2b", "3", "4", "5")),
+    (re.compile(r"(?<![a-z])ac?vpu(?![a-z])", re.I), ("a", "c", "v", "p", "u")),
+)
+_THE_GOING = re.compile(r"(?<![a-z])(?:going|track condition|state of (?:the )?ground)(?![a-z])", re.I)
+_GOINGS = ("hard", "firm", "good to firm", "good", "good to yielding", "good to soft", "yielding", "yielding to soft", "soft", "soft to heavy", "heavy")
+
+
 def _bands_in_letters(words, asked: str) -> Order | None:
     """Council tax bands, A the cheapest home and H the dearest, and social
-    grades, AB at the top and DE at the foot."""
+    grades, AB at the top and DE at the foot. And the going at a racecourse,
+    from firm to heavy."""
     said = {w: re.sub(r"^band\s*", "", text_key(w)) for w in words}
     if len(set(said.values())) < max(3, len(said)):
         return None
+    if _THE_GOING.search(asked) and set(said.values()) <= set(_GOINGS):
+        return Order(tuple(sorted(words, key=lambda w: _GOINGS.index(said[w]))), (), False, False, True)
+    for heading, steps in _BY_LETTER_ALONE:
+        if heading.search(asked) and set(said.values()) <= set(steps):
+            return Order(tuple(sorted(words, key=lambda w: steps.index(said[w]))), (), False, False, True)
     if _TAX_BAND.search(asked) and all(re.fullmatch(r"[a-i]", s) for s in said.values()):
         return Order(tuple(sorted(words, key=said.get)), (), False, False, True)
     if _SOCIAL_GRADE.search(asked) and set(said.values()) <= set(_SOCIAL_GRADES) and {"c1", "c2", "c2de"} & set(said.values()):

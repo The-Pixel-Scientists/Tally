@@ -3,7 +3,7 @@
 // The engine's look over the file before any analysis: what to fix, what to
 // look at, and what to note, each with its remedy when there is one.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { Notice } from '../fairfold/layout/Notice.tsx';
@@ -62,21 +62,51 @@ export function useRemedy(): (fix: NonNullable<Finding['fix']>, variable?: strin
 /** What the file's bar counts: the findings to fix or look at, not the notes. */
 export const checkCount = (check: Check | null) => (check ? check.counts.fix + check.counts.look : 0);
 
+/** Those that read what is there as it was meant, in place. One that turns the table round, takes cases out or makes a new file is for the person to press by itself. */
+const IN_PLACE = new Set(['as_numbers', 'as_dates', 'split_pair', 'split_answers', 'tidy_text', 'missing_codes', 'one_choice', 'date_groups', 'compute']);
+const together = (check: Check): string[] => check.findings.filter((f) => f.level === 'fix' && f.fix && IN_PLACE.has(f.fix.op)).map((f) => f.id);
+
 export function CheckView({ check, error }: { check: Check | null; error: string | null }) {
   const remedy = useRemedy();
+  const { mendAll } = useStore();
+  const [mending, setMending] = useState(false);
+  // A button goes with its finding: the keyboard's place moves to the line that says how many are left.
+  const count = useRef<HTMLParagraphElement>(null);
+  const pressed = useRef(false);
+  useLayoutEffect(() => {
+    if (pressed.current && document.activeElement === document.body) count.current?.focus({ preventScroll: true });
+    pressed.current = false;
+  }, [check]);
 
   if (error) return <div className="px-7 py-6"><Notice tone="warning" title={t('The data check is not available')}>{error}</Notice></div>;
   if (!check) return <p className="px-7 py-6 text-muted">{t('Checking the file…')}</p>;
 
   const across = { cases: plural(check.cases, '{n} case', '{n} cases'), variables: plural(check.variables, '{n} variable', '{n} variables') };
+  const all = together(check);
   return (
     <div className="min-h-0 flex-1 overflow-auto px-7 py-6">
       <div className="mx-auto flex max-w-3xl flex-col gap-5">
-        <p className="text-lg">
-          {check.findings.length === 0
-            ? t('Nothing to raise. Looked at {cases} and {variables}.', across)
-            : plural(check.findings.length, '{n} thing to look at across {cases} and {variables}.', '{n} things to look at across {cases} and {variables}.', across)}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <p ref={count} tabIndex={-1} className="text-lg">
+            {check.findings.length === 0
+              ? t('Nothing to raise. Looked at {cases} and {variables}.', across)
+              : plural(check.findings.length, '{n} thing to look at across {cases} and {variables}.', '{n} things to look at across {cases} and {variables}.', across)}
+          </p>
+          {(all.length > 1 || mending) && (
+            <Button
+              variant="primary"
+              aria-busy={mending}
+              onClick={() => {
+                if (mending) return;
+                pressed.current = true;
+                setMending(true);
+                void mendAll(all).finally(() => setMending(false));
+              }}
+            >
+              {mending ? t('Making the fixes…') : all.length === 2 ? t('Make both fixes') : t('Make all {n} fixes', { n: all.length })}
+            </Button>
+          )}
+        </div>
         <ul className="flex flex-col gap-3">
           {check.findings.map((f) => (
             <li key={f.id} className="flex flex-col gap-2 rounded-lg border border-divider bg-surface p-4 shadow-(--shadow-raised)">
@@ -97,7 +127,10 @@ export function CheckView({ check, error }: { check: Check | null; error: string
               )}
               {f.fix && (
                 <div>
-                  <Button variant="secondary" onClick={() => remedy(f.fix!)}>
+                  <Button variant="secondary" onClick={() => {
+                    pressed.current = true;
+                    remedy(f.fix!);
+                  }}>
                     <span lang={ENGINE_LANGUAGE}>{f.fix.label}</span>
                   </Button>
                 </div>

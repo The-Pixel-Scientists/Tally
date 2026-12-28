@@ -359,3 +359,12 @@ def test_how_many_there_are_said_at_the_foot_is_no_case(foot, words):
     assert (totals, under, said) == ([], list(range(14, 14 + len(foot))), [words])
     assert layout.not_cases(rows + [["Total members", 15, None]])[1] == [], "it is not how many there are"
     assert layout.not_cases(rows + [["Number Six", 14, 40]])[1] == [], "somebody"
+
+
+def test_what_percentage_of_the_whole_each_total_is_is_no_case(opened):
+    rows = [["Contact", "Current", "Older", "Total"], ["Acme", 100, 0, 100], ["Bell", 50, 50, 100], ["Cole", 0, 200, 200], ["Dent", 150, 50, 200], ["Total", 300, 300, 600]]
+    got, notes = opened([*rows, ["Percentage of total", "50.00%", "50.00%", "100.00%"]])
+    assert list(got["Contact"]) == ["Acme", "Bell", "Cole", "Dent"] and got["Total"].sum() == 600
+    assert layout.not_cases([*rows[1:], ["Percentage of total", 0.5, 0.5, 1]])[0] == [4, 5], "a share of one"
+    assert layout.not_cases([*rows[1:], ["Percentage of total", 20, 30, 50]])[0] != [4, 5], "not those totals' shares"
+    assert layout.not_cases([*rows[1:], ["Percy", 50, 50, 100]])[0] != [4, 5], "somebody"

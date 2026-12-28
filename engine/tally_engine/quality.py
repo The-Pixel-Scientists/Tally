@@ -998,7 +998,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real >= 3 and ok < real and amounts.half_named(name, v.get("label") or name, amounts.two_names(about, by_name, [spell[i] for i in real_at])[0]) not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
                 like = next(iter(halves))
                 if times := amounts.multiplied(list(halves), about):
-                    paired.append({"name": name, "_three": len(times[1]) == 3, "note": f"such as {_show(like)}, {_list([f'{x:g} as {what}' for x, what in zip(halves[like], times[1])])}"})
+                    paired.append({"name": name, "_three": len(times[1]) >= 3, "note": f"such as {_show(like)}, {_list([f'{x:g} as {what}' for x, what in zip(halves[like], times[1])])}"})
                 elif len(halves[like]) == 3:
                     x, low, high = halves[like]
                     with_ends.append(name)
@@ -1163,8 +1163,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     if paired:
         one = len(paired) == 1
         out.append(_finding(
-            "two_readings", "fix", "Two readings in one answer" if not with_ends else "A figure and its interval in one answer" if len(with_ends) == len(paired) else "Several readings in one answer",
-            f"{_n(len(paired), 'variable')} {'holds' if one else 'hold'} {'a figure and the two it lies between' if with_ends and len(with_ends) == len(paired) else 'two or three numbers' if with_ends or any(i.get('_three') for i in paired) else 'two numbers'} in each answer. {'None of them' if with_ends or any(i.get('_three') for i in paired) else 'Neither'} can be averaged until each has a variable of its own. The answers as typed are kept too.",
+            "two_readings", "fix", ("Several" if all(i.get("_three") for i in paired) else "Two") + " readings in one answer" if not with_ends else "A figure and its interval in one answer" if len(with_ends) == len(paired) else "Several readings in one answer",
+            f"{_n(len(paired), 'variable')} {'holds' if one else 'hold'} {'a figure and the two it lies between' if with_ends and len(with_ends) == len(paired) else 'several numbers' if with_ends or any(i.get('_three') for i in paired) else 'two numbers'} in each answer. {'None of them' if with_ends or any(i.get('_three') for i in paired) else 'Neither'} can be averaged until each has a variable of its own. The answers as typed are kept too.",
             paired, fix={"label": "Give each reading its own variable", "op": "split_pair", "args": {"vars": [i["name"] for i in paired]}}))
     if worded:
         one = len(worded) == 1
@@ -1578,6 +1578,16 @@ def _on_its_side(df: Columns, variables: list[dict]) -> list[dict]:
         fix={"label": "Turn the table round", "op": "restructure", "args": {"to": "flip", "id": [found["of"]]}})]
 
 
+def _numbered_groups(var: dict, col: pd.Series) -> bool:
+    """Whether the numbers of a variable stand for groups, 1 and 2 for the
+    arms of a trial, and are no amount. One tick of several, symptoms___1, is
+    an answer of the day it was given and not of the person."""
+    from .chooser import _WHO_THEY_ARE
+
+    held = set(col.dropna().unique())
+    return (var.get("measure") == "nominal" or bool(_WHO_THEY_ARE.search(var["name"]))) and not re.search(r"__\d+$", var["name"]) and (held == {0, 1} or 2 <= len(held) <= 9 and held == set(range(1, len(held) + 1)))
+
+
 def _named_once(df: Columns, variables: list[dict]) -> list[dict]:
     """Groups named on their first row only, and a button that fills the rest in."""
     from .layout import on_the_first_row, written_once
@@ -1588,7 +1598,8 @@ def _named_once(df: Columns, variables: list[dict]) -> list[dict]:
     names = written_once(read, list(info), len(df))
     if not names and (found := on_the_first_row(read, list(info), len(df))):
         key, once = found
-        fill, amounts_ = ([n for n in once if (info[n]["type"] != "number") == words] for words in (True, False))
+        fill = [n for n in once if info[n]["type"] != "number" or _numbered_groups(info[n], read(n))]
+        amounts_ = [n for n in once if n not in fill]
         if fill:
             called = lambda some: _list([info[n].get("label") or n for n in some])
             return [_finding(
