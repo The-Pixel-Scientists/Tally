@@ -436,6 +436,7 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             share_of_yes(found, files, meta, slots)
         if goal == "predict":
             arms_over_visits(found, files, meta, slots)
+            the_counts(found, files, meta, slots)
         if goal in ("relate", "groups", "describe"):
             as_rates(found, files, meta, goal, slots)
         if goal in ("relate", "repeated"):
@@ -457,6 +458,34 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     trial[2].set()              # said outright, as two threads' clocks need not agree on when the time is up
     with _trying:
         return [dict(s) for s in _tried.get(key) or ranked([dict(s) for s in trial[1]])]
+
+
+def the_counts(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """A count that varies more than a Poisson model allows, as sightings and
+    falls do, is offered the one with extra spread. A count of a few, none in
+    many cases, has the model for counts before a straight line, which would
+    have some of them below nought."""
+    given = next((s for s in found if s["procedure"] == "glm" and s["options"].get("family") == "poisson" or s["procedure"] == "mixed" and not s["options"]), None)
+    outcome = as_list(slots.get("outcome"))
+    v = next((v for v in meta["variables"] if v["name"] == (outcome or [""])[0]), None)
+    if not given or not v or v["type"] != "number":
+        return
+    y = files.read_frame(meta, [v["name"]])[v["name"]].dropna()
+    if len(y) < 20 or not float(y.mean()) > 0:
+        return
+    much, called = float(y.var()) / float(y.mean()), v.get("label") or v["name"]
+    few = a_count(f"{v['name']}\n{called}") and float(y.min()) == 0 and (y % 1 == 0).all() and float(y.mean()) < 5 and float((y == 0).mean()) >= 0.1
+    if given["procedure"] == "mixed":
+        if few:
+            given["options"] = {"family": "negbin" if much > 1.5 else "poisson"}
+            given["why"] = f"{given['why'].rstrip('.')}. {called} is a count, so it is modelled as one."
+        return
+    if much > 1.5:
+        given["options"] = {**given["options"], "family": "negbin"}
+    if few:
+        given["why"] = f"{called} is a count, and none in {100 * float((y == 0).mean()):.0f}% of the cases, so a model for counts fits it best: it says how many times as many go with each predictor."
+        found.remove(given)
+        found.insert(0, given)
 
 
 def arms_over_visits(found: list[dict], files, meta: dict, slots: dict) -> None:

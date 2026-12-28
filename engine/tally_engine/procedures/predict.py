@@ -843,6 +843,8 @@ def glm(ctx, slots, o):
             cols[0:0] = [col("chi", "Likelihood-ratio chi-square"), col("df", "df", "int"), col("p", "p", "p")]
             test_text = f"likelihood-ratio χ²({p}) = {fmt_num(chi)}, {fmt_p(pm)}"
         res.table("Model fit", cols, [fit_row], notes)
+        if fam == "poisson" and fit_row["disp"] > 1.5 and float(stats.chi2.sf(pearson, f.df_resid)) < 0.01:
+            res.notice(f"{ctx.short(y_name)} varies more than a Poisson model allows (Pearson chi-square / df = {fit_row['disp']:.2f}, and 1 is what it expects), which makes its p values too small and its intervals too narrow. Choose the count with extra spread under Kind of outcome.", "warn")
     elif weighted:
         stat, q, pm = f.wald(tested)
         res.table("Model test", [col("F", "Design-based Wald F"), col("df1", "df1", "int"), col("df2", "df2", "int"), col("p", "p", "p")], [{"F": stat, "df1": q, "df2": f.df_resid, "p": pm}], [weights_note(ctx, n), "Standard errors allow for the weighting (R: survey::svyglm)."])

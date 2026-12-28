@@ -12,6 +12,7 @@ nothing does."""
 from __future__ import annotations
 
 import re
+from itertools import chain
 
 from . import ratings
 from .quality import ID_NAME
@@ -96,6 +97,64 @@ def who_comes_back(files, meta: dict, variables: dict[str, dict], when: str, oth
     return None
 
 
+# Where the cases of an experiment or a survey are taken together: every quadrat of a site, or all the pupils of a class.
+_TAKEN_TOGETHER = re.compile(r"(^|[^a-z])(school|class|classroom|family|household|litter|centre|center|site|clinic|practice|surgery|hospital|ward|village|cluster|cage|pen|tank|pond|herd|flock|nest|hive|farm|field|meadow|orchard|greenhouse|transect|plot|block|batch|plate|dish|care home|therapist|teacher|tutor)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)", re.I)
+_MADE_OF_PLACES = re.compile(r"(^|[^a-z])(area|region|country|county|state|nation|continent|city|town|district|borough|council|authority|department|dept|division|directorate|faculty|trust|company|organi[sz]ation|branch|office|zone|province|site|school|ward|block)([^a-z]|$)", re.I)
+
+
+def _whole_places(files, meta: dict, variables: dict[str, dict], names: list[str], group: str, kinds: list[str] = ()):
+    """As their_rows, of places that are each in one group: twenty quadrats
+    in each of nine meadows, three of them grazed, are nine meadows and not
+    180. Only where the cases of one place are seen to be alike, and never
+    towns in regions, which are what a region is made of."""
+    said = lambda n: f"{n.replace('_', ' ')} {variables[n].get('label') or ''}"
+    if _MADE_OF_PLACES.search(said(group)) or variables[names[0]]["type"] == "date":
+        return
+    rows, distinct = int(meta.get("rows_in_file") or meta.get("rows") or 0), lambda v: (v.get("stats") or {}).get("distinct", 0)
+    could = [n for n, v in variables.items() if n not in (*names, group, *kinds) and v["type"] in ("text", "number") and ENOUGH <= distinct(v) <= rows / 2
+             and _TAKEN_TOGETHER.search(said(n)) and not _ABOUT_THEM.search(n.replace("_", " "))][:10]
+    if not could:
+        return
+    frame = in_use(files, meta, [*names, group, *kinds, *could]).dropna(subset=[*names, group, *kinds])
+    for place in could:
+        d = frame[frame[place].notna()]
+        by = d.groupby(place, observed=True)
+        if len(d) < 0.8 * len(frame) or len(d) < 2 * by.ngroups or int(by[group].nunique().max()) > 1 or int(by[group].first().value_counts().min()) < 2:
+            continue
+        if variables[place]["type"] == "number" and (d[place] % 1 != 0).any():          # the size of a tank, and not its number
+            continue
+        if kinds and int(by[kinds[0]].nunique().max()) > 1:
+            continue
+        if alike_within(d, names[0], place, group):
+            yield place, d
+
+
+def in_one_group(d, who: str, group: str | None, said) -> str:
+    """What to say of places that each lie in one group, or ""."""
+    if group is None or not _TAKEN_TOGETHER.search(said(who)) or int(d.groupby(who, observed=True)[group].nunique().max()) > 1:
+        return ""
+    return (f"Each {said(who)} is in one group of {said(group)}, so what is compared is {d[who].nunique():,} of them and not {len(d):,} separate cases: those of the same {said(who)} are alike.")
+
+
+def alike_within(d, name: str, place: str, group: str) -> bool:
+    """Whether the cases of one place are more alike than those of another in the same group."""
+    from scipy import stats
+
+    y = d[name]
+    if y.dtype.kind not in "iuf":
+        if y.nunique() != 2:
+            return False
+        y = (y == y.iloc[0]).astype(float)
+    y = y.astype(float)
+    places, groups = d[place].nunique(), d[group].nunique()
+    about = lambda n: float(((y - y.groupby(d[n], observed=True).transform("mean")) ** 2).sum())
+    within, all_ = about(place), about(group)
+    low, high = places - groups, len(d) - places
+    if low < 1 or high < 1 or within <= 0:
+        return within <= 0 < all_
+    return bool(stats.f.sf((all_ - within) / low / (within / high), low, high) < 0.1)
+
+
 def their_rows(files, meta: dict, variables: dict[str, dict], names: list[str], group: str | None = None, kinds: list[str] = ()):
     """Each variable that says whose row it is, where a few people have many
     rows between them, with the rows that count and how many each has. kinds:
@@ -104,7 +163,11 @@ def their_rows(files, meta: dict, variables: dict[str, dict], names: list[str], 
     distinct = lambda v: (v.get("stats") or {}).get("distinct", 0)
     by = [*([group] if group else []), *kinds]
     people = [n for n, v in variables.items() if n not in (*names, *by) and v["type"] != "date" and ENOUGH <= distinct(v) <= rows / 1.5 and (n == known_by(meta) or any(_A_PERSON.search(said) for said in (n.replace("_", " "), v.get("label") or "")) and not _ABOUT_THEM.search(n.replace("_", " ")))]
-    if not people or not ENOUGH < rows <= MOST_ROWS:
+    if not ENOUGH < rows <= MOST_ROWS:
+        return
+    if group:
+        yield from _whole_places(files, meta, variables, names, group, kinds)
+    if not people:
         return
     places = [n for n, v in variables.items() if n not in people and distinct(v) > 1 and _A_PLACE.search(n.replace("_", " "))]
     frame = in_use(files, meta, list(dict.fromkeys([*people, *names, *by, *places]))).dropna(subset=[*names, *by])
@@ -129,7 +192,8 @@ def allowed_for(files, meta: dict, variables: dict[str, dict], slots: dict[str, 
     if groups_in(variables[y[0]]) != 2 and (variables[y[0]]["type"] != "number" or variables[y[0]].get("measure") == "nominal"):          # no model of several groups takes them
         return None
     said = lambda n: variables[n].get("label") or n
-    for who, d in their_rows(files, meta, variables, list(dict.fromkeys([y[0], *others]))):
+    whole = (found for g in others if variables[g].get("measure") != "scale" for found in _whole_places(files, meta, variables, [y[0], *(n for n in others if n != g)], g))
+    for who, d in chain(their_rows(files, meta, variables, list(dict.fromkeys([y[0], *others]))), whole):
         if int(d.groupby(who, observed=True)[y[0]].nunique().max()) > 1:
             return {"kind": "several_each", "variable": who, "fills": {"cluster": [who]},
                     "text": f"By {said(who)}, these {len(d):,} rows come from only {d[who].nunique():,}, several from each. Rows from the same one are alike, and a model that takes every row for a separate one is surer than it should be. "
@@ -195,11 +259,12 @@ def several_each(files, meta: dict, goal: str, variables: dict[str, dict], names
         fills = taken
         said = lambda n: variables[n].get("label") or n
         count = d[who].nunique()
+        whole = in_one_group(d, who, group, said)
         return {"kind": "several_each", "variable": who, "goal": goal, "steady": [*steady, *kinds],
                 "fills": {"outcome": fills, "groups": [group], **({"allow": list(kinds)} if kinds else {})} if group else {"vars": fills},
                 "fix": {"op": "aggregate", "by": by, "measures": [{"var": n, "fn": "mean"} for n in names]},
-                "text": f"By {said(who)}, these {len(d):,} rows come from only {count:,}, several from each. The tests here take every row for a separate one, so chance can pass for {'a difference' if group else 'a link'}. "
-                        f"Tally can average {'each one’s ' + said(names[0]) if len(names) == 1 else 'the rows of each'}{f' in each group of {said(group)}' if group else ''}{f' and {in_a_line([said(k) for k in kinds])}' if kinds else ''} first, in a new file, and leave this one as it is.",
+                "text": f"{whole or f'By {said(who)}, these {len(d):,} rows come from only {count:,}, several from each.'} The tests here take every row for a separate one, so chance can pass for {'a difference' if group else 'a link'}. "
+                        f"Tally can average {'each one’s ' + said(names[0]) if len(names) == 1 else 'the rows of each'}{f' in each group of {said(group)}' if group and not whole else ''}{f' and {in_a_line([said(k) for k in kinds])}' if kinds else ''} first, in a new file, and leave this one as it is.",
                 "fix_label": "Average the rows of each first"}
     return None
 
@@ -218,15 +283,16 @@ def several_answers_each(files, meta: dict, goal: str, variables: dict[str, dict
         if d.groupby(who, observed=True)[name].nunique().max() == 1 or not 2 <= len(answers) <= MOST_TIMES:
             continue
         said = lambda n: variables[n].get("label") or n
+        whole = in_one_group(d, who, group, said)
         found = {"kind": "several_each", "variable": who, "goal": goal,
-                 "text": f"By {said(who)}, these {len(d):,} rows come from only {d[who].nunique():,}, several from each. The tests here take every row for a separate one, so chance can pass for a difference."}
+                 "text": f"{whole or f'By {said(who)}, these {len(d):,} rows come from only {d[who].nunique():,}, several from each.'} The tests here take every row for a separate one, so chance can pass for a difference."}
         if len(answers) != 2:
             return {**found, "steady": []}
         chosen = next((a for a in answers.index if THE_GOOD_ONE.fullmatch(answer_named(variables[name], a).strip())), answers.index[-1])
         chosen = chosen.item() if hasattr(chosen, "item") else chosen
         share, by = {"var": name, "fn": "share", "is": chosen}, [who, group]
         called = answer_named(variables[name], chosen)
-        return {**found, "steady": [], "text": f"{found['text']} Tally can work out each one’s percentage of “{called}” in each group of {said(group)} first, in a new file, and leave this one as it is.",
+        return {**found, "steady": [], "text": f"{found['text']} Tally can work out each one’s percentage of “{called}”{'' if whole else f' in each group of {said(group)}'} first, in a new file, and leave this one as it is.",
                 "fills": {"outcome": [aggregate_measure(meta, variables, share, {*by, count_name(by)})[2]], "groups": [group]},
                 "fix": {"op": "aggregate", "by": by, "measures": [share]}, "fix_label": f"Work out each one’s % of “{called}”"}
     return None

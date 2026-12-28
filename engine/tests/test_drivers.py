@@ -102,7 +102,7 @@ def test_two_that_say_the_same_share_alike_and_are_not_put_in_order(study):
     out = study(d).run("key_drivers", dependent=["y"], covariates=["a", "b", "c"])
     rows = table(out)
     assert abs(rows["a"]["share"] - rows["b"]["share"]) < 12 and rows["c"]["share"] < 3
-    assert "too close to say which comes first" in " ".join(out.notices())
+    assert "too close to say which comes first" in " ".join(out.sentences())
 
 
 def test_it_says_when_there_is_nothing_to_share_out(study):

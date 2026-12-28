@@ -696,6 +696,9 @@ def test_readings_through_the_day_say_which_way_round_their_dates_are(write, way
 def test_a_count_with_few_answers_and_not_known_is_numbers():
     for said in ("Qty on hand", "Stock", "Units ordered"):
         assert textfiles.a_count(said), said
+    for said in ("Orchid count", "Fall_count", "Sightings", "No. absences", "Errors made", "Accidents last year", "Falls in the last 12 months"):
+        assert textfiles.a_count(said), said
+    assert not textfiles.a_count("Errors are punished here") and not textfiles.a_count("Discount")
     assert not textfiles.a_count("Stock code") and not textfiles.amounts_to_add("Unit cost") and textfiles.amounts_to_add("Votes")
 
 
