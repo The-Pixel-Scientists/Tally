@@ -399,6 +399,14 @@ def _by_group(ctx, res, names, by, o, counted, high, high_words, labels, stem=""
                           if len(names) > 1 else f"{thing[0].upper()}{thing[1:]} differed between the groups of {title}: {example}, {fmt_p(rows[i]['p'])}."))
         elif tested:
             res.sentence(_led(stem, f"No clear difference was found between the groups of {title} in {thing}" + (f", on any of the {len(tested)} questions tested." if len(tested) > 1 else f", {fmt_p(rows[tested[0]]['p'])}.")))
+        if tested and not any(b.get("plain") for b in res.blocks):
+            of = f"“{stem}”" if stem else f"“{ctx.short(names[0])}”" if len(names) == 1 else "these questions"
+            if sure:
+                gap = f"{shown(rows[i][f'g{top}'])} of “{heads[top]}” answered “{high_words}”, against {shown(rows[i][f'g{bottom}'])} of “{heads[bottom]}”" if what == "share" else f"“{heads[top]}” averaged {shown(rows[i][f'g{top}'])}, against {shown(rows[i][f'g{bottom}'])} for “{heads[bottom]}”"
+                res.plain(f"The groups of {title} answered {of} differently{f' on {len(sure)} of the {len(tested)}' if len(names) > 1 else ''}, by more than chance would easily give. "
+                          + (f"The widest gap was for “{ctx.short(names[i])}”: {gap}." if len(names) > 1 else f"{gap}."))
+            else:
+                res.plain(f"There is no clear sign that the groups of {title} answered {of} differently. {f'On none of the {len(tested)} is the gap between them wider than chance would easily give.' if len(tested) > 1 else 'The gap between them could easily be chance.'}")
         if not o["chart"]:
             continue
         questions = [ctx.short(n) for n in names]

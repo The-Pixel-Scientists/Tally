@@ -68,3 +68,16 @@ def test_groups_are_compared_on_a_whole_grid_at_once(files):
     first, second = chooser.suggest_tried(s.files, s.meta, "groups", {"outcome": ["a", "b", "c"], "groups": ["Age"]})[:2]
     assert (first["procedure"], second["procedure"]) == ("question_grid", "kruskal_wallis") and "refused" not in first
     assert chooser.suggest_tried(s.files, s.meta, "groups", {"outcome": ["a", "b"], "groups": ["Age"]})[0]["procedure"] == "kruskal_wallis"
+
+
+def test_a_grid_between_groups_first_says_whether_they_differ(files):
+    s = study(files)
+    df = s.files.read_frame(s.meta).assign(Age=["Under 40", "40 to 59", "60 and over"] * 40)
+    known = {k: {"label": label, "values": s.meta["variables"][i]["values"], "measure": "ordinal"} for i, (k, label) in enumerate(ASKED.items())}
+    df["a"] = np.where(df["Age"] == "Under 40", 1.0, 5.0)
+    df["b"] = df["c"] = np.tile([1.0, 1, 1, 5, 5, 5], 20)
+    told = Study(files, df, known=known).run("question_grid", {}, vars=["a", "b", "c"], by=["Age"]).plain()[0]
+    assert told.startswith("The groups of Age answered “") and "differently on 1 of the 3, by more than chance would easily give. The widest gap was for “" in told and "0.0% of “Under 40”" in told
+    alike = Study(files, df.assign(a=df["b"]), known=known).run("question_grid", {}, vars=["a", "b", "c"], by=["Age"]).plain()[0]
+    assert alike.startswith("There is no clear sign that the groups of Age answered “") and alike.endswith("On none of the 3 is the gap between them wider than chance would easily give.")
+    assert not Study(files, df, known=known).run("question_grid", {}, vars=["a", "b", "c"]).plain()
