@@ -320,8 +320,10 @@ def test_a_small_unit_is_not_a_separated_outcome(study):
     for model, options, slots in models:
         one, other = (s.run(model, options, covariates=[v], **slots).row("Coefficients", term=v) for v in ("rate", "percent"))
         close(one["b"], 100 * other["b"], 1e-6); close(one["stat"], other["stat"], 1e-6)
-        with pytest.raises(Problem, match="tiny: a change of one whole unit"):
-            s.run(model, options, covariates=["tiny"], **slots)
+        told = s.run(model, options, covariates=["tiny"], **slots)            # its ratio is told for a step there is, and not refused
+        tiny = told.row("Coefficients", term="tiny")
+        close(tiny["b"], 1e5 * one["b"], 1e-4); close(tiny["stat"], one["stat"], 1e-4)
+        assert tiny["exp"] is None or tiny["exp"] == 0
         if model != "cox":
             with pytest.raises(Problem, match="with “1” for club have “1” for the outcome, so the model has no finite answer"):
                 s.run(model, options, factors=["club"], **slots)
