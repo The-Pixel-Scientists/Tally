@@ -247,22 +247,32 @@ def _times(ratio: float) -> str:
     return f"about {ratio:,.0f} times" if ratio >= 9.5 else "about twice" if 1.95 <= ratio < 2.05 else f"{ratio:.1f} times"
 
 
-def rare_chart(chart: dict, answer: str, groups: list[str], values, ends=None) -> dict:
-    """The chart of a rare answer that has only one other beside it: a bar
-    for each group and that answer alone, as bars of 0.7% and 0.04% cannot
-    be told apart next to 99%. values and ends: percentages."""
-    hi, lo = (pick(range(len(values)), key=lambda g: values[g]) for pick in (max, min))
-    smallest = min(v for v in values if v > 0)
+def yes_chart(chart: dict, answer: str, groups: list[str], values, ends=None) -> dict:
+    """The chart of a yes or no: a bar for each group and the yes alone, as
+    the no is what is left of 100%. values and ends: percentages, None for
+    one that may not be told."""
     out = {**chart, "categories": [str(g) for g in groups], "series": [{"name": answer, "values": list(values)}], "horizontal": max(len(str(g)) for g in groups) > 18, "x_label": "",
-           "y_label": f"% answering “{answer}”", "decimals": 1 if smallest >= 1 else max(2, places_of_pct(smallest))}
+           "y_label": f"% answering “{answer}”"}
     out.pop("errors", None)
     if ends:
         out["errors"] = [list(ends)]
+    told = sorted(((str(g), v) for g, v in zip(groups, values) if v is not None), key=lambda x: -x[1])
+    out["description"] = f"A bar for each of {len(groups)} groups: the % answering “{answer}”, " + listed(told) + "."
+    if "studio" in out:
+        out["studio"] = {**out["studio"], "orientation": "horizontal" if out["horizontal"] else "vertical"}
+    return out
+
+
+def rare_chart(chart: dict, answer: str, groups: list[str], values, ends=None) -> dict:
+    """The chart of a rare answer that has only one other beside it: that
+    answer alone, as bars of 0.7% and 0.04% cannot be told apart next to
+    99%. values and ends: percentages."""
+    hi, lo = (pick(range(len(values)), key=lambda g: values[g]) for pick in (max, min))
+    smallest = min(v for v in values if v > 0)
+    out = {**yes_chart(chart, answer, groups, values, ends), "decimals": 1 if smallest >= 1 else max(2, places_of_pct(smallest))}
     least = values[lo]
     out["headline"] = f"“{answer}” was {f'{_times(values[hi] / least)} as common among “{groups[hi]}” as among “{groups[lo]}”' if least else f'found among “{groups[hi]}” and not among “{groups[lo]}”'}"
     out["description"] = f"A bar for each of {len(groups)} groups: the % answering “{answer}”, from {format_value(least, 'pct')} among “{groups[lo]}” to {format_value(values[hi], 'pct')} among “{groups[hi]}”. The other answer, given by nearly everybody, is left out."
-    if "studio" in out:
-        out["studio"] = {**out["studio"], "orientation": "horizontal" if out["horizontal"] else "vertical"}
     return out
 
 

@@ -15,7 +15,7 @@ from .. import survey
 from ..happened import control_of, happened_of, told_of
 from ..datasets import Problem, code_key, missing_mask
 from ..ratings import ends_in_words, in_order
-from ..results import (Result, in_step, like_a_year, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, listed, rain_chart, rare_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
+from ..results import (Result, in_step, like_a_year, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, listed, rain_chart, rare_chart, yes_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure
 from .small import HIDE, STAR, hidden_in, hidden_in_banner, note as small_note, to_hide
 
@@ -1171,6 +1171,9 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             ends_of = [bar(rare[0], g) for g in range(G)]
             chart = rare_chart(chart, al[rare[0]], gl, [v for v, _ in ends_of], [e for _, e in ends_of] if o.get("ci") else None)
             chart["headline"] += f" ({layer_note})" if layer_note else ""
+        elif A == 2 and G > 1 and (yes := the_yes(al)) is not None:
+            of_yes = [bar(yes, g) for g in range(G)]
+            chart = yes_chart(chart, al[yes], gl, [v for v, _ in of_yes], [e for _, e in of_yes] if o.get("ci") else None)
         res.chart(chart)
     if o.get("mosaic") and A <= 8 and G <= 12 and table.sum() > 0:
         widths = [float(100 * s / table.sum()) for s in size]
@@ -1225,17 +1228,21 @@ YES = {"yes", "true", "ticked", "selected", "checked", "agree", "mentioned"}
 NO = {"no", "false", "not ticked", "not selected", "unchecked", "disagree", "not mentioned"}
 
 
+def the_yes(answers: list[str]) -> int | None:
+    """Which of two answers is the yes, and None where neither is (Car and Van)."""
+    if len(answers) != 2:
+        return None
+    said = [str(a).strip().lower() for a in answers]
+    return next((i for i in (0, 1) if said[i] in YES or said[1 - i] in NO), told_of(answers))
+
+
 def answer_told(gaps, answers: list[str]) -> int:
     """Which answer a crosstab is put into words by: the one whose share differs most between the
     groups. With two answers both differ by the same amount, so it is the yes of a yes and no,
     not whichever of the two rounding has left a hair larger."""
-    if len(answers) == 2:
-        said = [str(a).strip().lower() for a in answers]
-        for i in (0, 1):
-            if said[i] in YES or said[1 - i] in NO:
-                return i
-        if (i := told_of(answers)) is not None:
-            return i
+    yes = the_yes(answers)
+    if yes is not None:
+        return yes
     return int(np.nanargmax(gaps))
 
 

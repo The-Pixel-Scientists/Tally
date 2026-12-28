@@ -43,6 +43,12 @@ from .worded import names_for, number_and_word, yes_and_how_many
 from .results import in_a_line
 
 
+def _from_to(unit: str, first: str, last: str) -> str:
+    """What the button says. The words beside it name both, so long names are not said again."""
+    label = f"Work out the {unit} from {first} to {last}"
+    return label if len(label) <= 48 else f"Work out the {unit} between them"
+
+
 def role(id, label, min=1, max=None, hint="", unless=""):
     """unless: another role that will do in its place, once something is in it."""
     return {"id": id, "label": label, "min": min, "max": max, "hint": hint, **({"unless": unless} if unless else {})}
@@ -1305,7 +1311,7 @@ def _one_time_to_another(meta: dict, frame, shift: tuple[str, str]) -> dict | No
     unit = into.split("_")[0]
     return {"kind": "clock_hours", "variable": shift[1], "becomes": into,
             "text": f"{last} is a time of day, held as words, so there is no average or trend of it. The {unit} from {first} to {last} are a number, {_plain(made['df'][into].min())} to {_plain(made['df'][into].max())} here.",
-            "fix": {"op": "time_between", "start": shift[0], "end": shift[1], "unit": unit, "into": into}, "fix_label": f"Work out the {unit} from {first} to {last}"}
+            "fix": {"op": "time_between", "start": shift[0], "end": shift[1], "unit": unit, "into": into}, "fix_label": _from_to(unit, first, last)}
 
 
 def _plain(x: float) -> str:
@@ -1724,7 +1730,7 @@ def two_dates(files, meta: dict, variables: dict[str, dict], slots: dict) -> lis
     return [{"kind": "dates_to_time", "variable": given[0], "fills": fills,
              "text": f"{said(given[0])} is a date, and this needs how long it took. Tally can work out the days from {said(first)} to {said(last)}"
                      + (f". {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet, and {'counts' if open_ == 1 else 'count'} as not over." if open_ else ", which every case has." if not frame[last].isna().any() else "."),
-             "fix": {"op": "time_between", "start": first, "end": last, "into": into, "into_event": over}, "fix_label": f"Work out the days from {said(first)} to {said(last)}"}]
+             "fix": {"op": "time_between", "start": first, "end": last, "into": into, "into_event": over}, "fix_label": _from_to("days", said(first), said(last))}]
 
 
 def _best_told_in(files, meta: dict, variables: dict[str, dict], fix: dict) -> tuple[str, str, str, str, int]:
@@ -1775,7 +1781,7 @@ def one_date_then_another(files, meta: dict, variables: dict[str, dict], slots: 
     return {"kind": "dates_to_time", "variable": pair[0], "goal": "groups" if groups else "describe", "fills": {"outcome": [into], "groups": groups} if groups else {"vars": [into]},
             "text": f"{said(first)} and {said(last)} are dates, and an average of dates says little. Tally can work out {f'how many {unit} after {said(first)} each came, below 0 for early' if late else f'the {unit} from the one to the other for each case'}."
                     + (f" {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet and {'is' if open_ == 1 else 'are'} left out." if open_ else ""),
-            "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": f"Work out the {unit} from {said(first)} to {said(last)}"}
+            "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": _from_to(unit, said(first), said(last))}
 
 
 def how_long(files, meta: dict, variables: dict[str, dict], slots: dict) -> list[dict]:
@@ -1794,7 +1800,7 @@ def how_long(files, meta: dict, variables: dict[str, dict], slots: dict) -> list
     return [{"kind": "dates_to_time", "variable": given[0], "fills": {"outcome": [into if n == given[0] else n for n in as_list(slots["outcome"])]},
              "text": f"{said(given[0])} is a date, and an average of dates says little. Tally can work out the {unit} from {said(first)} to {said(last)}, and use that."
                      + (f" {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet and {'is' if open_ == 1 else 'are'} left out. “Time until something happens” can allow for {'it' if open_ == 1 else 'them'}." if open_ else ""),
-             "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": f"Work out the {unit} from {said(first)} to {said(last)}"}]
+             "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": _from_to(unit, said(first), said(last))}]
 
 
 DATED = ("vars", "groups", "by", "predictors", "cluster")          # places where a date is wanted by its month or its year, and not as so many days
