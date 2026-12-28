@@ -734,6 +734,9 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                    else f"Compares the average across the groups with {in_a_line([label(n) for n in allow])} held steady (a factorial ANOVA{' with covariates, or ANCOVA' if steady else ''}).")
             add("anova_factorial", how, {"dependent": measures[:1], "factors": gs, "covariates": steady, **({"blocks": steady_groups} if steady_groups else {})})
         shares = [n for n in ordi if few(n)]
+        alike = {json.dumps(sorted((variables[n].get("values") or {}).items())) for n in ordi}
+        if len(ordi) == len(ys) >= 3 and len(alike) == 1 and alike != {"[]"} and len(gs) == 1 and not allow and 2 <= (k or 0) <= 12:
+            add("question_grid", f"These questions share the same answers, so one table sets the groups of {label(g)} side by side on all of them, by the share giving the higher answers. Its tests allow for how many questions there are.", {"vars": ordi, "by": [g]})
         if shares and weighted and len(gs) == 1 and not allow:
             add("crosstabs", f"The answers are a few groups in order and the file is weighted, so compare the share giving each answer in each group of {label(g)}. The test allows for the weight.", {"rows": shares, "cols": [g]})
         if measures and len(gs) == 1 and not allow:

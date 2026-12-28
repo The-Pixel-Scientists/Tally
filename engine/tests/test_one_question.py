@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 from conftest import Study
+from tally_engine import chooser
 from tally_engine.ratings import of_one_thing, one_question
 
 pd = pytest.importorskip("pandas")
@@ -58,3 +59,12 @@ def test_other_analyses_call_each_line_by_what_it_asks(files, which, box):
 def test_one_line_alone_keeps_its_question(files):
     said = " ".join(b["text"] for b in study(files).run("descriptives", vars=["a"]).result["blocks"] if b["type"] == "sentence")
     assert ASKED["a"] in said
+
+
+def test_groups_are_compared_on_a_whole_grid_at_once(files):
+    s = study(files)
+    df = s.files.read_frame(s.meta).assign(Age=["Under 40", "40 to 59", "60 and over"] * 40)
+    s = Study(files, df, known={k: {"label": label, "values": s.meta["variables"][i]["values"], "measure": "ordinal"} for i, (k, label) in enumerate(ASKED.items())})
+    first, second = chooser.suggest_tried(s.files, s.meta, "groups", {"outcome": ["a", "b", "c"], "groups": ["Age"]})[:2]
+    assert (first["procedure"], second["procedure"]) == ("question_grid", "kruskal_wallis") and "refused" not in first
+    assert chooser.suggest_tried(s.files, s.meta, "groups", {"outcome": ["a", "b"], "groups": ["Age"]})[0]["procedure"] == "kruskal_wallis"
