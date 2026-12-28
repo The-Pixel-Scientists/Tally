@@ -33,6 +33,15 @@ def test_times_at_three_distances_are_not_one_thing(files):
     assert not told(files, meta, "describe", vars=["Seconds"], by=["Event"])
 
 
+def test_a_long_file_is_looked_at_in_a_few_places(files):
+    n = 90_000
+    kind = np.repeat(["rent", "income", "tax"], n // 3)               # sorted, so that its first rows hold one kind
+    d = pd.DataFrame({"Measure": kind, "Type": RNG.choice(["a", "b"], n), "Region": RNG.choice(list("NSEW"), n), "Value": pd.Series(kind).map({"rent": 900, "income": 29000, "tax": 4000}) + RNG.normal(0, 50, n)})
+    meta = files.adopt("long", d, {}, {"kind": "upload"})
+    one = told(files, meta, "groups", outcome=["Value"], groups=["Region"])[0]
+    assert one["variable"] == "Measure" and "“rent”" in one["text"] and "“income”" in one["text"]
+
+
 @pytest.mark.parametrize("change", [lambda d: d.assign(Seconds=RNG.normal(60, 9, len(d))),               # the event says nothing of it
                                     lambda d: d.assign(Club=d["Event"].str[:3]),                         # each club swam one event
                                     lambda d: d.rename(columns={"Event": "Town"})])                      # a place is no kind of figure
