@@ -1578,6 +1578,16 @@ def _on_its_side(df: Columns, variables: list[dict]) -> list[dict]:
         fix={"label": "Turn the table round", "op": "restructure", "args": {"to": "flip", "id": [found["of"]]}})]
 
 
+def _numbered_groups(var: dict, col: pd.Series) -> bool:
+    """Whether the numbers of a variable stand for groups, 1 and 2 for the
+    arms of a trial, and are no amount. One tick of several, symptoms___1, is
+    an answer of the day it was given and not of the person."""
+    from .chooser import _WHO_THEY_ARE
+
+    held = set(col.dropna().unique())
+    return (var.get("measure") == "nominal" or bool(_WHO_THEY_ARE.search(var["name"]))) and not re.search(r"__\d+$", var["name"]) and (held == {0, 1} or 2 <= len(held) <= 9 and held == set(range(1, len(held) + 1)))
+
+
 def _named_once(df: Columns, variables: list[dict]) -> list[dict]:
     """Groups named on their first row only, and a button that fills the rest in."""
     from .layout import on_the_first_row, written_once
@@ -1588,7 +1598,8 @@ def _named_once(df: Columns, variables: list[dict]) -> list[dict]:
     names = written_once(read, list(info), len(df))
     if not names and (found := on_the_first_row(read, list(info), len(df))):
         key, once = found
-        fill, amounts_ = ([n for n in once if (info[n]["type"] != "number") == words] for words in (True, False))
+        fill = [n for n in once if info[n]["type"] != "number" or _numbered_groups(info[n], read(n))]
+        amounts_ = [n for n in once if n not in fill]
         if fill:
             called = lambda some: _list([info[n].get("label") or n for n in some])
             return [_finding(

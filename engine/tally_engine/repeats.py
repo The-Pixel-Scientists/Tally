@@ -21,7 +21,7 @@ MOST_TIMES = 12
 MOST_ROWS = 2_000_000
 ENOUGH = 5              # people, before the same ones coming back is more than chance
 # Who a row is about, said more strictly than WHO: a customer's orders or an employee's shifts are often meant to be counted one by one.
-_A_PERSON = re.compile(r"(^|[^a-z])(participant|patient|pupil|student|subject|respondent|person|volunteer|player|athlete|runner|swimmer|cyclist|rower|golfer|child|animal|rat|mouse|plot|cage|cow|ewe|tree|sample|specimen)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)|^(id|pid|pt|pp|ppt|ppts|subj|ptid|(pot|tank) ?(id|no|num|number|code))$", re.I)
+_A_PERSON = re.compile(r"(^|[^a-z])(participant|patient|pupil|student|subject|respondent|person|volunteer|player|athlete|runner|swimmer|cyclist|rower|golfer|child|animal|rat|mouse|plot|cage|cow|ewe|tree|sample|specimen)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)|^(id|pid|pt|pp|ppt|ppts|subj|ptid|usubjid|subjid|record ?id|case ?id|mrn|(pot|tank) ?(id|no|num|number|code))$", re.I)
 _ABOUT_THEM = re.compile(r"(^|[^a-z])(age|sex|gender|type|group|count|number of|score|status|notes?|comments?|feedback|size|date|time|weight|volume|mean|order)([^a-z]|$)", re.I)
 _A_PLACE = re.compile(r"(^|[^a-z])(school|class|classroom|family|household|litter|pair|centre|center|site|clinic|hospital|ward|team|village|cluster|cage|city|town|area|region|country|branch|store)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)", re.I)
 A_TIME = re.compile(r"(^|[^a-z])(year|quarter|month|week|day|date|season|age)([^a-z]|$)", re.I)          # a year with four quarters is nobody who comes back
@@ -307,6 +307,28 @@ def in_other_units(files, meta: dict, variables: dict[str, dict], who: str | Non
             "text": f"{text}With a row for each {said(who)} and a column for each {said(what)}, any of them can be compared between groups or set beside another."}
 
 
+def at_each_visit(files, meta: dict, variables: dict[str, dict], y: str, groups: list[str]) -> dict | None:
+    """A trial's arms at each of its visits: of two groupings, one is the
+    same in all of a person's rows and the other says which visit each is
+    from. A test of both that takes the rows for different people misses that
+    each is there at every visit."""
+    from .chooser import groups_in
+
+    if variables[y]["type"] != "number" or variables[y].get("measure") == "nominal" or any(variables[n]["type"] == "date" or not 2 <= groups_in(variables[n]) <= MOST_TIMES for n in groups):
+        return None
+    said = lambda n: variables[n].get("label") or n
+    for when, arm in (groups, groups[::-1]):
+        if (who := who_comes_back(files, meta, variables, when, [y, arm], named=True)) is None:
+            continue
+        fix, made = laid_out(files, meta, variables, who, when, [y])
+        if arm in fix["id"] and (in_use(files, meta).groupby(who, observed=True)[y].nunique() > 1).mean() > 0.5:            # not their age, the same at every visit
+            return {"kind": "same_people", "variable": when, "goal": "repeated", "fills": {"measures": made[y], "groups": [arm]}, "fix": fix,
+                    "text": f"By {said(who)}, the same ones come back for each {said(when)}, and each is in one group of {said(arm)} throughout. The test here takes every row for somebody different. "
+                            f"Tally can lay the file out with one row for each, and ask whether {said(y)} changed differently in the groups of {said(arm)}.",
+                    "fix_label": "Follow each of them through"}
+    return None
+
+
 def caution(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict[str, list[str]]) -> dict | None:
     """What to say, for a goal of the guide, of variables picked from a file
     with a row for each time."""
@@ -339,6 +361,8 @@ def caution(files, meta: dict, goal: str, variables: dict[str, dict], slots: dic
                 "fix_label": "Make a column for each time"}
     if goal == "agree":
         return by_rater(files, meta, variables, slots.get("raters") or [])
+    if goal == "groups" and len(slots.get("groups") or []) == 2 and len(slots.get("outcome") or []) == 1 and not slots.get("allow"):
+        return at_each_visit(files, meta, variables, slots["outcome"][0], slots["groups"])
     if goal == "groups" and len(slots.get("groups") or []) == 1 and slots.get("outcome"):
         when, others = slots["groups"][0], [n for n in slots["outcome"] if n != slots["groups"][0]]
         if not others or variables[when]["type"] == "date" or not 2 <= groups_in(variables[when]) <= MOST_TIMES:

@@ -198,6 +198,12 @@ def not_cases(rows: list[list]) -> tuple[list[int], list[int], list[str]]:
                 start = i + 1
         elif MIDDLE.fullmatch(word) and end - i <= 5 and sum(str(r[j]).strip() == word for r in rows) == 1 and len(above) > 2 and _in_the_middle(rows[i], above):
             totals.append(i)
+    # The sum of them all with no word beside it, above the first case or under the last, as web analytics write it: ,,28114,15233
+    for i in (next((i for i in range(end) if full[i]), 0), last):
+        rest = [r for k, r in enumerate(rows[:end]) if full[k] and k != i and k not in totals]
+        if i not in totals and i < end and blank(rows[i][0]) and full[i] > 1 and len(rest) > 2 and not any(_word(c) for c in rows[i]) and not any(blank(r[0]) for r in rest) and _adds_up(rows[i], rest):
+            totals.append(i)
+    totals.sort()
     if totals and (after := [i for i in range(totals[-1] + 1, end) if full[i]]) and len(after) == 1 and _shares_of_the_total(rows[after[0]], rows[totals[-1]]):
         totals.append(after[0])
     if 2 * len(totals) > end:               # a table of totals
@@ -383,7 +389,7 @@ def said_of(totals: list[int], notes: list[str], first: int) -> list[str]:
     out = []
     if totals:
         rows = [first + i for i in totals]
-        out.append(f"Row {rows[0]:,} only sums up the rows above it, so it is not counted as a case." if len(rows) == 1 else f"Rows {_listed(rows)} only sum up others, so they are not counted as cases.")
+        out.append(f"Row {rows[0]:,} only sums up the rows {'above' if totals[0] else 'under'} it, so it is not counted as a case." if len(rows) == 1 else f"Rows {_listed(rows)} only sum up others, so they are not counted as cases.")
     if notes:
         words = notes[0] if len(notes[0]) <= 120 else f"{notes[0][:117].rstrip()}…"
         out.append(f"What is written under the table is not counted as a case: “{words}”" if len(notes) == 1 else f"The {len(notes):,} lines under the table are not counted as cases. The first says “{words}”")

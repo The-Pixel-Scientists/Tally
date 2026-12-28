@@ -94,6 +94,11 @@ together: 2024 over Men and Women gives `2024: Men` and `2024: Women`. A line at
 foot that says how many there are, such as `Total members` and 14 under 14 rows, is not a
 case either. Tally says what it left out under Data check, in the last item.
 
+Nor are the lines other programs add for people to read: the `Percentage of total` under an
+accounts program's totals, a web report's total with no word beside it, a survey form's
+second heading that says what 0 and 10 mean, or `[note 1]` in a heading of official
+statistics.
+
 ## Tables that are not cases
 
 A table of correlations from a paper, or of the miles between towns, has the same names
