@@ -730,7 +730,7 @@ def regression_logistic(ctx, slots, o):
                        headline=f"How well the model told “{yes}” from “{no}”: AUC {fmt_num(area, 3)}",
                        description=f"An ROC curve: the share of “{yes}” cases caught (sensitivity) against the share of “{no}” cases wrongly caught, at every cut-off, beside the diagonal of chance. "
                                    f"The area under it is {fmt_num(area, 3)}, where 0.5 is chance and 1 is perfect.",
-                       n=int(n)))
+                       n=int(n)), check=True)
     if o["predicted"] and not fixed:
         for c in [c for c in covs if not any(c in two for two in together)][:3]:
             res.chart(predicted_line(ctx, d, f, df, w, c, expit, int(n), what=f"chance of “{yes}”", outcome=f"The model's chance that {ctx.short(y_name, 40)} is “{yes}”", share=True, uses_t=f.weighted))
