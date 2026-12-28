@@ -151,7 +151,7 @@ RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] fo
 _LETTER = re.compile(r"^([a-gu])(\*{1,2}|[+-])?$")
 _CREDIT = re.compile(r"^([a-d])\1{0,2}([+-])?$")
 _AWARD = re.compile(r"(?:[pmd]\*?)+")               # P, M, D and D*, or DDM for a course worth three
-_IS_A_GRADE = re.compile(r"(?<![a-z])(?:grades?|graded|gcses?|a[ -]?levels?|as[ -]?levels?|btec)(?![a-z])", re.I)
+_IS_A_GRADE = re.compile(r"(?<![a-z])(?:grades?|graded|gcses?|a[ -]?levels?|as[ -]?levels?|btec|epc|energy (?:rating|efficiency|class|band))(?![a-z])", re.I)
 _NOT_SAT = {"x", "q", "abs", "absent", "w", "not entered", "did not sit"}
 _STEPPED = re.compile(r"^(\d{1,2})([-=+])?$")
 _ROMAN = re.compile(r"^(?:([a-z]+) )?(x|ix|iv|v?i{0,3})([a-d])?$")

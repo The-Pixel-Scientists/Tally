@@ -21,6 +21,7 @@ _COUNTED = r"(?P<unit>t|w|time|wave|week|wk|month|mth|day|session|visit|year|yr|
 _AT = "|".join(f"(?:{w})" for w, _ in _WORDS) + "|" + re.sub(r"\?P<\w+>", "?:", _COUNTED)
 _FIRST = re.compile(rf"(?P<at>{_AT})(?:\s*[:;,.\-–—)\]]\s*|\s+)(?P<of>.*\w.*)", re.I)
 _LAST = re.compile(rf"(?P<of>.*\w.*?)(?:\s*[:;,.\-–—(\[]\s*|\s+)(?P<at>{_AT})[)\]]?", re.I)
+_MIDDLE = re.compile(rf"(?P<of>.*\w.*?)(?:\s*[:;,.\-–—(\[]\s*|\s+)(?P<at>{_AT})(?:\s*[:;,.\-–—)\]]\s*|\s+)(?P<rest>.*\w.*)", re.I)          # BP week 4 systolic
 
 
 def _place(at: str) -> tuple[str, float]:
@@ -34,30 +35,33 @@ def _place(at: str) -> tuple[str, float]:
 _SAID = (lambda v: str(v.get("label") or v["name"]), lambda v: v["name"])
 
 
-def _parts(v: dict, said, shape) -> tuple[str, str, str] | None:
-    """The time as a key and as it is written, and the question."""
+def _parts(v: dict, said, shape) -> tuple[str, str, str, str] | None:
+    """The time and then the question, each as a key and as it is written."""
     m = shape.fullmatch(" ".join(said(v).replace("_", " ").split()))
-    return m and (text_key(m["at"]), m["at"][:1].upper() + m["at"][1:], text_key(m["of"]))
+    if not m:
+        return None
+    asked = " ".join([m["of"], *([m["rest"]] if shape is _MIDDLE else [])])
+    return text_key(m["at"]), m["at"][:1].upper() + m["at"][1:], text_key(asked), asked
 
 
 def _ways(variables: list[dict]):
     """Each way of reading all of them as a question and a time."""
     for said in _SAID:
-        for shape in (_FIRST, _LAST):
+        for shape in (_FIRST, _LAST, _MIDDLE):
             if variables and all(found := [_parts(v, said, shape) for v in variables]):
                 yield said, shape, found
 
 
-def _in_full(names: list[str], found: list[tuple[str, str, str]]) -> dict | None:
-    turn, of = {key: _place(at) for key, at, _ in found}, {}
-    for n, (key, _, question) in zip(names, found):
+def _in_full(names: list[str], found: list[tuple[str, str, str, str]]) -> dict | None:
+    turn, of = {key: _place(at) for key, at, _, _ in found}, {}
+    for n, (key, _, question, _) in zip(names, found):
         if of.setdefault(question, {}).setdefault(key, n) != n:
             return None
     units = {u for u, _ in turn.values()} - {""}
     if len(turn) < 2 or len(of) < 2 or len(units) > 1 or len({at for _, at in turn.values()}) < len(turn) or any(len(x) < len(turn) for x in of.values()):
         return None
-    times, written = sorted(turn, key=lambda k: turn[k][1]), {key: at for key, at, _ in reversed(found)}
-    return {"times": [written[k] for k in times], "of": {q: [x[k] for k in times] for q, x in of.items()}}
+    times, written = sorted(turn, key=lambda k: turn[k][1]), {key: at for key, at, _, _ in reversed(found)}
+    return {"times": [written[k] for k in times], "of": {q: [x[k] for k in times] for q, x in of.items()}, "called": {q: asked for _, _, q, asked in reversed(found)}}
 
 
 def apart(variables: list[dict]) -> dict | None:
@@ -75,8 +79,8 @@ def one_time_only(meta: dict, variables: dict, names: list[str]) -> dict | None:
     if len(these) < 2:
         return None
     for said, shape, found in _ways(these):
-        asked = {q for _, _, q in found}
-        if len({key for key, _, _ in found}) != 1 or len(asked) != len(these):
+        asked = {q for _, _, q, _ in found}
+        if len({key for key, _, _, _ in found}) != 1 or len(asked) != len(these):
             continue
         every = [(v["name"], p) for v in meta["variables"] if v["type"] == these[0]["type"] and (p := _parts(v, said, shape)) and p[2] in asked]
         if whole := _in_full([n for n, _ in every], [p for _, p in every]):
@@ -109,12 +113,15 @@ def a_score_each(files, meta: dict, goal: str, variables: dict, names: list[str]
     if len(these) < 4 or any(v["type"] != "number" for v in these) or not (found := apart(these)):
         return None
     times, questions = found["times"], list(found["of"].values())
-    asked = f"These are {len(questions)} questions, each asked {'twice' if len(times) == 2 else f'{len(times)} times'}: {in_a_line(times)}."
+    several = f"{'twice' if len(times) == 2 else f'{len(times)} times'}: {in_a_line(times)}."
+    if goal == "repeated" and not _one_set_of_answers(these):                                    # height and weight, each taken twice
+        called = [found["called"][q] for q in found["of"]]
+        look = lambda i: {"goal": "repeated", "fills": {"measures": questions[i]}, "fix_label": f"Look at {called[i]} by itself"}
+        return {"kind": "asked_each_time", "text": f"These are {len(questions)} measures, each taken {several} As they are, the test would take all {len(these)} for times of one thing, and it can look at one measure at a time.", **look(0), "or": look(1)}
+    asked = f"These are {len(questions)} questions, each asked {several}"
     if goal == "scale":
         return {"kind": "asked_each_time", "text": f"{asked} Whether answers hang together is asked of one time by itself, as the same question asked twice is bound to go with itself.",
                 "fills": {"items": [q[0] for q in questions]}, "fix_label": f"Look at {times[0]} by itself"}
-    if not _one_set_of_answers(these):                                    # height and weight, each taken twice
-        return None
     frame = files.read_frame(meta, [v["name"] for v in these])
     X = pd.DataFrame({v["name"]: frame[v["name"]].mask(missing_mask(frame[v["name"]], v)).astype("float64") for v in these})
     turned = [set(_against(X[[q[t] for q in questions]])) for t in range(len(times))] if len(questions) > 2 else []

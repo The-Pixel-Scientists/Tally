@@ -1423,6 +1423,14 @@ def made_with(rows: int, left: int, names: list[str], what: str = "case") -> str
     return said
 
 
+_NEEDS_NO_QUESTION = re.compile(r"(in)?correct|pass(ed)?|fail(ed)?|successful|unsuccessful", re.I)
+
+
+def answer_named(var: dict, answer) -> str:
+    """An answer as people see it: its label, or itself."""
+    return str((var.get("values") or {}).get(code_key(answer)) or code_key(answer))
+
+
 def aggregate_measure(meta, info, m, taken) -> tuple[str, str, str]:
     """One summary Aggregate is asked for: the variable, the summary and
     the new variable's name, not one of those already taken. Shared by the
@@ -1430,6 +1438,10 @@ def aggregate_measure(meta, info, m, taken) -> tuple[str, str, str]:
     things alike."""
     n = _one(meta, m.get("var"), "Choose the variable to summarise.")
     fn = m.get("fn")
+    if fn == "share":
+        if not isinstance(m.get("is"), (str, int, float)):
+            raise Problem(f"Say which answer to {n} to give the percentage of.")
+        return n, fn, safe_var_name(f"{n}_{answer_named(info[n], m['is'])}_pct", {t.lower() for t in taken})
     if not isinstance(fn, str) or fn not in AGG:
         raise Problem("Choose a summary: mean, median, sum and so on.")
     if info[n]["type"] != "number" and fn not in ("n", "first", "last"):
@@ -1517,19 +1529,26 @@ def aggregate(meta, df, o):
     weighted_any = False
     for m in measures:
         n, fn, name = aggregate_measure(meta, info, m, set(out.columns))
-        if wcol and fn in AGG_WEIGHTED and n != weight:
+        read = clean[n].eq(m["is"]).astype("float64").mul(100).where(clean[n].notna()) if fn == "share" else clean[n]
+        if wcol and (fn in AGG_WEIGHTED or fn == "share") and n != weight:
             weighted_any = True
-            group, x = grouped.ngroup().to_numpy(), clean[n].to_numpy(dtype="float64", na_value=np.nan)
+            group, x = grouped.ngroup().to_numpy(), read.to_numpy(dtype="float64", na_value=np.nan)
             have = (group >= 0) & ~np.isnan(x)          # in no group: a case with no value to group by
-            col = weighted_by_group(fn, group[have].astype("int64"), len(sizes), x[have], clean[wcol].to_numpy()[have])
-            known[name] = {"label": f"Weighted {AGG[fn][0].lower()} of {info[n].get('label') or n}", "measure": "scale"}
+            col = weighted_by_group("mean" if fn == "share" else fn, group[have].astype("int64"), len(sizes), x[have], clean[wcol].to_numpy()[have])
+            known[name] = {"label": "" if fn == "share" else f"Weighted {AGG[fn][0].lower()} of {info[n].get('label') or n}", "measure": "scale"}
         else:
-            if fn == "pct_gt0":
+            if fn == "share":
+                col = read.groupby([clean[b] for b in by], sort=True, dropna=True).mean()
+            elif fn == "pct_gt0":
                 col = clean[n].gt(0).astype("float64").mul(100).where(clean[n].notna()).groupby([clean[b] for b in by], sort=True, dropna=True).mean()
             else:
                 col = AGG[fn][1](grouped[n])
             col = col.reindex(sizes.index).to_numpy()
-            known[name] = {"label": f"{AGG[fn][0]} of {info[n].get('label') or n}", "measure": "scale"}
+            known[name] = {"label": "" if fn == "share" else f"{AGG[fn][0]} of {info[n].get('label') or n}", "measure": "scale"}
+        if fn == "share":
+            called = answer_named(info[n], m["is"])
+            alone = sum(other.get("fn") == "share" for other in measures) == 1 and _NEEDS_NO_QUESTION.fullmatch(called.strip())          # % correct, and not "accuracy: % correct"
+            known[name]["label"] = f"% {called}" if alone else f"{info[n].get('label') or n}: % {called}"
         out[name] = col
     if dated and len(by) == 1:
         whole = pd.period_range(out[by[0]].min(), out[by[0]].max(), freq=EVERY[every])

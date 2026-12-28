@@ -144,7 +144,11 @@ def several_each(files, meta: dict, goal: str, variables: dict[str, dict], names
     from .procedures import design_of_file
     from .transforms import aggregate_measure, count_name
 
-    if design_of_file(meta)["weight"] or any(variables[n]["type"] != "number" for n in names):
+    if design_of_file(meta)["weight"]:
+        return None
+    if group and len(names) == 1 and (variables[names[0]]["type"] == "text" or variables[names[0]].get("measure") == "nominal"):
+        return several_answers_each(files, meta, goal, variables, names[0], group)
+    if any(variables[n]["type"] != "number" for n in names):
         return None
     distinct = lambda v: (v.get("stats") or {}).get("distinct", 0)
     for who, d in their_rows(files, meta, variables, names, group):
@@ -167,6 +171,34 @@ def several_each(files, meta: dict, goal: str, variables: dict[str, dict], names
                 "text": f"By {said(who)}, these {len(d):,} rows come from only {count:,}, several from each. The tests here take every row for a separate one, so chance can pass for {'a difference' if group else 'a link'}. "
                         f"Tally can average {'each one’s ' + said(names[0]) if len(names) == 1 else 'the rows of each'}{f' in each group of {said(group)}' if group else ''} first, in a new file, and leave this one as it is.",
                 "fix_label": "Average the rows of each first"}
+    return None
+
+
+_THE_GOOD_ONE = re.compile(r"correct|right|yes|y|true|t|pass(?:ed)?|success(?:ful)?|hit|1", re.I)
+
+
+def several_answers_each(files, meta: dict, goal: str, variables: dict[str, dict], name: str, group: str) -> dict | None:
+    """As several_each, where what each row holds is an answer: right or
+    wrong in 200 trials by ten people is ten people, and not 200. Each one
+    has a percentage, where there are two answers to choose from."""
+    from .transforms import aggregate_measure, answer_named, count_name
+
+    for who, d in their_rows(files, meta, variables, [name], group):
+        answers = d[name].value_counts()
+        if d.groupby(who, observed=True)[name].nunique().max() == 1 or not 2 <= len(answers) <= MOST_TIMES:
+            continue
+        said = lambda n: variables[n].get("label") or n
+        found = {"kind": "several_each", "variable": who, "goal": goal,
+                 "text": f"By {said(who)}, these {len(d):,} rows come from only {d[who].nunique():,}, several from each. The tests here take every row for a separate one, so chance can pass for a difference."}
+        if len(answers) != 2:
+            return {**found, "steady": []}
+        chosen = next((a for a in answers.index if _THE_GOOD_ONE.fullmatch(answer_named(variables[name], a).strip())), answers.index[-1])
+        chosen = chosen.item() if hasattr(chosen, "item") else chosen
+        share, by = {"var": name, "fn": "share", "is": chosen}, [who, group]
+        called = answer_named(variables[name], chosen)
+        return {**found, "steady": [], "text": f"{found['text']} Tally can work out each one’s percentage of “{called}” in each group of {said(group)} first, in a new file, and leave this one as it is.",
+                "fills": {"outcome": [aggregate_measure(meta, variables, share, {*by, count_name(by)})[2]], "groups": [group]},
+                "fix": {"op": "aggregate", "by": by, "measures": [share]}, "fix_label": f"Work out each one’s % of “{called}”"}
     return None
 
 

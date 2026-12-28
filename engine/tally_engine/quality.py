@@ -244,6 +244,8 @@ def nil_is_nought(answers) -> bool:
 _FREE = {"free", "no charge", "free of charge", "foc", "gratis", "complimentary", "nothing", "waived", "no fee", "no fine"}
 
 
+_NO_BEDROOM = {"studio", "bedsit", "studio flat", "studio apartment"}
+_BEDS = re.compile(r"\d{1,2}\s?-?\s?(?:bed(?:room)?s?|br|bdrms?)(?: (?:flat|house|apartment))?", re.I)
 _BEDROOMS = re.compile(r"(?<![a-z])(bed(room)?s?|br|bdrms?)(?![a-z])", re.I)
 
 
@@ -256,6 +258,8 @@ def words_for_nought(answers, about: str = "") -> set[str]:
     Studio among flats with 1 and 2 bedrooms, U among grades from 9 to 1: answers that are nought."""
     said = list(map(str, answers))
     figures = [a for a in said if _as_number(a) is not None]
+    if sum(_BEDS.fullmatch(a.strip()) is not None for a in said) >= 2:               # Studio beside 1 bed and 2 bed
+        return {a for a in said if text_key(a) in _NO_BEDROOM}
     if len(figures) < 2:
         return set()
     out = {a for a in said if text_key(a) in _FREE} if any(re.search(r"[£$€]", a) for a in figures) else set()
@@ -264,7 +268,7 @@ def words_for_nought(answers, about: str = "") -> set[str]:
     if (a_count(about) or a_count(about[: len(about) // 2].strip())) and not re.search(r"\b(sold|sales|booked|attend\w*)\b", about, re.I):          # sold out is none left, and not none sold
         out |= {a for a in said if text_key(a) in ("oos", "out of stock", "sold out")}
     if _BEDROOMS.search(about):
-        out |= {a for a in said if text_key(a) in ("studio", "bedsit", "studio flat", "studio apartment")}
+        out |= {a for a in said if text_key(a) in _NO_BEDROOM}
     if _COLONIES.search(about) or any(_TOO_MANY.fullmatch(a.strip()) for a in said):           # no growth on a plate, beside others too numerous to count
         out |= {a for a in said if _NO_GROWTH.fullmatch(a.strip())}
     if any(a.strip().upper() == "U" for a in said):                         # ungraded, beside a GCSE's 9 to 1
@@ -932,7 +936,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 left = [spell[i] for i in real_at if spell[i] not in read[0] and nums[i] is None]
                 like = max(as_read, key=lambda a: (not amounts.a_guess(a, about), not a.lstrip("£$€-").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
                 measured_in.append({"name": name, "_like": like, "_read": read[0][like], "_unit": (read[1], float(np.median(list(read[0].values())))), "_about": about,
-                                    "note": (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")
+                                    "note": (f", with {_list([_show(x) for x in sorted(free)[:3]])} read as 0" if free else "") + (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")
                                     + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x, about)]) else "")
                                     + (f", and {_show(remarked[0])} as {_show(amounts.less_the_remark(remarked[0]))}" if (remarked := [x for x in as_read if x not in some and amounts.less_the_remark(x) != x]) else "")
                                     + (f", and {_show(bare[0])} with no unit as {_show(round(read[0][bare[0]], 2))}" if (bare := [spell[i] for i in real_at if nums[i] and spell[i] in read[0] and abs(read[0][spell[i]] - nums[i]) > 1e-9]) else "")})
