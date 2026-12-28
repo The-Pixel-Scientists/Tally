@@ -377,12 +377,13 @@ _CODED = re.compile(r"(^|[^a-z])(ids?|codes?|no|nr|num|number|ref|year|yr|date|c
 
 
 _OUT_OF = re.compile(r"(?:(?<!\d)/|\bout of )\s*(?:[2-9]\d|\d{3})\s*[)\]]?\s*$", re.I)         # a mark: Pre-test /20, Score (out of 100)
+_A_QUESTIONS_MARK = re.compile(r"^\W*(?:q|qu|question|part|section|task|item|paper|test|quiz|homework|hw|assignment|exercise|essay)s?[ .]*\d.*(?:(?<!\d)/|\bout of )\s*\d+\s*[)\]]?\s*$", re.I | re.M)       # Q1a (out of 2)
 _ADDED = re.compile(r"\b(grand |sub ?)?totals?\b|\b(sum|score)\b", re.I)
 _HOW_MANY_LIVE = re.compile(r"\bpopulation\b|\b(?:person|patient|bed)[- _]*(?:years?|days?)\b", re.I)          # however few places there are, and however round the figures
 
 
 # What a number under it can only be the name of, once the same one comes back
-_WHICH_ONE = re.compile(r"(?:the )?(?:hospital|clinic|cent(?:re|er)|site|region|county|country|district|province|village|teacher|doctor|surgeon|interviewer|rater|judge|operator|machine|litter|store|shop|branch|cluster|psu|strat(?:um|a)|cohort|team|lab|laboratory|study|trial|(?:polling )?station|(?:record|event|transaction|entry|row|message|vehicle|sensor|species|test|account|product|property) type|ward|constituency|(?:(?:state|county|country|region|area) )?fips)(?: ?(?:code|id|no|number))?", re.I)
+_WHICH_ONE = re.compile(r"(?:the )?(?:hospital|clinic|cent(?:re|er)|site|region|county|country|district|province|village|teacher|doctor|surgeon|interviewer|rater|judge|operator|machine|litter|store|shop|branch|department|dept|depot|warehouse|supplier|vendor|route|(?:cost|profit) cent(?:re|er)|(?:(?:gl|g/l|general ledger|ledger|nominal) )?account|nominal|cluster|psu|strat(?:um|a)|cohort|team|lab|laboratory|study|trial|(?:polling )?station|(?:record|event|transaction|entry|row|message|vehicle|sensor|species|test|account|product|property) type|ward|constituency|(?:(?:state|county|country|region|area) )?fips)(?: ?(?:code|id|no|number))?", re.I)
 _OR_HOW_MANY = re.compile(r"(?:the )?(?:school|family)(?: ?(?:code|id|no|number))?", re.I)              # 12 years at school, and a family of five
 
 
@@ -408,6 +409,11 @@ def _steps(valid: pd.Series) -> bool:
 _WAS_PAID = re.compile(r"[£$€]|(?<![a-z])(?:charged?|fees?|fares?|prices?|costs?|paid|payments?|amount|total|spen[dt]|bill|invoiced?|wages?|earned|takings?)(?![a-z])", re.I)
 
 
+def a_questions_mark(said: str) -> bool:
+    """Whether this is what a question of a test was marked at: Q1a (out of 2). said: its name and label."""
+    return bool(_A_QUESTIONS_MARK.search(said.replace("_", " ")))
+
+
 def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | None = None, said: str = "") -> str:
     """labelled: how many answers have a label. An income with a word for its
     top code alone, or an age with "90 or over", is still a number.
@@ -422,6 +428,8 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
         return "scale"
     valid = series.dropna()
     distinct = valid.nunique() if distinct is None else distinct
+    if distinct >= 2 and not labelled and a_questions_mark(said):
+        return "scale"
     if distinct > 2 and not labelled and (_OUT_OF.search(said) and valid.max() > 5 or _HOW_MANY_LIVE.search(said) and valid.max() > 100):
         return "scale"
     whole = bool(len(valid)) and bool(np.all(np.mod(valid.to_numpy(dtype="float64"), 1) == 0))
@@ -1080,7 +1088,7 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
         return df, {}, [textfiles.NO_HEADINGS, *notes]
     df = _cells(book, **how)
     if len(df) > 1 and textfiles.is_qualtrics(df.iloc[1]):
-        known = {c: {"label": " ".join(str(words).split())} for c, words in df.iloc[0].items() if words == words and str(words) != str(c)}
+        known = {c: {"label": textfiles.qualtrics_label(words)} for c, words in df.iloc[0].items() if words == words and str(words) != str(c)}
         return _settled(_cells(book, skiprows=[1, 2], **how), notes := []), known, [textfiles.QUALTRICS, *notes]
     if len(df) > 1 and any(NO_HEADING.match(str(c)) or str(df.iat[0, i]).strip().casefold() in textfiles.ONE_ANSWER for i, c in enumerate(df.columns)):
         top = [None if NO_HEADING.match(str(c)) else c for c in df.columns]

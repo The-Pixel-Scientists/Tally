@@ -11,6 +11,7 @@ of one and the same scale, and no two may be the same step.
 from __future__ import annotations
 
 import math
+import os
 import re
 from dataclasses import dataclass, replace
 from datetime import date
@@ -24,7 +25,7 @@ MOST = 30               # different answers a scale in words may have
 MOST_IN_TURN = 1200     # and as many months as anyone has
 
 # Answers that stand beside a scale and not on it.
-NO_ANSWER = re.compile(r"^(i )?(do not|don'?t|dont|didn'?t|did not) (know|remember|recall)|\bdk\b|\brefuse|^(not applicable|not relevant|does not apply|doesn'?t apply|n[/ ]?a|n\.a\.)\b|no answer|no response|no opinion|prefer not|rather not|^missing|not stated|not asked|^(unknown|unspecified|undisclosed|not (known|recorded|given|provided|specified|disclosed|reported|available))$|"
+NO_ANSWER = re.compile(r"^(i )?(do not|don'?t|dont|didn'?t|did not) (know|remember|recall)|\bdk\b|\brefuse|^(not applicable|not relevant|does not apply|doesn'?t apply|n[/ ]?a|n\.a\.)\b|no answer|no response|no opinion|prefer not|rather not|^missing|not stated|not asked|^no ?data!?$|^invalid!?$|^(unknown|unspecified|undisclosed|not (known|recorded|given|provided|specified|disclosed|reported|available))$|"
                        r"^(i'?m |i am )?(not sure|unsure)|^(can'?t|cannot|could not|couldn'?t) (say|choose|decide|remember)|^(-+|\.+|\?+|null|nan|nil)$")
 
 
@@ -244,6 +245,20 @@ def _in_units(words: list[str]) -> dict[str, float] | None:
     return {w: _TIMES.get(u, 1.0) for w, u in first.items()}
 
 
+_YEAR_BUILT = re.compile(r"\b1[5-9]\d\d ?(?:-|–|to) ?(?:\d\d)?\d\d\b|\b20\d\d ?(?:-|–|to) ?(?:20)?\d\d\b")
+_YEARS_ENDS = ((re.compile(r"^(?:before|pre|up to|until|earlier than)[ -]*(?=\d{4}$)"), "under "), (re.compile(r"^(?:after|post|later than)[ -]*(?=\d{4}$)"), "over "),
+               (re.compile(r"^(?:since|from)[ -]*(\d{4})$"), r"\1+"), (re.compile(r"(?<=\b\d{4}) (?:onwards?|on|(?:or|and) (?:later|after|newer)|to (?:date|present|now))$"), "+"))
+
+
+def _in_years(said: dict[str, str]) -> dict[str, str]:
+    """When a home was built: before 1900, 1900-1929 and 2007 onwards."""
+    if not any(_YEAR_BUILT.search(s) for s in said.values()):
+        return said
+    for way, plain in _YEARS_ENDS:
+        said = {w: way.sub(plain, s) for w, s in said.items()}
+    return said
+
+
 _FIRST = {"under", "less", "fewer", "below", "up", "younger", "over", "more", "above", "older", "at", "about"}
 _LAST = {"under", "less", "fewer", "below", "younger", "over", "more", "older", "above", "up", "plus"}
 _CUT = re.compile(r"[\[(]\s*(-?inf|-?\d[\d.]*(?:e[-+]?\d+)?)\s*,\s*(\+?inf|-?\d[\d.]*(?:e[-+]?\d+)?)\s*[\])]", re.I)
@@ -265,6 +280,9 @@ def _bands(words: list[str]) -> dict[str, float] | None:
         return None
     out, ranges, back, kinds = {}, False, False, {}
     said = {w: _said(w) for w in words}
+    if len(words) > 1 and len(before := {s.rpartition(": ")[0] for s in said.values()}) == 1 and before != {""}:          # England and Wales: 1930-1949
+        said = {w: s.rpartition(": ")[2] for w, s in said.items()}
+    said = _in_years(said)
     led = {re.split(r"[\s:]+", s, maxsplit=1)[0] for s in said.values()}           # ESR < 20 and ESR > 20
     if len(led) == 1 and (first := next(iter(led))).isalpha() and first not in _FIRST:
         said = {w: s[len(first):].lstrip(" :") for w, s in said.items()}
@@ -394,6 +412,7 @@ def _best_first(plain: dict[str, str], at: dict[str, float]) -> bool:
 
 
 _TAX_BAND = re.compile(r"council ?tax|(?<![a-z])(?:ctax|ct) ?band", re.I)
+_HOME_ENERGY = re.compile(r"(?<![a-z])(?:energy (?:efficiency )?(?:rating|band|class|grade|label)|epc)", re.I)
 _SOCIAL_GRADE = re.compile(r"(?<![a-z])(?:social (?:grade|class)|s[ce]g|nrs|abc1)(?![a-z])", re.I)
 _SOCIAL_GRADES = ("a", "ab", "b", "abc1", "c1", "c2", "c2de", "d", "de", "e")
 
@@ -410,8 +429,8 @@ _GOINGS = ("hard", "firm", "good to firm", "good", "good to yielding", "good to 
 
 def _bands_in_letters(words, asked: str) -> Order | None:
     """Council tax bands, A the cheapest home and H the dearest, and social
-    grades, AB at the top and DE at the foot. And the going at a racecourse,
-    from firm to heavy."""
+    grades, AB at the top and DE at the foot. A home's energy rating, A the
+    cheapest to heat. And the going at a racecourse, from firm to heavy."""
     said = {w: re.sub(r"^band\s*", "", text_key(w)) for w in words}
     if len(set(said.values())) < max(3, len(said)):
         return None
@@ -422,6 +441,8 @@ def _bands_in_letters(words, asked: str) -> Order | None:
             return Order(tuple(sorted(words, key=lambda w: steps.index(said[w]))), (), False, False, True)
     if _TAX_BAND.search(asked) and all(re.fullmatch(r"[a-i]", s) for s in said.values()):
         return Order(tuple(sorted(words, key=said.get)), (), False, False, True)
+    if _HOME_ENERGY.search(asked) and all(re.fullmatch(r"[a-g]", s) for s in said.values()):
+        return Order(tuple(sorted(words, key=said.get)), (), False, False, True, True)
     if _SOCIAL_GRADE.search(asked) and set(said.values()) <= set(_SOCIAL_GRADES) and {"c1", "c2", "c2de"} & set(said.values()):
         return Order(tuple(sorted(words, key=lambda w: _SOCIAL_GRADES.index(said[w]))), (), False, False, True, True)
     return None
@@ -822,14 +843,46 @@ _FIGURE_AND_TIME = re.compile(r"\b\d+ ?(h|hrs?|d|w|wks?|m|mths?|mos?|yrs?|y|mins
 _IN_UNITS = re.compile(r"\s*\([^()]*\)$")
 
 
+_IS_ASKED = re.compile(r"\?\s*$|^(?:q\d+\w?[.:)]?\s*)?(?:how|what|which|who|when|where|why|do|does|did|is|are|have|has|would|could|can|please|rate|rank|thinking|to what|overall|in the|on a)\b|(?:\S+\s+){7}", re.I)
+
+
 def of_one_thing(labels: list[str]) -> tuple[str, list[str]]:
     """What several measures are all of, and what is left to call each: score,
     with Baseline and Month 3, of "score: Baseline" and "score: Month 3", as a
-    file laid out with a column for each time has them. "" where they are not."""
-    parts = [label.rsplit(": ", 1) for label in labels]
-    if len(labels) > 1 and all(len(p) == 2 and p[1].strip() for p in parts) and len({p[0] for p in parts}) == 1 and len({p[1] for p in parts}) == len(parts):
+    file laid out with a column for each time has them. "" where they are not,
+    or what they begin with is a question and no name of a thing."""
+    parts = next((p for p in ([label.rsplit(between, 1) for label in labels] for between in (": ", " - ")) if all(len(x) == 2 for x in p)), [])
+    if len(labels) > 1 and parts and not _IS_ASKED.search(parts[0][0]) and all(len(p) == 2 and p[1].strip() for p in parts) and len({p[0] for p in parts}) == 1 and len({p[1] for p in parts}) == len(parts):
         return parts[0][0], [p[1] for p in parts]
     return "", list(labels)
+
+
+_BETWEEN_THEM = re.compile(r" [-\u2013\u2014] |: |\?\s+(?:[-\u2013\u2014/]\s+)?")
+_IN_SQUARES = re.compile(r"^(.*\S)\s*\[([^\[\]]+)\]$")
+
+
+def one_question(labels: list[str]) -> tuple[str, list[str]]:
+    """The question that several labels all begin with, and what each asks of
+    it: How much do you agree?, with The staff were kind and The room was
+    clean, as every survey program heads a grid. "" where there is none."""
+    none = "", list(labels)
+    if len(labels) < 2 or len(set(labels)) < len(labels):
+        return none
+    if all(boxed := [_IN_SQUARES.match(x) for x in labels]):
+        stems, parts = {m[1] for m in boxed}, [m[2].strip() for m in boxed]
+        stem = stems.pop() if len(stems) == 1 else ""
+    else:
+        shared = os.path.commonprefix(labels)
+        if not (at := list(_BETWEEN_THEM.finditer(shared))):
+            return none
+        stem, parts = shared[:at[-1].start() + (at[-1][0][0] == "?")].strip(), [x[at[-1].end():].strip() for x in labels]
+    if len(stem.split()) < 2 or len(set(parts)) < len(parts) or not all(re.search(r"[^\W\d_]", p) for p in parts):
+        return none
+    return stem, parts
+
+
+_AGED_BETWEEN = re.compile(r"\bage[ds]?\b\W*(?:\d{1,3} ?(?:-|–|to|and) ?\d{1,3}\b|\d{1,3} ?(?:\+|plus\b|(?:and|or) (?:over|older|above|under|younger|below)\b)|(?:under|over|below|above) \d{1,3}\b)"
+                           r"|\b(?:under|over)[ -]\d{1,3}s\b", re.I)
 
 
 def side_by_side(words: list[str]) -> bool:
@@ -838,6 +891,8 @@ def side_by_side(words: list[str]) -> bool:
     if len({m[0] if (m := _IN_UNITS.search(w)) else "" for w in words}) == 1:                  # Right (logMAR) and Left (logMAR), which is no March
         words = [_IN_UNITS.sub("", w) for w in words]
     said = [re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w).replace("_", " ") for w in words]
+    if len(set(said)) > 1 and all(_AGED_BETWEEN.search(w) for w in said):                      # Aged 16-24 and Aged 25-49 are other people. Age 7 and Age 11 are the same ones, later
+        return True
     if found := taken_again(words):                             # WT 1 to WT 3 beside KO 1 to KO 3
         return side_by_side(list(found))
     # H4K12ac is a name with figures in it. T1 and T2, 3m and 6m, or Score 1 and Score 2 may be times.

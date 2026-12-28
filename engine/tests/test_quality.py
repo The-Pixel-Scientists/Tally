@@ -330,12 +330,15 @@ def test_the_answer_is_kept_until_the_file_changes(client, monkeypatch):
     client.post(f"/files/{f['id']}/transform", json={"op": "variable", "name": "trust", "missing": [99]}, headers=ME)
     three = client.get(url, headers=ME).json()["check"]
     assert len(worked) == 2 and three["signature"] != one["signature"] and "no_answer_codes" not in {x["id"] for x in three["findings"]}
+    client.post(f"/files/{f['id']}/transform", json={"op": "variable", "name": "trust", "decimals": 1}, headers=ME)
+    client.get(url, headers=ME)
+    assert len(worked) == 2, "how many decimals are shown changes nothing the check reads"
     client.post(f"/files/{f['id']}/transform", json={"op": "variable", "name": "trust", "label": "Trust in neighbours"}, headers=ME)
     client.get(url, headers=ME)
-    assert len(worked) == 2, "a new label changes nothing the check reads"
+    assert len(worked) == 3, "a label says what the figures are"
     monkeypatch.setattr(quality, "RULES", quality.RULES + 1)
     client.get(url, headers=ME)
-    assert len(worked) == 3, "an answer kept under older rules is worked out again"
+    assert len(worked) == 4, "an answer kept under older rules is worked out again"
 
 
 def test_nothing_the_check_reads_reaches_a_log(client, capsys):
@@ -604,6 +607,7 @@ def test_a_change_of_minus_one_and_a_score_of_88_are_answers():
     codes = lambda name, values: _no_answer_codes({"name": name, "type": "number"}, pd.Series(values, dtype="float64"))
     assert codes("Change", [3, 5, -1, 4, 0]) == codes("Score_100", [78, 71, 88]) == []
     assert codes("Children", [3, 5, -1, 4, 0]) == [-1] and codes("Rating", [1, 4, 5, 2, 99]) == [99] and codes("Age", [21, 35, 60, 44, 99]) == [99]
+    assert codes("Amount", [9, 19, 49, 99, 99, 0]) == [], "prices"
 
 
 def test_words_that_say_why_there_is_no_figure_do_not_make_numbers_words():

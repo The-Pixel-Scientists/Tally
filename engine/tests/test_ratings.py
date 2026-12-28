@@ -395,6 +395,7 @@ def test_what_a_reviewer_recommends_is_in_order():
 def test_visits_are_a_count_and_a_visit_is_a_time():
     from tally_engine.ratings import side_by_side
 
+    assert side_by_side(["Aged 16-24", "Aged 25-49", "Aged 50+"]) and side_by_side(["Under 25s", "Over 50s"]) and not side_by_side(["Age 7", "Age 11"]) and not side_by_side(["0-3 months", "3-6 months"])
     assert side_by_side(["Loans", "Visits"]) and not side_by_side(["First visit", "Discharge"])
 
 
@@ -403,3 +404,14 @@ def test_months_are_dates_and_days_of_them_are_not():
     assert ratings.months(["Jan 2024", "May 2022"]) == {"Jan 2024": d(2024, 1, 1), "May 2022": d(2022, 5, 1)}
     assert list(ratings.months(["2023-01", "2023-12"]).values()) == [d(2023, 1, 1), d(2023, 12, 1)] == list(ratings.months(["01/2023", "12/2023"]).values())
     assert ratings.months(["January", "May"]) is None and ratings.months(["2023 Q1", "2023 Q2"]) is None and ratings.months(["Jan 3", "Jan 14"]) is None and ratings.months([]) is None
+
+
+def test_when_homes_were_built_and_how_they_are_rated():
+    ages = ["England and Wales: before 1900", "England and Wales: 1900-1929", "England and Wales: 1930-1949", "England and Wales: 2007 onwards"]
+    in_order, grades = ratings.in_order, ratings.grades
+    found = in_order((*reversed(ages), "NO DATA!", "INVALID!"))
+    assert list(found.steps) == ages and set(found.beside) == {"NO DATA!", "INVALID!"}
+    for turn in (["Pre-1900", "1900-1929", "2012 or later"], ["Before 1919", "1919-1944", "1965-80", "Post 1980"], ["2010-2019", "From 2020"]):
+        assert list(in_order(tuple(sorted(turn))).steps) == turn
+    rated = grades(["D", "A", "G", "C"], "CURRENT_ENERGY_RATING")
+    assert rated.steps == ("A", "C", "D", "G") and rated.best_first and grades(["D", "A", "G", "C"], "Team") is None

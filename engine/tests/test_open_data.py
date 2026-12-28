@@ -119,3 +119,22 @@ def test_followers_lost_are_not_a_code_for_no_answer(files):
     gained = pd.DataFrame({"Video": [f"v{i}" for i in range(60)], "Subscribers": [-2, -1, -1, *[i % 14 for i in range(57)]]})
     meta = files.adopt("videos", gained, {}, {"kind": "upload"})
     assert "no_answer_codes" not in [f["id"] for f in quality.check(meta, files.read_frame(meta))["findings"]]
+
+
+def test_what_a_value_is_can_be_told_in_another_column(files):
+    what = "Smoking prevalence in adults (18+)"
+    d = pd.DataFrame({"Indicator ID": 92443, "Indicator Name": what, "Unit": "%", "Area": [f"Town {i}" for i in range(30)], "Value": [12 + i / 10 for i in range(30)], "Count": range(200, 230), "Denominator": range(1500, 1530)})
+
+    def found(d):
+        m = files.adopt("other", d.copy(), {}, {"kind": "upload"})
+        return next((f for f in quality.check(m, files.read_frame(m))["findings"] if f["id"] == "said_beside"), None)
+
+    assert found(d.assign(**{"Indicator Name": [what, "Obesity"] * 15})) is None and found(d.rename(columns={"Value": "Smokers"})) is None
+    meta = files.adopt("table", d, {}, {"kind": "upload"})
+    said = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "said_beside")
+    assert said["vars"] == [{"name": "Value", "note": f"to be labelled “{what} (%)”"}]
+    meta = transforms.apply(files, meta["id"], said["fix"]["op"], said["fix"]["args"])["meta"]
+    plain = next(b["text"] for b in run("descriptives", {"slots": {"vars": ["Value"]}, "options": {}}, files, meta)["blocks"] if b["type"] == "sentence" and b["plain"])
+    assert plain.startswith(f"On average, {what}") and "said_beside" not in [f["id"] for f in quality.check(meta, files.read_frame(meta))["findings"]]
+    rate = run("rates", {"slots": {"events": ["Count"], "base": ["Denominator"]}, "options": {}}, files, meta)
+    assert next(b["text"] for b in rate["blocks"] if b["type"] == "sentence" and b["plain"]).startswith("The rate: ")

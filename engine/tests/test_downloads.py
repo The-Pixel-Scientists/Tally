@@ -56,7 +56,7 @@ def word(items, images=None, charts=None, theme=None):
 
 def test_what_was_found_comes_before_the_first_table_and_charts_keep_their_numbers(results):
     grid = results["grid"]
-    kinds = [b["type"] for b in grid["blocks"]]
+    kinds = [b["type"] for b in grid["blocks"] if not b.get("plain")]
     assert kinds.index("table") < kinds.index("sentence"), "the engine writes this one's table first"
     order = export.in_reading_order(grid)
     assert order[0][1]["type"] == "sentence" and sorted(i for i, _ in order) == [i for i, b in enumerate(grid["blocks"]) if not b.get("plain")]

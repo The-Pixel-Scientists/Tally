@@ -76,10 +76,11 @@ def mean_test(ctx, df, name: str, by: str, groups: int) -> float:
 )
 def question_grid(ctx, slots, o):
     names, by = slots["vars"], (slots["by"] or [None])[0]
+    stem = ctx.asked_of(names)
     if o["places"]:
-        return ranking(ctx, names, by, o)
+        return ranking(ctx, names, by, o, stem)
     if in_no_order(ctx, names):
-        return choices(ctx, names, by, o)
+        return choices(ctx, names, by, o, stem)
     res = Result("Question grid")
     counted = ctx.counted_codes(names)              # the file's base is everyone asked: marked codes stay in the percentages
     frames = {name: ctx.frame([name], codes=[name] if name in counted else []) for name in names}
@@ -137,7 +138,7 @@ def question_grid(ctx, slots, o):
     if o["order"] == "high":
         rows.sort(key=lambda r: -r["high"])
         names = [r["_name"] for r in rows]
-    cols = ([col("question", "Question", "text")] + [col(f"a{j}", l, "pct") for j, l in enumerate(labels)] + [col(f"m{j}", l, "pct") for j, l in enumerate(aside)]
+    cols = ([col("question", stem or "Question", "text")] + [col(f"a{j}", l, "pct") for j, l in enumerate(labels)] + [col(f"m{j}", l, "pct") for j, l in enumerate(aside)]
             + ([col("low", f"Low: {low_words}", "pct"), col("high", f"High: {high_words}", "pct")] if take > 1 else [])
             + ([col("lo", "95% CI from", "pct"), col("hi", "to", "pct")] if o["ci"] else []) + ([col("mean", "Mean"), col("sd", "Std. deviation")] if o["mean"] else []) + [col("n", "Cases", "int")])
     whole = "of everyone asked" if counted else "of the cases with an answer to that question"
@@ -149,16 +150,16 @@ def question_grid(ctx, slots, o):
     ranked = sorted(((ctx.short(r["_name"]), r["high"]) for r in rows), key=lambda x: -x[1])
     (first, most), (last, least) = ranked[0], ranked[-1]
     if len(rows) > 1 and most > least:
-        res.sentence(f"Of the {len(rows)} questions, “{first}” had the most answers of “{high_words}” ({fmt_num(most, 1)}%) and “{last}” the fewest ({fmt_num(least, 1)}%).")
+        res.sentence(f"{f'To “{stem}”' if stem else f'Of the {len(rows)} questions'}, “{first}” had the most answers of “{high_words}” ({fmt_num(most, 1)}%) and “{last}” the fewest ({fmt_num(least, 1)}%).")
     else:
         res.sentence(f"“{high_words}” made up {fmt_num(most, 1)}% of the answers to {f'“{first}”' if len(rows) == 1 else 'each question'}.")
     if o["chart"]:
         items = [(r["_name"], [r[f"a{j}"] for j in range(k)], r["n"]) for r in rows]
         about = scale_words([(ctx.short(n), v) for n, v, _ in items], labels)
-        res.chart(told(diverging_chart(f"Answers to {'the ' + str(len(items)) + ' questions' if len(items) > 1 else ctx.short(items[0][0])}", labels, [{"name": ctx.label(n), "values": v, "n": c} for n, v, c in items],
+        res.chart(told(diverging_chart(stem or f"Answers to {'the ' + str(len(items)) + ' questions' if len(items) > 1 else ctx.short(items[0][0])}", labels, [{"name": ctx.label(n), "values": v, "n": c} for n, v, c in items],
                                        neutral=k // 2 if k % 2 else None, x_label="% of everyone asked" if counted else "% of cases with an answer"), n=max(r["n"] for r in rows), **about))
     if by:
-        _by_group(ctx, res, names, by, o, counted, high, high_words, labels)
+        _by_group(ctx, res, names, by, o, counted, high, high_words, labels, stem)
     listing = f"answers = df[{names!r}]\n"
     if ctx.weighted:
         listing += f"print(pd.DataFrame({{q: df.groupby(q)[{ctx.weight!r}].sum() / df.loc[df[q].notna(), {ctx.weight!r}].sum() for q in answers}}).mul(100).T)\n"
@@ -167,6 +168,11 @@ def question_grid(ctx, slots, o):
     listing += f"print(answers.isin({[float(c) for c in high]!r}).where(answers.notna()).groupby(df[{by!r}]).mean().mul(100).T)  # high answers in each group{', before weighting' if ctx.weighted else ''}\n" if by else ""
     res.code = ctx.code_intro(names + ([by] if by else []), counted) + listing
     return res
+
+
+def _led(stem: str, text: str) -> str:
+    """What was found, after the question it was found of."""
+    return f"To “{stem}”, {text[0].lower() + text[1:] if text.startswith(('The ', 'Nothing ', 'No ')) else text}" if stem else text
 
 
 def in_no_order(ctx, names: list[str]) -> bool:
@@ -181,7 +187,7 @@ def in_no_order(ctx, names: list[str]) -> bool:
     return len(said) > 2 and in_order(tuple(sorted(said))) is None
 
 
-def choices(ctx, names: list[str], by: str | None, o) -> Result:
+def choices(ctx, names: list[str], by: str | None, o, stem: str = "") -> Result:
     """The grid where an answer is a choice and not a point on a scale:
     nothing is high or low, so the shares stand as they are."""
     res = Result("Question grid")
@@ -208,7 +214,7 @@ def choices(ctx, names: list[str], by: str | None, o) -> Result:
         w = df[W].to_numpy(dtype="float64")
         rows.append({"question": ctx.label(n), "_name": n, **{f"a{j}": 100 * float(w[(word[n] == l).to_numpy()].sum()) / float(w.sum()) for j, l in enumerate(labels)}, "n": len(df)})
     whole = "of everyone asked" if counted else "of the cases with an answer to that question"
-    res.table("How each question was answered", [col("question", "Question", "text")] + [col(f"a{j}", l, "pct") for j, l in enumerate(labels)] + [col("n", "Cases", "int")],
+    res.table("How each question was answered", [col("question", stem or "Question", "text")] + [col(f"a{j}", l, "pct") for j, l in enumerate(labels)] + [col("n", "Cases", "int")],
               [{k: v for k, v in r.items() if k != "_name"} for r in rows],
               [f"Percentages are {whole}.", weights_note(ctx, max(r["n"] for r in rows), what="percentages are weighted"), ctx.base_note(list(given)),
                "These answers have no order, so none are added up as high or low, and there is no mean."])
@@ -218,7 +224,7 @@ def choices(ctx, names: list[str], by: str | None, o) -> Result:
         ends.append((ranked[0][f"a{j}"] - ranked[-1][f"a{j}"], l, ranked[0], ranked[-1], j))
     common = [max(range(len(labels)), key=lambda j: r[f"a{j}"]) for r in rows]
     if len(rows) > 1:
-        res.sentence((f"“{labels[common[0]]}” was the most common answer to every question." if len(set(common)) == 1 else
+        res.sentence(_led(stem, f"“{labels[common[0]]}” was the most common answer to every question." if len(set(common)) == 1 else
                       "The most common answer was " + "; ".join(f"“{labels[j]}” for {_named([ctx.short(r['_name'], 40) for r, c in zip(rows, common) if c == j])}" for j in sorted(set(common), key=lambda j: (-common.count(j), common.index(j)))[:4])
                       + (", and others for the rest" if len(set(common)) > 4 else "") + "."))
         gap, l, top, low, j = max(ends, key=lambda e: e[0])
@@ -230,7 +236,7 @@ def choices(ctx, names: list[str], by: str | None, o) -> Result:
         res.notice(f"The groups of {ctx.short(by)} are not set side by side here, as these answers have no order. Crosstabs compares them on each question.")
     if o["chart"]:
         top_share = max(r[f"a{j}"] for r in rows for j in range(len(labels)))
-        res.chart(told(heat_chart(f"How each question was answered ({'% of everyone asked' if counted else '% of cases with an answer'})", [ctx.short(r["_name"]) for r in rows], labels,
+        res.chart(told(heat_chart(f"{stem or 'How each question was answered'} ({'% of everyone asked' if counted else '% of cases with an answer'})", [ctx.short(r["_name"]) for r in rows], labels,
                                   [[r[f"a{j}"] for j in range(len(labels))] for r in rows], lo=0.0, hi=float(math.ceil(top_share / 10) * 10), decimals=0, sequential=True),
                        headline=f"“{labels[common[0]]}” was the most common answer to every question" if len(set(common)) == 1 and len(rows) > 1 else f"The {len(rows)} questions side by side" if len(rows) > 1 else f"“{labels[common[0]]}” was the most common answer",
                        description="A grid with a row for each question and a column for each answer, darker where more gave it: "
@@ -259,7 +265,7 @@ def filled_places(Y: np.ndarray) -> np.ndarray:
     return np.where(left, each[:, None], Y)
 
 
-def ranking(ctx, names: list[str], by: str | None, o) -> Result:
+def ranking(ctx, names: list[str], by: str | None, o, stem: str = "") -> Result:
     """Things people put in order: the average place of each, and how often it came first."""
     res = Result("Question grid")
     if len(names) < 2:
@@ -280,7 +286,7 @@ def ranking(ctx, names: list[str], by: str | None, o) -> Result:
     places = range(1, int(given.max()) + 1)
     share = lambda j, p: 100 * float(w[Y[:, j] == p].sum() / w.sum())
     rows = [{"question": ctx.label(names[j]), "mean": float(mean[j]), **{f"p{p}": share(j, p) for p in places}, **({"none": 100 * float(w[~np.isfinite(Y[:, j])].sum() / w.sum())} if some else {}), "n": int(np.isfinite(Y[:, j]).sum())} for j in order]
-    res.table("Where each was placed", [col("question", "Placed", "text"), col("mean", "Average place")] + [col(f"p{p}", ordinal(p), "pct") for p in places] + ([col("none", "Not placed", "pct")] if some else []) + [col("n", "Cases that placed it", "int")], rows,
+    res.table("Where each was placed", [col("question", stem or "Placed", "text"), col("mean", "Average place")] + [col(f"p{p}", ordinal(p), "pct") for p in places] + ([col("none", "Not placed", "pct")] if some else []) + [col("n", "Cases that placed it", "int")], rows,
               [f"The best placed comes first. Percentages are of the {fmt_n(len(Y))} cases that placed any of these.", "Things that a person left out share the places that were left, so the average is of everyone." if some else "",
                weights_note(ctx, len(Y), what="percentages and averages are weighted")])
     p = math.nan
@@ -292,7 +298,7 @@ def ranking(ctx, names: list[str], by: str | None, o) -> Result:
     top, last = order[0], order[-1]
     name = lambda j: ctx.short(names[j], 50)
     firsts = max(range(k), key=lambda j: share(j, 1))
-    res.plain(f"{name(top)} was placed highest, {fmt_num(float(mean[top]), 1)} on average where 1 is first, and {name(last)} lowest, at {fmt_num(float(mean[last]), 1)}.{(' ' + chance(p, 'order')).rstrip()}" if fmt_num(float(mean[top]), 1) != fmt_num(float(mean[last]), 1) else
+    res.plain(f"{f'For “{stem}”, ' if stem else ''}{name(top)} was placed highest, {fmt_num(float(mean[top]), 1)} on average where 1 is first, and {name(last)} lowest, at {fmt_num(float(mean[last]), 1)}.{(' ' + chance(p, 'order')).rstrip()}" if fmt_num(float(mean[top]), 1) != fmt_num(float(mean[last]), 1) else
               f"Nothing was placed above the rest: each came {fmt_num(float(mean[top]), 1)} on average.")
     res.sentence(f"{name(top)} had the best average place ({fmt_num(float(mean[top]))}) of the {k}, and {name(last)} the worst ({fmt_num(float(mean[last]))}). {name(firsts)} was put first most often, by {fmt_num(share(firsts, 1), 1)}% of the {fmt_n(len(Y))} cases."
                  + (f" The order {'was more than chance would give' if significant(p) else 'was no clearer than chance would give'}, χ²({k - 1}) = {fmt_num(chi)}, {fmt_p(p)}, Kendall's W = {fmt_num(chi / (len(Y) * (k - 1)), 3)}." if p == p else ""))
@@ -328,7 +334,7 @@ def _named(names: list[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def _by_group(ctx, res, names, by, o, counted, high, high_words, labels) -> None:
+def _by_group(ctx, res, names, by, o, counted, high, high_words, labels, stem="") -> None:
     """The groups of a variable side by side for every question."""
     frames = {}
     for name in names:
@@ -369,7 +375,7 @@ def _by_group(ctx, res, names, by, o, counted, high, high_words, labels) -> None
         named = f"High answers (“{high_words}”)" if what == "share" else "Mean answer"
         test = (("Rao and Scott's test" if ctx.weighted else "a chi-square test, or Fisher's exact test for two small groups") if what == "share"
                 else "a Wald test on a weighted regression" if ctx.weighted else "a one-way analysis of variance")
-        res.table(f"{named} by {title}", [col("question", "Question", "text")] + [col(f"g{g}", h, fmt) for g, h in enumerate(heads)] + [col("total", "Total", fmt), col("p", "p, corrected" if len(tested) > 1 else "p", "p")],
+        res.table(f"{named} by {title}", [col("question", stem or "Question", "text")] + [col(f"g{g}", h, fmt) for g, h in enumerate(heads)] + [col("total", "Total", fmt), col("p", "p, corrected" if len(tested) > 1 else "p", "p")],
                   [*rows, {"question": "Cases in the group", "_format": "int", **{f"g{g}": n for g, n in enumerate(cases)}, "total": sum(cases), "_total": True}],
                   [f"Each p is from {test}" + (f", corrected by Holm's method for the {len(tested)} questions tested." if len(tested) > 1 else "."),
                    weights_note(ctx, sum(cases), what="percentages are weighted" if what == "share" else "means are weighted")], spanner=title)
@@ -389,10 +395,18 @@ def _by_group(ctx, res, names, by, o, counted, high, high_words, labels) -> None
             i = max(sure, key=lambda i: ends(i)[2])
             top, bottom, _ = ends(i)
             example = f"“{ctx.short(names[i])}”: {shown(rows[i][f'g{top}'])} among “{heads[top]}” against {shown(rows[i][f'g{bottom}'])} among “{heads[bottom]}”"
-            res.sentence((f"{thing[0].upper()}{thing[1:]} differed between the groups of {title} for {len(sure)} of the {len(tested)} questions tested. The widest gap was for {example}, {fmt_p(rows[i]['p'])}."
+            res.sentence(_led(stem, f"{thing[0].upper()}{thing[1:]} differed between the groups of {title} for {len(sure)} of the {len(tested)} questions tested. The widest gap was for {example}, {fmt_p(rows[i]['p'])}."
                           if len(names) > 1 else f"{thing[0].upper()}{thing[1:]} differed between the groups of {title}: {example}, {fmt_p(rows[i]['p'])}."))
         elif tested:
-            res.sentence(f"No clear difference was found between the groups of {title} in {thing}" + (f", on any of the {len(tested)} questions tested." if len(tested) > 1 else f", {fmt_p(rows[tested[0]]['p'])}."))
+            res.sentence(_led(stem, f"No clear difference was found between the groups of {title} in {thing}" + (f", on any of the {len(tested)} questions tested." if len(tested) > 1 else f", {fmt_p(rows[tested[0]]['p'])}.")))
+        if tested and not any(b.get("plain") for b in res.blocks):
+            of = f"“{stem}”" if stem else f"“{ctx.short(names[0])}”" if len(names) == 1 else "these questions"
+            if sure:
+                gap = f"{shown(rows[i][f'g{top}'])} of “{heads[top]}” answered “{high_words}”, against {shown(rows[i][f'g{bottom}'])} of “{heads[bottom]}”" if what == "share" else f"“{heads[top]}” averaged {shown(rows[i][f'g{top}'])}, against {shown(rows[i][f'g{bottom}'])} for “{heads[bottom]}”"
+                res.plain(f"The groups of {title} answered {of} differently{f' on {len(sure)} of the {len(tested)}' if len(names) > 1 else ''}, by more than chance would easily give. "
+                          + (f"The widest gap was for “{ctx.short(names[i])}”: {gap}." if len(names) > 1 else f"{gap}."))
+            else:
+                res.plain(f"There is no clear sign that the groups of {title} answered {of} differently. {f'On none of the {len(tested)} is the gap between them wider than chance would easily give.' if len(tested) > 1 else 'The gap between them could easily be chance.'}")
         if not o["chart"]:
             continue
         questions = [ctx.short(n) for n in names]

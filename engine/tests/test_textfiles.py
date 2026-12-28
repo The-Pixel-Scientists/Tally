@@ -176,7 +176,7 @@ def test_accents_however_they_are_written(opened, written):
 
 
 def test_a_qualtrics_export(opened):
-    text = ('StartDate,Q1,Q2\nStart Date,"How satisfied are you,\noverall?",Q2\n"{""ImportId"":""startDate""}","{""ImportId"":""QID1""}","{""ImportId"":""QID2""}"\n'
+    text = ('StartDate,Q1,Q2\nStart Date,"How satisfied are you,\noverall? - Selected Choice",Q2\n"{""ImportId"":""startDate""}","{""ImportId"":""QID1""}","{""ImportId"":""QID2""}"\n'
             "2026-12-01 09:00:00,5,34\n2026-12-01 10:00:00,4,51\n")
     got, meta = opened(text)
     assert got["Q1"] == [5, 4] and meta["rows"] == 2 and "Qualtrics" in notes(meta)
@@ -184,7 +184,7 @@ def test_a_qualtrics_export(opened):
 
     def book(path):
         w = openpyxl.Workbook()
-        for row in [["Q1", "Q2"], ["How old?", "Why?"], ['{"ImportId":"QID1"}', '{"ImportId":"QID2"}'], [34, "x"], [51, "y"]]:
+        for row in [["Q1", "Q2"], ["How old? - Selected Choice", "Why?"], ['{"ImportId":"QID1"}', '{"ImportId":"QID2"}'], [34, "x"], [51, "y"]]:
             w.active.append(row)
         w.save(path)
     got, meta = opened(book, "q.xlsx")

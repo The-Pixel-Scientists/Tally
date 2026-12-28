@@ -632,7 +632,7 @@ def friedman(ctx, slots, o):
     if o["medians"] and rank_rows[0].get("median_lo") is not None:
         fig = in_step([r["median_hi"] - r["median_lo"] for r in rank_rows], [r["median"] for r in rank_rows])
         res.chart(told(dot_chart("Median of each measure", [{"label": r["measure"], "est": r["median"], "lo": r["median_lo"], "hi": r["median_hi"], "n": n} for r in rank_rows], x_label="Median"),
-                       headline=("Scores differed across the measures" if significant(p) else "No clear change across the measures"),
+                       headline=("Scores differed across the measures" if significant(p) else "No clear difference across the measures"),
                        description=("The median of each measure, in order, with a distribution-free 95% confidence interval: "
                                     + ", ".join(f"{r['measure']} {fig(r['median'])} ({fig(r['median_lo'])} to {fig(r['median_hi'])})" for r in rank_rows[:6]) + (" and more" if k > 6 else "") + f" ({fmt_p(p)})."),
                        n=n))
@@ -686,7 +686,7 @@ def cochran_q(ctx, slots, o):
         counts = said[0] if len(set(said)) == 1 else None
         res.chart(told(bar_chart(f"% “{counts}” for each variable" if counts else "Share for each variable", [ctx.short(v, 40) + ("" if counts else f": {said[j]}") for j, v in enumerate(names)],
                                  [{"name": f"% “{counts}”" if counts else "%", "values": shares}], y_label="% of cases", suffix="%", horizontal=k > 6),
-                       headline=(f"The share was highest for {ctx.short(names[j_hi], 40)} and lowest for {ctx.short(names[j_lo], 40)}" if significant(p) else f"No clear change in the share across the {k} variables"),
+                       headline=(f"The share was highest for {ctx.short(names[j_hi], 40)} and lowest for {ctx.short(names[j_lo], 40)}" if significant(p) else f"No clear difference in the share across the {k} variables"),
                        description=f"A bar for each of {k} variables: the share of the same {fmt_n(n)} cases counted on it, in the order they were given: "
                                    + listed([(ctx.short(v, 40), s) for v, s in zip(names, shares)], most=8) + ".",
                        n=n))
