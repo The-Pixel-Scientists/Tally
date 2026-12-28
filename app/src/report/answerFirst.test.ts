@@ -28,6 +28,8 @@ it('leads Basic with the everyday-words answer, and leaves it out of Expert', ()
     { type: 'chart' },
   ] as unknown as Block[];
   expect(answerFirst(blocks)).toEqual([2, 3, 0, 1]);
+  // A chart that checks the analysis stays after the tables.
+  expect(answerFirst([...blocks, { type: 'chart', check: true, chart: {} } as unknown as Block])).toEqual([2, 3, 0, 1, 4]);
   expect(expertOrder(blocks)).toEqual([0, 1, 3]);
 });
 

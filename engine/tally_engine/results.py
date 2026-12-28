@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Callable
 from contextvars import ContextVar
 
 import numpy as np
@@ -347,6 +348,27 @@ def chance(p, what: str = "difference", slight: bool = False) -> str:
     return f"This {what} could easily be chance."
 
 
+# What a label may give as its unit, and how a figure is said in it: £865.49, 12.3°C, 72.3 kg.
+_BEFORE_IT = ("£", "$", "€")
+_AGAINST_IT = ("%", "°C", "°F", "p")
+_AFTER_IT = frozenset("kg g mg lb lbs st oz km m cm mm miles ml l litres minutes mins min hours hrs seconds secs days weeks months years kWh mmHg mmol/l mg/l bpm mph km/h m/s".split())
+_ITS_UNIT = re.compile(r"(.*\S) \(([^()]{1,8})\)")
+
+
+def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
+    """A measure as an everyday sentence has it, and how its figures are
+    said: "Takings (£)" and 865.49 are Takings and £865.49."""
+    m = _ITS_UNIT.fullmatch(label)
+    unit = m[2] if m and not m[1].endswith("?") else ""            # a question is quoted as it was asked
+    if unit in _BEFORE_IT:
+        return m[1], lambda x: re.sub(r"^([-\u2212]?)", rf"\g<1>{unit}", fig(x), count=1)
+    if unit in _AGAINST_IT:
+        return m[1], lambda x: f"{fig(x)}{unit}"
+    if unit in _AFTER_IT:
+        return m[1], lambda x: f"{fig(x)}\u00a0{unit}"
+    return label, fig
+
+
 def date_in_words(said) -> str:
     """2025-06-29 01:00 as a sentence has it, 29 June 2025, 01:00. Anything else stays as it is."""
     m = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d:\d\d)(?::\d\d)?)?", str(said))
@@ -478,9 +500,10 @@ class Result:
         self.blocks.append({"type": "notice", "level": level, "text": text})
         return self
 
-    def chart(self, chart: dict) -> Result:
+    def chart(self, chart: dict, check: bool = False) -> Result:
+        """check: it says whether the analysis suits the data, and not what was found, so it is read after the tables."""
         chart = {k: once_averaged(v) if isinstance(v, str) else v for k, v in chart.items()}
-        return self._add({"type": "chart", "chart": clean(of_years(drawn_in_step(chart)))})
+        return self._add({"type": "chart", "chart": clean(of_years(drawn_in_step(chart))), **({"check": True} if check else {})})
 
     def extend(self, other: Result) -> Result:
         self.blocks.extend(other.blocks)

@@ -3,6 +3,7 @@ unweighted in the footer, and every interval it draws is one the analysis's
 own tables give, which with a weight are the design-based ones."""
 
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -22,7 +23,9 @@ def drawn_intervals(chart: dict) -> list[float]:
     if kind == "dots":
         return [x for r in chart["rows"] for x in (r.get("lo"), r.get("hi")) if x is not None]
     if kind == "forest":
-        return [x for r in chart["rows"] for x in (r["lo"], r["hi"])]
+        # "age, 18 more" is the table's figure for one more, 18 times over.
+        more = [re.search(r", ([\d,.]+) more$", r["label"]) if chart["title"].startswith("How much higher") else None for r in chart["rows"]]
+        return [x / (float(m[1].replace(",", "")) if m else 1) for r, m in zip(chart["rows"], more) for x in (r["lo"], r["hi"])]
     if kind == "estimation":
         return [x for g in chart["groups"] for x in (g.get("lo"), g.get("hi")) if x is not None] + [chart["difference"]["lo"], chart["difference"]["hi"]]
     return []

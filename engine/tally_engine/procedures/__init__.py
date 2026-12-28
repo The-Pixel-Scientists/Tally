@@ -246,12 +246,29 @@ def cut_short(text: str, limit: int) -> str:
     return kept.rstrip(" ,;:([") + "…"
 
 
+# What a survey question opens with before it asks anything: "On a scale of 0 to 10, where 0 is never,", "To what extent do you agree or disagree that".
+_BEFORE_IT_ASKS = re.compile(
+    r"((?:[A-Za-z]{0,4}\d{1,3}[a-z]?[.:)]?\s+)?)"
+    r"(?:(?:please )?(?:on|using|from) a scale (?:of|from) \w+ ?(?:to|-|\u2013) ?\w+(?: \([^()]{1,80}\))?(?:,? (?:where|with) [^?]{1,120}?)?,"
+    r"(?= (?:how|what|to what|do|does|did|would|will|are|is|please|rate|overall|thinking|when|which)\b)"
+    r"|to what extent do you (?:dis)?agree(?: or disagree)?(?: that| with the following(?: statements?)?:))\s+(?=\S)", re.IGNORECASE)
+
+
+def as_asked(text: str) -> str:
+    """A question without what it opens with, which says how to answer and
+    not what is asked: "Q9. How likely are you to stay?"."""
+    opening = _BEFORE_IT_ASKS.match(text)
+    return opening[1] + text[opening.end()].upper() + text[opening.end() + 1:] if opening else text
+
+
 def cut_apart(text: str, others: list[str], limit: int = 60) -> str:
     """A label cut to `limit` characters. Survey questions often differ only
     at the end, so where the plain cut would lose or break the word that
     tells this one from another, the middle goes instead: "How confident do
     you feel BEFORE the workshop?" and "...AFTER..." become "How confident…
     BEFORE the workshop?" and "How confident… AFTER the workshop?"."""
+    if len(text) > limit and as_asked(text) not in (bare := [as_asked(o) for o in others]):
+        text, others = as_asked(text), bare
     plain = cut_short(text, limit)
     if plain == text:
         return text
@@ -292,6 +309,10 @@ def cut_apart(text: str, others: list[str], limit: int = 60) -> str:
 NUMBER_THEM = "If its answers run from low to high, give them numbers first (Data, Change, Number the categories)."
 
 GROUP_DATES = "Group its dates first (Data, Change, Group dates), such as by month."
+
+
+# The label transforms.py gives a score, unless the person types one.
+_A_SCORE = re.compile(r"(.+) \((mean of \d+ questions|total of \d+ questions|0 to 100, from \d+ questions)\)")
 
 
 class Ctx:
@@ -349,6 +370,16 @@ class Ctx:
             self.asked_when = bool(stem)
         self.called |= dict(zip(names, parts)) if stem else {}
         return stem
+
+    def scores_among(self, names: list[str]) -> list[str]:
+        """A score made here is labelled “engagement (mean of 8 questions)”.
+        From here on it is called engagement; this says what each is, to be
+        told once."""
+        found = [(n, m) for n in names if n in self.vars and n not in self.called and (m := _A_SCORE.fullmatch(self.label(n)))]
+        others = {self.label(n) for n in names}
+        found = [(n, m) for n, m in found if m[1] not in others]
+        self.called |= {n: m[1] for n, m in found}
+        return [f"{m[1]} {'runs from' if m[2][0] == '0' else 'is the'} {m[2]}." for _, m in found]
 
     def label(self, name: str) -> str:
         if name in self.called:
@@ -1191,7 +1222,10 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         try:
             lines = [n for box in ONE_QUESTION.get(proc.id, ()) for n in spec["slots"].get(box) or []]
             stem = c.asked_of(lines) if c is not None and len(lines) > 1 and not of_one_thing([c.label(n) for n in lines])[0] else ""
+            scores = c.scores_among(shared["beside"]) if c is not None else []
             r = proc.fn(c, spec["slots"], spec["options"])
+            if table := next((b for b in r.blocks if b["type"] == "table"), None) if scores else None:
+                table["footnotes"] = [*(table.get("footnotes") or []), *scores]
             if stem:
                 _say_the_question(r.blocks, stem, c.asked_when)
             warned = [] if c is None else [*gaps_warning(c, r.blocks), *few_warning(c, r.blocks), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]

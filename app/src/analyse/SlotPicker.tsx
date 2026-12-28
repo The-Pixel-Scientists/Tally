@@ -29,7 +29,8 @@ const LONG_NAME = 30;
 /** Length_of_service beside Length of service: a name made from its label, or cut short from it, is not worth saying twice. */
 export function saysTheSame(name: string, label: string): boolean {
   const [short, long] = [wordsOf(name), wordsOf(label)];
-  return short === long || (short.length >= LONG_NAME && long.startsWith(short));
+  // A score is labelled “engagement (mean of 8 questions)”, and a measure “weight (kg)”.
+  return short === long || short === wordsOf(label.replace(/ \([^()]*\)$/, '')) || (short.length >= LONG_NAME && long.startsWith(short));
 }
 
 interface OptionProps {

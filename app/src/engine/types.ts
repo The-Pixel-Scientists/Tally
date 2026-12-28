@@ -299,7 +299,8 @@ import type { Chart, ChartEdits } from '@tally/charts';
 export type Block = (
   | { type: 'sentence'; text: string; /** Everyday words for Basic (#275); Expert and the exports leave it out. */ plain?: boolean }
   | TableBlock
-  | { type: 'chart'; chart: Chart }
+  /** check: it says whether the analysis suits the data, and not what was found. */
+  | { type: 'chart'; chart: Chart; check?: boolean }
   | { type: 'heading'; text: string }
   | { type: 'text'; text: string }
   /** Something the person should know about how the result was worked out: a warning, or a plain note. */

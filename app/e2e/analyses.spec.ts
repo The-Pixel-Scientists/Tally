@@ -19,7 +19,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 
-import { tableCells } from '../src/report/format.ts';
+import { downThePage, tableCells } from '../src/report/format.ts';
 import type { Catalogue, Procedure, ProcedureOption, Result, TableBlock, Targets, VariableGroup, VariablePaths } from '../src/engine/types.ts';
 import { TOKEN } from '../playwright.config.ts';
 import { settled } from './settled.ts';
@@ -224,7 +224,8 @@ for (const c of CASES) {
     const shown = card.locator('table:not(details table)'); // a chart's own table sits under it, folded away
     await expect(shown).toHaveCount(tables.length);
     for (const [i, block] of tables.entries()) {
-      const want = tableCells(block);
+      const down = downThePage(block);
+      const want = down ? down.map((name, c) => [name, tableCells(block)[0]![c]!]) : tableCells(block);
       const got = await shown.nth(i).locator('tbody tr').evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll('th, td')].map((cell) => (cell.querySelector('.sr-only') ? '' : (cell.textContent ?? '').trim()))));
       // The name of a part of the table is one cell right across.
       expect(got.map((row) => want[0]!.map((_, j) => row[j] ?? '')), `table "${block.title}"`).toEqual(want.map((row) => row.map((x) => x.trim())));

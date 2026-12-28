@@ -112,13 +112,16 @@ function inParts(blocks: readonly Block[], from: number, to: number): number[] {
   return [...parts.values(), after].flatMap((part) => answerFirstIn(blocks, part, answered));
 }
 
+/** A chart of what was found, and not one that checks whether the analysis suits the data, which is read after the tables. */
+const isAnswer = (block: Block) => block.type === 'chart' && !block.check;
+
 function answerFirstIn(blocks: readonly Block[], all: readonly number[], answered: boolean): number[] {
   const plain = (i: number) => {
     const b = blocks[i]!;
     return b.type === 'sentence' && b.plain === true;
   };
   const lead = all.find(plain) ?? (answered ? undefined : all.find((i) => blocks[i]!.type === 'sentence'));
-  const first = [...all.filter((i) => blocks[i]!.type === 'heading'), ...(lead === undefined ? [] : [lead]), ...all.filter((i) => blocks[i]!.type === 'notice' || blocks[i]!.type === 'chart')];
+  const first = [...all.filter((i) => blocks[i]!.type === 'heading'), ...(lead === undefined ? [] : [lead]), ...all.filter((i) => blocks[i]!.type === 'notice' || isAnswer(blocks[i]!))];
   return [...first, ...all.filter((i) => !first.includes(i))];
 }
 

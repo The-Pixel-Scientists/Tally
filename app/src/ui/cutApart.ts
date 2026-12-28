@@ -27,7 +27,22 @@ function cutShort(text: string, limit: number): string {
   return `${text.slice(0, end >= limit * 0.6 ? end : limit - 1).replace(/[\s_,;:([]+$/, '')}…`;
 }
 
-export function cutApart(text: string, others: readonly string[], limit: number): string {
+/** What a survey question opens with before it asks anything: "On a scale of 0 to 10, where 0 is never,". The same as the engine's. */
+const BEFORE_IT_ASKS =
+  /^((?:[a-z]{0,4}\d{1,3}[a-z]?[.:)]?\s+)?)(?:(?:please )?(?:on|using|from) a scale (?:of|from) \w+ ?(?:to|-|\u2013) ?\w+(?: \([^()]{1,80}\))?(?:,? (?:where|with) [^?]{1,120}?)?,(?= (?:how|what|to what|do|does|did|would|will|are|is|please|rate|overall|thinking|when|which)\b)|to what extent do you (?:dis)?agree(?: or disagree)?(?: that| with the following(?: statements?)?:))\s+(?=\S)/i;
+
+/** A question without what it opens with, which says how to answer and not what is asked. */
+function asAsked(text: string): string {
+  const opening = BEFORE_IT_ASKS.exec(text);
+  if (!opening) return text;
+  const at = opening[0].length;
+  return opening[1]! + text[at]!.toUpperCase() + text.slice(at + 1);
+}
+
+export function cutApart(given: string, beside: readonly string[], limit: number): string {
+  if (given.length <= limit) return given;
+  const bare = beside.map(asAsked);
+  const [text, others] = bare.includes(asAsked(given)) ? [given, beside] : [asAsked(given), bare];
   if (text.length <= limit) return text;
   const plain = cutShort(text, limit);
   const starts = new Map<number, number>();

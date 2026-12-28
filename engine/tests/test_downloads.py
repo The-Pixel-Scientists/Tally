@@ -278,6 +278,8 @@ def test_several_measures_are_read_one_after_another():
     assert [i for i, _ in export.answer_first(of_each)] == [1, 2, 0, 5, 4, 6, 3]
     of_all = [{"type": "sentence", "plain": True}, {"type": "table", "about": "Pay"}, {"type": "sentence", "about": "Pay"}, {"type": "table", "about": "Age"},
               {"type": "sentence", "about": "Age"}, {"type": "chart", "about": "Pay"}, {"type": "chart"}, {"type": "table"}]
+    checked = [{"type": "sentence", "plain": True}, {"type": "table"}, {"type": "chart", "check": True}, {"type": "chart"}]
+    assert [i for i, _ in export.answer_first(checked)] == [0, 3, 1, 2], "a chart that checks the analysis stays after the tables"
     assert [i for i, _ in export.answer_first(of_all)] == [0, 6, 5, 1, 2, 3, 4, 7]
     answers = [{"type": "sentence", "plain": True, "about": "Pay"}, {"type": "sentence", "plain": True, "about": "Age"}, {"type": "table", "about": "Pay"},
                {"type": "chart", "about": "Pay"}, {"type": "table", "about": "Age"}, {"type": "chart", "about": "Age"}]
@@ -310,3 +312,11 @@ def test_word_keeps_together_what_is_read_together():
     opens = said["Most said yes to Leave."].paragraph_format
     assert opens.keep_with_next and opens.space_before.pt == 18
     assert all(p.paragraph_format.keep_with_next for t in doc.tables for c in t.rows[-1].cells for p in c.paragraphs)
+
+
+def test_a_chart_of_more_points_than_its_table_keeps_says_how_many_are_there():
+    rows = [[str(i), str(i)] for i in range(200)]
+    whole = {"caption": "Points", "columns": ["x", "y"], "rows": rows, "note": ""}
+    assert export.printed_data(whole, {"blocks": []})[1] == "The data behind this chart, 200 rows, is in the Excel download and the web page."
+    first = whole | {"note": "The first 200 of 593 points."}
+    assert export.printed_data(first, {"blocks": []}) == (None, "The first 200 of 593 points behind this chart are in the Excel download and the web page.")

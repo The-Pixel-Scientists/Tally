@@ -15,7 +15,7 @@ from ..counted import got_through
 from ..datasets import Problem
 from ..ratings import calendar, in_order, of_one_thing, side_by_side
 from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
-from ..results import Result, as_named, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, higher_or_lower, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
+from ..results import Result, as_named, as_said, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, higher_or_lower, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
 from .describe import describe_numbers, scale_words, small_base_notice, weights_note
 
@@ -305,17 +305,19 @@ def means(ctx, slots, o):
         if o["total"] and shown:
             most, least = max(shown, key=lambda r: r["sum"]), min(shown, key=lambda r: r["sum"])
             places = _decimals([r["sum"] for r in shown], ctx.label(name))
-            of = lambda r: f"{fmt_num(r['sum'], places)}{', ' + fmt_num(r['share'], 0) + '%' if shares else ''}"
-            res.plain(f"Added together, {ctx.short(name)} comes to {fmt_num(whole, places)} over {fmt_n(tot['n'])} cases." + (f" The most is from {whose(most)} ({of(most)}) and the least from {whose(least)} ({of(least)})." if most["sum"] > least["sum"] else ""))
+            what, say = as_said(ctx.short(name), lambda x: fmt_num(x, places))
+            of = lambda r: f"{say(r['sum'])}{', ' + fmt_num(r['share'], 0) + '%' if shares else ''}"
+            res.plain(f"Added together, {what} comes to {say(whole)} over {fmt_n(tot['n'])} cases." + (f" The most is from {whose(most)} ({of(most)}) and the least from {whose(least)} ({of(least)})." if most["sum"] > least["sum"] else ""))
         if steps:
             worst = min(range(1, len(shown)), key=lambda i: shown[i]["kept"] if shown[i]["kept"] is not None else 101)
             through = f"{fmt_num(shown[-1]['of_first'], 1 if shown[-1]['of_first'] < 10 else 0)}%"
             res.plain(f"Of the {fig(shown[0]['mean'])} at {whose(shown[0])}, {fig(shown[-1]['mean'])} ({through}) got as far as {whose(shown[-1])}. "
                       f"The most were lost between {whose(shown[worst - 1])} and {whose(shown[worst])}, where {fmt_num(100 - shown[worst]['kept'], 0)}% went no further.")
         elif len(shown) > 1 and not (o["total"] and all(r["n"] == 1 for r in shown)):            # the average of one is itself
-            res.plain(f"Each group is a single case, so there is nothing to average or test. {ctx.short(name)} runs from {fig(low['mean'])} for {whose(low)} to {fig(top['mean'])} for {whose(top)}." if all(r["n"] == 1 for r in shown) else
-                      f"On average, {ctx.short(name)} was {fig(top['mean'])} in every group." if fig(top["mean"]) == fig(low["mean"]) else
-                      f"On average, {ctx.short(name)} was highest for {whose(top)} ({fig(top['mean'])}) and lowest for {whose(low)} ({fig(low['mean'])}).{(' ' + chance(p, slight=bool(varies and a['eta2'] < ETA_CUTS[0]))).rstrip() if len(by) == 1 else ''}")
+            what, say = as_said(ctx.short(name), fig)
+            res.plain(f"Each group is a single case, so there is nothing to average or test. {what} runs from {say(low['mean'])} for {whose(low)} to {say(top['mean'])} for {whose(top)}." if all(r["n"] == 1 for r in shown) else
+                      f"On average, {what} was {say(top['mean'])} in every group." if fig(top["mean"]) == fig(low["mean"]) else
+                      f"On average, {what} was highest for {whose(top)} ({say(top['mean'])}) and lowest for {whose(low)} ({say(low['mean'])}).{(' ' + chance(p, slight=bool(varies and a['eta2'] < ETA_CUTS[0]))).rstrip() if len(by) == 1 else ''}")
         if o["chart"] and o["total"] and len(by) == 1 and len(rows) <= 61 and shown:
             res.chart(told(bar_chart(f"{ctx.short(name)} by {ctx.short(by[0])}, added together", [r["g0"] for r in rows[:-1]], [{"name": "Adds up to", "values": [r["sum"] for r in rows[:-1]]}],
                                      y_label=ctx.short(name, 40), decimals=places),
@@ -372,7 +374,8 @@ def ttest_one(ctx, slots, o):
         fig = in_step([d["sd"]])
         res.sentence(f"The mean of {ctx.short(name)} (M = {fig(d['mean'])}, SD = {fig(d['sd'])}) was " + (f"significantly {direction(d['mean'], mu)}" if significant(p) else "not significantly different from")
                      + f" {as_named(mu)}, t({dfree}) = {fmt_num(t)}, {fmt_p(p)}, d = {fmt_num(dz)}.")
-        res.plain(f"On average, {ctx.short(name)} was {fig(d['mean'])}, against the {as_named(mu)} you named. {chance(p, slight=abs(dz) < D_CUTS[0])}")
+        what, say = as_said(ctx.short(name), fig)
+        res.plain(f"On average, {what} was {say(d['mean'])}, against the {as_said(ctx.short(name), as_named)[1](mu)} you named. {chance(p, slight=abs(dz) < D_CUTS[0])}")
     res.blocks[0:0] = Result("").table("Statistics", [col("variable", "", "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error")], rows, [weights_note(ctx, max((r["n"] for r in rows), default=0))]).table(
         f"Test against {as_named(mu)}", [col("variable", "", "text"), col("t", "t"), col("df", "df", "int"), col("p", "p (two-sided)", "p"), col("diff", "Mean difference"), col("lo", "95% CI from"), col("hi", "to"), col("d", "Cohen's d", "num3")], tests,
         ["With a weight on, the mean and its standard error are the survey estimates." if ctx.weighted else ""]).blocks
@@ -463,7 +466,8 @@ def ttest_independent(ctx, slots, o):
         res.table("Effect size", [col("measure", "", "text"), col("value", "Value", "num3")], [{"measure": "Cohen's d", "value": d}, {"measure": "Hedges' g", "value": g}], ["About 0.2 is small, 0.5 medium, 0.8 large." + (" Unweighted group sizes are used." if ctx.weighted else "")])
         size = size_word(d, D_CUTS)
         fig = in_step([s1, s2], [m1, m2])
-        res.plain(f"On average, {ctx.short(name)} was {fig(m1)} for “{la}” and {fig(m2)} for “{lb}”{less_by(f'{ctx.label(name)} {name}', min(x1.min(), x2.min()), (m1, la), (m2, lb)) if significant(main_p) else ''}. {chance(main_p, slight=abs(d) < D_CUTS[0])}")
+        what, say = as_said(ctx.short(name), fig)
+        res.plain(f"On average, {what} was {say(m1)} for “{la}” and {say(m2)} for “{lb}”{less_by(f'{ctx.label(name)} {name}', min(x1.min(), x2.min()), (m1, la), (m2, lb)) if significant(main_p) else ''}. {chance(main_p, slight=abs(d) < D_CUTS[0])}")
         if significant(main_p):
             res.sentence(f"{ctx.short(name)} was significantly {direction(m1, m2).replace(' than', '')} for “{la}” (M = {fig(m1)}, SD = {fig(s1)}) than for “{lb}” (M = {fig(m2)}, SD = {fig(s2)}), "
                          f"{kind}({fmt_num(dfree, 1) if dfree % 1 else int(dfree)}) = {fmt_num(main_t)}, {fmt_p(main_p)}, d = {fmt_num(d)} (a {size} difference).")
@@ -660,13 +664,33 @@ def pair_table(res, title, labels, pairs, note):
     return rows
 
 
-def differing_pairs(labels, pairs, limit=4) -> str:
+def who_differed(labels, pairs: list[dict]) -> str:
+    """The pairs of groups that differed, surest first, as few clauses as
+    will tell them: “Customer Services” differed from “Digital”, “Finance”
+    and “People”, and not three pairs with the same name in each."""
+    left = [(p["i"], p["j"]) for p in sorted(pairs, key=lambda p: p["p"])]
+    if len(left) == len(labels) * (len(labels) - 1) // 2 and len(labels) > 2:
+        return "Every group differed from each of the others."
+    said = []
+    while left and len(said) < 3:
+        ends = [g for pair in left for g in pair]
+        one = max(dict.fromkeys(ends), key=ends.count)
+        others = sorted({b if a == one else a for a, b in left if one in (a, b)})
+        left = [pair for pair in left if one not in pair]
+        whom = [f"“{labels[g]}”" for g in others]
+        if len(others) == len(labels) - 1 and len(others) > 3:
+            whom = ["each of the others"]
+        elif len(whom) > 6:
+            whom = [*whom[:5], f"{len(whom) - 5} more"]
+        said.append(f"“{labels[one]}” {'' if said else 'differed '}from {' and '.join([', '.join(whom[:-1]), whom[-1]] if len(whom) > 1 else whom)}")
+    if left:
+        said.append(f"{len(left)} more pair{'s' if len(left) != 1 else ''} differed")
+    return "; ".join(said[:-1]) + ("; and " if len(said) > 1 else "") + said[-1] + "."
+
+
+def differing_pairs(labels, pairs) -> str:
     sig = [p for p in pairs if significant(p["p"])]
-    if not sig:
-        return "No pair of groups differed significantly."
-    named = [f"“{labels[p['i']]}” and “{labels[p['j']]}”" for p in sorted(sig, key=lambda p: p["p"])[:limit]]
-    more = len(sig) - len(named)
-    return "The groups that differed were " + ", ".join(named) + (f", and {more} more pair{'s' if more != 1 else ''}" if more > 0 else "") + "."
+    return who_differed(labels, sig) if sig else "No pair of groups differed significantly."
 
 
 def letters_for(rows, pairs, test_name) -> dict:
@@ -767,8 +791,9 @@ def anova_oneway(ctx, slots, o):
                 stat = f"Welch's F({a['dfb']}, {fmt_num(robust[0]['df2'], 1)}) = {fmt_num(F)}"
         fig = in_step([r.get("sd") for r in rows], [hi["mean"], lo["mean"]])
         if pd.notna(p):
-            res.plain((f"On average, {ctx.short(name)} was {fig(hi['mean'])} in every group, " if fig(hi["mean"]) == fig(lo["mean"]) else
-                       f"On average, {ctx.short(name)} was highest for “{hi['group']}” ({fig(hi['mean'])}) and lowest for “{lo['group']}” ({fig(lo['mean'])}), ")
+            what, say = as_said(ctx.short(name), fig)
+            res.plain((f"On average, {what} was {say(hi['mean'])} in every group, " if fig(hi["mean"]) == fig(lo["mean"]) else
+                       f"On average, {what} was highest for “{hi['group']}” ({say(hi['mean'])}) and lowest for “{lo['group']}” ({say(lo['mean'])}), ")
                       + f"across the {len(levels)} groups of {ctx.short(by)}. {chance(p, slight=eta < ETA_CUTS[0]) if hi['mean'] > lo['mean'] else 'There is no difference to test.'}")
         if significant(p):
             res.sentence(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}, {stat}, {fmt_p(p)}, {'R²' if ctx.weighted else 'η²'} = {fmt_num(eta)} (a {size_word(eta, ETA_CUTS)} effect). "
@@ -860,13 +885,13 @@ def anova_factorial(ctx, slots, o):
     alone = [(t, p) for t, *_, p, _ in effects if t.kind == "factor" and significant(p)]
     joint = [t for t, *_, p, _ in effects if t.kind == "interaction" and significant(p)]
     words = []
-    fig = in_step([float(df[y_name].std())])
+    outcome, fig = as_said(ctx.short(y_name), in_step([float(df[y_name].std())]))
     for t, _ in alone:
         ends = sorted(emm(d, f, df, [t.vars[0]], w), key=lambda x: x["mean"])
         said = [(d.labels[t.vars[0]][x["levels"][t.vars[0]]], fig(x["mean"])) for x in (ends[-1], ends[0])]
         words.append(f"by {t.label} (highest for “{said[0][0]}”, {said[0][1]}, and lowest for “{said[1][0]}”, {said[1][1]})")
     unclear = [t.label for t, *_, p, _ in effects if t.kind == "factor" and not significant(p)] if words and not joint else []
-    res.plain((f"On average, {ctx.short(y_name)} differs {in_a_line(words)}. {chance(max(p for _, p in alone)).replace('This difference is', 'These differences are' if len(words) > 1 else 'This difference is')}" + (f" The groups of {in_a_line(unclear)} differ no more than chance could give." if unclear else "") if words else f"Taken one at a time, none of these makes a clear difference to {ctx.short(y_name)}." if joint else f"On average, {ctx.short(y_name)} differs no more between these groups than chance could give.")
+    res.plain((f"On average, {outcome} differs {in_a_line(words)}. {chance(max(p for _, p in alone)).replace('This difference is', 'These differences are' if len(words) > 1 else 'This difference is')}" + (f" The groups of {in_a_line(unclear)} differ no more than chance could give." if unclear else "") if words else f"Taken one at a time, none of these makes a clear difference to {ctx.short(y_name)}." if joint else f"On average, {ctx.short(y_name)} differs no more between these groups than chance could give.")
               + (f" {joint[0].label.replace(' × ', ' and ')} {'also ' if words else ''}work together: the gap between the groups of one depends on the other, so read the chart before either alone." if joint else ""))
     res.sentence(f"For {ctx.short(y_name)}, there was " + "; ".join(parts) + (f", with {in_a_line([ctx.short(b) for b in blocks])} held steady" if blocks else "") + ".")
     if o["emm"]:

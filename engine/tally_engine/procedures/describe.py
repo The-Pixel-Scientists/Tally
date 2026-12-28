@@ -15,7 +15,7 @@ from .. import survey
 from ..happened import control_of, happened_of, told_of
 from ..datasets import Problem, code_key, missing_mask
 from ..ratings import ends_in_words, in_order
-from ..results import (Result, in_step, like_a_year, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, listed, rain_chart, rare_chart, yes_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
+from ..results import (Result, as_said, in_step, like_a_year, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, listed, rain_chart, rare_chart, yes_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure
 from .small import HIDE, STAR, hidden_in, hidden_in_banner, note as small_note, to_hide
 
@@ -490,10 +490,11 @@ def descriptives(ctx, slots, o):
         r = rows[0]
         others = [x for x in rows[1:] if x.get("n")]
         fig = lambda r: in_step([r["sd"]], [r["mean"]])
-        told_as = f"{r['mean']:.0f}" if like_a_year(r["mean"]) and r["sd"] and r["sd"] >= 1 else fig(r)(r["mean"])          # in 2013, and not 2013.38
-        res.plain(f"On average, {r['variable']} was {told_as}, over {fmt_n(r['n'])} cases with an answer.{_pulled(r, fig(r))}"
-                  + (f" {others[0]['variable']} was {fig(others[0])(others[0]['mean'])}." if len(others) == 1 else f" The table {'has' if parts else 'and chart have'} the other {len(others)} too." if others else "")
-                  + (f" Added together, that is {fmt_num(r['sum'], 0 if float(r['sum']).is_integer() else 2)}." if "sum" in chosen and not others and r.get("sum") is not None else ""))
+        what, say = as_said(r["variable"], fig(r))
+        told_as = f"{r['mean']:.0f}" if like_a_year(r["mean"]) and r["sd"] and r["sd"] >= 1 else say(r["mean"])          # in 2013, and not 2013.38
+        res.plain(f"On average, {what} was {told_as}, over {fmt_n(r['n'])} cases with an answer.{_pulled(r, say)}"
+                  + (f" {as_said(others[0]['variable'])[0]} was {as_said(others[0]['variable'], fig(others[0]))[1](others[0]['mean'])}." if len(others) == 1 else f" The table {'has' if parts else 'and chart have'} the other {len(others)} too." if others else "")
+                  + (f" Added together, that is {as_said(r['variable'], lambda x: fmt_num(x, 0 if float(x).is_integer() else 2))[1](r['sum'])}." if "sum" in chosen and not others and r.get("sum") is not None else ""))
         res.sentence(f"{r['variable']} had a mean of {fig(r)(r['mean'])} (SD = {fig(r)(r['sd'])}, N = {fmt_n(r['n'])})" + (f". The table also covers {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''}." if len(rows) > 1 else "."))
     shown = [r for r in rows if r.get("ci_lo") is not None and math.isfinite(r["ci_lo"])]
     if o.get("chart") and parts:
@@ -543,22 +544,24 @@ WIDER = 1.2             # times the smallest standard deviation, before one grou
 
 def spread_plain(name: str, rows: list[dict]) -> str:
     """What a measure's values look like, in everyday words (#275)."""
+    name, _ = as_said(label := name)
     if len(rows) > 1:
         top, low = max(rows, key=lambda r: r["mean"]), min(rows, key=lambda r: r["mean"])
         several = [r for r in rows if r["sd"] == r["sd"]]            # one case has no spread
         wide, least = (pick(several, key=lambda r: r["sd"], default={"sd": 0.0}) for pick in (max, min))
         spread = (f" The answers of “{wide['group']}” are the most spread out." if wide["sd"] > WIDER * least["sd"] else " The answers are about as spread out in every group.") if len(several) > 1 and wide["sd"] > 0 else ""
         fig = in_step([r["sd"] for r in rows], [top["mean"], low["mean"]])
+        _, say = as_said(label, fig)
         if fig(top["mean"]) == fig(low["mean"]):
-            return f"On average, {name} was {fig(top['mean'])} in every group." + spread
+            return f"On average, {name} was {say(top['mean'])} in every group." + spread
         if len(several) == len(rows) and top["mean"] - low["mean"] < ALIKE * least["sd"]:             # nothing to point at beside how far apart single cases are
-            return f"On average, {name} was much the same in every group, from {fig(low['mean'])} (“{low['group']}”) to {fig(top['mean'])} (“{top['group']}”).{spread}"
-        return f"On average, {name} was highest for “{top['group']}” ({fig(top['mean'])}) and lowest for “{low['group']}” ({fig(low['mean'])}).{spread}"
+            return f"On average, {name} was much the same in every group, from {say(low['mean'])} (“{low['group']}”) to {say(top['mean'])} (“{top['group']}”).{spread}"
+        return f"On average, {name} was highest for “{top['group']}” ({say(top['mean'])}) and lowest for “{low['group']}” ({say(low['mean'])}).{spread}"
     r = rows[0] if rows else {"mean": float("nan"), "median": float("nan"), "skew": float("nan")}
     lean = r.get("skew")
     lean = 0.0 if lean is None or lean != lean else lean
-    fig = in_step([r.get("sd")], [r["mean"]])
-    return (f"On average, {name} was {fig(r['mean'])}, and half the cases were below {fig(r['median'])}. "
+    _, say = as_said(label, in_step([r.get("sd")], [r["mean"]]))
+    return (f"On average, {name} was {say(r['mean'])}, and half the cases were below {say(r['median'])}. "
             + ("A few high values pull the average up, so the middle one is the fairer figure for a typical case." if lean > 1 else "A few low values pull the average down, so the middle one is the fairer figure for a typical case." if lean < -1
                else "The values are spread fairly evenly either side of the middle." if abs(lean) < 0.5 else f"There are somewhat more {'low values than high' if lean > 0 else 'high values than low'} ones."))
 

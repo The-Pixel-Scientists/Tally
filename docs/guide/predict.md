@@ -38,6 +38,7 @@ What goes in its boxes:
 
 Its options:
 
+- **What each predictor goes with**: on to start with. How much higher or lower the outcome is for each, with 95% intervals: a group against the one it is compared with, and a measure for one standard deviation more of it. With one measure alone it is a scatter plot with the line.
 - **Robust standard errors (HC3)**: off to start with. For errors more spread out in some cases than others, as in a model of countries with one row each.
 - **Checks: collinearity (VIF), Durbin-Watson, unusual cases**: on to start with.
 - **Residual charts**: on to start with.

@@ -718,3 +718,22 @@ def test_a_level_forecast_is_told_once(files):
     out = run("smoothing", {"slots": {"series": ["raised"], "time": ["month"]}, "options": {}}, files, meta)
     said = next(b["text"] for b in out["blocks"] if b.get("plain"))
     assert "each time from Jan 2026 to " in said and said.count("between") == 1, said
+
+
+def test_a_figure_in_a_sentence_has_its_unit_beside_it(files):
+    from tally_engine.results import as_said
+
+    assert [as_said("Takings (£)")[0], as_said("Takings (£)")[1](-28.481)] == ["Takings", "-£28.48"]
+    assert as_said("Weight (kg)")[1](72.3) == "72.30\u00a0kg" and as_said("Max temp (°C)")[1](12.3) == "12.30°C"
+    assert as_said("Score (out of 5)")[0] == "Score (out of 5)" and as_said("What do you earn? (£)")[0] == "What do you earn? (£)"
+    rng = np.random.default_rng(8)
+    warm = rng.normal(15, 5, 200)
+    df = pd.DataFrame({"Takings (£)": (500 + 10 * warm + rng.normal(0, 20, 200)).round(2), "Max temp (°C)": warm.round(1), "Weather": np.where(warm > 15, "Sunny", "Rain")})
+    s = Study(files, df)
+    takings, temp = (v["name"] for v in s.meta["variables"][:2])
+    by = s.run("ttest_independent", vars=[takings], by=["Weather"])
+    assert re.search(r"On average, Takings was £\d{3}\.\d\d for “Rain” and £\d{3}\.\d\d for “Sunny”", by.plain()[0])
+    assert "Takings (£)" in by.result["blocks"][0].get("title", "") + str(by.result["blocks"]), "the tables keep the label"
+    assert s.run("correlations", vars=[temp, takings]).plain()[0].startswith("Cases with a higher Max temp tended to have a higher Takings: ")
+    assert re.search(r"Each one more of Max temp \(°C\) goes with Takings £(9|10)\.\d\d higher", s.run("regression_linear", dependent=[takings], covariates=[temp]).plain()[0])
+    assert re.search(r"On average, Max temp was 1\d\.\d\d°C", s.run("descriptives", vars=[temp]).plain()[0])

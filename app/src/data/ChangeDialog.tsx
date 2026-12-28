@@ -42,13 +42,20 @@ export function ChangeDialog({ change, file, onClose, goOn, onDone }: { change: 
   const [tried, setTried] = useState(false);
   const set = (key: string, value: string | string[]) => setValues((v) => ({ ...v, [key]: value }));
   const fields = change.fields.filter((f) => !f.when || f.when(values, file));
-  const missing = fields.map((f) => needs(f, values)).filter(Boolean) as string[];
+  const missing = fields.filter((f) => needs(f, values));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     event.stopPropagation(); // opened from an analysis, which is a form too, and is not to run yet
     setTried(true);
-    if (missing.length || saving) return;
+    if (missing.length) {
+      // The first field that lacks something can be far up a long form, so the reader is taken to it.
+      const first = (event.currentTarget as HTMLElement).querySelector('[data-lacks]');
+      first?.scrollIntoView?.({ block: 'nearest' });
+      first?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+      return;
+    }
+    if (saving) return;
     setSaving(true);
     const body = change.body(values, file);
     const ok = await transform({ op: change.op, ...body }, { guide: goOn?.(body) });
@@ -77,15 +84,15 @@ export function ChangeDialog({ change, file, onClose, goOn, onDone }: { change: 
     >
       <form id={`${id}-form`} onSubmit={(e) => void submit(e)} className="grid gap-5" noValidate>
         {fields.map((f) => (
-          <FieldInput key={`${f.id}-${f.label}`} field={f} file={file} values={values} set={set} id={`${id}-${f.id}`} />
-        ))}
-        {tried && missing.length > 0 && (
-          <div role="alert" className="rounded-md bg-warning-soft px-3 py-2 text-sm text-ink">
-            {missing.map((m) => (
-              <p key={m}>{m}</p>
-            ))}
+          <div key={`${f.id}-${f.label}`} data-lacks={missing.includes(f) || undefined} className="grid min-w-0 gap-2">
+            <FieldInput field={f} file={file} values={values} set={set} id={`${id}-${f.id}`} />
+            {tried && missing.includes(f) && (
+              <p role="alert" className="rounded-md bg-warning-soft px-3 py-2 text-sm text-ink">
+                {needs(f, values)}
+              </p>
+            )}
           </div>
-        )}
+        ))}
       </form>
     </Dialog>
   );

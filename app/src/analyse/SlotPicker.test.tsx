@@ -196,5 +196,6 @@ it('does not say a name again that is only its label with underscores', () => {
   expect(saysTheSame('Length_of_service', 'Length of service')).toBe(true);
   expect(saysTheSame('Q2_I_understand_how_my_work_contributes_', 'Q2. I understand how my work contributes to our goals')).toBe(true);
   expect(saysTheSame('q2', 'Q2. I understand how my work contributes')).toBe(false);
+  expect(saysTheSame('engagement', 'engagement (mean of 8 questions)')).toBe(true);
   expect(saysTheSame('wt', 'Survey weight')).toBe(false);
 });

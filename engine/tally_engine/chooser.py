@@ -927,16 +927,18 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             if covs and not facs:
                 add("discriminant", "Discriminant analysis finds the combinations of numbers that tell the groups apart.", {"group": [y], "vars": covs})
             add("tree", "A decision tree gives simple rules.", {"dependent": [y], **base})
-        elif ky == "ordinal" and ly <= 10:
+        elif ky == "ordinal" and ly <= 8:             # from nine points up, such as 1 to 10, a line is as good and far simpler to read
             add("regression_ordinal", "The outcome is groups in order, so ordinal regression gives the odds of being in a higher one.", {"dependent": [y], **base})
             add("regression_linear", "If the answers in order have five or more points and you are content to treat them as numbers, linear regression is simpler to read.", {"dependent": [y], **base})
         elif not cluster or ly <= 2:
-            add("regression_linear", "The outcome is a number, so linear regression gives the change in it for each unit of a predictor.", {"dependent": [y], **base})
+            add("regression_linear", f"The outcome {'has ' + str(ly) + ' points in order' if ky == 'ordinal' else 'is a number'}, so linear regression gives the change in it for each unit of a predictor.", {"dependent": [y], **base})
+            if ky == "ordinal" and ly <= 11:
+                add("regression_ordinal", "If the steps between the answers are not equal, ordinal regression goes by their order alone.", {"dependent": [y], **base})
             if 2 <= len(covs) + len(facs) <= 15:
                 add("key_drivers", "Which of them go furthest to explain it? This shares out what they explain together, which coefficients cannot do when the predictors overlap.", {"dependent": [y], **base})
             st = variables[y].get("stats") or {}
             st = st.get("said") or st           # -9 for no answer does not make a count of visits negative
-            if (variables[y].get("decimals") or 0) == 0 and isinstance(st.get("min"), (int, float)) and st["min"] >= 0 and not (amounts.FOR_MONEY.search(said := f"{y} {label(y)}".replace("_", " ")) or re.search(r"[£$€%]", said)):
+            if ky != "ordinal" and (variables[y].get("decimals") or 0) == 0 and isinstance(st.get("min"), (int, float)) and st["min"] >= 0 and not (amounts.FOR_MONEY.search(said := f"{y} {label(y)}".replace("_", " ")) or re.search(r"[£$€%]", said)):
                 add("glm", "If the outcome is a count (0, 1, 2 ...), a Poisson or negative binomial model fits it better.", {"dependent": [y], **base, "exposure": []}, {"family": "poisson"})
             if len(covs) == 2 and not facs:
                 add("moderation", f"Does the effect of {label(covs[0])} depend on {label(covs[1])}?", {"x": covs[:1], "w": covs[1:2], "y": [y], "covariates": []})
@@ -3031,7 +3033,7 @@ def periods_left_out(files, meta: dict, variables: dict[str, dict], slots: dict)
     """A series that skips days, months or hours: a season slips at every
     gap, so one press fills them in, in a copy."""
     from . import repeats
-    from .procedures.series import left_out, written
+    from .procedures.series import left_out, shut_on, written
 
     name, time = (next(iter(as_list(slots.get(r))), None) for r in ("series", "time"))
     if name not in variables or time not in variables or variables[time]["type"] == "number" or variables[name]["type"] != "number":
@@ -3046,9 +3048,10 @@ def periods_left_out(files, meta: dict, variables: dict[str, dict], slots: dict)
     unit, n = found[0], len(found[1])
     what, it, last = variables[name].get("label") or name, "it" if n == 1 else "them", found[1][-1]
     said = written(d[time])[1](last) if variables[time]["type"] == "text" else f"{last.day} {last:%B %Y}" + ("" if last == last.normalize() else f"{last:, %H:%M}")
+    shut = shut_on(d[time] if variables[time]["type"] == "date" else written(d[time])[0]) if unit == "day" else ""
     one = lambda how: {"fix": {"op": "fill_periods", "time": time, "vars": [name], "how": how}, "fills": {"series": name, "time": time}}
     return {"kind": "periods_left_out", "variable": time,
-            "text": f"There is a figure for every {unit} but {'one' if n == 1 else f'{n:,}'}, {'' if n == 1 else 'the last of them '}{said}, and each gap moves the season along a place. "
+            "text": f"{f'Leaving out {shut}, there' if shut else 'There'} is a figure for every {unit} but {'one' if n == 1 else f'{n:,}'}, {'' if n == 1 else 'the last of them '}{said}, and each gap moves the season along a place. "
                     f"Fill {it} in from the figures either side where there was something to measure, such as a price or a temperature, or use 0 where nothing happened, such as no sales. "
                     "Either makes a copy that says which were filled in.",
             **one("between"), "fix_label": "Fill in from either side", "or": {**one("nought"), "fix_label": "Use 0"}}

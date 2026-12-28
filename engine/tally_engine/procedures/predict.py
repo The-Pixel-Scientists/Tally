@@ -16,8 +16,8 @@ from .. import survey
 from ..datasets import Problem
 from ..happened import control_of, told_of
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, left_by, must_leave_some, must_vary, roc_points, vif
-from ..results import Result, a_step, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, few_pct, forest_chart, format_value, histogram, in_a_line, in_step, line_chart, residual_check, scatter_chart, significant, size_word, told
-from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, cut_short, procedure
+from ..results import Result, a_step, as_said, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, few_pct, fit_band, forest_chart, format_value, histogram, in_a_line, in_step, line_chart, residual_check, scatter_chart, significant, size_word, told
+from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, cut_short, procedure, short_decimal
 from .sketch import clustered, clustered_sketch, literal, target, terms
 from .describe import weights_note
 from .together import TOGETHER, chosen, interaction_note, told_together
@@ -373,9 +373,10 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bo
     else:
         step, more = (1.0, "") if group else a_step(taken(d, name))
         b = r["b"] * step
-        size = fmt_effect(abs(b), 2 if abs(b) < 1000 else 0)
-        said = (f"{outcome} was {size} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
-                else f"{more} of {it} goes with {outcome} {size} {'higher' if b > 0 else 'lower'}")
+        what, say = as_said(outcome, lambda v: fmt_effect(v, 2 if v < 1000 else 0))
+        size = say(abs(b))
+        said = (f"{what} was {size} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
+                else f"{more} of {it} goes with {what} {size} {'higher' if b > 0 else 'lower'}")
     if alone:
         return f"{said if group and odds_of is None else said[0].upper() + said[1:]}."          # a sentence that starts with a variable's name keeps the name as it is
     return f"The clearest link is with {name}: {said}, other things held steady." + may_be_chance(whole)
@@ -407,7 +408,8 @@ PREDICTED_HINT = "For up to three predictors that are measures: what the model p
 @procedure(
     "regression_linear", "predict", "Linear regression", "Which things predict a measure, and by how much?",
     slots=[Slot("dependent", "Outcome (a measure)", measures=NUM)] + PREDICTORS + [TOGETHER] + MODEL_EXTRAS,
-    options=[Opt("robust", "Robust standard errors (HC3)", "check", False, hint="For errors more spread out in some cases than others, as in a model of countries with one row each"),
+    options=[Opt("effects", "What each predictor goes with", "check", True, hint="How much higher or lower the outcome is for each, with 95% intervals: a group against the one it is compared with, and a measure for one standard deviation more of it. With one measure alone it is a scatter plot with the line."),
+             Opt("robust", "Robust standard errors (HC3)", "check", False, hint="For errors more spread out in some cases than others, as in a model of countries with one row each"),
              Opt("diagnostics", "Checks: collinearity (VIF), Durbin-Watson, unusual cases", "check", True), Opt("chart", "Residual charts", "check", True),
              Opt("coefficients", "Coefficient plot with 95% intervals", "check", False, hint="Each predictor's standardised coefficient (Beta) with its interval, against a line at zero, so predictors in different units can be compared. With fixed effects it draws B instead."),
              Opt("predicted", "Predicted values across each measure, with 95% bands", "check", False, hint=PREDICTED_HINT + " Not with fixed effects."),
@@ -496,12 +498,14 @@ def regression_linear(ctx, slots, o):
     if fixed:
         res.sentence(f"With fixed effects for {' and '.join(ctx.short(v, 30) for v in fixed)}, the predictors explained {fmt_num(within * 100, 1)}% of the variation in {ctx.short(y_name)} within groups{'' if significant(pF) else ', no more than could be expected by chance'} "
                      f"(within R² = {fmt_num(within, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)}). " + effects_sentence(d, rows) + (pair["sentence"] if pair else ""))
-        res.plain(f"Among cases with the same {in_a_line([ctx.short(v, 30) for v in fixed])}, {'this accounts' if only_one(rows, d) else 'these account'} for {'less than 1' if within < 0.005 else f'{within * 100:.0f}'}% of the differences in {ctx.short(y_name)}. " + (pair["plain"] if pair else plain_link(rows, ctx.short(y_name), d=d, held=True)))
+        res.plain(f"Among cases with the same {in_a_line([ctx.short(v, 30) for v in fixed])}, {'this accounts' if only_one(rows, d) else 'these account'} for {'less than 1' if within < 0.005 else f'{within * 100:.0f}'}% of the differences in {as_said(ctx.short(y_name))[0]}. " + (pair["plain"] if pair else plain_link(rows, ctx.short(y_name), d=d, held=True)))
     else:
         res.sentence(f"The model explained {fmt_num(f.r2 * 100, 1)}% of the variation in {ctx.short(y_name)}{'' if significant(pF) else ', no more than could be expected by chance'} (R² = {fmt_num(f.r2, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)})"
                      + (f", a {size_word(f.r2, R2_CUTS)} effect. " if significant(pF) else ". ") + effects_sentence(d, rows) + (pair["sentence"] if pair else ""))
         alone = only_one(rows, d)
-        res.plain(f"{f'On its own, {alone} accounts' if alone else 'Together, these account'} for {'less than 1' if f.r2 < 0.005 else f'{f.r2 * 100:.0f}'}% of the differences in {ctx.short(y_name)}. " + (pair["plain"] if pair else plain_link(rows, ctx.short(y_name), d=d, whole=pF)))
+        res.plain(f"{f'On its own, {alone} accounts' if alone else 'Together, these account'} for {'less than 1' if f.r2 < 0.005 else f'{f.r2 * 100:.0f}'}% of the differences in {as_said(ctx.short(y_name))[0]}. " + (pair["plain"] if pair else plain_link(rows, ctx.short(y_name), d=d, whole=pF)))
+    if o["effects"] and not together and len(rows) <= MOST_EFFECTS:
+        res.chart(line_through(ctx, df, f, y_name, covs[0], band=plain) if len(covs) == 1 and not factors and not fixed else effects_chart(d, rows, w, ctx.short(y_name), int(n)))
     if o["coefficients"]:
         if any(r["term"] != "(Intercept)" for r in rows):
             res.chart(coefficient_chart(rows, ctx.short(y_name), int(f.n), beta=beta_ci))
@@ -511,31 +515,34 @@ def regression_linear(ctx, slots, o):
         cook = sres ** 2 * h / (np.clip(1 - h, 1e-12, None) * d.p)
     if o["diagnostics"] and not ctx.weighted and not fixed:
         big = int(np.sum(np.abs(sres) > 3))
+        by_chance = len(sres) * 2 * float(stats.norm.sf(3))
         res.table("Unusual cases", [col("what", "", "text"), col("value", "Value", "auto")], [
             {"what": "Cases with a standardised residual beyond ±3", "value": big}, {"what": "Largest Cook's distance", "value": float(cook.max())}, {"what": "Largest leverage", "value": float(h.max())}],
-            ["A Cook's distance above 1 marks a case that moves the whole model."])
+            [f"By chance alone about {max(1, round(by_chance))} in {len(sres):,} would lie beyond ±3." if by_chance >= 0.5 else "", "A Cook's distance above 1 marks a case that moves the whole model."])
     if o["chart"] and not ctx.weighted and not fixed:
         chk = residual_check(f.fitted, f.resid, sres, h, d.p)
         sm_ = chk["summary"]
-        trouble = [w_ for w_, bad in ((f"{sm_['beyond3']} case{'s' if sm_['beyond3'] != 1 else ''} with a standardised residual beyond ±3", sm_["beyond3"] > 0),
+        # One case in 370 lies beyond ±3 where nothing is wrong, so among 400 one is no news.
+        many = sm_["beyond3"] and (float(stats.binom.sf(sm_["beyond3"] - 1, len(sres), 2 * stats.norm.sf(3))) < 0.2 or float(np.abs(sres).max()) > 4)
+        trouble = [w_ for w_, bad in ((f"{sm_['beyond3']} case{'s' if sm_['beyond3'] != 1 else ''} with a standardised residual beyond ±3", many),
                                       (f"a case with Cook's distance {fmt_num(sm_['max_cook'])}, enough to move the whole model", sm_["max_cook"] > 1)) if bad]
         res.chart(told(chk, headline=(f"Checks of the model of {ctx.short(y_name)}: " + ("look at " + " and ".join(trouble) if trouble else "no case stands out")),
                        description=(f"Four panels for the {fmt_n(len(f.resid))} cases. Residuals against predicted {ctx.short(y_name)}, with a smooth line: a fitting model leaves an even band around zero. "
                                     "A normal Q-Q plot of the standardised residuals: they follow the diagonal when the errors are roughly normal. "
                                     "Scale-location, the square root of the size of each standardised residual against the predicted value: a flat line means even spread. "
                                     f"Standardised residuals against leverage, with Cook's distance 0.5 and 1 marked: the largest Cook's distance is {fmt_num(sm_['max_cook'])}."),
-                       n=len(f.resid)))
+                       n=len(f.resid)), check=True)
     elif o["chart"]:
         res.chart(told(scatter_chart("Residuals against predicted values", f.fitted, f.resid, x_label="Predicted", y_label="Residual", lines=[{"name": "Zero", "points": [[float(f.fitted.min()), 0.0], [float(f.fitted.max()), 0.0]]}]),
                        headline=f"What the model of {ctx.short(y_name)} missed, case by case",
                        description=f"A scatter plot of each case's residual (observed minus predicted {ctx.short(y_name)}) against its predicted value, for {fmt_n(len(f.resid))} cases, "
                                    "with a line at zero. A model that fits leaves an even band around the line with no curve or funnel.",
-                       n=len(f.resid)))
+                       n=len(f.resid)), check=True)
         hres = histogram("Residuals", f.resid, x_label="Residual", weights=None if w is None else np.asarray(w))
         if hres:
             res.chart(told(hres, headline=f"How far the model of {ctx.short(y_name)} was out",
                            description=f"A histogram of the {fmt_n(len(f.resid))} residuals (observed minus predicted {ctx.short(y_name)}). A model that fits leaves them centred on zero and roughly bell-shaped.",
-                           n=len(f.resid)))
+                           n=len(f.resid)), check=True)
     if o["save"]:
         res.save = to_save(df, ctx.short(y_name), f.fitted, y)
         if not ctx.weighted and not fixed:
@@ -724,7 +731,7 @@ def regression_logistic(ctx, slots, o):
                        headline=f"How well the model told “{yes}” from “{no}”: AUC {fmt_num(area, 3)}",
                        description=f"An ROC curve: the share of “{yes}” cases caught (sensitivity) against the share of “{no}” cases wrongly caught, at every cut-off, beside the diagonal of chance. "
                                    f"The area under it is {fmt_num(area, 3)}, where 0.5 is chance and 1 is perfect.",
-                       n=int(n)))
+                       n=int(n)), check=True)
     if o["predicted"] and not fixed:
         for c in [c for c in covs if not any(c in two for two in together)][:3]:
             res.chart(predicted_line(ctx, d, f, df, w, c, expit, int(n), what=f"chance of “{yes}”", outcome=f"The model's chance that {ctx.short(y_name, 40)} is “{yes}”", share=True, uses_t=f.weighted))
@@ -858,7 +865,7 @@ def glm(ctx, slots, o):
     if o["chart"] and ratio and p <= 40:
         res.chart(ratios_chart(d, rows, ratio_name, ctx.short(y_name), int(n)))
     elif o["chart"] and p <= 40:
-        res.chart(coefficient_chart(rows, ctx.short(y_name), int(n), unit="the probit index" if fam == "probit" else ""))
+        res.chart(coefficient_chart(rows, ctx.short(y_name), int(n), unit="the probit index" if fam == "probit" else "") if fam == "probit" or together else effects_chart(d, rows, w, ctx.short(y_name), int(n)))
     if o["predicted"] and not fixed:
         event = f"chance that {ctx.short(y_name, 40)} is 1"
         what = event if fam in ("logit", "probit") else f"predicted rate of {ctx.short(y_name, 40)}" if exposure else f"predicted {ctx.short(y_name, 40)}"
@@ -1153,7 +1160,7 @@ def mixed(ctx, slots, o):
     res.plain((pair["plain"] if pair else plain_link(rows, ctx.short(y_name), d=d)) + alike_said(ctx, cluster))
     res.sentence(f"With {int(n_groups)} clusters of {ctx.short(cluster, 30)} allowed for" + (f" (intraclass correlation = {fmt_num(icc, 3)})" if not slope else "") + ", " + effects_sentence(d, rows)[0].lower() + effects_sentence(d, rows)[1:] + (pair["sentence"] if pair else ""))
     if o["chart"] and 1 < d.p <= 41:        # a model with no predictors has no effect to draw
-        res.chart(coefficient_chart(rows, ctx.short(y_name), n))
+        res.chart(coefficient_chart(rows, ctx.short(y_name), n) if together else effects_chart(d, rows, None, ctx.short(y_name), n))
     if o["save"]:
         res.save = to_save(df, ctx.short(y_name), mixed_predicted(f, y, d.X, pd.factorize(groups)[0], df[slope].to_numpy(dtype="float64") if slope else None), y)
     shape = terms(covs, factors, ctx.against, together=together) or "1"
@@ -1313,7 +1320,7 @@ def gee(ctx, slots, o):
         if ratio:
             res.chart(ratios_chart(d, rows, ratio_name, ctx.short(y_name), len(df)))
         else:
-            res.chart(coefficient_chart(rows, ctx.short(y_name), len(df)))
+            res.chart(coefficient_chart(rows, ctx.short(y_name), len(df)) if together else effects_chart(d, rows, None, ctx.short(y_name), len(df)))
     res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r}).sort_values({cluster!r}, kind='stable')\nmodel = smf.gee('{y_name} ~ {terms(covs, factors, ctx.against, together=together)}', groups={cluster!r}, data=d, family=sm.families.{type(family).__name__}(), cov_struct=sm.cov_struct.{type(struct).__name__}({'grid=True' if o['structure'] == 'ar1' else ''})).fit(maxiter=200)\nprint(model.summary())\n"
     return res
 
@@ -1529,6 +1536,51 @@ def moderation(ctx, slots, o):
                        n=n))
     res.code = ctx.code_intro([x, mod, y] + covs) + (f"import statsmodels.formula.api as smf\nd = df[{[x, mod, y] + covs!r}].dropna()\nd['xc'] = d[{x!r}] - d[{x!r}].mean()\nd['wc'] = d[{mod!r}] - d[{mod!r}].mean()\nprint(smf.ols('{y} ~ xc * wc{''.join(' + ' + c for c in covs)}', d).fit().summary())\n")
     return res
+
+
+MOST_EFFECTS = 41
+
+
+def effects_chart(d, rows: list[dict], w, outcome: str, n: int) -> dict:
+    """How much higher or lower the outcome is for each predictor, in its own
+    units, so that groups and measures can be read on one line: a group
+    against its reference, a measure for about one standard deviation more."""
+    shown = []
+    for r in rows:
+        if r["term"] == "(Intercept)":
+            continue
+        x, step = taken(d, r["term"]), 1.0
+        if x is not None and not np.isin(x, (0, 1)).all():          # a group, or a yes or no as 1 and 0, is there or is not
+            step = float(f"{math.sqrt(survey.wvar(x, w)) if w is not None else np.std(x, ddof=1):.2g}") or 1.0
+        shown.append({"label": r["term"] if step == 1 else f"{r['term']}, {short_decimal(step)} more", "term": r["term"], "p": r["p"], **{k: r[at] * step for k, at in (("est", "b"), ("lo", "lo"), ("hi", "hi"))}})
+    found = [r for r in shown if significant(r["p"])]
+    measures = any(r["label"] != r["term"] for r in shown)
+    if found:
+        top = max(found, key=lambda r: abs(r["est"]))
+        term, more = top["term"], top["label"][len(top["term"]) + 2:]
+        groups = {f"{d.short[f]}: {d.labels[f][l]}": f"“{d.labels[f][l]}” against “{d.labels[f][d.reference[f]]}”" for f, levels in d.factors.items() for l in levels}
+        headline = (f"The {'one clear' if len(found) == 1 else 'largest'} difference in {outcome} was {f'with {more} of {term}' if more else f'for {groups.get(term, term)}'}: "
+                    f"{fmt_effect(abs(top['est']))} {'higher' if top['est'] > 0 else 'lower'}")
+    else:
+        headline = f"Nothing in the model clearly went with {outcome}"
+    chart = forest_chart("How much higher or lower, with 95% confidence intervals", [{k: r[k] for k in ("label", "est", "lo", "hi")} for r in shown], x_label=f"Difference in {cut_short(outcome, 40)}", ref=0.0)
+    if against := reference_note(d):
+        chart["note"] = against
+    return told(chart, headline=headline,
+                description=f"How much higher or lower {outcome} was for each of {len(shown)} term{'s' if len(shown) != 1 else ''} in the model, the others held steady, with 95% confidence intervals and a line at 0, where a term makes no difference. "
+                            + ("A measure is taken about one standard deviation more, as its label says. " if measures else "") + f"{len(found)} of the {len(shown)} intervals miss 0.",
+                n=n)
+
+
+def line_through(ctx, df, f, y_name: str, x_name: str, *, band: bool) -> dict:
+    """One measure alone: every case, and the line of the model through them."""
+    x, y, outcome, by = df[x_name].to_numpy(dtype="float64"), df[y_name].to_numpy(dtype="float64"), ctx.short(y_name), ctx.short(x_name)
+    ends = [float(x.min()), float(x.max())]
+    around = {"name": "95% confidence band for the line", "points": [[p_[0], p_[2], p_[3]] for p_ in fit_band(x, y)["points"]]} if band else None
+    return told(scatter_chart(f"{outcome} against {by}", x, y, x_label=by, y_label=outcome, lines=[{"name": "The model", "points": [[e, float(f.beta[0] + f.beta[1] * e)] for e in ends]}], band=around),
+                headline=f"{outcome} tended to {'rise' if f.beta[1] > 0 else 'fall'} as {by} rose" if significant(f.t_test(1)[1]) else f"No clear relationship between {by} and {outcome}",
+                description=f"A scatter plot of {outcome} against {by} for {fmt_n(len(x))} cases, with the line of the model{' and its 95% confidence band' if band else ''}: {fmt_effect(f.beta[1])} for one more of {by}, {fmt_p(f.t_test(1)[1])}.",
+                n=len(x))
 
 
 def coefficient_chart(rows: list[dict], outcome: str, n: int, *, beta: bool = False, unit: str = "") -> dict:
