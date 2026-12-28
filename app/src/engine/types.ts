@@ -124,7 +124,8 @@ export interface Goal {
   id: string;
   label: string;
   about: string;
-  roles: { id: string; label: string; min: number; max: number | null; hint: string }[];
+  /** unless: another role that will do in its place, once something is in it. */
+  roles: { id: string; label: string; min: number; max: number | null; hint: string; unless?: string }[];
 }
 
 export interface Catalogue {

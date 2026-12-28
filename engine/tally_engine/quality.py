@@ -220,7 +220,7 @@ def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tup
             low = bool(m[1]) and m[1].lower() in ("<", "<=", "≤", "less than", "under", "below")
             out[a] = (at / 2 if low and at > 0 and not OF_AGE.search(label) else at, low)
     figures = {x for a in answers if (x := _as_number(a, comma)) is not None}
-    if out and len(figures) >= 3 and all(low and str(a).strip()[:1] in "<≤" for a, (_, low) in out.items()) and all(2 * at <= min((x for x in figures if x > 0), default=0.0) for at, _ in out.values()) and not OF_AGE.search(label):
+    if out and len(figures) >= 3 and all(x == int(x) for x in figures) and all(low and str(a).strip()[:1] in "<≤" for a, (_, low) in out.items()) and all(2 * at <= min((x for x in figures if x > 0), default=0.0) for at, _ in out.values()) and not OF_AGE.search(label):
         return out                              # <1 beside 0, 1, 2 and 3, as Google Trends has it: with the sign there it is no group
     if len(figures) < (3 if not out and any(x != int(x) for x in figures) or _A_P_VALUE.search(label.replace("_", " ")) and max(figures, default=2) <= 1 else MANY):            # trace beside 0.4 and 12.6 is rain; beside 1, 2 and 3 it is a test strip
         return {}
@@ -1445,7 +1445,7 @@ def _from_one_day_to_another(df: Columns, meta: dict, variables: list[dict]) -> 
     return out + [_finding("how_long_it_took", "note", "How long it was from one date to another",
                      f"{of[a]} and {of[b]} are dates, and nothing in the file says how long it was from one to the other. The {unit} between them can be averaged, and compared between groups."
                      + (f" {_n(still, 'case')} with no {of[b]} yet {'is' if still == 1 else 'are'} left out of it." if still else ""),
-                     [{"name": n, "note": note} for n, note in ((a, "the first"), (b, "the last"))],
+                     [{"name": n, "note": note} for n, note in ((a, f"up to {of[b]}"), (b, f"from {of[a]}"))],
                      fix={"label": f"Work out the {unit}", "op": "time_between", "args": {"start": a, "end": b, "unit": unit, "open": "leave", "into": into}})]
 
 

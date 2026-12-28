@@ -51,7 +51,8 @@ def marked(s: pd.Series, heading: str) -> tuple[pd.Series, list[str], list[str]]
             return None
         read[raw] = float(m["n"].replace(",", "").replace("\u2212", "-"))
     year = bool(A_YEAR.fullmatch(heading.strip()))
-    if not gaps and not beside or len(plain) < (1 if year else 2) or len(plain) < len(beside) and not year or any(re.match(r"0\d", a) for a in plain):
+    a_sign = all(a[-1] in "*†‡#" for a in beside)             # 57.5#, the hours of sun as a newer instrument has them: most of a long record may be so
+    if not gaps and not beside or len(plain) < (1 if year else 2) or len(plain) < len(beside) and not year and not a_sign or any(re.match(r"0\d", a) for a in plain):
         return None
     if any(re.search(r"\s[a-z]{1,2}$", a) for a in beside) and not year and 2 * sum("." in a for a in plain) < len(plain):
         return None

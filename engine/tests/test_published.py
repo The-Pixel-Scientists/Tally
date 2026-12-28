@@ -121,6 +121,7 @@ def test_words_with_two_spaces_are_no_table(opened, text):
     (["1.5", "2.5 [e]", "[c]", "3.5"], [1.5, 2.5, None, 3.5]), (["10", "12", "(D)", "15"], [10, 12, None, 15]), (["12", "14 b", "16", "18"], None), (["3", "Leeds", "4", "[c]"], None),
     ([str(i) for i in range(12)] + ["c", "z", "low"], [*range(12), None, None, None]), (["1", "2", "3", "x"], None),
     (["007", "[c]", "012"], None), (["1,234", "[c]", "2,345,678"], [1234, None, 2345678]), (["1,234", "[c]", "2,345"], None), (["3*", "4*", "5"], None),
+    (["18.5", "36.0", "57.5#", "165.1#", "57.9#"], [18.5, 36, 57.5, 165.1, 57.9]),          # hours of sun, most of them by a newer instrument
 ])
 def test_marks_among_figures(cells, want):
     got = published.marked(pd.Series(cells, dtype=object), "Rate")
