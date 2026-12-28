@@ -424,6 +424,8 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
         return "nominal"
     if whole and distinct > 10 and valid.min() == 1 and valid.max() <= len(valid) and any(_PLACED.fullmatch(line.strip()) for line in said.replace("_", " ").splitlines()):
         return "ordinal"                # 1st, 2nd and 3rd say who beat whom, and not by how much
+    if whole and distinct > 5 and valid.min() < 0 < valid.max() and re.search(r"\bpoints\b", said.replace("_", " "), re.I):
+        return "scale"                  # given and taken away, and to be added up
     in_a_row = whole and valid.max() - valid.min() + 1 <= distinct * (1.5 if valid.min() in (0, 1) else 1) or whole and valid.min() >= 1900 and valid.max() <= 2100
     if whole and valid.max() > 10 and distinct >= 0.7 * len(valid) and not in_a_row and not _CODED.search(said.replace("_", " ")):
         return "scale"                  # what ten things cost, or how many live in five towns: hardly two the same, and no codes

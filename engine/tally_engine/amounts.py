@@ -704,12 +704,19 @@ def _places(answers: list[str]):
     return (found, "") if len(found) > 12 else None
 
 
+_IN_A_YEAR = {"a year": 1, "a month": 12, "a week": 52}
+
+
 def _money(answers: list[str]):
     """£1.2k and £2.5m, beside £900. Without a currency sign, m is as likely
     metres. £32,000 pa is told by the year, unless others are by the month."""
     found = {a: m for a in answers if (m := _MONEY.match(a))}
     ends = {(m[4] or "").lower() for m in found.values()} - {""}
     every = {next(each for each, said in _EVERY.items() if re.fullmatch(said, m[5], re.I)) for m in found.values() if m[5]}
+    if len(every) > 1 and every <= _IN_A_YEAR.keys() and all(m[5] for m in found.values()):         # rent by the week beside rent by the month
+        by = [next(each for each in every if re.fullmatch(_EVERY[each], m[5], re.I)) for m in found.values()]
+        into = max(sorted(every), key=by.count)
+        return {a: round((-1 if m[1] else 1) * _number(m[3]) * _TIMES.get((m[4] or "").lower(), 1) * _IN_A_YEAR[each] / _IN_A_YEAR[into], 2) for (a, m), each in zip(found.items(), by)}, into
     if len(every) > 1 or not ends and not every:
         return None
     if every & _WITH_A_SIGN and not all(m[2] for m in found.values() if m[5]):

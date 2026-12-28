@@ -336,6 +336,36 @@ def _with_decimal_commas(s: pd.Series) -> tuple[pd.Series, str] | None:
     return (s.map(read).astype("float64"), signs.pop()) if sure and len(signs) == 1 else None
 
 
+_ALL_OF_THEM = re.compile(r"(grand |row |overall )?totals?( (owed|due|amount|balance|outstanding))?|sum|balance", re.I)
+
+
+def _none_by_the_total(df: pd.DataFrame, dashed: list) -> tuple[str, list[str]] | None:
+    """What a customer owes at 30, 60 and 90 days, a dash where that is
+    nothing, and a total that says so. The dashes are made 0 where the
+    figures in front of a total come to it, row for row, and only so. The
+    total, and the columns that had them."""
+    number = lambda n: pd.api.types.is_numeric_dtype(df[n].dtype) and not pd.api.types.is_bool_dtype(df[n].dtype)
+    names = list(df.columns)
+    if not dashed or len(set(names)) < len(names) or len(df) < 5:
+        return None
+    for at, total in enumerate(names):
+        if not _ALL_OF_THEM.fullmatch(re.sub(r"[\s_]*[(\[].*$|[_]", " ", str(total)).strip()) or not number(total):
+            continue
+        parts = []
+        for n in reversed(names[:at]):
+            if not number(n):
+                break
+            parts.append(n)
+            of = [p for p in parts if p in dashed]
+            rows = df[of].isna().any(axis=1) & df[total].notna()
+            if len(parts) < 2 or rows.sum() < 3 or df.loc[rows, [p for p in parts if p not in dashed]].isna().any(axis=None):
+                continue
+            if ((df[parts].sum(axis=1) - df[total]).abs()[df[total].notna()] <= 0.011 * len(parts)).mean() >= 0.98:
+                df[of] = df[of].fillna(0.0)
+                return str(total), [p for p in names if p in of]
+    return None
+
+
 def _with_sign(label: str, sign: str) -> str:
     label = " ".join(label.replace("_", " ").split())
     return label if sign in label else f"{label} ({sign})"
@@ -372,10 +402,11 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> lis
     sep: what parts the columns of a text file. What to tell the person."""
     told: dict[str, list[str]] = {}
     guessed, marked, wrapped = [], [], False
-    noted, gaps, beside, continental, after = [], collections.Counter(), [], [], []
+    noted, gaps, beside, continental, after, signs = [], collections.Counter(), [], [], [], {}
     from . import published
 
     years = published.school_years(df, known)
+    dashed = {n for n in df.columns if (known.get(n) or {}).pop("dashes", False)}
     for i, name in enumerate(df.columns):
         if not (pd.api.types.is_object_dtype(df.dtypes.iloc[i]) or pd.api.types.is_string_dtype(df.dtypes.iloc[i])):
             continue
@@ -398,9 +429,13 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> lis
         if found is None:
             if (read := published.marked(df.iloc[:, i], str((known.get(name) or {}).get("label") or name))) is not None:
                 df.isetitem(i, read[0])
-                noted.append(f"{name}")
-                gaps.update(read[1])
-                beside += read[2]
+                if set(read[1]) & set(DASHES[:4]) and not read[2] and len(read[1]) == 1:
+                    dashed.add(name)
+                    signs[name] = read[1]
+                else:
+                    noted.append(f"{name}")
+                    gaps.update(read[1])
+                    beside += read[2]
             continue
         numbers, sign = found
         if not sign and not (continental and continental[-1][0] == f"“{name}”") and not any(_SURE.search(a) for a in df.iloc[:, i].dropna().unique()):
@@ -433,10 +468,16 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> lis
         for name in df.columns:
             if f"“{name}”" in told["%"]:
                 known[name].setdefault("measure", "scale")
+    none = _none_by_the_total(df, [n for n in df.columns if n in dashed])
+    for name in (n for n in df.columns if n in signs and not (none and n in none[1])):
+        noted.append(f"{name}")
+        gaps.update(signs[name])
     some = lambda names: ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
     out = [f"{some(names)} {'was' if len(names) == 1 else 'were'} read as numbers, with the {sign} kept in the label." for sign, names in told.items()]
     if after:
         out.append(f"The marks after the figures in {some([name for name, _ in after])} were read as what is owed or taken away, {after[0][1]}.")
+    if none:
+        out.append(f"The dashes in {some([f'“{n}”' for n in none[1]])} were read as 0, as only then do the figures of each row add up to “{none[0]}”.")
     if noted:
         out.append(published.marks_note(noted, gaps, beside))
     if continental:
@@ -871,6 +912,8 @@ class Table:
         again, long, noughts, nobody = [], [], [], []
         for col in names:
             s = settle(col, df[col], noughts=nobody)
+            if s is not None and pd.api.types.is_float_dtype(s.dtype) and not pd.api.types.is_numeric_dtype(df[col].dtype) and df[col].isin(DASHES[:4]).any():
+                self.known.setdefault(col, {})["dashes"] = True
             if s is None:
                 again.append(col)
             elif pd.api.types.is_numeric_dtype(s.dtype) and not pd.api.types.is_bool_dtype(s.dtype) and len(s) and s.abs().max() >= WHOLE:
