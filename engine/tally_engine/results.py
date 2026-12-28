@@ -356,9 +356,14 @@ def size_word(value: float, cuts: tuple[float, float, float], words=("negligible
 ONE = re.compile(r"(?<!, )(?<![\d,.\u2013-])\b1 (case|period)s\b")
 
 
+def once_averaged(text: str) -> str:
+    """A file of averages has "Mean of Weight" in it, and the mean of that is said once."""
+    return re.sub(r"\b([Mm]ean of |On average, )(?:Mean of )+", r"\1", text) if "Mean of " in text else text
+
+
 def just_one(text: str) -> str:
     """"1 cases" and "0 went up" as anyone would say them. A list of counts ("60, 1, 1 cases") stands as it is."""
-    text = re.sub(r"(?<!\.)\.\.(?!\.)", ".", text)                       # a name that ends in a full stop, at the end of a sentence
+    text = re.sub(r"(?<!\.)\.\.(?!\.)", ".", once_averaged(text))                       # a name that ends in a full stop, at the end of a sentence
     return re.sub(r"(?<![\d,.])0 ((?:of the [\d,]+ cases )?(?:went|stayed))\b", r"none \1", ONE.sub(r"1 \1", text))
 
 
@@ -455,6 +460,7 @@ class Result:
         return self
 
     def chart(self, chart: dict) -> Result:
+        chart = {k: once_averaged(v) if isinstance(v, str) else v for k, v in chart.items()}
         return self._add({"type": "chart", "chart": clean(of_years(drawn_in_step(chart)))})
 
     def extend(self, other: Result) -> Result:

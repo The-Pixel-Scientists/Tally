@@ -15,16 +15,17 @@ import re
 
 from . import ratings
 from .quality import ID_NAME
+from .results import in_a_line
 
 MOST_TIMES = 12
 MOST_ROWS = 2_000_000
 ENOUGH = 5              # people, before the same ones coming back is more than chance
 # Who a row is about, said more strictly than WHO: a customer's orders or an employee's shifts are often meant to be counted one by one.
-_A_PERSON = re.compile(r"(^|[^a-z])(participant|patient|pupil|student|subject|respondent|person|volunteer|child|animal|rat|mouse|plot|cage|cow|ewe|tree)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)|^(id|pid|pp|ppt|ppts|subj|ptid|(pot|tank) ?(id|no|num|number|code))$", re.I)
-_ABOUT_THEM = re.compile(r"(^|[^a-z])(age|sex|gender|type|group|count|number of|score|status|notes?|comments?|feedback)([^a-z]|$)", re.I)
+_A_PERSON = re.compile(r"(^|[^a-z])(participant|patient|pupil|student|subject|respondent|person|volunteer|child|animal|rat|mouse|plot|cage|cow|ewe|tree|sample|specimen)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)|^(id|pid|pt|pp|ppt|ppts|subj|ptid|(pot|tank) ?(id|no|num|number|code))$", re.I)
+_ABOUT_THEM = re.compile(r"(^|[^a-z])(age|sex|gender|type|group|count|number of|score|status|notes?|comments?|feedback|size|date|time|weight|volume|mean|order)([^a-z]|$)", re.I)
 _A_PLACE = re.compile(r"(^|[^a-z])(school|class|classroom|family|household|litter|pair|centre|center|site|clinic|hospital|ward|team|village|cluster|cage|city|town|area|region|country|branch|store)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)", re.I)
 A_TIME = re.compile(r"(^|[^a-z])(year|quarter|month|week|day|date|season|age)([^a-z]|$)", re.I)          # a year with four quarters is nobody who comes back
-WHO = re.compile(r"(^|[^a-z])(participant|person|patient|pupil|student|member|subject|customer|employee|respondent|case|e-?mail|email address|taster|panell?ist|judge|donor|volunteer|child|player|athlete|animal|mouse|rat|plot|sample|specimen|pp|ppt)([^a-z]|$)", re.I)
+WHO = re.compile(r"(^|[^a-z])(participant|person|patient|pupil|student|member|subject|customer|employee|respondent|case|e-?mail|email address|taster|panell?ist|judge|donor|volunteer|child|player|athlete|animal|mouse|rat|plot|sample|specimen|pp|ppt|pt|subj)([^a-z]|$)", re.I)
 _NOT_PEOPLE = re.compile(r"(^|[^a-z])(case|animal|mouse|rat|plot|sample|specimen)([^a-z]|$)", re.I)
 
 
@@ -95,13 +96,14 @@ def who_comes_back(files, meta: dict, variables: dict[str, dict], when: str, oth
     return None
 
 
-def their_rows(files, meta: dict, variables: dict[str, dict], names: list[str], group: str | None = None):
+def their_rows(files, meta: dict, variables: dict[str, dict], names: list[str], group: str | None = None, kinds: list[str] = ()):
     """Each variable that says whose row it is, where a few people have many
-    rows between them, with the rows that count and how many each has."""
+    rows between them, with the rows that count and how many each has. kinds:
+    which of several things each row is of, as one of each is no second go."""
     rows = int(meta.get("rows_in_file") or meta.get("rows") or 0)
     distinct = lambda v: (v.get("stats") or {}).get("distinct", 0)
-    by = [group] if group else []
-    people = [n for n, v in variables.items() if n not in (*names, group) and v["type"] != "date" and ENOUGH <= distinct(v) <= rows / 1.5 and (n == known_by(meta) or any(_A_PERSON.search(said) for said in (n.replace("_", " "), v.get("label") or "")) and not _ABOUT_THEM.search(n.replace("_", " ")))]
+    by = [*([group] if group else []), *kinds]
+    people = [n for n, v in variables.items() if n not in (*names, *by) and v["type"] != "date" and ENOUGH <= distinct(v) <= rows / 1.5 and (n == known_by(meta) or any(_A_PERSON.search(said) for said in (n.replace("_", " "), v.get("label") or "")) and not _ABOUT_THEM.search(n.replace("_", " ")))]
     if not people or not ENOUGH < rows <= MOST_ROWS:
         return
     places = [n for n, v in variables.items() if n not in people and distinct(v) > 1 and _A_PLACE.search(n.replace("_", " "))]
@@ -136,7 +138,7 @@ def allowed_for(files, meta: dict, variables: dict[str, dict], slots: dict[str, 
     return None
 
 
-def several_each(files, meta: dict, goal: str, variables: dict[str, dict], names: list[str], group: str | None) -> dict | None:
+def several_each(files, meta: dict, goal: str, variables: dict[str, dict], names: list[str], group: str | None, kinds: list[str] = ()) -> dict | None:
     """What to say where the tests would take many readings of a few people
     for as many people: trials in an experiment, or visits by a patient. For
     groups, someone has several rows in one; for a link between two amounts,
@@ -151,30 +153,30 @@ def several_each(files, meta: dict, goal: str, variables: dict[str, dict], names
     if any(variables[n]["type"] != "number" for n in names):
         return None
     distinct = lambda v: (v.get("stats") or {}).get("distinct", 0)
-    for who, d in their_rows(files, meta, variables, names, group):
+    for who, d in their_rows(files, meta, variables, names, group, kinds):
         spread = [int(d.groupby(who, observed=True)[n].nunique().max()) for n in names]
         if not group and min(spread) > 1 or max(spread) == 1:            # within each person there is a link to find; or every row says the same
             continue
         whole = in_use(files, meta)
         whole = whole[whole[who].notna()].groupby(who, observed=True)
-        steady = [n for n, v in variables.items() if n not in (who, group, *names) and v["type"] in ("text", "number") and 1 < distinct(v) <= MOST_TIMES
+        steady = [n for n, v in variables.items() if n not in (who, group, *kinds, *names) and v["type"] in ("text", "number") and 1 < distinct(v) <= MOST_TIMES
                   and int(whole[n].nunique(dropna=False).max()) == 1 and not whole[n].first().isna().any()][:20]
-        by, taken, fills = [who, *([group] if group else []), *steady], [], []
+        by, taken, fills = [who, *([group] if group else []), *kinds, *steady], [], []
         for n in names:
             taken.append(aggregate_measure(meta, variables, {"var": n, "fn": "mean"}, {*by, count_name(by), *taken})[2])
         fills = taken
         said = lambda n: variables[n].get("label") or n
         count = d[who].nunique()
-        return {"kind": "several_each", "variable": who, "goal": goal, "steady": steady,
-                "fills": {"outcome": fills, "groups": [group]} if group else {"vars": fills},
+        return {"kind": "several_each", "variable": who, "goal": goal, "steady": [*steady, *kinds],
+                "fills": {"outcome": fills, "groups": [group], **({"allow": list(kinds)} if kinds else {})} if group else {"vars": fills},
                 "fix": {"op": "aggregate", "by": by, "measures": [{"var": n, "fn": "mean"} for n in names]},
                 "text": f"By {said(who)}, these {len(d):,} rows come from only {count:,}, several from each. The tests here take every row for a separate one, so chance can pass for {'a difference' if group else 'a link'}. "
-                        f"Tally can average {'each one’s ' + said(names[0]) if len(names) == 1 else 'the rows of each'}{f' in each group of {said(group)}' if group else ''} first, in a new file, and leave this one as it is.",
+                        f"Tally can average {'each one’s ' + said(names[0]) if len(names) == 1 else 'the rows of each'}{f' in each group of {said(group)}' if group else ''}{f' and {in_a_line([said(k) for k in kinds])}' if kinds else ''} first, in a new file, and leave this one as it is.",
                 "fix_label": "Average the rows of each first"}
     return None
 
 
-_THE_GOOD_ONE = re.compile(r"correct|right|yes|y|true|t|pass(?:ed)?|success(?:ful)?|hit|1", re.I)
+THE_GOOD_ONE = re.compile(r"correct|right|yes|y|true|t|pass(?:ed)?|success(?:ful)?|hit|1", re.I)
 
 
 def several_answers_each(files, meta: dict, goal: str, variables: dict[str, dict], name: str, group: str) -> dict | None:
@@ -192,7 +194,7 @@ def several_answers_each(files, meta: dict, goal: str, variables: dict[str, dict
                  "text": f"By {said(who)}, these {len(d):,} rows come from only {d[who].nunique():,}, several from each. The tests here take every row for a separate one, so chance can pass for a difference."}
         if len(answers) != 2:
             return {**found, "steady": []}
-        chosen = next((a for a in answers.index if _THE_GOOD_ONE.fullmatch(answer_named(variables[name], a).strip())), answers.index[-1])
+        chosen = next((a for a in answers.index if THE_GOOD_ONE.fullmatch(answer_named(variables[name], a).strip())), answers.index[-1])
         chosen = chosen.item() if hasattr(chosen, "item") else chosen
         share, by = {"var": name, "fn": "share", "is": chosen}, [who, group]
         called = answer_named(variables[name], chosen)
@@ -317,7 +319,9 @@ def caution(files, meta: dict, goal: str, variables: dict[str, dict], slots: dic
         if one := in_other_units(files, meta, variables, who, when, others[0]):
             return one
         if who is None:
-            return checked(several_each(files, meta, goal, variables, others, when), slots.get("allow"))
+            from .chooser import OF_A_KIND
+            kinds = [n for n in slots.get("allow") or [] if OF_A_KIND.search(f"{n} {said(n)}".replace("_", " ")) and variables[n].get("measure") != "scale"]
+            return checked(several_each(files, meta, goal, variables, others, when, kinds), slots.get("allow"))
         fix, made = laid_out(files, meta, variables, who, when, others)
         return {"kind": "same_people", "variable": when, "goal": "repeated", "fills": {"measures": made[others[0]]}, "fix": fix,
                 "text": f"By {said(who)}, the same {'ones' if (things := _NOT_PEOPLE.search(said(who).replace('_', ' '))) else 'people'} are in more than one group of {said(when)}. The tests here take the groups for different {'ones' if things else 'people'}, and can miss a change that comparing each with themselves would find.",

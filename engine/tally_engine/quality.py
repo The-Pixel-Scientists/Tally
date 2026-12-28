@@ -86,7 +86,7 @@ TICKS = {"y", "yes", "x", "✓", "✔", "✅", "☑", "√", "true", "tick", "ti
 FEW_ANSWERS = 12     # a variable with no more answers than this, each with a label, is a question and not a measurement
 # Short codes that are answers in their own right: Namibia's country code is NA.
 _SHORT_CODE = re.compile(r"^[A-Z]{2,3}$")
-ID_NAME = re.compile(r"(^|_)((id|uuid|guid|key|serial|respondent|record|case|upn|uprn)(_?(id|no|num|number|key))?|(nhs|patient|participant|pupil|student|customer|account|phone|mobile|telephone)_?(no|num|number|ref)|(pt|pat|subj|subject|resp|emp|employee|client|invoice|rec|row)_?(no|num|number|nr|id))($|_)", re.I)
+ID_NAME = re.compile(r"(^|_)((id|uuid|guid|key|serial|respondent|record|case|upn|uprn|sku|barcode|ean|isbn|mpan|mprn)(_?(id|no|num|number|key))?|(nhs|patient|participant|pupil|student|customer|account|phone|mobile|telephone)_?(no|num|number|ref)|(pt|pat|subj|subject|resp|emp|employee|client|invoice|rec|row)_?(no|num|number|nr|id))($|_)", re.I)
 
 
 def signature(meta: dict) -> str:
@@ -391,6 +391,9 @@ def own_words(answers: list[str], cases: list[int], about: str = "") -> bool:
         return False
     longer = [a for a in alone if len(a.split()) >= 3]
     return sum(map(_in_a_sentence, longer)) >= len(longer) / 2
+
+
+_A_REMARK = re.compile(r"(?<![a-z])(?:comments?|notes?|remarks?|observations?)\W*$", re.I)            # most cases need none
 
 
 def _is_id(var: dict) -> bool:
@@ -863,7 +866,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             always = (v.get("values") or {}).get(code_key(s.iloc[0])) or json_value(s.iloc[0])          # a code, such as an account number, has no commas
             constant.append({"name": name, "note": f"always {int(always) if v['measure'] == 'nominal' and isinstance(always, float) and always.is_integer() else _show(always)}"})
         if n and have / n < 1 - MOSTLY_MISSING and not (ticked_or_blank and ticked_or_blank[-1]["name"] == name):
-            if name not in in_and_out:
+            if name not in in_and_out and not (kind == "text" and _A_REMARK.search((v.get("label") or name).replace("_", " "))):
                 mostly.append({"name": name, "note": f"{100 * (1 - have / n):.0f}% missing", "_gap": 1 - have / n})
 
         if kind == "number":

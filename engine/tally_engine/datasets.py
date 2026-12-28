@@ -432,7 +432,7 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
         return "nominal"
     if whole and distinct > 10 and valid.min() == 1 and valid.max() <= len(valid) and any(_PLACED.fullmatch(line.strip()) for line in said.replace("_", " ").splitlines()):
         return "ordinal"                # 1st, 2nd and 3rd say who beat whom, and not by how much
-    if whole and distinct > 5 and valid.min() < 0 < valid.max() and re.search(r"\bpoints\b", said.replace("_", " "), re.I):
+    if whole and not labelled and distinct > (2 if re.search(r"\bvariance\b", said, re.I) else 5) and valid.min() < 0 < valid.max() and re.search(r"\b(?:points|variance|differences?|diff|discrepanc(?:y|ies)|adjustments?|over/short)\b", said.replace("_", " "), re.I):
         return "scale"                  # given and taken away, and to be added up
     in_a_row = whole and valid.max() - valid.min() + 1 <= distinct * (1.5 if valid.min() in (0, 1) else 1) or whole and valid.min() >= 1900 and valid.max() <= 2100
     if whole and valid.max() > 10 and distinct >= 0.7 * len(valid) and not in_a_row and not _CODED.search(said.replace("_", " ")):
@@ -1147,6 +1147,7 @@ def _read_book(path: str, new: bool, merged, table: str | None, sheet: str | Non
                     more["notes"] = [parted.note(name, on), *more["notes"]]
                 else:
                     df, known, more["notes"] = _read_sheet(book, use)
+            more["notes"] = [*more["notes"], *textfiles.read_the_clock(df)]
             coded = [i for i in range(df.shape[1]) if not pd.api.types.is_numeric_dtype(df.dtypes.iloc[i]) and textfiles.typed_codes(df.iloc[:, i].dropna())]
             if coded:
                 more["notes"] = [*more["notes"], textfiles.codes_note([str(df.columns[i]) for i in coded], next(v for v in df.iloc[:, coded[0]].dropna() if v.startswith("0") and len(v) > 3))]

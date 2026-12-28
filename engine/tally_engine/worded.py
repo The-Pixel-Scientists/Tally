@@ -20,6 +20,10 @@ _POINTS = {"north": "N", "south": "S", "east": "E", "west": "W"}
 _POINT = r"(?P<word>[nsew]|[ns][ew]|[ns]{2}[ew]|[ew][ns][ew]|(?:north|south|east|west)(?:[ -]?(?:north|south|east|west)){0,2}|var(?:iable)?|vrb)"
 _SPEED = r"(?P<number>\d{1,3}(?:\.\d+)?)(?:\s?(?P<unit>mph|kts?|knots?|km/?h|kph|m/s|bft|beaufort))?"
 _BLOWN = re.compile(rf"^(?:{_POINT}[\s,/@-]*(?:force\s?|f)?{_SPEED}|{_SPEED.replace('number', 'last').replace('unit', 'in')}[\s,/@-]*{_POINT.replace('word', 'first')})$", re.I)
+_WEATHER = re.compile(r"(?<![a-z])(?:weather|conditions?|forecast)(?![a-z])", re.I)
+_A_DEGREE = r"-?\d{1,2}(?:\.\d+)?)\s?(?P<unit>(?:°|º|deg(?:rees)?)\s?[cf]?|[cf](?![a-z]))"
+_SKY = r"[a-z][a-z /&-]{1,30}?"
+_OUTSIDE = re.compile(rf"^(?:(?P<word>{_SKY})[\s,;/@(-]+(?P<number>{_A_DEGREE}\)?|(?P<last>{_A_DEGREE.replace('unit', 'in')}[\s,;/(-]+(?P<first>{_SKY})\)?)$", re.I)          # Dry 12°C; 8C, light rain
 _CALM = re.compile(r"^(?:calm|still|none|no wind|0)$", re.I)
 
 _YES = r"yes|y|ex|former(?:ly)?|previous(?:ly)?|past|current(?:ly)?|stopped|quit|gave up|sometimes|occasional(?:ly)?|social(?:ly)?|daily|weekly|monthly|often|rarely|regular(?:ly)?"
@@ -64,6 +68,8 @@ def number_and_word(answers, label: str) -> tuple[dict[str, tuple[float | None, 
         way, names = _AGED, ("Age", "Sex")
     elif _WIND.search(label):
         way, names = _BLOWN, ("speed", "direction")
+    elif _WEATHER.search(label) and any(_OUTSIDE.match(" ".join(str(a).split())) for a in list(answers)[:20]):
+        way, names = _OUTSIDE, ("temperature", "conditions")
     elif held := yes_and_how_many(answers):
         return held[0], (held[1], "answer"), True
     else:
@@ -81,6 +87,13 @@ def number_and_word(answers, label: str) -> tuple[dict[str, tuple[float | None, 
             return None
         if 2 * sum(m["first"] is not None for m in found.values()) >= len(found) and not re.search(r"(?<![a-z])aged?(?![a-z])", label, re.I):              # M01 is the first of the boys
             return None
+    elif way is _OUTSIDE:
+        units = {u[-1:].upper() for m in found.values() if (u := m["unit"] or m["in"])} & {"C", "F"}
+        if len(units) > 1:
+            return None
+        out = {a: (n, w[0].upper() + w[1:].lower()) for a, (n, w) in out.items()}
+        if units:
+            names = (f"temperature (°{units.pop()})", "conditions")
     else:
         units = {re.sub(r"s$", "", u.lower()) for m in found.values() if (u := m["unit"] or m["in"])}
         if len(units) > 1:                          # 12 mph and 12 knots are two speeds

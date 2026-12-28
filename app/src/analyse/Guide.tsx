@@ -498,6 +498,7 @@ const CAUTION_TITLES: Record<string, string> = {
   several_in_a_cell: msg('Several answers in one cell'),
   counted_in_words: msg('How many of each, in one cell'),
   several_a_period: msg('More than one row for a period'),
+  answers_over_time: msg('Answers in words, and not a number for each period'),
   diluted_counts: msg('Samples diluted by different amounts'),
   asked_each_time: msg('The same questions more than once'),
   periods_left_out: msg('Some periods have no figure'),
@@ -554,7 +555,7 @@ function Cautions({ goal, saidBelow = [], fits = true }: { goal: Goal; saidBelow
           // Two buttons beside the words leave the words a strip an inch wide.
           action={c.or ? undefined : ways(c)}
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'time_order', 'studies', 'row_for_each'].includes(c.kind) && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'answers_over_time', 'time_order', 'studies', 'row_for_each'].includes(c.kind) && t('You can still go on.')}
           {c.or && <div className="mt-2.5">{ways(c)}</div>}
         </Notice>
       ))}

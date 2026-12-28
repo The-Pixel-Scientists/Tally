@@ -1075,6 +1075,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if goal in ("repeated", "groups", "relate") and all(c["kind"] == "case_number" for c in numbered) and (one := months_in_words(files, meta, goal, variables, slots)):
         return [*dates, one]
     if goal in ("repeated", "groups", "relate", "agree") and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
+        if goal == "groups" and one["kind"] == "several_each" and (kinds := several_kinds(files, meta, goal, variables, slots)):
+            return [kinds]              # three genes in one column come before four readings of each sample, or the average is of all three
         return [*dates, one]
     if goal == "repeated" and (one := one_time_only(meta, variables, list(dict.fromkeys(as_list(slots.get("measures")))))):
         return [*dates, one]
@@ -1137,9 +1139,9 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         except Exception:       # noqa: BLE001 — a caution must never stop the guide
             mix = None
         return dates + bands + numbered + [c for c in together if c["kind"] != "few_cases"] + ([mix] if mix else [])
-    if goal == "groups" and not (dates or bands or numbered) and (one := laid_in_blocks(files, meta, variables, slots)):
-        together = [one, *(c for c in together if c["kind"] != "few_cases")]
-    elif goal in ("groups", "describe") and not (dates or bands or numbered) and (one := several_kinds(files, meta, goal, variables, slots)):
+    # Three genes in one column first, then four readings of each sample, and then the blocks they were in: each is asked again once the last is seen to.
+    if goal in ("groups", "describe") and not (dates or bands or numbered) and ((one := several_kinds(files, meta, goal, variables, slots))
+            or goal == "groups" and not any(c["kind"] == "several_each" for c in together) and (one := laid_in_blocks(files, meta, variables, slots))):
         together = [one, *(c for c in together if c["kind"] != "few_cases")]
     out = dates + bands + numbered + out_of + together
     empty = [c for n in (as_list(slots.get("groups")) if goal == "groups" else ()) if n in variables and (c := gaps_beside(variables[n], int(meta.get("rows") or 0)))]
@@ -2688,7 +2690,7 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
     from . import repeats
 
     name, time = (next(iter(as_list(slots.get(r))), None) for r in ("series", "time"))
-    if name not in variables or time not in variables or name == time or variables[name]["type"] != "number":
+    if name not in variables or time not in variables or name == time or variables[name]["type"] == "date" or variables[name]["type"] == "text" and not 2 <= groups_in(variables[name]) <= 20:
         return None
     try:
         d = repeats.in_use(files, meta, [name, time]).dropna(subset=[name, time])
@@ -2706,6 +2708,8 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
         every = "month" if span >= 8 * 30 else "week" if span >= 8 * 7 else by_the_clock
         if every in ("month", "week") and (apart.median() >= (28 if every == "month" else 7) or (apart == 7).mean() > 0.8):
             every = ""                              # one date a week, a month or a quarter already: those are the periods, and any between would be made up
+    if variables[name]["type"] == "text":
+        return _answers_over_time(meta, variables, name, time, d, every, periods)
     one = lambda fn: {"fix": {"op": "aggregate", "by": [time], "measures": [{"var": name, "fn": fn}], **({"every": every} if every else {})}, "fills": {"series": f"{name}_{fn}", "time": time}}
     rows = f"There are {len(d):,} rows at {periods:,} different times, and a series has one figure for each {every}" if every and by_the_clock else f"There are {len(d):,} rows on {periods:,} different days, and a series has one figure for each {every}" if every else f"There are {len(d):,} rows for {periods:,} different values of {when}, and a series has one figure for each"
     of = f" for each {every}" if every else ""
@@ -2727,6 +2731,28 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
                                                                   + (f" Or look at one {each.get('label') or each['name']} at a time, as each has a series of its own: keep only its rows with Select cases." if each else "")
                                                                   + (f" The first {every} and the last may be cut short by where the dates begin and end." if every else ""),
             **ways[0], "or": ways[1]}
+
+
+def _answers_over_time(meta: dict, variables: dict[str, dict], name: str, time: str, d, every: str, periods: int) -> dict:
+    """What came of each search, over a month of them: words are no series, and
+    the percentage of them that ended one way each day is."""
+    from .repeats import THE_GOOD_ONE
+    from .transforms import aggregate_measure, count_name
+
+    answers = d[name].value_counts().index.tolist()
+    first = next((a for a in answers if THE_GOOD_ONE.fullmatch(str(a).strip())), answers[0]) if len(answers) == 2 else answers[0]
+    shares, taken, made = [{"var": name, "fn": "share", "is": a} for a in [first, *(a for a in answers if a != first)][:1 if len(answers) == 2 else 6]], {time, count_name([time])}, []
+    for m in shares:
+        made.append(aggregate_measure(meta, variables, m, {*taken, *made})[2])
+    what, when = (variables[n].get("label") or n for n in (name, time))
+    each = every or f"value of {when}"
+    return {"kind": "answers_over_time", "variable": name,
+            "text": f"{what} holds answers in words, and a series has a number for each {each}. The percentage of the rows there with each answer is one. "
+                    f"Tally can work {'it' if len(shares) == 1 else 'them'} out in a new file, with how many rows there were, and leave this one as it is."
+                    + (f" It holds {len(answers)} different answers, so the six commonest are taken." if len(answers) > 6 else "")
+                    + (f" With about {_plain(len(d) / periods)} rows for each, a percentage goes up and down by chance." if not every and len(d) < 10 * periods else ""),
+            "fix": {"op": "aggregate", "by": [time], "measures": shares, **({"every": every} if every else {})}, "fills": {"series": made[0], "time": time},
+            "fix_label": f"Work out the % of “{str(first)[:30]}”" if len(shares) == 1 else f"Work out the % for each {each}"}
 
 
 def periods_left_out(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
@@ -2915,7 +2941,7 @@ def laid_in_blocks(files, meta: dict, variables: dict[str, dict], slots: dict) -
 
 
 # What a figure can be of, where a file has a row for each: times at 50 m and at 200 m, or glucose and cholesterol under Result
-_OF_A_KIND = re.compile(r"\b(events?|distance|stroke|tests?|analytes?|assay|measures?|metrics?|parameters?|indicators?|variables?|units?|products?|items?|sizes?|species|breed|crop|pollutants?|currency|course|discipline|kind|type|category|model)\b", re.I)
+OF_A_KIND = re.compile(r"\b(events?|distance|stroke|tests?|analytes?|assay|measures?|metrics?|parameters?|indicators?|variables?|units?|products?|items?|sizes?|species|breed|crop|pollutants?|currency|course|discipline|kind|type|category|model|targets?|genes?|markers?|metabolites?|compounds?|elements?|proteins?|antibod(?:y|ies))\b", re.I)
 
 
 def several_kinds(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
@@ -2931,7 +2957,7 @@ def several_kinds(files, meta: dict, goal: str, variables: dict[str, dict], slot
         return None
     best = None
     may = [v for v in variables.values() if v["name"] not in (*of, *by) and v["type"] != "date" and v.get("measure") != "scale" and 2 <= groups_in(v) <= 30
-           and _OF_A_KIND.search(f"{v['name']} {v.get('label') or ''}".replace("_", " "))]
+           and OF_A_KIND.search(f"{v['name']} {v.get('label') or ''}".replace("_", " "))]
     if len(may) > 1 and (rows := int(meta["rows"])) > 50_000:            # a look at a few places in a long file says which are worth reading whole
         import pandas as pd
 
