@@ -312,3 +312,11 @@ def test_word_keeps_together_what_is_read_together():
     opens = said["Most said yes to Leave."].paragraph_format
     assert opens.keep_with_next and opens.space_before.pt == 18
     assert all(p.paragraph_format.keep_with_next for t in doc.tables for c in t.rows[-1].cells for p in c.paragraphs)
+
+
+def test_a_chart_of_more_points_than_its_table_keeps_says_how_many_are_there():
+    rows = [[str(i), str(i)] for i in range(200)]
+    whole = {"caption": "Points", "columns": ["x", "y"], "rows": rows, "note": ""}
+    assert export.printed_data(whole, {"blocks": []})[1] == "The data behind this chart, 200 rows, is in the Excel download and the web page."
+    first = whole | {"note": "The first 200 of 593 points."}
+    assert export.printed_data(first, {"blocks": []}) == (None, "The first 200 of 593 points behind this chart are in the Excel download and the web page.")

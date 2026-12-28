@@ -333,6 +333,8 @@ def printed_data(table: dict | None, result: dict, then: dict | None = None) -> 
         return None, f"The numbers behind this chart are in the table \u201c{told}\u201d." if told else "The numbers behind this chart are in this result's table."
     if len(table["rows"]) <= CHART_ROWS_IN_PRINT:
         return table, ""
+    if str(table.get("note") or "").startswith("The first "):               # The first 200 of 593 points.
+        return None, f"{str(table['note']).rstrip('.')} behind this chart are in the Excel download and the web page."
     return None, f"The data behind this chart, {len(table['rows']):,} rows, is in the Excel download and the web page."
 
 
