@@ -4,7 +4,7 @@
 // engine keeps a history it can go back to before any step; otherwise only
 // the newest change can be taken back.
 
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { useStore } from '../app/store.tsx';
@@ -24,7 +24,8 @@ export function StepsView({ file }: { file: DataFile }) {
   // The button pressed goes with its change, so the keyboard's place moves to the one that now does the same, or the other.
   const box = useRef<HTMLDivElement>(null);
   const pressed = useRef<{ does: 'undo' | 'redo'; button: HTMLElement } | null>(null);
-  useEffect(() => {
+  // Before the page is painted, not after: a press made in between would fall on nothing.
+  useLayoutEffect(() => {
     // The file may be read again before the change is done: the button is still there then, and the place not lost yet.
     if (!pressed.current || pressed.current.button.isConnected) return;
     const was = pressed.current.does;

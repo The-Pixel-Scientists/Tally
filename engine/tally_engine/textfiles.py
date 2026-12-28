@@ -322,6 +322,8 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
     parted = [a for a in read if "," in a]
     # 12,400 or (1,650) beside 3,100 and 868 in a short table; 1,234 may be one and a bit, which the data check asks about where there are three or more
     sure = sure or commas_part and (len(parted) >= 8 or len(parted) >= 2 and len(have) <= A_SHORT_TABLE and (len(have) == 2 or any(re.search(r"\d\d,|\(", a) for a in parted)))
+    whole = [v for a, v in read.items() if "," not in a]
+    sure = sure or commas_part and bool(parted) and len(whole) >= 5 and max(whole) >= 100 and all(v.is_integer() for v in whole)          # 1,041 votes beside 477 and 812, none of them with a decimal
     if len(signs) > 1 or way is _THOUSANDS and not sure and not any("," not in a and v >= 1000 for a, v in read.items()):
         return None
     if "," not in "".join(read) and way is _THOUSANDS:

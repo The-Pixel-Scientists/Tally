@@ -24,7 +24,7 @@ import re
 
 import pandas as pd
 
-from .amounts import _FEET, _STONES, a_unit, multiplied
+from .amounts import _FEET, _STONES, TOLD_IN_YEARS, a_unit, multiplied
 from .datasets import Problem, clean_name, code_key, missing_mask, plain_letters, safe_var_name, text_key
 
 SEPARATORS = {";": "semicolons", "|": "bars", "\n": "new lines", ",": "commas", "/": "slashes"}
@@ -176,6 +176,12 @@ def _on_their_own(rows: list[list[str]], times: list[int]) -> bool:
 
 
 def separator_in(cells: list[str], times: list[int]) -> str | None:
+    if len(cells) > 2 and all(TOLD_IN_YEARS.fullmatch(c.strip()) for c in cells) and any(re.search(r";\s?0", c) for c in cells):          # 5;09 is a child of five years and nine months
+        return None
+    return _separator_in(cells, times)
+
+
+def _separator_in(cells: list[str], times: list[int]) -> str | None:
     """What stands between the answers when these cells hold several each, or
     None when they do not. cells: the different ones; times: how many cases
     gave each. Several answers are told from a sentence, a list of places or

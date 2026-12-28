@@ -130,6 +130,12 @@ function Goals() {
   const id = useId();
   const rest = (catalogue?.goals ?? []).filter((g) => !ASKED.some((part) => part.goals.includes(g.id)));
   const [more, setMore] = useState(() => rest.some((g) => g.id === guide.goal));
+  // They open below the button, which on most screens is below the foot of the window.
+  const others = useRef<HTMLDivElement>(null);
+  const press = () => {
+    flushSync(() => setMore(!more));
+    others.current?.scrollIntoView({ block: 'nearest' });
+  };
   if (!catalogue) return null;
   return (
     <div className="flex max-w-5xl flex-col gap-6">
@@ -144,13 +150,17 @@ function Goals() {
       {rest.length > 0 && (
         <section aria-label={t('More questions')} className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <Button aria-expanded={more} onClick={() => setMore(!more)}>
+            <Button aria-expanded={more} onClick={() => press()}>
               {t('More questions')}
               <Icon name="chevron" className={more ? '-rotate-90' : 'rotate-90'} />
             </Button>
             {!more && <p className="text-sm text-muted">{rest.map((g) => tr(g.label)).join(' · ')}</p>}
           </div>
-          {more && <GoalCards goals={rest} />}
+          {more && (
+            <div ref={others} className="scroll-mb-8">
+              <GoalCards goals={rest} />
+            </div>
+          )}
         </section>
       )}
     </div>
@@ -756,7 +766,7 @@ function Footer({ goal }: { goal: Goal | null }) {
         <div className="flex items-center gap-3">
           {!next.ok && short && (
             <span key={asked} id={missing} role={asked ? 'alert' : undefined} className={cx('text-sm', asked ? 'font-medium text-danger' : 'text-muted')}>
-              {t('{role}: add a variable.', { role: tr(short.label) })}
+              {(guide.slots[short.id] ?? []).length ? t('{role}: add another variable.', { role: tr(short.label) }) : t('{role}: add a variable.', { role: tr(short.label) })}
             </span>
           )}
           <Button

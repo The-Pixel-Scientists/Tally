@@ -769,17 +769,23 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
   const places = shared(c);
   const onDay = (x: number): number | Date => (c.x_days ? new Date(Math.round(x * 86_400_000)) : x);
   const pts = places
-    ? places.map((a) => ({ x: onDay(a.x), y: a.y, group: grouped ? (groups[a.g] ?? 'Other') : '', label: undefined, n: a.n }))
-    : c.points.map(([x, y, g], i) => ({ x: onDay(x!), y: y!, group: grouped ? (groups[g ?? 0] ?? 'Other') : '', label: c.labels?.[i], n: 1 }));
+    ? places.map((a) => ({ x: onDay(a.x), at: a.x, aside: a.aside, y: a.y, group: grouped ? (groups[a.g] ?? 'Other') : '', label: undefined, n: a.n }))
+    : c.points.map(([x, y, g], i) => ({ x: onDay(x!), at: x!, aside: 0, y: y!, group: grouped ? (groups[g ?? 0] ?? 'Other') : '', label: c.labels?.[i], n: 1 }));
   const dense = pts.length > 400;
   const [across, up] = [c.points.map((d) => d[0]!), pts.map((d) => d.y)];
   const wide = Math.min(width, 640);
   const high = Math.min(420, Math.max(280, wide * 0.66));
   // The biggest dot just clears its neighbours, and the smallest can still be seen.
   const room = (values: number[], pixels: number) => (new Set(values).size > 1 ? (leastGap(values) / (Math.max(...values) - Math.min(...values))) * pixels * 0.46 : 16);
-  const biggest = places ? Math.max(4, Math.min(16, room(across, wide - 120), room(up, high - 90))) : 0;
+  const abreast = 1 + 2 * Math.max(0, ...pts.map((d) => d.aside)); // how many groups stand side by side in one place
+  // Side by side they are dots of one place, and need clear only the places of their own row.
+  const rows = abreast > 1 ? [...new Set(pts.map((d) => d.y))].map((y) => pts.filter((d) => d.y === y).map((d) => d.at)).filter((xs) => new Set(xs).size > 1) : [];
+  const rowGap = rows.length ? Math.min(...rows.map(leastGap)) / (Math.max(...across) - Math.min(...across)) : 1;
+  const biggest = !places ? 0 : abreast > 1 ? Math.max(4, Math.min(8, (rowGap * (wide - 120) * 0.46) / abreast, room(up, high - 90))) : Math.max(4, Math.min(16, room(across, wide - 120), room(up, high - 90)));
+  const onePixel = (Math.max(...across) - Math.min(...across)) / (wide - 120);
+  const stands = (d: (typeof pts)[number]) => (d.aside ? onDay(d.at + d.aside * 1.7 * biggest * onePixel) : d.x);
   const most = places?.[0]?.n ?? 1;
-  const size = (d: { n: number }) => Math.max(2, biggest * Math.sqrt(d.n / most));
+  const size = (d: { n: number }) => Math.max(abreast > 1 ? 3 : 2, biggest * Math.sqrt(d.n / most));
   const inset = places ? Math.ceil(biggest) : 0;
   const [wholeX, wholeY] = [c.x_days ? undefined : wholeTicks(across), wholeTicks(up)];
   // The axis has the days and months, and gives the year only where a new one begins.
@@ -797,13 +803,13 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
     height: high,
     marginLeft: 56,
     style: { color: p.muted, background: 'transparent' },
-    x: { label: axisLabel(c.x_days && years.size === 1 ? `${c.x_label}, ${[...years][0]}`.replace(/^, /, '') : c.x_label), nice: true, inset: Math.max(inset, wholeX ? 6 : 0), ticks: ticksX, ...(c.x_days ? { type: 'utc' as const } : wholeX ? { tickFormat: 'd' } : {}) },
+    x: { label: axisLabel(c.x_days && years.size === 1 ? `${c.x_label}, ${[...years][0]}`.replace(/^, /, '') : c.x_label), nice: true, inset: Math.max(inset * abreast, wholeX ? 6 : 0), ticks: ticksX, ...(abreast > 1 ? { domain: [onDay(Math.min(...across)), onDay(Math.max(...across))] } : {}), ...(c.x_days ? { type: 'utc' as const } : wholeX ? { tickFormat: 'd' } : {}) },
     y: { label: axisLabel(c.y_label), nice: true, reverse: c.flip_y ?? false, inset, ticks: wholeY, ...(wholeY ? { tickFormat: 'd' } : {}) },
     marks: [
       Plot.gridX({ stroke: p.grid, strokeOpacity: 1, ticks: ticksX }),
       Plot.gridY({ stroke: p.grid, strokeOpacity: 1, ticks: wholeY }),
       Plot.dot(pts, {
-        x: 'x',
+        x: stands,
         y: 'y',
         // Already in pixels, not to be put to a scale of Plot's own.
         r: places ? { value: size, scale: null } : dense ? 2.5 : 4,
@@ -837,7 +843,7 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
   });
   const legend = [
     ...groups.map((g) => ({ name: g, colour: colour(g) })),
-    ...(places ? [{ name: 'A larger dot is more points', colour: grouped ? p.muted : p.mark }] : []),
+    ...(places && most > 1 ? [{ name: 'A larger dot is more points', colour: grouped ? p.muted : p.mark }] : []),
     ...(c.lines ?? []).map((l, i) => ({ name: l.name, colour: p.ink, line: i === 0 ? ('solid' as const) : ('dashed' as const) })),
     ...(c.band ? [{ name: c.band.name, colour: p.series[0]!, opacity: BAND_OPACITY }] : []),
   ];

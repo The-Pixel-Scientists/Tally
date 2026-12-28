@@ -331,6 +331,29 @@ def in_two_units(answers) -> tuple[dict[str, tuple[float, float]], tuple[str, st
 
 
 _APGAR = re.compile(r"(?<![a-z])apgars?(?![a-z])", re.I)
+_G_AND_P = re.compile(r"^G\s?(\d{1,2})[\s,]*P\s?(\d{1,2})(?:\s?\+\s?\d{1,2})?$", re.I)              # G3P1+1: pregnancies, births, and those lost
+
+
+def _pregnancies(answers) -> dict[str, tuple[float, float]] | None:
+    """G2P1, as a maternity ward writes two pregnancies and one birth."""
+    two = {a: (float(m[1]), float(m[2])) for a in answers if (m := _G_AND_P.match(str(a).strip()))}
+    return two if len(two) >= max(3, 0.9 * len(answers)) else None
+
+
+_PLUS_MINUS = re.compile(r"^(-?\d+(?:\.\d+)?)\s?(?:±|\+\s?/\s?[-\u2212\u2013])\s?(\d+(?:\.\d+)?)$")
+_THE_SPREAD = re.compile(r"(?:±|\+\s?/\s?[-\u2212\u2013]|,|\(|\band\b|&)\s*(s\.?d\.?|s\.?e\.?m?\.?|std\.? ?(?:dev|err)\w*|standard (?:deviation|error))", re.I)
+
+
+def _plus_minus(answers) -> dict[str, tuple[float, float]] | None:
+    """5.48 ± 0.60, an average and its spread, as a paper's tables give them."""
+    two = {a: (float(m[1]), float(m[2])) for a in answers if (m := _PLUS_MINUS.match(str(a).strip()))}
+    return two if len(two) >= max(3, 0.9 * len(answers)) else None
+
+
+def _its_spread(label: str) -> str:
+    """Which spread it is, where the heading says so: mean ± SD, or mean ± SEM."""
+    said = re.sub(r"[^a-z]", "", m[1].lower()) if (m := _THE_SPREAD.search(label)) else ""
+    return "SE" if said.startswith(("se", "stderr", "stdandarderr", "standarde")) else "SD" if said else "spread"
 
 
 def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | None:
@@ -343,7 +366,7 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
     two = {a: (float(m[1]), float(m[3])) for a in answers if (m := _ANY_TWO.match(str(a).strip())) and m[2] in "/|"} if not _PRESSURE.search(label.replace("_", " ")) else {}
     if (both := _headed(label)) and ":" in both[0]:                  # 24:13 under GF:GA, and 12:3 under Win:Loss
         two = {a: (float(m[1]), float(m[2])) for a in answers if (m := _SCORE.match(str(a).strip())) and ":" in str(a)}
-    if ends := with_ends(answers):
+    if ends := with_ends(answers) or _pregnancies(answers) or _plus_minus(answers):
         return ends
     if _APGAR.search(label) and len(two) >= max(FEWEST, 0.9 * len(answers)) and all(max(x) <= 10 for x in two.values()):
         return two                          # 7/9, at one minute and at five
@@ -380,6 +403,10 @@ def two_names(label: str, others=(), answers=()) -> tuple[str, str]:
         return each[1]
     if _APGAR.search(label):
         return "1min", "5min"
+    if _pregnancies(answers):
+        return "pregnancies", "births"
+    if _plus_minus(answers):
+        return "mean", _its_spread(label)
     if beside := _beside_brackets(answers):
         return beside[2] or ("number" if beside[1] == "percent" else "figure"), beside[1]
     if (both := _headed(label)) and not _PRESSURE.search(label.replace("_", " ")):
@@ -403,7 +430,9 @@ def half_named(name: str, label: str, what: str) -> str:
     of Score, and SBP and Temp_max where the heading, SBP/DBP or Temp
     max/min, names the two itself."""
     what = what.split(" in ")[0]                    # height in cm
-    alone = re.sub(r"\W+", "_", one_of_the_two(label, what)).strip("_")
+    if what in ("mean", "SD", "SE", "spread"):
+        return f"{re.sub(r'_(?:mean|average|avg|m)?_*(?:sd|sem?)?_*$', '', name, flags=re.I)[:50] or name[:50]}_{what}"
+    alone = re.sub(r"\W+", "_", one_of_the_two(re.sub(r"(?<=\w)\s*\([^()]{1,8}\)\s*$", "", label), what)).strip("_")          # Grip_L for the L of Grip L/R (kg)
     named = _headed(label) and alone.lower().endswith(what.lower()) and not alone.lower().startswith(re.sub(r"\W+", "_", label.lower()).strip("_"))
     what = {"£": "pounds", "$": "dollars", "€": "euros", "%": "percent"}.get(what, re.sub(r"[^\w\s]", "", what))         # Temp_C and Price_pounds, for °C and £
     return alone if named and re.fullmatch(r"[A-Za-z]\w{1,49}", alone) else f"{name[:50]}_{what.split()[0]}"
@@ -423,9 +452,13 @@ def one_of_the_two(label: str, what: str) -> str:
         return bare if what == "estimate" else f"{bare}, {'lower' if what == 'low' else 'upper'} end" + (f" of {level[0]} interval" if level else "")
     if what in ("1min", "5min") and _APGAR.search(label):
         return "Apgar at 1 minute" if what == "1min" else "Apgar at 5 minutes"
+    if what in ("pregnancies", "births"):
+        return what.capitalize()
+    if what in ("mean", "SD", "SE", "spread"):
+        return f"{re.sub(r'[(,]?[^(,]*(?:±|[+] ?/ ?[-−–]).*$', '', label).strip() or 'Value'} ({what})"
     if m := _OF_BOTH.fullmatch(label.strip()):
         return f"{m[1]}{m[2]}" if what in ("number", "figure") else f"{m[1]}({m[3]})" if m[3] == "%" else f"{m[1]}{m[3]}"
-    both = _THREE_NAMED.search(label) or _BOTH.search(label) or _ON_TWO_SIDES.search(label)
+    both = _THREE_NAMED.search(label) or _BOTH.search(label) or _BY_LETTER.search(label) or _ON_TWO_SIDES.search(label)
     if not both or not (both.re is _THREE_NAMED or _headed(label)):
         return f"{label} ({what})"
     return f"{label[:both.start()]}{what if both.start() else what[:1].upper() + what[1:]}{label[both.end():]}"
@@ -625,6 +658,9 @@ def currencies(answers) -> dict[str, str]:
 _FLAGGED = re.compile(rf"^(-?){_N}\s?\*?\s?\(?(H|L|HH|LL|N)\)?\s?\*?$")
 
 
+_PAST = re.compile(rf"^([<>])\s?{_N}(?:\s?[HL])?$")
+
+
 def _flagged(answers: list[str]):
     """5.2 H and 3.1 L beside 4.4, as a laboratory marks what is high or low."""
     bare = [_number(a) for a in answers if _BARE.match(a)]
@@ -632,7 +668,8 @@ def _flagged(answers: list[str]):
     high, low = ([n for _, (mark, n) in marked.items() if mark == which] for which in "HL")
     if len(bare) < 3 or not high or statistics.median(high) <= statistics.median(bare) or low and statistics.median(low) >= statistics.median(bare):
         return None
-    return {a: n for a, (_, n) in marked.items()} | {a: _number(a) for a in answers if _BARE.match(a)}, ""
+    past = {a: _number(m[2]) / (2 if m[1] == "<" else 1) for a in answers if (m := _PAST.match(a))}              # <1 beside 5.3 H is half of it, as laboratories do
+    return {a: n for a, (_, n) in marked.items()} | {a: _number(a) for a in answers if _BARE.match(a)} | past, ""
 
 
 _SIGNIFICANT = re.compile(rf"^(-?){_N}\s?(\*{{1,4}}|[†‡§]{{1,2}})$")
@@ -968,6 +1005,11 @@ def _in_the_headings(answers: list[str], label: str):
     return (out, said[0]) if others - {said[0]} and not others & {"lb", "inches", "miles"} else None          # beside 9 lb and 10 lb, 6 may be pounds
 
 
+def of_things(unit: str) -> bool:
+    """Whether a unit is of things there can be none of: bags, tablets and times. Not kg, miles and hours."""
+    return unit not in _LONG and re.fullmatch(r"[a-z]{3,}s", unit) is not None and _spelt(unit) is None and unit not in ("degrees", "celsius", "inches", "stones", "stars")
+
+
 def _known_by(unit: str) -> str:
     """unit a week for units/week, units per week and Units a week; person with it for people with it."""
     unit = re.sub(r"\s*/\s*|\s+(?:per|each|every)\s+", " a ", unit.lower())
@@ -1027,6 +1069,9 @@ def in_units_of_time(label: str) -> bool:
     return _asked_in(label.replace("_", " ")) in ("minutes", "hours", "days", "weeks", "months")
 
 
+_TIME_OFF = re.compile(r"(?<![a-z])(?:leave|holidays?|vacation|absen(?:t|ce)|sick(?:ness)?|time off|pto|toil)(?![a-z])", re.I)            # 26 days of it are not to be set beside 20:53 worked
+
+
 def in_one_unit(found: dict[str, tuple[str, float]], labels: dict[str, str]) -> dict[str, tuple[str, float]]:
     """Several variables of a file that hold lengths of time, all in the
     longest of their units, so that Estimate and Spent can be set side by
@@ -1034,7 +1079,7 @@ def in_one_unit(found: dict[str, tuple[str, float]], labels: dict[str, str]) -> 
     whose heading names a unit. found: by variable, the unit read gives and
     the middle one of its lengths. Returns the units, and what to multiply by."""
     size = {f"{unit}s": n for unit, n in _SECONDS.items() if unit != "week"}
-    times = {n for n, (unit, _) in found.items() if unit in size and not _asked_in(labels.get(n, "").replace("_", " "))}
+    times = {n for n, (unit, _) in found.items() if unit in size and not _TIME_OFF.search(labels.get(n, "").replace("_", " ")) and not _asked_in(labels.get(n, "").replace("_", " "))}
     into = max((found[n][0] for n in times), key=size.get, default="")
     if into in ("minutes", "seconds") and any(unit == "working hours" for unit, _ in found.values()):          # beside an estimate that has days of eight of them
         into = "hours"
@@ -1113,6 +1158,38 @@ def _with_bare(table: dict[str, float], unit: str, plain: list[str], label: str)
     return {**table, **bare} if all(as_typed(a) for a in table) else table, unit          # 1h 20m is 80 minutes, and no guide to a bare 40
 
 
+_WET = re.compile(r"(?<![a-z])(?:rain(?:fall)?|snow(?:fall)?|precip\w*)(?![a-z])", re.I)
+_A_LITTLE_OF = {"g", "mg", "kg", "µg", "μg", "ug", "ml", "l", "%", "mg/l", "µg/l", "mg/ml", "g/l", "ppm", "ppb"}
+_NO_RAIN = {"nil", "none", "dry", "no rain"}
+_CENTILE = re.compile(r"(?:per)?centiles?(?![a-z])|(?<![a-z])%iles?(?![a-z])", re.I)
+_NTH = re.compile(r"^([<>]?)\s?(\d{1,2}(?:\.\d+)?|100)\s?(?:st|nd|rd|th)?(?: (?:per)?centile)?$", re.I)
+
+
+def _centiles(answers: list[str]):
+    """0.4th, 2nd, 25th and 99.6th on a growth chart, and <1st, which is
+    somewhere in the first of them. As words, 2nd comes after 16th."""
+    found = {a: m for a in answers if (m := _NTH.match(a))}
+    return ({a: float(m[2]) / 2 if m[1] == "<" else float(m[2]) for a, m in found.items()}, "") if any(a[-1:].isalpha() for a in found) else None
+
+
+TOLD_IN_YEARS = re.compile(r"\d{1,2};\s?(?:0?\d|1[01])(?:\.\d{1,2})?")
+
+
+def _years_and_after(answers: list[str]):
+    """5;09 as those who study how children talk write an age: five years and nine months."""
+    found = {a: a.split(";") for a in answers if TOLD_IN_YEARS.fullmatch(a)}
+    return ({a: 12.0 * int(y) + int(float(m)) for a, (y, m) in found.items()}, "months") if found else None
+
+
+_MANY_TIMES = re.compile(r"^(\d+(?:\.\d+)?)\s?[x×]$", re.I)
+
+
+def _so_many_times(answers: list[str]):
+    """3.4x, what came back for each pound spent, or a lens of 10x."""
+    found = {a: float(m[1]) for a in answers if (m := _MANY_TIMES.match(a))}
+    return (found, "times") if found else None
+
+
 def a_guess(said: str, label: str = "") -> bool:
     """Whether what near made of it is as near as can be: 10-15 units, 20+ hours, about 6 miles.
     Not 9:00-17:30, and not 7-15 under Weight (lb oz)."""
@@ -1120,6 +1197,8 @@ def a_guess(said: str, label: str = "") -> bool:
         return False
     if (m := _TWO_GRADES.match(said)) and m[1] >= m[2]:                     # 7-6, two grades
         return False
+    if said.strip().lower() == "trace" or _WET.search(label) and said.strip().lower() == "tr" or (_CENTILE.search(label) or _PAST.match(said.strip())) and said.strip()[:1] in "<>":
+        return True
     if _CENTURY.match(said) or re.match(r"^(?:c|ca|circa)\.?\s?\d{4}|^\d{3}0s$", said, re.I):
         return True
     return bool(re.search(r"\d\s?(?:[-\u2013\u2014]|to|or|and)\s?\d|\d\s?\+(?!\s?\d)|\d.* (?:or|and) (?:more|over)$|^<|^(?:under|less than|below)\b|^\W*(?:about|abt|approx|around|roughly|over|more than|at least|nearly|almost)\b", said, re.I)) and not re.search(r":\d|\d\s?[ap]\.?m", said, re.I)
@@ -1556,6 +1635,12 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (_millions, *(w for w in ways if w is not _money))
     if _DONE.search(label):
         ways = (*ways, _share_of)
+    if any(a[-1:] in "xX×" for a in plain[:20]):
+        ways = (*ways, _so_many_times)
+    if _CENTILE.search(label):
+        ways = (_centiles, *ways)
+    if any(";" in a for a in plain[:20]) and all(TOLD_IN_YEARS.fullmatch(a) for a in plain if ";" in a):
+        ways = (_years_and_after, *ways)
     if _HOW_OLD.search(label):
         ways = (lambda some: _spans(some, how_old=True), *ways)
     if SCHOOL_AGE.search(label):
@@ -1574,6 +1659,11 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         table = {**table, "0": 0.0}
     table = {**near(table, plain, unit), **below(table, plain, unit, label), **table}
     table = {**_bare_times(table, unit, plain), **table}
+    if unit in _A_LITTLE_OF and "trace" in {t.lower() for t in plain} and (some := [x for a, x in table.items() if x > 0 and a[:1] != "<"]):          # sugars of 6.2g, <0.5g and a trace
+        some += [_number(m[1]) for a in plain if (m := re.match(rf"^<\s?{_N}", a))]
+        table |= {t: min(some) / 2 for t in plain if t.lower() == "trace"}
+    if _WET.search(label) and (some := [x for x in table.values() if x > 0]):                  # nil is no rain, and a trace is less than the least there was
+        table |= {t: 0.0 if t.lower() in _NO_RAIN else min(some) / 2 for t in plain if t.lower() in _NO_RAIN | {"trace", "tr"}}
     return {a: table[t] for a, t in held.items() if t in table}, unit
 
 

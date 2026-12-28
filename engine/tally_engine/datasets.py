@@ -401,6 +401,9 @@ def _steps(valid: pd.Series) -> bool:
     return int(np.gcd.reduce(at.astype("int64"))) >= 5 and at.max() <= 1000 or bool(at[0] > 0 and np.allclose(at[1:] / at[:-1], at[1] / at[0]))
 
 
+_WAS_PAID = re.compile(r"[£$€]|(?<![a-z])(?:charged?|fees?|fares?|prices?|costs?|paid|payments?|amount|total|spen[dt]|bill|invoiced?|wages?|earned|takings?)(?![a-z])", re.I)
+
+
 def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | None = None, said: str = "") -> str:
     """labelled: how many answers have a label. An income with a word for its
     top code alone, or an age with "90 or over", is still a number.
@@ -419,6 +422,8 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
         return "scale"
     whole = bool(len(valid)) and bool(np.all(np.mod(valid.to_numpy(dtype="float64"), 1) == 0))
     apart = distinct == len(valid) == 2 and not labelled and (valid.abs().max() > 10 or not whole) and not (whole and valid.max() - valid.min() == 1) and not (whole and valid.min() >= 1900 and valid.max() <= 2100)
+    if distinct == 2 and not labelled and not whole and valid.min() >= 1 and _WAS_PAID.search(said.replace("_", " ")):
+        return "scale"                  # 27.50 for the morning and 55.00 for the day, which are to be added up
     if distinct <= 2 and not (apart and not _CODED.search(said.replace("_", " "))):               # the visitors of version A and of version B are numbers
         return "nominal"
     if whole and (valid.min() > 0 or valid.min() == 0 and re.search(r"[ _]type\s*$", said, re.I | re.M)) and any(_WHICH_ONE.fullmatch(line.strip()) or valid.max() > 25 and _OR_HOW_MANY.fullmatch(line.strip()) for line in said.replace("_", " ").splitlines()) \

@@ -21,11 +21,11 @@ MOST_TIMES = 12
 MOST_ROWS = 2_000_000
 ENOUGH = 5              # people, before the same ones coming back is more than chance
 # Who a row is about, said more strictly than WHO: a customer's orders or an employee's shifts are often meant to be counted one by one.
-_A_PERSON = re.compile(r"(^|[^a-z])(participant|patient|pupil|student|subject|respondent|person|volunteer|child|animal|rat|mouse|plot|cage|cow|ewe|tree|sample|specimen)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)|^(id|pid|pt|pp|ppt|ppts|subj|ptid|(pot|tank) ?(id|no|num|number|code))$", re.I)
+_A_PERSON = re.compile(r"(^|[^a-z])(participant|patient|pupil|student|subject|respondent|person|volunteer|player|athlete|runner|swimmer|cyclist|rower|golfer|child|animal|rat|mouse|plot|cage|cow|ewe|tree|sample|specimen)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)|^(id|pid|pt|pp|ppt|ppts|subj|ptid|(pot|tank) ?(id|no|num|number|code))$", re.I)
 _ABOUT_THEM = re.compile(r"(^|[^a-z])(age|sex|gender|type|group|count|number of|score|status|notes?|comments?|feedback|size|date|time|weight|volume|mean|order)([^a-z]|$)", re.I)
 _A_PLACE = re.compile(r"(^|[^a-z])(school|class|classroom|family|household|litter|pair|centre|center|site|clinic|hospital|ward|team|village|cluster|cage|city|town|area|region|country|branch|store)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)", re.I)
 A_TIME = re.compile(r"(^|[^a-z])(year|quarter|month|week|day|date|season|age)([^a-z]|$)", re.I)          # a year with four quarters is nobody who comes back
-WHO = re.compile(r"(^|[^a-z])(participant|person|patient|pupil|student|member|subject|customer|employee|respondent|case|e-?mail|email address|taster|panell?ist|judge|donor|volunteer|child|player|athlete|animal|mouse|rat|plot|sample|specimen|pp|ppt|pt|subj)([^a-z]|$)", re.I)
+WHO = re.compile(r"(^|[^a-z])(participant|person|patient|pupil|student|member|subject|customer|employee|respondent|case|e-?mail|email address|taster|panell?ist|judge|donor|volunteer|child|player|athlete|runner|swimmer|cyclist|rower|golfer|animal|mouse|rat|plot|sample|specimen|pp|ppt|pt|subj)([^a-z]|$)", re.I)
 _NOT_PEOPLE = re.compile(r"(^|[^a-z])(case|animal|mouse|rat|plot|sample|specimen)([^a-z]|$)", re.I)
 
 
@@ -134,6 +134,34 @@ def allowed_for(files, meta: dict, variables: dict[str, dict], slots: dict[str, 
             return {"kind": "several_each", "variable": who, "fills": {"cluster": [who]},
                     "text": f"By {said(who)}, these {len(d):,} rows come from only {d[who].nunique():,}, several from each. Rows from the same one are alike, and a model that takes every row for a separate one is surer than it should be. "
                             f"Tally can allow for which rows go together.",
+                    "fix_label": f"Allow for {said(who)}"}
+    return None
+
+
+_THE_ORDER = re.compile(r"(?<![a-z])(trial|go|day|week|month|year|visit|session|block|wave|round|lap|attempt)(?![a-z])", re.I), re.compile(r"(?<![a-z])(time|age|dose|hour|minute)(?![a-z])", re.I)
+
+
+def _what_moves(names: list[str]) -> list[str]:
+    """Of two amounts, the one that sets the pace first, such as the trial or the dose, and what came of it."""
+    said = [n.replace("_", " ") for n in names]
+    pace = [next((i for i, p in enumerate(_THE_ORDER) if p.search(s)), len(_THE_ORDER)) for s in said]
+    return names[::-1] if pace[1] < pace[0] else names
+
+
+def within_each(files, meta: dict, variables: dict[str, dict], names: list[str], allow: list[str]) -> dict | None:
+    """Two amounts that both go up and down within each person, as mood and
+    sleep do in a diary: averaging each one's rows would lose the link there
+    is to find, and a correlation of all the rows takes them for so many
+    people."""
+    if meta.get("weight") or any(variables[n]["type"] != "number" or variables[n].get("measure") == "nominal" for n in names) or any(variables[n]["type"] == "date" for n in allow):
+        return None
+    said = lambda n: variables[n].get("label") or n
+    of, y = _what_moves(names)
+    for who, d in their_rows(files, meta, variables, list(dict.fromkeys([*names, *allow]))):
+        if who not in allow and all((d.groupby(who, observed=True)[n].nunique() > 1).mean() > 0.5 for n in names):
+            return {"kind": "several_each", "variable": who, "goal": "predict", "fills": {"outcome": [y], "predictors": [of, *allow], "cluster": [who]},
+                    "text": f"By {said(who)}, these {len(d):,} rows come from only {d[who].nunique():,}, several from each. A correlation takes every row for a separate one, so chance can pass for a link, "
+                            f"and what sets one apart from another can hide the link within each. Tally can ask how {said(y)} goes with {said(of)}, allowing for which rows go together.",
                     "fix_label": f"Allow for {said(who)}"}
     return None
 
@@ -327,7 +355,7 @@ def caution(files, meta: dict, goal: str, variables: dict[str, dict], slots: dic
                 "text": f"By {said(who)}, the same {'ones' if (things := _NOT_PEOPLE.search(said(who).replace('_', ' '))) else 'people'} are in more than one group of {said(when)}. The tests here take the groups for different {'ones' if things else 'people'}, and can miss a change that comparing each with themselves would find.",
                 "fix_label": "Compare each with themselves"}
     if goal == "relate" and len(slots.get("vars") or []) == 2:
-        return checked(several_each(files, meta, goal, variables, slots["vars"], None), slots.get("allow"))
+        return checked(several_each(files, meta, goal, variables, slots["vars"], None), slots.get("allow")) or within_each(files, meta, variables, slots["vars"], slots.get("allow") or [])
     if goal == "predict":
         return allowed_for(files, meta, variables, slots)
     return None

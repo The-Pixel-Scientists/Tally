@@ -954,7 +954,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             add("rake", ("You give the shares you know, and raking weights the cases until the sample has all of them." if len(cats) > 1 else f"You give the population's shares for {label(cats[0])}, and each case is weighted so that the sample has them.")
                 + (f" It starts from the weight now on the file ({design['weight']})." if weighted else ""), {"vars": cats, "start": [design["weight"]] if weighted and design["weight"] not in cats else []})
     elif goal == "agree":
-        numbers = any(kind(n) == "scale" and variables[n]["type"] == "number" for n in got["raters"])
+        from .procedures.agree import are_numbers
+        numbers = are_numbers([variables[n] for n in got["raters"]])
         add("agreement", "Shows how far apart two readings of the same thing are, whether one reads higher than another, and how much of the difference between readings is real." if numbers
             else "Shows how often they give the same answer, and how much of that is more than chance would give.", {"raters": got["raters"]})
         if numbers and len(got["raters"]) == 2:
@@ -1263,11 +1264,13 @@ def told_twice(files, meta: dict, goal: str, variables: dict, slots: dict) -> di
     """Attendance as a percentage, and the sessions missed that it was worked
     out from: that they go together says only how it was worked out."""
     names = [n for n in dict.fromkeys(as_list(slots.get("vars" if goal == "relate" else "outcome")) + as_list(slots.get("predictors"))) if variables.get(n, {}).get("type") == "number" and variables[n].get("measure") != "nominal"
-             and (variables[n].get("stats") or {}).get("distinct", 0) >= 8 and not re.search(r"(?<![a-z])(year|yr|time)(?![a-z])", f"{n} {variables[n].get('label') or ''}".replace("_", " "), re.I)]
+             and (variables[n].get("stats") or {}).get("distinct", 0) >= 3 and not re.search(r"(?<![a-z])(year|yr|time)(?![a-z])", f"{n} {variables[n].get('label') or ''}".replace("_", " "), re.I)]
     if not 2 <= len(names) <= 30 or not int(meta.get("rows") or 0) >= 10:
         return None
-    r = files.read_frame(meta, names).head(50_000).astype("float64").corr(min_periods=10)
-    pairs = [(a, b) for i, a in enumerate(names) for b in names[i + 1:] if abs(r.loc[a, b]) >= 0.998 and not judged_the_same([variables[a], variables[b]])]
+    d = files.read_frame(meta, names).head(50_000).astype("float64")
+    r, steps = d.corr(min_periods=10), {n: variables[n]["stats"]["distinct"] for n in names}
+    exactly = lambda a, b: abs(r.loc[a, b]) >= 0.999999 and len(both := d[[a, b]].dropna()) >= 20 and both.nunique().min() >= 3            # FTE of .5, .8 and 1, and hours of 18.75, 30 and 37.5
+    pairs = [(a, b) for i, a in enumerate(names) for b in names[i + 1:] if (abs(r.loc[a, b]) >= 0.998 if min(steps[a], steps[b]) >= 8 else exactly(a, b)) and not judged_the_same([variables[a], variables[b]])]
     if goal == "predict":                               # predictors that say the same as each other are told of by the model
         pairs = [p for p in pairs if p[0] in as_list(slots.get("outcome"))]
     if not pairs:
@@ -2584,7 +2587,7 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
                 s["options"]["horizon"] = season            # tomorrow, and not only its morning
 
 
-_TO_AVERAGE = re.compile(r"%|°|[µμumn]?g\s?(/|per )\s?(m³|m3|m\^3|d?l|ml|kg)(?![a-z])|\b(ppb|no2|nox|pm10|pm2\.?5|ozone|noise|db|concentration|temp(erature)?s?|humidity|rh|pressure|speed|pace|price|unit cost|response|wait(ing|s)?|delays?|turnaround|duration|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|ratings?|stars?|scores?|confidence|mood|quality|balance|salary|wage)\b", re.I)
+_TO_AVERAGE = re.compile(r"%|°|[µμumn]?g\s?(/|per )\s?(m³|m3|m\^3|d?l|ml|kg)(?![a-z])|\b(ppb|no2|nox|pm10|pm2\.?5|ozone|noise|db|concentration|temp(erature)?s?|humidity|rh|pressure|speed|pace|price|unit cost|response|avg|median|aht|asa|(handl(e|ing)|hold|answer) time|cadence|heart ?rate|bpm|spm|rpe|ctr|cpc|cpm|cpa|roas|aov|nps|csat|wait(ing|s)?|delays?|turnaround|duration|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|ratings?|stars?|scores?|confidence|mood|quality|balance|salary|wage)\b", re.I)
 
 
 def to_average(v: dict) -> bool:
@@ -3042,7 +3045,7 @@ def grades_and_bands(files, meta: dict, these: list[dict]) -> list[tuple[str, tu
         asked = f"{v.get('label') or ''} {v['name']}"
         said = tuple(str(a) for a in files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique())
         if order := grades(said, asked):
-            found.append((v["name"], as_asked(order, asked).steps, "grades"))
+            found.append((v["name"], as_asked(order, asked).steps, "grades" if order.best_first else "bands"))
         elif in_bands(said) and (order := in_order(said)):
             found.append((v["name"], order.steps, "bands"))
     return found

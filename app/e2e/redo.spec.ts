@@ -95,25 +95,34 @@ test('the keyboard keeps its place when it is quicker than the engine', async ({
   await page.reload();
   await page.getByRole('button', { name: /^e2e quick keys \d/ }).click();
   await page.getByRole('tab', { name: /^Steps/ }).click();
-  // Both presses are made before the first is answered, which comes back late.
-  let late = 900;
+  // Both presses are made before the first is answered, which is held back until the second has been made.
+  let release = () => {};
+  let held: Promise<void> | null = new Promise((done) => (release = done));
   let answered = 0;
   await page.route(`**/files/${id}/undo`, async (route) => {
-    const wait = late;
-    late = 0;
+    const wait = held;
+    held = null;
     const answer = await route.fetch();
-    await new Promise((done) => setTimeout(done, wait));
+    await wait;
     await route.fulfill({ response: answer });
     answered += 1;
   });
   const undo = page.getByRole('tabpanel').getByRole('button', { name: 'Undo', exact: true });
+  // Whenever the list changes, the place is on a button already: a press made in between would be lost.
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { lostAt: string[] }).lostAt = []) as string[];
+    new MutationObserver(() => {
+      if (document.activeElement === document.body) seen.push(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent ?? '');
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   await undo.press('Enter');
-  await page.waitForTimeout(200);
   await page.keyboard.press('Enter');
+  release();
   await expect.poll(() => answered).toBe(2);
   await page.waitForTimeout(150);
   await expect(page.getByRole('tab', { name: /^Steps/ })).toHaveText('Steps');
   await expect(page.getByRole('tabpanel').getByRole('button', { name: 'Redo' })).toBeFocused();
+  expect(await page.evaluate(() => (window as unknown as { lostAt: string[] }).lostAt)).toEqual([]);
 });
 
 test('a result taken out of the Report comes back with the key after its message has gone', async ({ page }) => {

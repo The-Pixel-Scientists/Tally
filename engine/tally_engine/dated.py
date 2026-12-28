@@ -9,6 +9,7 @@ import re
 
 import pandas as pd
 
+from . import amounts
 from .amounts import time_of_day
 
 _A_YEAR = re.compile(r"\W*(calendar )?(year|yyyy|yr)s?\W*(of (birth|death|survey|visit|interview|sale))?\W*", re.I)
@@ -70,6 +71,13 @@ def _hours(name: str, s: pd.Series) -> pd.Series | None:
     return s.map(table).astype("float64") if len(table) > 2 and not any(v is None for v in table.values()) else None
 
 
+def _took(name: str, s: pd.Series) -> bool:
+    """0:33:08, 0:48:52 and 1:41:20 beside a run's date: how long it took, and no time of day."""
+    said = [] if amounts._A_MOMENT.search(name.replace("_", " ")) else [a for a in s.dropna().unique()[:200] if isinstance(a, str)]
+    read = amounts.read(said, name.replace("_", " ")) if said else None
+    return read is not None and read[1] in ("seconds", "minutes", "hours")
+
+
 def moment(variables: list[dict], column) -> dict[str, str] | None:
     """The one date with no time of day in it and the one time of day beside
     it: {"date": name, "time": name}. None where either is missing or there
@@ -79,7 +87,7 @@ def moment(variables: list[dict], column) -> dict[str, str] | None:
         return None
     heading = lambda v: re.sub(r"[_.]+", " ", str(v.get("label") or v["name"]))
     times = [v["name"] for v in variables if v["type"] in ("text", "number") and _A_TIME.search(heading(v))]
-    times = [n for n in times if _hours(n.replace("_", " "), column(n)) is not None] if 0 < len(times) <= 20 else []
+    times = [n for n in times if _hours(n.replace("_", " "), column(n)) is not None and not _took(n, column(n))] if 0 < len(times) <= 20 else []
     if len(times) != 1:
         return None
     day = pd.to_datetime(column(dates[0]))
