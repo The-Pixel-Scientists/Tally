@@ -366,7 +366,7 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
     two = {a: (float(m[1]), float(m[3])) for a in answers if (m := _ANY_TWO.match(str(a).strip())) and m[2] in "/|"} if not _PRESSURE.search(label.replace("_", " ")) else {}
     if (both := _headed(label)) and ":" in both[0]:                  # 24:13 under GF:GA, and 12:3 under Win:Loss
         two = {a: (float(m[1]), float(m[2])) for a in answers if (m := _SCORE.match(str(a).strip())) and ":" in str(a)}
-    if ends := with_ends(answers) or _pregnancies(answers) or _plus_minus(answers):
+    if ends := with_ends(answers) or _from_one_to_another(answers) or _pregnancies(answers) or _plus_minus(answers):
         return ends
     if _APGAR.search(label) and len(two) >= max(FEWEST, 0.9 * len(answers)) and all(max(x) <= 10 for x in two.values()):
         return two                          # 7/9, at one minute and at five
@@ -388,6 +388,15 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
     return found if len({low for _, low in found.values()}) > 1 else None
 
 
+_ARROW = re.compile(rf"^(-?{_N})\s?([^\W\d_]{{1,6}}|%|°[CF]?)?\s?(?:→|➔|➜|⇒|[-=]+>)\s?(-?{_N})\s?([^\W\d_]{{1,6}}|%|°[CF]?)?$", re.I)
+
+
+def _from_one_to_another(answers) -> dict[str, tuple[float, float]] | None:
+    """34% → 80%: what it was, and what it became."""
+    found = {a: (_number(m[1]), _number(m[4])) for a in answers if (m := _ARROW.match(str(a).strip())) and (m[3] or m[6] or "").lower() == (m[6] or m[3] or "").lower()}
+    return found if len(found) >= FEWEST and len(found) >= 0.9 * len(answers) else None
+
+
 def two_names(label: str, others=(), answers=()) -> tuple[str, str]:
     """What the two halves are. others: the names of the file's variables,
     as a score beside Home and Away is theirs, in that order. answers: as
@@ -405,6 +414,8 @@ def two_names(label: str, others=(), answers=()) -> tuple[str, str]:
         return "1min", "5min"
     if _pregnancies(answers):
         return "pregnancies", "births"
+    if _from_one_to_another(answers):
+        return "before", "after"
     if _plus_minus(answers):
         return "mean", _its_spread(label)
     if beside := _beside_brackets(answers):
@@ -916,13 +927,13 @@ def _two_units(answers: list[str]):
 # Units of one kind, by the size of each. "m" is kept from km and miles, beside which it may be miles or minutes.
 _KINDS = ({"mm": 0.1, "cm": 1.0, "m": 100.0, "inches": 2.54}, {"km": 1.0, "miles": 1.609344}, {"mg": 0.001, "g": 1.0, "kg": 1000.0, "lb": 453.59237, "mcg": 1e-6, "ng": 1e-9, "oz": 28.349523},
           {"ml": 1.0, "cl": 10.0, "l": 1000.0, "pints": 568.26125, "cc": 1.0}, {"m²": 1.0, "ha": 10_000.0, "acres": 4046.8564, "sq ft": 0.09290304, "km²": 1e6},
-          {"KB": 1.0, "MB": 1e3, "GB": 1e6, "TB": 1e9}, {"W": 1.0, "kW": 1e3, "MW": 1e6, "GW": 1e9}, {"Wh": 1.0, "kWh": 1e3, "MWh": 1e6, "GWh": 1e9}, {"kcal": 4.184, "kJ": 1.0},
+          {"Kbps": 1.0, "Mbps": 1e3, "Gbps": 1e6}, {"KB": 1.0, "MB": 1e3, "GB": 1e6, "TB": 1e9}, {"W": 1.0, "kW": 1e3, "MW": 1e6, "GW": 1e9}, {"Wh": 1.0, "kWh": 1e3, "MWh": 1e6, "GWh": 1e9}, {"kcal": 4.184, "kJ": 1.0},
           {"bar": 1.0, "mbar": 0.001, "psi": 0.0689476, "kPa": 0.01, "mmHg": 0.00133322}, {"mph": 1.609344, "km/h": 1.0, "knots": 1.852, "m/s": 3.6},
           {"ppm": 1.0, "ppb": 0.001}, {"mg/l": 1.0, "µg/l": 0.001, "g/l": 1000.0, "ng/l": 1e-6}, {"mmol/l": 1.0, "µmol/l": 0.001, "nmol/l": 1e-6})
 # And how each of those that no heading is asked about is written
 _ALSO_SAID = {unit: re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for unit, words in {
     "oz": "ozs?|ounces?", "mcg": "mcgs?|[µμu]g|micrograms?", "ng": "ng|nanograms?", "cc": "cc", "m²": "sq\\.? ?m(?:et(?:re|er)s?)?|m²|square met(?:re|er)s?", "ha": "ha|hectares?", "acres": "acres?",
-    "sq ft": "sq\\.? ?(?:ft|feet|foot)|ft²|square (?:feet|foot)", "km²": "sq\\.? ?km|km²|square kilomet(?:re|er)s?", "KB": "kb|kilobytes?", "MB": "mb|megabytes?", "GB": "gb|gigabytes?", "TB": "tb|terabytes?",
+    "sq ft": "sq\\.? ?(?:ft|feet|foot)|ft²|square (?:feet|foot)", "km²": "sq\\.? ?km|km²|square kilomet(?:re|er)s?", "Kbps": "kbps|kbits?/s(?:ec)?", "Mbps": "mbps|mbits?/s(?:ec)?", "Gbps": "gbps|gbits?/s(?:ec)?", "KB": "kb|kilobytes?", "MB": "mb|megabytes?", "GB": "gb|gigabytes?", "TB": "tb|terabytes?",
     "W": "w|watts?", "kW": "kw|kilowatts?", "MW": "mw|megawatts?", "GW": "gw|gigawatts?", "Wh": "wh", "kWh": "kwh", "MWh": "mwh", "GWh": "gwh", "kcal": "kcals?|calories|cals?", "kJ": "kj|kilojoules?",
     "bar": "bar", "mbar": "mbar|hpa|millibars?", "psi": "psi", "kPa": "kpa", "mmHg": "mm ?hg", "mph": "mph|miles (?:per|an) hour", "km/h": "km/?h|kp?mh|kph", "knots": "knots?|kts?|kn", "m/s": "m/s",
     "ppm": "ppm", "ppb": "ppb", "mg/l": "mg/l|[µμu]g/ml|mg/lit(?:re|er)", "µg/l": "[µμu]g/l|mcg/l|ng/ml", "g/l": "g/l|mg/ml", "ng/l": "ng/l", "mmol/l": "mmols?/l", "µmol/l": "[µμu]mols?/l", "nmol/l": "nmols?/l"}.items()}
@@ -983,8 +994,8 @@ def _degrees(answers: list[str], label: str):
         among = lambda x: min(bare.values()) - wide <= x <= max(bare.values()) + wide
         made = {a: round((x - 32) / 1.8 if into == "C" else x * 1.8 + 32, 2) for a, (x, _) in held.items()}
         return (bare | made, f"°{into}") if all(among(made[a]) and not among(x) for a, (x, _) in held.items()) else None
-    if len(set(used)) < 2:
-        return None
+    if len(set(used)) < 2:                 # 64C to 68C under Mash temp
+        return ({a: x for a, (x, _) in held.items()}, f"°{used[0]}") if used else None
     into = max("CF", key=used.count)
     return {a: x if scale == into else round((x - 32) / 1.8 if into == "C" else x * 1.8 + 32, 2) for a, (x, scale) in held.items()}, f"°{into}"
 
@@ -1340,6 +1351,25 @@ def _odds(answers: list[str]):
     return (found | {a: 1.0 for a in answers if _EVENS.fullmatch(a)}, "to 1") if len(found) >= 2 else None
 
 
+_HELD_IN_LITRES = re.compile(r"(?<![a-z])(volumes?|vol|capacity|fuel|petrol|diesel|milk|water|tank|batch size|litres?)(?![a-z])", re.I)
+_RACED = re.compile(r"^(?:(\d)\s?m(?:iles?)?)?\s*(?:(\d{1,2}(?:\.\d+)?)\s?f(?:ur(?:longs?)?)?)?\s*(?:(\d{1,3})\s?y(?:ds?|ards?)?)?$", re.I)
+_MARGIN = re.compile(r"(?<![a-z])(btn|beaten|won by|winning (?:margin|distance)|margin|lengths?)(?![a-z])", re.I)
+_SHORT_OF_ONE = {"nse": 0.05, "nose": 0.05, "shd": 0.1, "sh hd": 0.1, "short head": 0.1, "hd": 0.2, "head": 0.2, "snk": 0.25, "short neck": 0.25, "nk": 0.3, "neck": 0.3, "dht": 0.0, "dead heat": 0.0}
+
+
+def _furlongs(answers: list[str]):
+    """2m 3½f, 1m7f and 6f are how far a horse race is, and 3m beside them is three miles."""
+    found = {a: 8 * float(m[1] or 0) + float(m[2] or 0) + float(m[3] or 0) / 220 for a in answers if a and (m := _RACED.match(a))}
+    return ({a: round(n, 2) for a, n in found.items()}, "furlongs") if sum("f" in a.lower() for a in found) >= 2 else None
+
+
+def _lengths(answers: list[str]):
+    """A neck, a short head and 3½: how far one horse was behind another."""
+    said = {a: _SHORT_OF_ONE[a.lower()] for a in answers if a.lower() in _SHORT_OF_ONE}
+    rest = {a: float(m[1]) for a in answers if (m := re.match(r"^(\d{1,3}(?:\.\d+)?)\s?(?:l|lengths?)?$", a, re.I))}
+    return (said | rest, "lengths") if len(said) >= 2 and rest else None
+
+
 _A_SIZE = re.compile(r"(?<![a-z])sizes?(?![a-z])", re.I)
 _SIZED = re.compile(r"^(?:(uk|us|eu|eur|euro|aus?)\.?\s?)?(\d{1,2}(?:\.5)?)(½?)$", re.I)
 
@@ -1580,6 +1610,11 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     for heading, big, small, most in _TWO_IN_THE_HEADING:              # 9-4 under Weight (lb oz) is 9 lb 4 oz
         if heading.search(label):
             held = {a: f"{m[1]} {big} {m[2]} {small}" if (m := re.match(r"^(\d{1,3})\s?[-/\u2013]\s?(\d{1,2})$", t)) and int(m[2]) < most else t for a, t in held.items()}
+    dashed = [(int(m[1]), int(m[2])) for t in held.values() if (m := re.match(r"^(\d{1,2})-(\d{1,2})$", t))]
+    if _WEIGHED.search(label) and len(set(dashed)) >= 10 and len(dashed) >= 0.9 * len(held) and all(8 <= st <= 25 and lb < 14 for st, lb in dashed):          # 11-4 on a jockey. A baby may be 7-4, in pounds and ounces
+        held = {a: re.sub(r"^(\d{1,2})-(\d{1,2})$", r"\1 st \2 lb", t) for a, t in held.items()}
+    if _HELD_IN_LITRES.search(label):                                  # 23 L
+        held = {a: re.sub(r"(?<=\d)\s?L$", " litres", t) for a, t in held.items()}
     inches = [t for t in held.values() if t[-1:] in ('"', "\u201d", "\u2033")]
     if len(inches) > len(held) / 2 and not any("'" in t or "\u2019" in t or "\u2032" in t for t in held.values()):               # a 34" waist
         held = {a: re.sub(r"(?<=\d)\s?[\"\u201d\u2033]$", " inches", t) for a, t in held.items()}
@@ -1614,6 +1649,10 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (_days_of_work, *ways)
     if _ODDS.search(label):
         ways = (_odds, *ways)
+    if _FAR.search(label):
+        ways = (_furlongs, *ways)
+    if _MARGIN.search(label):
+        ways = (_lengths, *ways)
     if _A_SIZE.search(label):
         ways = (_in_sizes, *ways)
     if offers:

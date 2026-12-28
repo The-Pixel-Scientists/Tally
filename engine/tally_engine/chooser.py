@@ -729,6 +729,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 if ordi:
                     add("kruskal_wallis", f"Checks whether some of the {k if (k or 0) > 1 else 'several'} groups of {label(g)} tend to give higher answers than others, from the order of the answers rather than an average.", {"vars": ordi, "by": [g]})
                     add("anova_oneway", "If you are content to treat the answers in order as numbers, one-way ANOVA compares their means.", {"vars": ordi, "by": [g]})
+                if len(measures) == 1 and kind(g) == "ordinal" and variables[g]["type"] == "number" and k and 3 <= k <= 20:
+                    add("correlations", f"The groups of {label(g)} are in order, so this checks whether {label(measures[0])} goes up or down along with them. It is likelier than the others here to notice a steady rise or fall.", {"vars": [g, measures[0]]}, {"method": "spearman"})
             add("means", f"Each {label(g)} is one case, so this sets them side by side." if k == int(meta.get("rows") or 0) > 2 else "Just the table of means by group, with no test.", {"vars": measures, "by": [g]})
             if num and k == 2:
                 add("equivalence_independent", "Checks whether the two averages are close enough to count as the same, which finding no difference does not show. You say how close is close enough.", {"vars": num, "by": [g]}, {"units": "raw" if len(num) == 1 else "sd"})

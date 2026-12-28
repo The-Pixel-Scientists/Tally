@@ -214,10 +214,14 @@ def _spelt_out(k: str) -> str:
     return " ".join(_CUT_SHORT.get(w, w) for w in k.split())
 
 
+_APART = re.compile(r"^(\d+(?:\.\d+)?) ([a-z°%]{1,5})$")               # 23 L beside 23L
+
+
 def _same_in_short(out: dict[str, str]) -> dict[str, str]:
     """Acme beside Acme Ltd, Red Lion beside The Red Lion, and HR beside
     Human Resources, where only one of the answers can be meant."""
     held, same = set(out.values()), {}
+    same |= {k: shut for k in held if (m := _APART.match(k)) and (shut := m[1] + m[2]) in held}
     companies: dict[str, set[str]] = {}
     for k in held:
         if m := _COMPANY.match(k):
