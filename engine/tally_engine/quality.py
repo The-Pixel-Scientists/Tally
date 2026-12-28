@@ -41,7 +41,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 42
+RULES = 43
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -52,7 +52,7 @@ NO_ANSWER_HIGH = (77, 88, 96, 97, 98, 99, 777, 888, 996, 997, 998, 999, 9996, 99
 NO_ANSWER_LOW = (-1, -2, -3, -7, -8, -9, -77, -88, -97, -98, -99, -777, -888, -997, -998, -999, -9999)
 NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\bn/?a\b|no answer|no response|prefer not|missing|not stated|not asked", re.I)
 # What a spreadsheet leaves in a cell that has no answer.
-NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "n/k", "n.k.", "n/r", "null", "none", "nan", "nil", "-", "--", "---", "\u2013", "\u2014", ".", "..", "?", "missing", "#div/0!", "#value!", "#ref!", "#name?", "#num!", "#null!"}
+NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "n/k", "n.k.", "n/r", "null", "none", "nan", "nil", "-", "--", "---", "\u2013", "\u2014", ".", "..", "?", "missing", "no data", "nodata", "no data!", "nodata!", "invalid!", "#div/0!", "#value!", "#ref!", "#name?", "#num!", "#null!"}
 # Beside numbers, what says why there is none. As answers to a question they are answers, so they count for nothing elsewhere.
 _WHY_NO_FIGURE = re.compile(r"undetermined|indeterminate|errors?|err|invalid|void|insufficient( sample)?|qns|nss|lnr|wnl|rip|deceased|died|h[ae]+molysed|failed|lost|broken|spoil(t|ed)|not (done|tested|recorded|measured|taken|available|known|reported|collected|weighed|stated)|"
                             r"(unknown|unk)( ?\d{1,3})?|(no|non)[- ]?(response|reply|answer)|not (rated|answered|scored|given)|did not (answer|respond|reply)|didn'?t (answer|respond|reply)|left blank|unanswered|skipped|absent|refused|declined|dna|did not attend|pending|awaiting ?\w*|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|late|exc?|excused?|exempt|not (submitted|handed in|sat)|no show|abs|ill|sick|on leave|holiday|closed|shut|cancell?ed|postponed|abandoned|no (reading|sample|result|data|record)", re.I)
@@ -667,7 +667,11 @@ def _no_answer_codes(var: dict, s: pd.Series, distinct: int | None = None) -> li
         often = 2 if len(values) > 20 else 1
         # and where hardly any figure comes twice, as in a table of amounts, £777 beside £571 is an amount
         hardly_twice = len(values) > 0.8 * counts.sum()
+        above = [x for x in rest if x > 0]
+        priced = len(above) >= 2 and sum(x % 10 == 9 for x in above) >= 0.8 * len(above)          # £19, £49 and £99 a month
         for x in maybe:
+            if priced and x > 0 and x % 10 == 9:
+                continue
             if counts[x] < often or hardly_twice and counts[x] == 1 and 100 < x < 2 * high:
                 continue
             if _stands_apart(var, x, low, high):
@@ -1488,6 +1492,33 @@ def _studies(meta: dict, variables: list[dict]) -> list[dict]:
                      fix={"label": "Work out each study's effect", "op": "study_effects", "args": {**found, "measure": measure}})]
 
 
+_SAYS_WHAT = re.compile(r"(?:the )?(indicators?|measures?|metrics?|statistics?|series|variables?|parameters?|topic|analyte|test|pollutant|subject)(?: (?:name|title|label|description))?|name of (?:the )?(?:indicator|measure)", re.I)
+_SAYS_UNIT = re.compile(r"units?(?: (?:name|label|of measure(?:ment)?|measure))?|uom", re.I)
+_JUST_A_VALUE = re.compile(r"(?:(?:obs|observation|data|indicator|reported|numeric) ?)?(?:value|val|figure|observation|result|reading)(?: ?numeric)?", re.I)
+
+
+def _said_beside(df: Columns, variables: list[dict]) -> list[dict]:
+    """A column headed Value, and Smoking prevalence in adults beside it on
+    every row, as published tables are laid out: that is what to call it."""
+    said = lambda v: " ".join((v.get("label") or v["name"]).replace("_", " ").split())
+    values = [v for v in variables if v["type"] == "number" and not v.get("values") and _JUST_A_VALUE.fullmatch(said(v))]
+    if len(values) != 1:
+        return []
+
+    def always(heading: re.Pattern) -> list[tuple[dict, str]]:
+        same = [v for v in variables if v["type"] == "text" and (v.get("stats") or {}).get("distinct") == 1 and heading.fullmatch(said(v))]
+        return [(v, " ".join(str(df.one(v["name"]).dropna().iloc[0]).split())) for v in same]
+    # The longest says most: APS_SMOKE and Smoking prevalence in adults
+    what = max(always(_SAYS_WHAT), key=lambda found: len(found[1]), default=None)
+    if not what or not re.search(r"[^\W\d_]{3}", what[1]) or len(what[1]) > 200 or text_key(what[1]) == text_key(said(values[0])):
+        return []
+    unit = next((u for _, u in always(_SAYS_UNIT) if len(u) <= 40 and u.casefold() not in what[1].casefold()), None)
+    call, name = f"{what[1]} ({unit})" if unit else what[1], values[0]["name"]
+    return [_finding("said_beside", "look", "What the figures are is told in another column",
+                     f"{said(values[0])} says nothing of what it holds, and {said(what[0])} says “{what[1]}” on every row. Given that as its label, every table and chart says what it shows.",
+                     [{"name": name, "note": f"to be labelled “{call}”"}], fix={"label": "Use it as the label", "op": "variable", "args": {"name": name, "label": call}})]
+
+
 def _for_everybody(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
     """Rows for Persons beside those for Male and Female, which count everybody twice."""
     if meta.get("filter") or not (found := published.everybody_too(df.read, variables)):
@@ -1692,7 +1723,7 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     parts = [] if waiting or named else _sections(df, meta, variables)
     reckoned = [] if waiting else _worked_out(df, variables)
     apart = {v["name"] for f in reckoned if f["id"] == "diluted_counts" for v in f["vars"][:1]} | {v["name"] for f in added + named + kept for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
-    findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting else _from_one_day_to_another(df, meta, variables)) + reckoned + ([] if waiting or added else _studies(meta, variables)) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
+    findings = [] if waiting else _opening(meta) + added + timed + _date_in_parts(df, variables) + ([] if waiting else _from_one_day_to_another(df, meta, variables)) + reckoned + ([] if waiting or added else _studies(meta, variables)) + ([] if waiting or added or timed else _for_everybody(df, meta, variables)) + ([] if waiting or added or timed else _said_beside(df, variables)) + named + (parts or _answer_key(df, variables)) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))
     counts = {level: sum(1 for f in findings if f["level"] == level) for level in LEVELS}
     return {"signature": signature(meta), "rules": RULES, "cases": int(len(df)), "variables": len(variables), "counts": counts, "findings": findings}

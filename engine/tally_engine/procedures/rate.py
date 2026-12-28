@@ -46,6 +46,9 @@ def counts_of(said: str) -> bool:
     return not counted.NOT_COUNTS.search(plain) and not _NO_COUNT.search(plain) and not out_of(said)
 
 
+_JUST_A_COUNT = re.compile(r"(?:the )?(?:counts?|n|number|numerators?|num|obs(?:erved)?|total|frequency|freq)", re.I)
+
+
 def once_each(ctx, base: str, events: np.ndarray, n: np.ndarray) -> bool:
     """Whether the base counts things that it happened to once at most, as
     visitors who bought, and not time or a population it could happen in
@@ -173,6 +176,7 @@ def rates(ctx, slots, o):
         raise Problem("No case has a value for all of these.")
     e_, n_ = df[ev].to_numpy(dtype="float64"), df[base].to_numpy(dtype="float64")
     what, of = ctx.short(ev, 40), ctx.short(base, 40)
+    rated = "rate" if _JUST_A_COUNT.fullmatch(what) else f"rate of {what}"                     # "the rate of Count" says nothing
     if (e_ < 0).any() or (e_ != np.round(e_)).any():
         raise Problem(f"{what} has values that are not whole numbers from 0 up, so it cannot be a count of how many times something happened.")
     if (n_ <= 0).any():
@@ -224,7 +228,7 @@ def rates(ctx, slots, o):
     if spread:
         res.notice(f"The rows of one group differ more than chance would have them ({fmt_num(phi, 1)} times as much), so {'other things matter besides these groups' if by else 'the rate is not the same all over'}. The intervals{' and the test' if by else ''} are wider to allow for it.")
     if not by:
-        res.plain(f"{what}: {shown(rate[0])}{'' if unit == '%' else ' ' + unit}, from {fmt_n(e[0])} in {fmt_n(n[0])}. It could be anything from {shown(whole[0])} to {shown(whole[1])}.")
+        res.plain(f"{'The rate' if rated == 'rate' else what}: {shown(rate[0])}{'' if unit == '%' else ' ' + unit}, from {fmt_n(e[0])} in {fmt_n(n[0])}. It could be anything from {shown(whole[0])} to {shown(whole[1])}.")
         res.sentence(f"The rate was {shown(rate[0])}{'' if unit == '%' else ' ' + unit} (95% CI {shown(whole[0])} to {shown(whole[1])}).")
     else:
         t = test_logs(rate, logs, phi, left) if within else test(e, n, once, phi, left)
@@ -261,9 +265,9 @@ def rates(ctx, slots, o):
         times = f": {fmt_num(rate[top] / rate[low], 1)} times as high" if rate[low] and rate[top] / rate[low] >= 1.5 else ""
         most = int(np.argmax(e))
         level = not significant(t["p"]) and rate[low] > 0 and rate[top] / rate[low] < 1.05
-        text = f"{names[top]} had the higher rate of {what}, {shown(rate[top])}{measure} against {shown(rate[low])} in {names[low]}{times}." if len(levels) == 2 and rate[top] > rate[low] else f"{names[top]} had the highest rate of {what}, {shown(rate[top])}{measure}, and {names[low]} the lowest, {shown(rate[low])}{times}." if rate[top] > rate[low] else f"The rate of {what} was the same in every group, {shown(rate[top])}{measure}."
+        text = f"{names[top]} had the higher {rated}, {shown(rate[top])}{measure} against {shown(rate[low])} in {names[low]}{times}." if len(levels) == 2 and rate[top] > rate[low] else f"{names[top]} had the highest {rated}, {shown(rate[top])}{measure}, and {names[low]} the lowest, {shown(rate[low])}{times}." if rate[top] > rate[low] else f"The {rated} was the same in every group, {shown(rate[top])}{measure}."
         if level and rate[top] > rate[low]:
-            text = f"The rate of {what} was much the same in every group, {shown(e.sum() / n.sum())}{measure} in all."
+            text = f"The {rated} was much the same in every group, {shown(e.sum() / n.sum())}{measure} in all."
         if within:
             looked = int(np.argmax(bare))
             text = f"On the same mix of {mix}, {text[0].lower() + text[1:] if text.startswith('The ') else text}" + (f" Before that, {names[looked]} looked highest ({shown(bare[looked])}), because of its own mix." if looked != top and not level else "")
@@ -272,15 +276,15 @@ def rates(ctx, slots, o):
         text += " The groups differ by more than chance would easily give." if significant(t["p"]) else f" {chance(t['p'])}" if rate[top] > rate[low] and not level else ""
         res.plain(text)
         stat = f"F({t['df']}, {left}) = {fmt_num(t['f'])}, " if spread else f"χ²({t['df']}) = {fmt_num(t['chi'])}, " if t["name"] == "chi" else "exact "
-        res.sentence((f"With {mix} held steady, t" if within else "T") + f"he rate of {what} {'differed' if significant(t['p']) else 'did not differ significantly'} between the groups of {ctx.short(by)}, {stat}{fmt_p(t['p'])}. "
+        res.sentence((f"With {mix} held steady, t" if within else "T") + f"he {rated} {'differed' if significant(t['p']) else 'did not differ significantly'} between the groups of {ctx.short(by)}, {stat}{fmt_p(t['p'])}. "
                      + (f"It ran from {shown(rate[low])} ({names[low]}) to {shown(rate[top])}{measure} ({names[top]})." if len(levels) > 2 else f"It was {shown(rate[0])} in {names[0]} and {shown(rate[1])}{measure} in {names[1]}."))
         in_turn = ctx.var(by)["type"] == "number" and ctx.var(by).get("measure") != "nominal" or in_order(tuple(names)) is not None
         if o["chart"]:
             drawn = list(range(len(levels))) if in_turn or len(levels) == 2 else order
             res.chart(told(dot_chart(f"{what}{' as a share of ' + ctx.short(base, 40) if unit == '%' else ', ' + unit}", [{"label": names[i], "est": per * rate[i], "lo": per * ends[i][0], "hi": per * ends[i][1], "n": n[i]} for i in drawn[:60]], x_label=head, decimals=1 if per * rate.max() >= 10 else 2,
                                      ref={"value": per * e.sum() / n.sum(), "label": f"All of them: {shown(e.sum() / n.sum())}"}),
-                           headline=(f"The rate of {what} {'was' if len(levels) == 2 else 'ran'} {'higher in ' + names[top] if len(levels) == 2 else 'from ' + shown(rate[low]) + ' in ' + names[low] + ' to ' + shown(rate[top]) + ' in ' + names[top]}{measure if len(levels) > 2 else ''}"
-                                     if significant(t["p"]) else f"No clear difference in the rate of {what}"),
+                           headline=(f"The {rated} {'was' if len(levels) == 2 else 'ran'} {'higher in ' + names[top] if len(levels) == 2 else 'from ' + shown(rate[low]) + ' in ' + names[low] + ' to ' + shown(rate[top]) + ' in ' + names[top]}{measure if len(levels) > 2 else ''}"
+                                     if significant(t["p"]) else f"No clear difference in the {rated}"),
                            description=f"A dot for the rate of each group with its 95% interval, beside a line at the rate of them all. " + ", ".join(f"{names[i]} {shown(rate[i])}" for i in drawn[:12]) + "."))
     if not by and o["chart"]:
         rows = [{"label": what, "est": per * rate[0], "lo": per * whole[0], "hi": per * whole[1], "n": n[0]}]

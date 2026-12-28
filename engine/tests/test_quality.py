@@ -604,6 +604,7 @@ def test_a_change_of_minus_one_and_a_score_of_88_are_answers():
     codes = lambda name, values: _no_answer_codes({"name": name, "type": "number"}, pd.Series(values, dtype="float64"))
     assert codes("Change", [3, 5, -1, 4, 0]) == codes("Score_100", [78, 71, 88]) == []
     assert codes("Children", [3, 5, -1, 4, 0]) == [-1] and codes("Rating", [1, 4, 5, 2, 99]) == [99] and codes("Age", [21, 35, 60, 44, 99]) == [99]
+    assert codes("Amount", [9, 19, 49, 99, 99, 0]) == [], "prices"
 
 
 def test_words_that_say_why_there_is_no_figure_do_not_make_numbers_words():

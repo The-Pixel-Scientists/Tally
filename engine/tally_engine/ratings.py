@@ -24,7 +24,7 @@ MOST = 30               # different answers a scale in words may have
 MOST_IN_TURN = 1200     # and as many months as anyone has
 
 # Answers that stand beside a scale and not on it.
-NO_ANSWER = re.compile(r"^(i )?(do not|don'?t|dont|didn'?t|did not) (know|remember|recall)|\bdk\b|\brefuse|^(not applicable|not relevant|does not apply|doesn'?t apply|n[/ ]?a|n\.a\.)\b|no answer|no response|no opinion|prefer not|rather not|^missing|not stated|not asked|^(unknown|unspecified|undisclosed|not (known|recorded|given|provided|specified|disclosed|reported|available))$|"
+NO_ANSWER = re.compile(r"^(i )?(do not|don'?t|dont|didn'?t|did not) (know|remember|recall)|\bdk\b|\brefuse|^(not applicable|not relevant|does not apply|doesn'?t apply|n[/ ]?a|n\.a\.)\b|no answer|no response|no opinion|prefer not|rather not|^missing|not stated|not asked|^no ?data!?$|^invalid!?$|^(unknown|unspecified|undisclosed|not (known|recorded|given|provided|specified|disclosed|reported|available))$|"
                        r"^(i'?m |i am )?(not sure|unsure)|^(can'?t|cannot|could not|couldn'?t) (say|choose|decide|remember)|^(-+|\.+|\?+|null|nan|nil)$")
 
 
@@ -244,6 +244,20 @@ def _in_units(words: list[str]) -> dict[str, float] | None:
     return {w: _TIMES.get(u, 1.0) for w, u in first.items()}
 
 
+_YEAR_BUILT = re.compile(r"\b1[5-9]\d\d ?(?:-|–|to) ?(?:\d\d)?\d\d\b|\b20\d\d ?(?:-|–|to) ?(?:20)?\d\d\b")
+_YEARS_ENDS = ((re.compile(r"^(?:before|pre|up to|until|earlier than)[ -]*(?=\d{4}$)"), "under "), (re.compile(r"^(?:after|post|later than)[ -]*(?=\d{4}$)"), "over "),
+               (re.compile(r"^(?:since|from)[ -]*(\d{4})$"), r"\1+"), (re.compile(r"(?<=\b\d{4}) (?:onwards?|on|(?:or|and) (?:later|after|newer)|to (?:date|present|now))$"), "+"))
+
+
+def _in_years(said: dict[str, str]) -> dict[str, str]:
+    """When a home was built: before 1900, 1900-1929 and 2007 onwards."""
+    if not any(_YEAR_BUILT.search(s) for s in said.values()):
+        return said
+    for way, plain in _YEARS_ENDS:
+        said = {w: way.sub(plain, s) for w, s in said.items()}
+    return said
+
+
 _FIRST = {"under", "less", "fewer", "below", "up", "younger", "over", "more", "above", "older", "at", "about"}
 _LAST = {"under", "less", "fewer", "below", "younger", "over", "more", "older", "above", "up", "plus"}
 _CUT = re.compile(r"[\[(]\s*(-?inf|-?\d[\d.]*(?:e[-+]?\d+)?)\s*,\s*(\+?inf|-?\d[\d.]*(?:e[-+]?\d+)?)\s*[\])]", re.I)
@@ -265,6 +279,9 @@ def _bands(words: list[str]) -> dict[str, float] | None:
         return None
     out, ranges, back, kinds = {}, False, False, {}
     said = {w: _said(w) for w in words}
+    if len(words) > 1 and len(before := {s.rpartition(": ")[0] for s in said.values()}) == 1 and before != {""}:          # England and Wales: 1930-1949
+        said = {w: s.rpartition(": ")[2] for w, s in said.items()}
+    said = _in_years(said)
     led = {re.split(r"[\s:]+", s, maxsplit=1)[0] for s in said.values()}           # ESR < 20 and ESR > 20
     if len(led) == 1 and (first := next(iter(led))).isalpha() and first not in _FIRST:
         said = {w: s[len(first):].lstrip(" :") for w, s in said.items()}
@@ -394,6 +411,7 @@ def _best_first(plain: dict[str, str], at: dict[str, float]) -> bool:
 
 
 _TAX_BAND = re.compile(r"council ?tax|(?<![a-z])(?:ctax|ct) ?band", re.I)
+_HOME_ENERGY = re.compile(r"(?<![a-z])(?:energy (?:efficiency )?(?:rating|band|class|grade|label)|epc)", re.I)
 _SOCIAL_GRADE = re.compile(r"(?<![a-z])(?:social (?:grade|class)|s[ce]g|nrs|abc1)(?![a-z])", re.I)
 _SOCIAL_GRADES = ("a", "ab", "b", "abc1", "c1", "c2", "c2de", "d", "de", "e")
 
@@ -410,8 +428,8 @@ _GOINGS = ("hard", "firm", "good to firm", "good", "good to yielding", "good to 
 
 def _bands_in_letters(words, asked: str) -> Order | None:
     """Council tax bands, A the cheapest home and H the dearest, and social
-    grades, AB at the top and DE at the foot. And the going at a racecourse,
-    from firm to heavy."""
+    grades, AB at the top and DE at the foot. A home's energy rating, A the
+    cheapest to heat. And the going at a racecourse, from firm to heavy."""
     said = {w: re.sub(r"^band\s*", "", text_key(w)) for w in words}
     if len(set(said.values())) < max(3, len(said)):
         return None
@@ -422,6 +440,8 @@ def _bands_in_letters(words, asked: str) -> Order | None:
             return Order(tuple(sorted(words, key=lambda w: steps.index(said[w]))), (), False, False, True)
     if _TAX_BAND.search(asked) and all(re.fullmatch(r"[a-i]", s) for s in said.values()):
         return Order(tuple(sorted(words, key=said.get)), (), False, False, True)
+    if _HOME_ENERGY.search(asked) and all(re.fullmatch(r"[a-g]", s) for s in said.values()):
+        return Order(tuple(sorted(words, key=said.get)), (), False, False, True, True)
     if _SOCIAL_GRADE.search(asked) and set(said.values()) <= set(_SOCIAL_GRADES) and {"c1", "c2", "c2de"} & set(said.values()):
         return Order(tuple(sorted(words, key=lambda w: _SOCIAL_GRADES.index(said[w]))), (), False, False, True, True)
     return None
