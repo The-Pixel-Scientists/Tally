@@ -3598,6 +3598,13 @@ def check_spec(files, meta: dict, procedure: str, slots: dict) -> list[dict]:
 
     at = {s: [n for n in names if placed[n] == s] for s in dict.fromkeys(placed.values())}
     sets = read_together(proc.id, at)
+    # Agree and Disagree as words, where only their numbers will do: the one step that puts it right goes with the warning
+    words = [variables[n] for s in proc.slots for n in at.get(s.id, []) if variables[n]["type"] == "text" and (s.types and "text" not in s.types or (proc.id, s.id) == ("question_grid", "vars"))]
+    if found := ratings_in_words(files, meta, words, False):
+        named = as_list(found[0]["fix"].get("vars"))
+        out = [w for w in out if w["kind"] != "type" or w["variable"] not in named]
+        out.append({**found[0], "text": f"{in_a_line([label(n) for n in named]) if len(named) < 4 else f'{len(named)} of these'} {'holds' if len(named) == 1 else 'hold'} words, and this needs numbers that run from low to high. "
+                                        "Numbering the answers keeps the words as their labels."})
     for slot_id, n, said in crowded(proc, at, variables, counter(files, meta)):
         out.append({"kind": "many_groups", "slot": slot_id, "variable": n, "text": f"{said}, so the analysis will say it cannot use it. {COMBINE}",
                     **largest_kept(files, meta, proc, slot_id, n, at)})

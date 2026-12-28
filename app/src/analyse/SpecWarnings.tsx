@@ -28,7 +28,10 @@ const TITLES: Record<string, string> = {
   no_overlap: msg('No case answers all of these'),
   constant: msg('One of these does not vary here'),
   few_cases: msg('Not many cases answer all of these'),
+  ratings_as_words: msg('Ratings held as words'),
 };
+/** The analysis refuses these, so nobody is told that it runs all the same. */
+const REFUSED = new Set(['type', 'many_groups', 'ratings_as_words']);
 
 /** The warnings for this analysis on these variables, asked again whenever either, or the file, changes. */
 export function useSpecWarnings(procedure: string, slots: Record<string, string[]>): SpecWarning[] {
@@ -80,9 +83,10 @@ export function SpecWarnings({ procedure, slots, onBecomes }: { procedure: strin
           key={`${w.kind}:${w.slot ?? ''}:${w.variable ?? ''}`}
           tone="warning"
           title={TITLES[w.kind] ? tr(TITLES[w.kind]!) : t('Worth checking')}
-          action={(w.fix || w.change) && w.fix_label ? <Button onClick={() => void mend(w)}><span {...fromEngine(w.fix_label)} /></Button> : undefined}
         >
-          <span lang={ENGINE_LANGUAGE}>{w.text}</span> {t('You can still run it.')}
+          <span lang={ENGINE_LANGUAGE}>{w.text}</span> {!REFUSED.has(w.kind) && t('You can still run it.')}
+          {/* Beside the words, a button with a long name leaves them a strip an inch wide. */}
+          {(w.fix || w.change) && w.fix_label && <div className="mt-2.5"><Button onClick={() => void mend(w)}><span {...fromEngine(w.fix_label)} /></Button></div>}
         </Notice>
       ))}
       {change && file && (

@@ -26,7 +26,7 @@ import { useRemedy } from '../data/CheckView.tsx';
 import { counted } from '../data/missing.ts';
 import { OptionField } from './OptionField.tsx';
 import { defaults, missing, RECORDED, undecided } from './spec.ts';
-import { SlotPicker } from './SlotPicker.tsx';
+import { saysTheSame, SlotPicker } from './SlotPicker.tsx';
 import { ENGINE_LANGUAGE, fromEngine, locale, msg, t, tr } from '../i18n/index.ts';
 
 const STEPS: { id: GuideState['step']; label: string }[] = [
@@ -251,9 +251,9 @@ function Look({ goal }: { goal: Goal }) {
         key={f.id}
         tone={f.level === 'fix' ? 'danger' : f.level === 'look' ? 'warning' : 'info'}
         title={f.title}
-        action={f.fix && <Button onClick={() => remedy(f.fix!)}><span lang={ENGINE_LANGUAGE}>{f.fix.label}</span></Button>}
       >
         <span lang={ENGINE_LANGUAGE}>{f.detail}</span>
+        {f.fix && <div className="mt-2.5"><Button onClick={() => remedy(f.fix!)}><span lang={ENGINE_LANGUAGE}>{f.fix.label}</span></Button></div>}
       </Notice>
     ));
   return (
@@ -294,7 +294,7 @@ function Look({ goal }: { goal: Goal }) {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex flex-col">
                   <span className="font-semibold">{v.label || v.name}</span>
-                  {v.label && v.label !== v.name && <span className="text-sm text-muted">{v.name}</span>}
+                  {v.label && !saysTheSame(v.name, v.label) && <span className="text-sm text-muted">{v.name}</span>}
                 </div>
                 {v.type !== 'date' && (
                   <div className="flex items-center gap-2 text-sm">
@@ -565,11 +565,10 @@ function Cautions({ goal, saidBelow = [], fits = true }: { goal: Goal; saidBelow
           key={`${c.kind}:${c.variable ?? ''}`}
           tone={['time_order', 'studies', 'row_for_each', 'how_many_each'].includes(c.kind) ? 'info' : 'warning'}
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
-          // Two buttons beside the words leave the words a strip an inch wide.
-          action={c.or ? undefined : ways(c)}
         >
           <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'answers_over_time', 'how_many_each', 'nothing_to_count', 'time_order', 'studies', 'row_for_each'].includes(c.kind) && t('You can still go on.')}
-          {c.or && <div className="mt-2.5">{ways(c)}</div>}
+          {/* Beside the words, a button with a long name leaves them a strip an inch wide. */}
+          {ways(c) && <div className="mt-2.5">{ways(c)}</div>}
         </Notice>
       ))}
       {change && file && (

@@ -1273,3 +1273,20 @@ def test_what_a_filter_left_of_the_row_numbers_is_no_measure(files):
         assert "case_number" in [c["kind"] for c in chooser.cautions(files, s.meta, "relate", {"vars": [name, "Rate"]})], name
     years = Study(files, pd.DataFrame({"Unnamed: 0": [y for y in range(1950, 2000) if y % 5], "Rate": [i % 7 + 0.5 for i in range(40)]}))
     assert years.meta["variables"][0]["label"] != "Row number"
+
+
+def test_expert_is_given_the_step_that_numbers_words(files):
+    """The question grid refused Agree and Disagree as words, and named a menu where one button would do."""
+    said = ["Strongly disagree", "Disagree", "Neither agree nor disagree", "Agree", "Strongly agree"]
+    rng = np.random.default_rng(5)
+    df = pd.DataFrame({**{f"q{i}": rng.choice(said, 60) for i in range(1, 5)}, "team": rng.choice(["A", "B"], 60)})
+    meta = files.adopt("t", df.copy(), {}, {"kind": "upload"})
+    slots = {"vars": ["q1", "q2", "q3", "q4"], "by": ["team"]}
+    one = next(w for w in chooser.check_spec(files, meta, "question_grid", slots) if w["kind"] == "ratings_as_words")
+    assert one["text"].startswith("4 of these hold words") and set(one["fix"]["vars"]) == set(slots["vars"])
+    fix = {k: v for k, v in one["fix"].items() if k != "op"}
+    meta = transforms.apply(files, meta["id"], one["fix"]["op"], fix)["meta"]
+    assert not any(w["kind"] == "ratings_as_words" for w in chooser.check_spec(files, meta, "question_grid", slots))
+    assert run("question_grid", {"slots": slots, "options": {}}, files, meta)["blocks"]
+    teams = chooser.check_spec(files, meta, "question_grid", {"vars": ["team"], "by": []})
+    assert not any(w["kind"] == "ratings_as_words" for w in teams), "teams have no order"
