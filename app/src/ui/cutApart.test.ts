@@ -39,6 +39,17 @@ describe('cutApart', () => {
     expect(new Set(cut).size).toBe(4);
   });
 
+  it('leaves out how to answer before what is asked', () => {
+    const stay = 'Q9. On a scale of 0 to 10, how likely are you to be here in a year?';
+    expect(cutApart(stay, [], 60)).toBe('Q9. How likely are you to be here in a year?');
+    expect(cutApart(stay, [], 90)).toBe(stay);
+    expect(cutApart('On a scale from 1 to 5, where 1 is poor, and 5 is excellent, how was the food at lunch?', [], 60)).toBe('How was the food at lunch?');
+    expect(cutApart('To what extent do you agree or disagree that the office is clean and tidy?', [], 60)).toBe('The office is clean and tidy?');
+    // Two that would then read the same stay as they are.
+    const [now, then] = ['On a scale of 1 to 5, how was the food at lunch today?', 'On a scale of 1 to 10, how was the food at lunch today?'];
+    expect(cutApart(now, [then], 45)).not.toBe(cutApart(then, [now], 45));
+  });
+
   it('gives up on names it cannot tell apart', () => {
     expect(cutApart('x'.repeat(40), ['x'.repeat(40)], 20)).toBe(`${'x'.repeat(19)}…`);
   });

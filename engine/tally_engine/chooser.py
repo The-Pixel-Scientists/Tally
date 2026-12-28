@@ -927,16 +927,18 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             if covs and not facs:
                 add("discriminant", "Discriminant analysis finds the combinations of numbers that tell the groups apart.", {"group": [y], "vars": covs})
             add("tree", "A decision tree gives simple rules.", {"dependent": [y], **base})
-        elif ky == "ordinal" and ly <= 10:
+        elif ky == "ordinal" and ly <= 8:             # from nine points up, such as 1 to 10, a line is as good and far simpler to read
             add("regression_ordinal", "The outcome is groups in order, so ordinal regression gives the odds of being in a higher one.", {"dependent": [y], **base})
             add("regression_linear", "If the answers in order have five or more points and you are content to treat them as numbers, linear regression is simpler to read.", {"dependent": [y], **base})
         elif not cluster or ly <= 2:
-            add("regression_linear", "The outcome is a number, so linear regression gives the change in it for each unit of a predictor.", {"dependent": [y], **base})
+            add("regression_linear", f"The outcome {'has ' + str(ly) + ' points in order' if ky == 'ordinal' else 'is a number'}, so linear regression gives the change in it for each unit of a predictor.", {"dependent": [y], **base})
+            if ky == "ordinal" and ly <= 11:
+                add("regression_ordinal", "If the steps between the answers are not equal, ordinal regression goes by their order alone.", {"dependent": [y], **base})
             if 2 <= len(covs) + len(facs) <= 15:
                 add("key_drivers", "Which of them go furthest to explain it? This shares out what they explain together, which coefficients cannot do when the predictors overlap.", {"dependent": [y], **base})
             st = variables[y].get("stats") or {}
             st = st.get("said") or st           # -9 for no answer does not make a count of visits negative
-            if (variables[y].get("decimals") or 0) == 0 and isinstance(st.get("min"), (int, float)) and st["min"] >= 0 and not (amounts.FOR_MONEY.search(said := f"{y} {label(y)}".replace("_", " ")) or re.search(r"[£$€%]", said)):
+            if ky != "ordinal" and (variables[y].get("decimals") or 0) == 0 and isinstance(st.get("min"), (int, float)) and st["min"] >= 0 and not (amounts.FOR_MONEY.search(said := f"{y} {label(y)}".replace("_", " ")) or re.search(r"[£$€%]", said)):
                 add("glm", "If the outcome is a count (0, 1, 2 ...), a Poisson or negative binomial model fits it better.", {"dependent": [y], **base, "exposure": []}, {"family": "poisson"})
             if len(covs) == 2 and not facs:
                 add("moderation", f"Does the effect of {label(covs[0])} depend on {label(covs[1])}?", {"x": covs[:1], "w": covs[1:2], "y": [y], "covariates": []})

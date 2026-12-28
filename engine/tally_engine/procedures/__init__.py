@@ -246,12 +246,29 @@ def cut_short(text: str, limit: int) -> str:
     return kept.rstrip(" ,;:([") + "…"
 
 
+# What a survey question opens with before it asks anything: "On a scale of 0 to 10, where 0 is never,", "To what extent do you agree or disagree that".
+_BEFORE_IT_ASKS = re.compile(
+    r"((?:[A-Za-z]{0,4}\d{1,3}[a-z]?[.:)]?\s+)?)"
+    r"(?:(?:please )?(?:on|using|from) a scale (?:of|from) \w+ ?(?:to|-|\u2013) ?\w+(?: \([^()]{1,80}\))?(?:,? (?:where|with) [^?]{1,120}?)?,"
+    r"(?= (?:how|what|to what|do|does|did|would|will|are|is|please|rate|overall|thinking|when|which)\b)"
+    r"|to what extent do you (?:dis)?agree(?: or disagree)?(?: that| with the following(?: statements?)?:))\s+(?=\S)", re.IGNORECASE)
+
+
+def as_asked(text: str) -> str:
+    """A question without what it opens with, which says how to answer and
+    not what is asked: "Q9. How likely are you to stay?"."""
+    opening = _BEFORE_IT_ASKS.match(text)
+    return opening[1] + text[opening.end()].upper() + text[opening.end() + 1:] if opening else text
+
+
 def cut_apart(text: str, others: list[str], limit: int = 60) -> str:
     """A label cut to `limit` characters. Survey questions often differ only
     at the end, so where the plain cut would lose or break the word that
     tells this one from another, the middle goes instead: "How confident do
     you feel BEFORE the workshop?" and "...AFTER..." become "How confident…
     BEFORE the workshop?" and "How confident… AFTER the workshop?"."""
+    if len(text) > limit and as_asked(text) not in (bare := [as_asked(o) for o in others]):
+        text, others = as_asked(text), bare
     plain = cut_short(text, limit)
     if plain == text:
         return text
