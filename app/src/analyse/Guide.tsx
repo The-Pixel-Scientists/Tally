@@ -512,7 +512,7 @@ const CAUTION_TITLES: Record<string, string> = {
  * where there is one. Basic warns and never refuses: the person can carry on
  * (Aaron, 22 Dec 2026).
  */
-function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }) {
+function Cautions({ goal, saidBelow = [], fits = true }: { goal: Goal; saidBelow?: string[]; fits?: boolean }) {
   const { file, transform, guide, setGuide } = useStore();
   const [asking, setAsking] = useState<Caution | null>(null);
   const change = asking && CHANGES.find((x) => x.op === asking.change);
@@ -527,6 +527,15 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
     else if (c.fix) void transform(c.fix, { guide: after(c) });
     else setGuide(after(c)(guide));
   };
+  const ways = (c: Caution) =>
+    (c.fix || c.goal || c.change || c.fills || c.becomes) && c.fix_label ? (
+      <div className="flex flex-wrap gap-2">
+        {/* A second way that makes a variable to use in place of this one stays with the question that was asked. */}
+        {[c, ...(c.or ? [{ ...c, fix: undefined, ...(c.or.becomes ? { goal: undefined, fills: undefined } : {}), ...c.or }] : [])].map((x) => (
+          <Button key={x.fix_label} onClick={() => mend(x)}><span {...fromEngine(x.fix_label!)} /></Button>
+        ))}
+      </div>
+    ) : undefined;
   // A test that will not run says so on its own card, and so does a variable held as the wrong thing.
   const cautions = useCautions(goal).filter((c) => !saidBelow.includes(c.kind));
   if (!cautions.length) return null;
@@ -537,17 +546,11 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
           key={`${c.kind}:${c.variable ?? ''}`}
           tone={['time_order', 'studies', 'row_for_each'].includes(c.kind) ? 'info' : 'warning'}
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
-          action={
-            (c.fix || c.goal || c.change || c.fills || c.becomes) && c.fix_label ? (
-              <div className="flex flex-wrap gap-2">
-                {[c, ...(c.or ? [{ ...c, fix: undefined, ...c.or }] : [])].map((x) => (
-                  <Button key={x.fix_label} onClick={() => mend(x)}><span {...fromEngine(x.fix_label!)} /></Button>
-                ))}
-              </div>
-            ) : undefined
-          }
+          // Two buttons beside the words leave the words a strip an inch wide.
+          action={c.or ? undefined : ways(c)}
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'time_order', 'studies', 'row_for_each'].includes(c.kind) && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'time_order', 'studies', 'row_for_each'].includes(c.kind) && t('You can still go on.')}
+          {c.or && <div className="mt-2.5">{ways(c)}</div>}
         </Notice>
       ))}
       {change && file && (
@@ -599,7 +602,7 @@ function Found({ goal, found }: { goal: Goal; found: Suggestion[] }) {
   if (!featured) {
     return (
       <div className="flex max-w-3xl flex-col gap-4">
-        <Cautions goal={goal} />
+        <Cautions goal={goal} fits={false} />
         <Notice tone="info" title={t('No test fits these variables yet')}>
           {t('Go back and change the variables, or press {keys} and choose an analysis by name.', { keys: `${modKey} K` })}
         </Notice>
