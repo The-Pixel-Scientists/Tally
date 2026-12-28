@@ -211,10 +211,11 @@ def binary_outcome(ctx, df, name, event, usual=told_of):
 
 
 def ratios(name: str, b: float, lo: float, hi: float) -> dict:
-    """An odds, rate or hazard ratio and its interval."""
-    if max(b, lo, hi) > 700:             # past this it is beyond what a number can hold
-        raise Problem(f"{name}: a change of one whole unit is so far beyond the range of its values that its ratio is too large to work out. Multiply it by 1,000 or more first, with Compute a variable under Change.")
-    return {"exp": math.exp(b), "exp_lo": math.exp(lo), "exp_hi": math.exp(hi)}
+    """An odds, rate or hazard ratio and its interval. Of a dose in grams
+    such as 0.00002, one whole gram more is so far past them all that its
+    ratio is past what a number can hold; by_steps tells it for a step there is."""
+    held = lambda x: math.exp(x) if x <= 700 else math.inf
+    return {"exp": held(b), "exp_lo": held(lo), "exp_hi": held(hi), "_log": (b, lo, hi)}
 
 
 def coefficient_rows(d, f, exp: bool = False, std: np.ndarray | None = None, vifs: np.ndarray | None = None, hidden=()) -> list[dict]:
@@ -257,9 +258,11 @@ def by_steps(d, rows) -> list[dict]:
     of which one more is something, stay as they are."""
     out = []
     for r in rows:
-        x = taken(d, r["term"]) if r.get("exp") else None
+        x = taken(d, r["term"]) if r.get("_log") else None
         step, more = a_step(x) if x is not None and r["term"] != "(Intercept)" else (1.0, "")
-        out.append(r if step == 1 else {**r, "more": more, **{k: math.exp(max(-700.0, min(700.0, step * (r["b"] if k == "exp" else math.log(r[k]))))) if r.get(k) else r.get(k) for k in ("exp", "exp_lo", "exp_hi")}})
+        if r.get("_log") and max(r["_log"]) * step > 700:
+            raise Problem(f"{r['term']}: its ratio is too large to work out, as it is where a group has hardly any cases of one answer. Take it out, or combine it with another group.")
+        out.append(r if step == 1 else {**r, "more": more, **{k: math.exp(max(-700.0, step * at)) for k, at in zip(("exp", "exp_lo", "exp_hi"), r["_log"])}} if r.get("_log") else r)
     return out
 
 
@@ -267,7 +270,8 @@ def steps_note(d, rows, ratio_name: str) -> str:
     """What the ratios of predictors in large units come to, under a table that has them for one more unit."""
     told_of = [f"{r['term']}, {r['more']}: {fmt_ratio(r['exp'])}" + (f" (95% CI {fmt_ratio(r['exp_lo'])} to {fmt_ratio(r['exp_hi'])})" if r.get("exp_lo") and r.get("exp_hi") else "")
                for r in by_steps(d, rows) if r.get("more")]
-    return f"One more unit is very little here, so the {ratio_name.lower()} is also given for more of it. " + ". ".join(told_of) + "." if told_of else ""
+    much = any(r.get("_log") and max(map(abs, r["_log"])) > 50 for r in rows)
+    return f"One more unit is {'far more than any case differs by' if much else 'very little here'}, so the {ratio_name.lower()} is also given for {'less' if much else 'more'} of it. " + ". ".join(told_of) + "." if told_of else ""
 
 
 def ratios_chart(d, rows, ratio_name: str, what: str, n: int, *, of: str = "") -> dict:

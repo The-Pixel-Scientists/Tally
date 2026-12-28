@@ -23,7 +23,7 @@ _N = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
 _USUAL = {"seconds", "minutes", "hours", "days", "weeks", "months", "years", "kg", "kgs", "g", "mg", "lb", "lbs", "cm", "mm", "m", "km", "miles", "ml", "l", "litres"}
 # How a heading or an answer says each unit, for telling whether they agree
 _SAID = {unit: re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for unit, words in {
-    "seconds": "seconds?|secs?", "minutes": "minutes?|mins?", "hours": "hours?|hrs?", "days": "days?", "weeks": "weeks?|wks?", "months": "months?|mths?",
+    "seconds": "seconds?|secs?", "minutes": "minutes?|mins?", "hours": "hours?|hrs?", "days": "days?", "weeks": "weeks?|wks?", "months": "months?|mths?|mos?",
     "years": "years?|yrs?|ages?|aged|how old", "kg": "kgs?|kilos?|kilogram(?:me)?s?", "g": "g|gram(?:me)?s?", "mg": "mgs?|milligram(?:me)?s?", "lb": "lbs?|pounds?",
     "cm": "cms?|centimet(?:re|er)s?", "mm": "mms?|millimet(?:re|er)s?", "m": "m|met(?:re|er)s?", "km": "kms?|kilomet(?:re|er)s?", "miles": "miles?|mi",
     "ml": "mls?|millilit(?:re|er)s?", "cl": "cls?|centilit(?:re|er)s?", "pints": "pints?|pts?", "l": "l|lit(?:re|er)s?"}.items()}
@@ -32,7 +32,7 @@ _PARTS = {"½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 
 _PART = re.compile(r"(\d*)\s?([½¼¾⅓⅔⅛⅜⅝⅞])")
 _CLOCK = re.compile(r"^(\d{1,3}):([0-5]\d):([0-5]\d(?:\.\d+)?)$")
 _MINUTES = re.compile(r"^(\d{1,3}):([0-5]\d(?:\.\d+)?)$")
-_SPAN = re.compile(_N + r"\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|wks?|w|months?|mths?|years?|yrs?|y)(?![a-z])\.?(?:\s*(?:,|and|&)?\s*)", re.I)
+_SPAN = re.compile(_N + r"\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|wks?|w|months?|mths?|mos?|years?|yrs?|y)(?![a-z])\.?(?:\s*(?:,|and|&)?\s*)", re.I)
 _OUT_OF = re.compile(rf"^{_N}\s*(?:/|(?:out )?of)\s*{_N}$", re.I)
 # "a month" is "1 month" by the time it gets here (times_as_figures)
 _EVERY = {"a year": r"p\.?a\.?|per annum|(?:per|a|1|/) ?(?:year|yr)|annually", "a month": r"pcm|p/m|(?:per|a|1|/) ?(?:calendar )?(?:month|mth|mo)", "a week": r"pw|(?:per|a|1|/) ?(?:week|wk)", "an hour": r"p/?h|(?:per|an|1|/) ?(?:hour|hr)",
@@ -529,8 +529,11 @@ def _from_to(answers: list[str]):
     return (found, "hours") if found else None
 
 
-def _spans(answers: list[str]):
-    """1h 20m, 27 mins, 2 years 3 months."""
+_HOW_OLD = re.compile(r"\b(ages?|aged|how old)\b", re.I)
+
+
+def _spans(answers: list[str], how_old: bool = False):
+    """1h 20m, 27 mins, 2 years 3 months. how_old: 10 days among them, as a burial register has it."""
     read: dict[str, list[tuple[float, str]]] = {}
     bare = True
     for a in answers:
@@ -552,11 +555,11 @@ def _spans(answers: list[str]):
     if used <= {"month", "year"}:
         return {a: sum(n * (12 if u == "year" else 1) for n, u in parts) for a, parts in read.items()}, "months"
     if used & {"month", "year"}:
-        if not used <= {"week", "month", "year"}:            # a month is no fixed number of days: near enough only for how old a kitten is
+        if not used <= {"week", "month", "year"} | ({"day"} if how_old else set()):            # a month is no fixed number of days: near enough only for how old a kitten is
             return None
         into = "years" if "year" in used else "months"
-        days = {"week": 7, "month": 365.25 / 12, "year": 365.25}
-        return {a: parts[0][0] if len(parts) == 1 and f"{parts[0][1]}s" == into else round(sum(n * days[u] for n, u in parts) / days[into[:-1]], 2) for a, parts in read.items()}, into
+        days = {"day": 1, "week": 7, "month": 365.25 / 12, "year": 365.25}
+        return {a: parts[0][0] if len(parts) == 1 and f"{parts[0][1]}s" == into else round(sum(n * days[u] for n, u in parts) / days[into[:-1]], 3 if "day" in used else 2) for a, parts in read.items()}, into
     return _best({a: sum(n * _SECONDS[u] for n, u in parts) for a, parts in read.items()})
 
 
@@ -704,12 +707,19 @@ def _places(answers: list[str]):
     return (found, "") if len(found) > 12 else None
 
 
+_IN_A_YEAR = {"a year": 1, "a month": 12, "a week": 52}
+
+
 def _money(answers: list[str]):
     """£1.2k and £2.5m, beside £900. Without a currency sign, m is as likely
     metres. £32,000 pa is told by the year, unless others are by the month."""
     found = {a: m for a in answers if (m := _MONEY.match(a))}
     ends = {(m[4] or "").lower() for m in found.values()} - {""}
     every = {next(each for each, said in _EVERY.items() if re.fullmatch(said, m[5], re.I)) for m in found.values() if m[5]}
+    if len(every) > 1 and every <= _IN_A_YEAR.keys() and all(m[5] for m in found.values()):         # rent by the week beside rent by the month
+        by = [next(each for each in every if re.fullmatch(_EVERY[each], m[5], re.I)) for m in found.values()]
+        into = max(sorted(every), key=by.count)
+        return {a: round((-1 if m[1] else 1) * _number(m[3]) * _TIMES.get((m[4] or "").lower(), 1) * _IN_A_YEAR[each] / _IN_A_YEAR[into], 2) for (a, m), each in zip(found.items(), by)}, into
     if len(every) > 1 or not ends and not every:
         return None
     if every & _WITH_A_SIGN and not all(m[2] for m in found.values() if m[5]):
@@ -1546,6 +1556,8 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (_millions, *(w for w in ways if w is not _money))
     if _DONE.search(label):
         ways = (*ways, _share_of)
+    if _HOW_OLD.search(label):
+        ways = (lambda some: _spans(some, how_old=True), *ways)
     if SCHOOL_AGE.search(label):
         ways = (_years_months, *(w for w in ways if w is not _clock))
     if _PACED.search(label) or any(re.search(r":\d\d\s*(min\w*)?\s*(/|per)", a) for a in plain[:20]):

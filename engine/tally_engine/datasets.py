@@ -383,6 +383,14 @@ _OR_HOW_MANY = re.compile(r"(?:the )?(?:school|family)(?: ?(?:code|id|no|number)
 
 
 _PLACED = re.compile(r"(?:(?:overall|final|finishing|finish|league|race) )?(?:place|position|rank|ranking)", re.I)
+
+
+def is_a_place(var: dict) -> bool:
+    """Whether a variable says who came first, second and third, so that the lowest is the best."""
+    ends = var.get("stats") or {}
+    return var["type"] == "number" and ends.get("min") == 1 and ends.get("distinct", 0) > 10 and not var.get("values") and bool(_PLACED.fullmatch(str(var.get("label") or var["name"]).replace("_", " ").strip()))
+
+
 _SO_MANY_CASES = re.compile(r"(?<!per )\b(cases|near misses|infections|errors|incidents|complaints|deaths|falls|admissions|referrals|absences|accidents|breaches|rejects|failures|defects)\s*$", re.I | re.M)
 
 
@@ -424,6 +432,8 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
         return "nominal"
     if whole and distinct > 10 and valid.min() == 1 and valid.max() <= len(valid) and any(_PLACED.fullmatch(line.strip()) for line in said.replace("_", " ").splitlines()):
         return "ordinal"                # 1st, 2nd and 3rd say who beat whom, and not by how much
+    if whole and distinct > 5 and valid.min() < 0 < valid.max() and re.search(r"\bpoints\b", said.replace("_", " "), re.I):
+        return "scale"                  # given and taken away, and to be added up
     in_a_row = whole and valid.max() - valid.min() + 1 <= distinct * (1.5 if valid.min() in (0, 1) else 1) or whole and valid.min() >= 1900 and valid.max() <= 2100
     if whole and valid.max() > 10 and distinct >= 0.7 * len(valid) and not in_a_row and not _CODED.search(said.replace("_", " ")):
         return "scale"                  # what ten things cost, or how many live in five towns: hardly two the same, and no codes
@@ -542,6 +552,24 @@ def without_noise(df: pd.DataFrame, info: dict) -> pd.DataFrame:
     return df
 
 
+_ITS_FIGURE = re.compile(r"\d[\d.,]*(?:\s?(?:-|\u2013|to)\s?\d[\d.,]*)?\+?")
+
+
+def _as_the_rest_of_them(variables: list[dict]) -> None:
+    """R 250 Hz, with nine different answers, is a number as much as R 4000 Hz
+    is, with twenty: what is headed alike but for its figure is measured alike,
+    where most of it is plainly numbers, or some and it goes past 10, as no rating does."""
+    alike: dict[str, list[dict]] = {}
+    for v in variables:
+        if v["type"] == "number" and not v["values"] and (kind := _ITS_FIGURE.sub("#", said := (v["label"] or v["name"]).replace("_", " "))) != said and sum(c.isalpha() for c in kind) > 1:           # X1 to X5 may be five unlike things
+            alike.setdefault(kind, []).append(v)
+    for them in alike.values():
+        sure = sum(v["measure"] == "scale" for v in them)
+        for v in them:
+            if len(them) >= 3 and v["measure"] == "ordinal" and (sure > len(them) / 2 or sure >= len(them) / 4 and (v["stats"].get("max") or 0) > 10):
+                v["measure"] = "scale"
+
+
 def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> list[dict]:
     """The variables list for a frame, keeping what is already known about
     each (label, value labels, missing codes, measure) and filling the rest."""
@@ -584,6 +612,7 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
             if isinstance(k.get("cuts"), list) and 0 < len(k["cuts"]) < 100 and all(isinstance(c, (int, float)) and np.isfinite(c) for c in k["cuts"]):
                 v["cuts"] = [float(c) for c in k["cuts"]]
         out.append(v)
+    _as_the_rest_of_them([v for v in out if known.get(v["name"], {}).get("measure") not in MEASURES])
     return out
 
 

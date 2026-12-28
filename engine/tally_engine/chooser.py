@@ -2265,18 +2265,27 @@ def share_of(files, meta: dict, share: str, but: list[str]) -> tuple[str, str, i
     so as well as the figures, as iron in the blood is a part of what it could
     hold and yet no count of anything. The third is for a rate: 17.2 defects
     for every 1,000 made."""
-    from .procedures.rate import out_of
-
     said = {v["name"]: str(v.get("label") or v["name"]).replace("_", " ") for v in meta["variables"] if v["type"] == "number" and not v.get("values") and v["name"] not in but}
     if share not in said or not 3 <= len(said) <= 40:
         return None
+    every = int(m[1].replace(",", "").lower().replace("k", "000")) if (m := _FOR_EVERY.search(said[share])) else None
+    ends = next(v for v in meta["variables"] if v["name"] == share).get("stats") or {}
+    if ends.get("min") is None or not (float(ends["min"]) >= 0 and float(ends["max"]) <= (every or 100)) and not meta.get("filter"):
+        return None
     try:
-        df = files.read_frame(meta, list(said))
+        # What the first cases of a long file do not bear out, the rest are not read for.
+        if int(meta["rows"]) > 50_000 and _share_in(files.read_window(meta, list(said), 0, 5000), share, said, every) is None:
+            return None
+        return _share_in(files.read_frame(meta, list(said)), share, said, every)
     except Exception:       # noqa: BLE001 — a suggestion must never stop the guide
         return None
+
+
+def _share_in(df, share: str, said: dict[str, str], every: int | None) -> tuple[str, str, int | None] | None:
+    from .procedures.rate import out_of
+
     df = df[df[share].notna()]
     given = df[share].to_numpy(float)
-    every = int(m[1].replace(",", "").lower().replace("k", "000")) if (m := _FOR_EVERY.search(said[share])) else None
     if len(given) < 3 or len(set(given)) < 3 or given.min() < 0 or given.max() > (every or 100):
         return None
     held = [(times, 0.51 / 10 ** next((d for d in range(4) if (given == given.round(d)).all()), 4)) for times in ((every,) if every else (100, 1) if given.max() <= 1 else (100,))]
@@ -2921,11 +2930,18 @@ def several_kinds(files, meta: dict, goal: str, variables: dict[str, dict], slot
             or ID_NAME.search(of[0]) or re.fullmatch(r"row (no|num|number)", str(variables[of[0]].get("label") or of[0]).replace("_", " "), re.I) or int(meta.get("rows") or 0) < 20:
         return None
     best = None
-    for v in variables.values():
-        said = f"{v['name']} {v.get('label') or ''}".replace("_", " ")
-        if v["name"] in (*of, *by) or v["type"] == "date" or v.get("measure") == "scale" or not 2 <= groups_in(v) <= 30 or not _OF_A_KIND.search(said):
-            continue
-        d = files.read_frame(meta, [of[0], v["name"], *by]).head(50_000).dropna()
+    may = [v for v in variables.values() if v["name"] not in (*of, *by) and v["type"] != "date" and v.get("measure") != "scale" and 2 <= groups_in(v) <= 30
+           and _OF_A_KIND.search(f"{v['name']} {v.get('label') or ''}".replace("_", " "))]
+    if len(may) > 1 and (rows := int(meta["rows"])) > 50_000:            # a look at a few places in a long file says which are worth reading whole
+        import pandas as pd
+
+        some = pd.concat([files.read_window(meta, [of[0], *(v["name"] for v in may)], at, 4000) for at in range(0, rows - 3999, (rows - 4000) // 5)])
+        y = some[of[0]].astype("float64")
+        left = {v["name"]: float(((y - y.groupby(some[v["name"]], observed=True).transform("mean")) ** 2).sum()) for v in may}
+        whole = float(((y - y.mean()) ** 2).sum())
+        may = [v for v in may if left[v["name"]] <= 0.35 * whole]
+    for v in may:
+        d = files.read_frame(meta, [of[0], v["name"], *by]).dropna()
         y, each = d[of[0]].astype("float64"), d.groupby(v["name"], observed=True)[of[0]]
         if each.ngroups < 2 or each.size().min() < 5 or not y.var():
             continue

@@ -88,3 +88,36 @@ it('closes a toast after five seconds while the window keeps drawing', async () 
   }
   expect(screen.queryByText('Opened study.csv.')).toBeNull();
 });
+
+/** Says one thing after another, as the clock is moved on. */
+function Talk() {
+  const { say } = useStore();
+  useEffect(() => {
+    say('Opened study.csv.', 'success');
+    say('That file could not be read.', 'danger');
+    const soon = setTimeout(() => say('Opened second.csv.', 'success'), 1000);
+    const later = setTimeout(() => say('Opened third.csv.', 'success'), 3000);
+    return () => {
+      clearTimeout(soon);
+      clearTimeout(later);
+    };
+  }, [say]);
+  return <Toasts />;
+}
+
+it('lets a message that has been read give way to the next, and keeps a failure', async () => {
+  vi.useFakeTimers();
+  render(
+    <StoreProvider engine={recordedEngine(recording as unknown as Recording)}>
+      <Talk />
+    </StoreProvider>,
+  );
+  const on = async (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  await on(1100);
+  expect(screen.getByText('Opened study.csv.')).toBeTruthy();
+  expect(screen.getByText('Opened second.csv.')).toBeTruthy();
+  await on(2000);
+  expect(screen.queryByText('Opened study.csv.')).toBeNull();
+  expect(screen.getByText('Opened third.csv.')).toBeTruthy();
+  expect(screen.getByText('That file could not be read.')).toBeTruthy();
+});

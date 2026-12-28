@@ -997,7 +997,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0] or keys[i] in ("nil", "none"))) >= AMOUNTS * (real - sum(cases[i] for i in real_at if spell[i] in (no_time := amounts.without_a_time(spell, read[1]) | _said_instead(spell, cases, real_at, read[0], covered / real)))) and covered > ok:
                 as_read = [spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None]
                 left = [spell[i] for i in real_at if spell[i] not in read[0] and nums[i] is None]
-                like = max(as_read, key=lambda a: (not amounts.a_guess(a, about), not a.lstrip("£$€-").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
+                like = max(as_read, key=lambda a: (not amounts.a_guess(a, about), not a.lstrip("£$€-").replace(",", "").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
                 measured_in.append({"name": name, "_like": like, "_read": read[0][like], "_unit": (read[1], float(np.median(list(read[0].values())))), "_about": about,
                                     "note": (f", with {_list([_show(x) for x in sorted(free)[:3]])} read as 0" if free else "") + (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")
                                     + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x, about)]) else "")
@@ -1021,7 +1021,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 if distinct <= RATED and name not in spoken_for and (order := in_order(tuple(spell))) and order.rating:
                     steps = list(dict.fromkeys(text_key(x) for x in as_asked(order, about).steps))
                     ends = [next(x for x in spell if text_key(x) == k) for k in (steps[0], steps[-1])]
-                    rated.append({"name": name, "note": f"{' '.join(ends[0].split())} to {' '.join(ends[1].split())}"})
+                    rated.append({"name": name, "note": f"{' '.join(ends[0].split())} to {' '.join(ends[1].split())}", "_words": {text_key(x) for x in spell}})
                     if in_letters(spell):
                         letters |= {text_key(x) for x in spell}
                 elif 3 <= distinct <= 5 and name not in spoken_for and all(len(x.strip()) <= 4 for x in spell):
@@ -1047,6 +1047,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 either.append({"name": name, "note": f"read as {_day(when.min())} to {_day(when.max())}"})
             if len(when):
                 early = int((when < pd.Timestamp(1900, 1, 1)).sum())
+                if early > len(when) / 2 and when.nunique() > 10 and when.value_counts().iloc[0] < early / 2:            # a parish register is all of it as old as that, and no slip
+                    early = 0
                 to_come = _STILL_TO_COME.search(f"{v.get('label') or ''} {name}".replace("_", " ")) is not None
                 late = int((when > pd.Timestamp(today) + pd.Timedelta(days=366 * (150 if to_come else 1))).sum())
                 if early or late:
@@ -1190,6 +1192,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     for name, spell in short_of.items():                    # A, N and D by themselves could be anything; beside a question with SA and SD as well they are answers to the same scale
         if {text_key(x) for x in spell} < letters:
             rated.append({"name": name, "note": f"only {_list(sorted(spell))}, of the same answers"})
+    # Positive and Negative by themselves are two kinds. Beside questions with the rest of their scale, Agree and Disagree are answers to it.
+    rated = [r for r in rated if len(r.get("_words", "all")) > 2 or any(r["_words"] <= o.get("_words", set()) for o in rated if o is not r)]
     if rated:
         one = len(rated) == 1
         out.append(_finding(

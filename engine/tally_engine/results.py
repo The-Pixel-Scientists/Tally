@@ -419,7 +419,7 @@ class Result:
         return self
 
     def table(self, title: str, columns: list[dict], rows: list[dict], footnotes: list[str] | None = None, **extra) -> Result:
-        rows = clean(rows)
+        rows = clean([{k: v for k, v in r.items() if k != "_log"} for r in rows])            # what a ratio was before it was one is for working with
         return self._add({"type": "table", "title": title, "columns": [small_figures(c, rows) for c in columns], "rows": rows, "footnotes": [f for f in (footnotes or []) if f], **extra})
 
     def sentence(self, text: str) -> Result:
