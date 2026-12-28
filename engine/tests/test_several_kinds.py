@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tally_engine import amounts, chooser
+from tally_engine import amounts, chooser, quality, transforms
 from tally_engine.datasets import read_upload
 from tally_engine.procedures import run
 
@@ -75,3 +75,55 @@ def test_response_times_are_averaged_first(files):
     meta = files.adopt("c", pd.DataFrame({"Date": at, "Response": RNG.lognormal(2, .4, 200)}), {}, {"kind": "upload"})
     one = next(c for c in chooser.cautions(files, meta, "series", {"series": ["Response"], "time": ["Date"]}) if c["kind"] == "several_a_period")
     assert one["fix"]["measures"][0]["fn"] == "mean"
+
+
+def labs(files, person=True, unit=("g/L", "mmol/L", "mg/L"), days=60):
+    rows = [{"Patient": f"P{i:03d}", "Collected": pd.Timestamp("2026-01-05") + pd.Timedelta(days=int((i + 7 * len(t)) % days)), "Test": t, "Result": RNG.normal(m, s), "Units": u, "Ward": "AB"[i % 2]}
+            for i in range(60) for (t, m, s), u in zip((("Haemoglobin", 138, 9), ("Potassium", 4.3, .4), ("Glucose", 60, 5)), unit)]
+    return files.adopt("labs", pd.DataFrame(rows).drop(columns=[] if person else ["Patient"]), {}, {"kind": "upload"})
+
+
+def test_which_is_higher_is_not_asked_of_two_units(files):
+    meta = labs(files)
+    asked = {"outcome": ["Result"], "groups": ["Test"]}
+    one = chooser.cautions(files, meta, "groups", asked)[0]
+    assert one["kind"] == "in_other_units" and "in mg/L" in one["text"] and "in g/L" in one["text"] and one["goal"] == "describe"
+    new = files.read_meta(transforms.apply(files, meta["id"], one["fix"].pop("op"), one["fix"])["new_file"]["id"])
+    assert set(one["fills"]["vars"]) <= {v["name"] for v in new["variables"]} and new["rows"] == 60
+    assert chooser.cautions(files, labs(files, unit=("g/L",) * 3), "groups", asked)[0]["kind"] == "same_people"
+    alone = chooser.cautions(files, labs(files, person=False, days=20), "groups", asked)[0]
+    assert "fix" not in alone and alone["fills"] == {"vars": ["Result"], "by": ["Test"]}
+
+
+def test_a_series_for_each_test_and_not_one_of_them_all(files):
+    meta = labs(files, days=59)                             # each test on a day of its own, and two patients on one
+    at = {"series": ["Result"], "time": ["Collected"]}
+    seen = []
+    for _ in range(3):
+        found = [c for c in chooser.cautions(files, meta, "series", at) if c["kind"] in ("several_kinds", "several_a_period")]
+        if not found:
+            break
+        seen.append(found[0]["fix_label"])
+        fix = dict(found[0]["fix"])
+        meta = files.read_meta(transforms.apply(files, meta["id"], fix.pop("op"), fix)["new_file"]["id"])
+        at = {r: [x] if isinstance(x, str) else x for r, x in found[0]["fills"].items()}
+    assert seen == ["Average Result for each week and Test", "Make a column for each Test"]
+    assert "Potassium" in " ".join(v["name"] for v in meta["variables"]) and at["series"][0] in {v["name"] for v in meta["variables"]}
+
+
+@pytest.mark.parametrize("beside, offered", [(True, False), (False, True)])
+def test_how_late_it_was_is_not_offered_where_it_is_there(files, beside, offered):
+    due, late = RNG.integers(360, 1300, 80), RNG.integers(-4, 12, 80)
+    clock = lambda m: [f"{x // 60:02d}:{x % 60:02d}" for x in m]
+    d = pd.DataFrame({"Scheduled": clock(due), "Actual": clock(due + late), "Variance": late if beside else RNG.permutation(late)})
+    meta = files.adopt("bus", d, {}, {"kind": "upload"})
+    assert any(f["id"] == "start_and_finish" for f in quality.check(meta, files.read_frame(meta))["findings"]) == offered
+
+
+def test_a_decile_is_named_as_one(files):
+    d = pd.DataFrame({"Decile": np.repeat(range(1, 6), 12), "Population": RNG.integers(900, 2000, 60)})
+    d["Crimes"] = (d["Population"] * .01 * (7 - d["Decile"])).astype(int)
+    meta = files.adopt("a", d, {}, {"kind": "upload"})
+    best = chooser.suggest_tried(files, meta, "groups", {"outcome": ["Crimes"], "groups": ["Decile"]})[0]
+    out = run(best["procedure"], {"slots": best["slots"], "options": best["options"]}, files, meta)
+    assert best["procedure"] == "rates" and any(b.get("text", "").startswith("Decile 1 had the highest rate") for b in out["blocks"])

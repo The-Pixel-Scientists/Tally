@@ -253,6 +253,8 @@ def rates(ctx, slots, o):
                   [f"How many times the rate of {names[first]} each one is." + (" The p-values are not adjusted for how many there are." if len(levels) > 3 else "")])
         res.table("Do the rates differ?", [col("name", "Test", "text"), col("chi", "Chi-square"), col("df", "df", "int"), *([col("f", "F")] if spread else []), col("p", "p", "p")],
                   [{"name": {"f": "F, allowing for how far the rows of a group differ", "exact": "Exact test of two rates" if not once else "Fisher's exact test", "chi": "Chi-square"}[t["name"]], "chi": t["chi"], "df": t["df"], "f": t.get("f"), "p": t["p"]}], [])
+        if by and all(re.fullmatch(r"[\d.]+", str(x)) for x in names):                 # 2 had the highest rate, of the deciles 1 to 10
+            names = [f"{ctx.label(by)} {x}" for x in names]
         order = sorted(range(len(levels)), key=lambda i: -rate[i])
         top, low = order[0], order[-1]
         measure = "" if unit == "%" else f" {unit}"

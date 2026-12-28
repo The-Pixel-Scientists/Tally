@@ -2704,6 +2704,15 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
     each = None if every else next((v for v in variables.values() if v["type"] == "text" and 2 <= (v.get("stats") or {}).get("distinct", 0) <= len(d) / FEW_PERIODS and (v.get("stats") or {}).get("valid", 0) >= 0.9 * len(d) and _one_each(files, meta, v["name"], name, time)), None)
     if to_average(variables[name]) or each and not adds_up(variables[name]):
         ways.reverse()
+    if (kinds := several_kinds(files, meta, "describe", variables, {"vars": [name]})) and not adds_up(variables[name]):          # haemoglobin and potassium, or rent and income
+        kind = variables[kinds["variable"]]
+        said, apart = kind.get("label") or kind["name"], kinds["text"].split(" One average")[0]
+        if not every and _one_each(files, meta, kind["name"], name, time):
+            fix, made = repeats.laid_out(files, meta, variables, time, kind["name"], [name])
+            return {"kind": "several_kinds", "variable": kind["name"], "text": f"{apart} Each has a series of its own. Tally can make a column for each in a new file, and leave this one as it is.",
+                    "fix": fix, "fills": {"series": made[name][0], "time": time}, "fix_label": f"Make a column for each {said}"}
+        return {"kind": "several_kinds", "variable": kind["name"], "text": f"{apart} Each has a series of its own. Average each by itself first, in a new file, and it can then have a column to itself.",
+                **one("mean"), "fix": {**one("mean")["fix"], "by": [time, kind["name"]]}, "fix_label": f"Average {what} for each {f'{every} and ' if every else ''}{said}"}
     return {"kind": "several_a_period", "variable": time, "text": f"{rows}. Add them up where they are parts of a whole, such as sales in each shop. "
                                                                   "Average them where they are not, such as a score or a price. Either makes a new file, and leaves this one as it is."
                                                                   + (f" Or look at one {each.get('label') or each['name']} at a time, as each has a series of its own: keep only its rows with Select cases." if each else "")
