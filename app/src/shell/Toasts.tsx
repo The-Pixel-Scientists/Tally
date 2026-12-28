@@ -3,9 +3,11 @@
 // Short messages after an action, at the foot of the window. A failure is
 // announced at once; anything else politely. Each closes itself after a while
 // unless the pointer or focus is on it. While a dialog is open they move to
-// the top of the window, clear of the dialog's buttons at its foot (#115), and
-// so they do while a workspace shows buttons along the window's foot, such as
-// an analysis's Run (#280); those footers carry data-toasts-clear.
+// the top of the window, clear of the dialog's buttons at its foot (#115).
+// While a workspace shows buttons along the window's foot, such as an
+// analysis's Run (#280), they stand just above those: at the top they would
+// lie over the start of the page, where the guide says what to look at first.
+// Such footers carry data-toasts-clear.
 
 import { useEffect, useRef, useState } from 'react';
 
@@ -63,28 +65,45 @@ function One({ toast, onDone, onAct }: { toast: Toast; onDone: () => void; onAct
   );
 }
 
-/** Whether a dialog, or a footer of buttons, is showing: watched on the page, since they come from many places. */
-function useDialogOpen(): boolean {
-  const [open, setOpen] = useState(false);
+const BESIDE_THE_EDGE = 20;
+const A_FOOTER = 76; // its height, where the page has not been laid out yet
+
+/** Where the messages go: 'top' while a dialog is open, or how far up from the
+ * window's foot. Watched on the page, since dialogs and footers of buttons
+ * come from many places; the footers are measured only while there is a message. */
+function usePlace(showing: boolean): 'top' | number {
+  const [place, setPlace] = useState<'top' | number>(BESIDE_THE_EDGE);
   useEffect(() => {
-    const look = () => setOpen(document.querySelector('[role="dialog"], [role="alertdialog"], [data-toasts-clear]') !== null);
+    const look = () => {
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return setPlace('top');
+      const taken = [...document.querySelectorAll('[data-toasts-clear]')].map((footer) => {
+        const box = showing ? footer.getBoundingClientRect() : null;
+        return box?.height ? window.innerHeight - box.top : A_FOOTER;
+      });
+      setPlace(Math.round(Math.max(BESIDE_THE_EDGE, ...taken.map((t) => t + 12))));
+    };
     look();
     const watch = new MutationObserver(look);
     watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['role'] });
-    return () => watch.disconnect();
-  }, []);
-  return open;
+    window.addEventListener('resize', look);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener('resize', look);
+    };
+  }, [showing]);
+  return place;
 }
 
 export function Toasts() {
-  const dialogOpen = useDialogOpen();
   const { toasts, dismiss, act } = useStore();
+  const place = usePlace(toasts.length > 0);
   const failures = toasts.filter((t) => t.tone === 'danger');
   const others = toasts.filter((t) => t.tone !== 'danger');
   return (
     <div
-      data-placement={dialogOpen ? 'top' : 'bottom'}
-      className={cx('pointer-events-none fixed right-5 z-[60] flex flex-col items-end gap-2', dialogOpen ? 'top-5' : 'bottom-5')}
+      data-placement={place === 'top' ? 'top' : place > BESIDE_THE_EDGE ? 'above' : 'bottom'}
+      className={cx('pointer-events-none fixed right-5 z-[60] flex flex-col items-end gap-2', place === 'top' && 'top-5')}
+      style={place === 'top' ? undefined : { bottom: place }}
     >
       {/* aria-live is said outright although the roles imply it: an open dialog hides everything else from a screen reader but what has it. */}
       <div role="alert" aria-live="assertive" className="flex flex-col gap-2">

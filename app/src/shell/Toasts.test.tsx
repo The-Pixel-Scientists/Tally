@@ -46,7 +46,7 @@ it('moves the toasts to the top of the window while a dialog is open, and back a
   await waitFor(() => expect(stack().getAttribute('data-placement')).toBe('bottom'));
 });
 
-it("moves the toasts clear of an analysis's Run button at the foot of the window (#280)", async () => {
+it("stands the toasts above an analysis's Run button at the foot of the window (#280)", async () => {
   const user = userEvent.setup();
   render(<App engine={recordedEngine(recording as unknown as Recording)} />);
   await screen.findByRole('grid');
@@ -54,7 +54,7 @@ it("moves the toasts clear of an analysis's Run button at the foot of the window
   expect(stack().getAttribute('data-placement')).toBe('bottom');
   await user.keyboard('{Control>}2{/Control}');
   await user.click(within(screen.getByRole('navigation', { name: 'Analyses' })).getByRole('button', { name: /^Frequencies/ }));
-  await waitFor(() => expect(stack().getAttribute('data-placement')).toBe('top'));
+  await waitFor(() => expect(stack().getAttribute('data-placement')).toBe('above'));
 });
 
 /** Says one thing, then keeps the window drawing again every half second. */
