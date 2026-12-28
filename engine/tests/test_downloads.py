@@ -284,3 +284,29 @@ def test_several_measures_are_read_one_after_another():
     assert [i for i, _ in export.answer_first(answers)] == [0, 3, 2, 1, 5, 4]
     assert [i for i, _ in export.answer_first([*answers, {"type": "chart"}])] == [0, 6, 1, 3, 2, 5, 4]
     assert [i for i, _ in export.in_reading_order({"blocks": of_each})] == [1, 0, 2, 5, 3, 4, 6], "each sentence leads its own part in Expert too"
+
+
+def test_word_keeps_together_what_is_read_together():
+    """A line that opens the next measure goes with its chart, a table with
+    its note, and nothing says where the numbers are when they come next."""
+    import io
+
+    from docx import Document
+
+    from tally_engine import export
+
+    def table(of, notes=()):
+        return {"type": "table", "title": of, "about": of, "columns": [{"key": "a", "label": of}, {"key": "n", "label": "Count", "format": "n"}],
+                "rows": [{"a": "Yes", "n": 6}, {"a": "No", "n": 4}], "footnotes": list(notes)}
+
+    def chart(of):
+        return {"type": "chart", "about": of, "chart": {"headline": f"Most said yes to {of}", "description": "Bars."}}
+
+    blocks = [b for of in ("Pay", "Leave") for b in ({"type": "sentence", "text": f"Most said yes to {of}.", "about": of}, chart(of), table(of, ["Rounded."]))]
+    drawn = {f"r/{i}": {"description": "Bars.", "table": {"caption": "", "columns": ["Category", "Count"], "rows": [["Yes", "6"], ["No", "4"]], "note": ""}} for i in (1, 4)}
+    doc = Document(io.BytesIO(export.to_docx([{"id": "r", "title": "Counts", "blocks": blocks, "_basic": True}], {"name": "t"}, {}, drawn)))
+    said = {p.text: p for p in doc.paragraphs}
+    assert not any("behind this chart" in t for t in said)
+    opens = said["Most said yes to Leave."].paragraph_format
+    assert opens.keep_with_next and opens.space_before.pt == 18
+    assert all(p.paragraph_format.keep_with_next for t in doc.tables for c in t.rows[-1].cells for p in c.paragraphs)
