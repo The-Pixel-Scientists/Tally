@@ -2690,7 +2690,7 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
     from . import repeats
 
     name, time = (next(iter(as_list(slots.get(r))), None) for r in ("series", "time"))
-    if name not in variables or time not in variables or name == time or variables[name]["type"] != "number":
+    if name not in variables or time not in variables or name == time or variables[name]["type"] == "date" or variables[name]["type"] == "text" and not 2 <= groups_in(variables[name]) <= 20:
         return None
     try:
         d = repeats.in_use(files, meta, [name, time]).dropna(subset=[name, time])
@@ -2708,6 +2708,8 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
         every = "month" if span >= 8 * 30 else "week" if span >= 8 * 7 else by_the_clock
         if every in ("month", "week") and (apart.median() >= (28 if every == "month" else 7) or (apart == 7).mean() > 0.8):
             every = ""                              # one date a week, a month or a quarter already: those are the periods, and any between would be made up
+    if variables[name]["type"] == "text":
+        return _answers_over_time(meta, variables, name, time, d, every, periods)
     one = lambda fn: {"fix": {"op": "aggregate", "by": [time], "measures": [{"var": name, "fn": fn}], **({"every": every} if every else {})}, "fills": {"series": f"{name}_{fn}", "time": time}}
     rows = f"There are {len(d):,} rows at {periods:,} different times, and a series has one figure for each {every}" if every and by_the_clock else f"There are {len(d):,} rows on {periods:,} different days, and a series has one figure for each {every}" if every else f"There are {len(d):,} rows for {periods:,} different values of {when}, and a series has one figure for each"
     of = f" for each {every}" if every else ""
@@ -2729,6 +2731,28 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
                                                                   + (f" Or look at one {each.get('label') or each['name']} at a time, as each has a series of its own: keep only its rows with Select cases." if each else "")
                                                                   + (f" The first {every} and the last may be cut short by where the dates begin and end." if every else ""),
             **ways[0], "or": ways[1]}
+
+
+def _answers_over_time(meta: dict, variables: dict[str, dict], name: str, time: str, d, every: str, periods: int) -> dict:
+    """What came of each search, over a month of them: words are no series, and
+    the percentage of them that ended one way each day is."""
+    from .repeats import THE_GOOD_ONE
+    from .transforms import aggregate_measure, count_name
+
+    answers = d[name].value_counts().index.tolist()
+    first = next((a for a in answers if THE_GOOD_ONE.fullmatch(str(a).strip())), answers[0]) if len(answers) == 2 else answers[0]
+    shares, taken, made = [{"var": name, "fn": "share", "is": a} for a in [first, *(a for a in answers if a != first)][:1 if len(answers) == 2 else 6]], {time, count_name([time])}, []
+    for m in shares:
+        made.append(aggregate_measure(meta, variables, m, {*taken, *made})[2])
+    what, when = (variables[n].get("label") or n for n in (name, time))
+    each = every or f"value of {when}"
+    return {"kind": "answers_over_time", "variable": name,
+            "text": f"{what} holds answers in words, and a series has a number for each {each}. The percentage of the rows there with each answer is one. "
+                    f"Tally can work {'it' if len(shares) == 1 else 'them'} out in a new file, with how many rows there were, and leave this one as it is."
+                    + (f" It holds {len(answers)} different answers, so the six commonest are taken." if len(answers) > 6 else "")
+                    + (f" With about {_plain(len(d) / periods)} rows for each, a percentage goes up and down by chance." if not every and len(d) < 10 * periods else ""),
+            "fix": {"op": "aggregate", "by": [time], "measures": shares, **({"every": every} if every else {})}, "fills": {"series": made[0], "time": time},
+            "fix_label": f"Work out the % of “{str(first)[:30]}”" if len(shares) == 1 else f"Work out the % for each {each}"}
 
 
 def periods_left_out(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:

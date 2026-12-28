@@ -176,7 +176,7 @@ def several_each(files, meta: dict, goal: str, variables: dict[str, dict], names
     return None
 
 
-_THE_GOOD_ONE = re.compile(r"correct|right|yes|y|true|t|pass(?:ed)?|success(?:ful)?|hit|1", re.I)
+THE_GOOD_ONE = re.compile(r"correct|right|yes|y|true|t|pass(?:ed)?|success(?:ful)?|hit|1", re.I)
 
 
 def several_answers_each(files, meta: dict, goal: str, variables: dict[str, dict], name: str, group: str) -> dict | None:
@@ -194,7 +194,7 @@ def several_answers_each(files, meta: dict, goal: str, variables: dict[str, dict
                  "text": f"By {said(who)}, these {len(d):,} rows come from only {d[who].nunique():,}, several from each. The tests here take every row for a separate one, so chance can pass for a difference."}
         if len(answers) != 2:
             return {**found, "steady": []}
-        chosen = next((a for a in answers.index if _THE_GOOD_ONE.fullmatch(answer_named(variables[name], a).strip())), answers.index[-1])
+        chosen = next((a for a in answers.index if THE_GOOD_ONE.fullmatch(answer_named(variables[name], a).strip())), answers.index[-1])
         chosen = chosen.item() if hasattr(chosen, "item") else chosen
         share, by = {"var": name, "fn": "share", "is": chosen}, [who, group]
         called = answer_named(variables[name], chosen)
