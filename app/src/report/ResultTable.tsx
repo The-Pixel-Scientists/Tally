@@ -13,7 +13,7 @@ import { useCopy } from './useCopy.ts';
 import { cx } from '../fairfold/cx.ts';
 import type { TableBlock } from '../engine/types.ts';
 import { SideScroll } from '../ui/SideScroll.tsx';
-import { headingsOver, tableCells } from './format.ts';
+import { downThePage, headingsOver, tableCells } from './format.ts';
 import { ariaSort, SortButton, sortPositions } from '../ui/SortHeading.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
 import { ENGINE_LANGUAGE, t } from '../i18n/index.ts';
@@ -43,6 +43,7 @@ export function ResultTable({ block }: { block: TableBlock }) {
   if (merged) cells.forEach((row, r) => group.push(row[0] || (group[r - 1] ?? '')));
   const names = merged && numeric[1] === false ? 2 : 1;
   const over = headingsOver(block);
+  const down = downThePage(block);
   // Where two columns name the rows, both stay put, the second beside the first, as long as that leaves most of the width for the figures (#417).
   const first = useRef<HTMLTableCellElement>(null);
   const [beside, setBeside] = useState<number | null>(null);
@@ -72,93 +73,108 @@ export function ResultTable({ block }: { block: TableBlock }) {
         )}
         <CopyTable block={block} />
       </div>
-      <SideScroll label={block.title}>
-        <table lang={ENGINE_LANGUAGE} aria-labelledby={block.title ? titleId : undefined} className="w-auto min-w-[min(100%,28rem)] border-separate border-spacing-0 text-sm">
-          <thead>
-            {over[0] && (
-              <tr>
-                <td colSpan={over[0].from} />
-                {over.map((o) => (
-                  <th key={o.from} scope="colgroup" colSpan={o.to - o.from} className="px-1 pb-0 text-center text-xs font-semibold text-muted">
-                    <span className="block border-b border-divider px-2 pb-1">{o.text}</span>
-                  </th>
-                ))}
+      {down ? (
+        <table lang={ENGINE_LANGUAGE} aria-labelledby={block.title ? titleId : undefined} className="w-max max-w-full border-separate border-spacing-0 text-sm">
+          <tbody className="[&>tr:first-child>*]:border-t-2 [&>tr:first-child>*]:border-ink/80">
+            {block.columns.map((c, i) => (
+              <tr key={c.key} className="hover:bg-canvas">
+                <th scope="row" className="py-1 pr-8 text-left font-medium">
+                  {down[i]}
+                </th>
+                <td className="py-1 text-right whitespace-nowrap">{cells[0]![i]}</td>
               </tr>
-            )}
-            <tr>
-              {block.columns.map((c, i) => {
-                return (
-                  <th
-                    key={c.key}
-                    ref={i === 0 ? first : undefined}
-                    style={held(i)}
-                    scope="col"
-                    aria-sort={ariaSort(sort, c.key)}
-                    className={cx(
-                      'border-b-2 border-ink/80 py-1.5 align-bottom text-xs font-semibold whitespace-nowrap text-muted first:pl-0',
-                      names > 1 ? 'px-3' : 'px-4',
-                      numeric[i] ? 'text-right' : 'text-left',
-                      // The first column names the rows, so it stays put while the rest scroll.
-                      i === 0 ? 'sticky left-0 z-10 bg-surface' : held(i) && 'sticky z-10 bg-surface',
-                    )}
-                  >
-                    {sortable ? (
-                      <SortButton label={c.label} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={numeric[i]} wrap={WRAP[i ? 'heading' : names > 1 ? 'firstOfTwo' : 'first']} />
-                    ) : (
-                      <span className={cx('relative', WRAP[i ? 'heading' : names > 1 ? 'firstOfTwo' : 'first'])}>{c.label || (i < names && <span className="sr-only">{t('What the row holds')}</span>)}</span>
-                    )}
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {order.map((r) => {
-              const row = cells[r]!;
-              const total = block.rows[r]?.['_total'] === true;
-              const firstTotal = total && block.rows[r - 1]?.['_total'] !== true;
-              if (block.rows[r]?.['_section'] === true)
-                return (
-                  <tr key={r}>
-                    <th scope="colgroup" colSpan={row.length} className={cx('pb-1 text-left font-semibold', r > 0 && 'pt-4')}>
-                      <span className={cx('sticky left-0', WRAP.section)}>{row[0]}</span>
-                    </th>
-                  </tr>
-                );
-              const groupStart = block.columns[0]?.merge && row[0] !== '' && r > 0;
-              return (
-                <tr key={r} className={cx('group hover:bg-canvas', total && 'font-semibold')}>
-                  {row.map((text, i) => {
-                    const Cell = i < names ? 'th' : 'td';
-                    return (
-                      <Cell
-                        key={i}
-                        style={held(i)}
-                        {...(i < names ? { scope: 'row' } : {})}
-                        className={cx(
-                          names > 1 ? 'px-3 py-1.5 align-top whitespace-nowrap first:pl-0' : 'px-4 py-1.5 whitespace-nowrap first:pl-0',
-                          i === 0 ? 'sticky left-0 z-10 bg-surface text-left font-medium group-hover:bg-canvas' : i < names && !total ? 'font-normal' : '',
-                          held(i) && 'sticky z-10 bg-surface group-hover:bg-canvas',
-                          numeric[i] ? 'text-right' : 'text-left',
-                          firstTotal ? 'border-t border-ink/60' : groupStart ? 'border-t border-divider' : '',
-                        )}
-                      >
-                        {i === 0 ? (
-                          <span className={WRAP[names > 1 ? 'firstOfTwo' : 'first']}>{text || (group[r] && <span className="sr-only">{group[r]}</span>)}</span>
-                        ) : i < names ? (
-                          <span className={WRAP.second}>{text}</span>
-                        ) : (
-                          text
-                        )}
-                      </Cell>
-                    );
-                  })}
-                </tr>
-              );
-            })}
+            ))}
           </tbody>
         </table>
-      </SideScroll>
+      ) : (
+        <SideScroll label={block.title}>
+          <table lang={ENGINE_LANGUAGE} aria-labelledby={block.title ? titleId : undefined} className="w-auto min-w-[min(100%,28rem)] border-separate border-spacing-0 text-sm">
+            <thead>
+              {over[0] && (
+                <tr>
+                  <td colSpan={over[0].from} />
+                  {over.map((o) => (
+                    <th key={o.from} scope="colgroup" colSpan={o.to - o.from} className="px-1 pb-0 text-center text-xs font-semibold text-muted">
+                      <span className="block border-b border-divider px-2 pb-1">{o.text}</span>
+                    </th>
+                  ))}
+                </tr>
+              )}
+              <tr>
+                {block.columns.map((c, i) => {
+                  return (
+                    <th
+                      key={c.key}
+                      ref={i === 0 ? first : undefined}
+                      style={held(i)}
+                      scope="col"
+                      aria-sort={ariaSort(sort, c.key)}
+                      className={cx(
+                        'border-b-2 border-ink/80 py-1.5 align-bottom text-xs font-semibold whitespace-nowrap text-muted first:pl-0',
+                        names > 1 ? 'px-3' : 'px-4',
+                        numeric[i] ? 'text-right' : 'text-left',
+                        // The first column names the rows, so it stays put while the rest scroll.
+                        i === 0 ? 'sticky left-0 z-10 bg-surface' : held(i) && 'sticky z-10 bg-surface',
+                      )}
+                    >
+                      {sortable ? (
+                        <SortButton label={c.label} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={numeric[i]} wrap={WRAP[i ? 'heading' : names > 1 ? 'firstOfTwo' : 'first']} />
+                      ) : (
+                        <span className={cx('relative', WRAP[i ? 'heading' : names > 1 ? 'firstOfTwo' : 'first'])}>{c.label || (i < names && <span className="sr-only">{t('What the row holds')}</span>)}</span>
+                      )}
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {order.map((r) => {
+                const row = cells[r]!;
+                const total = block.rows[r]?.['_total'] === true;
+                const firstTotal = total && block.rows[r - 1]?.['_total'] !== true;
+                if (block.rows[r]?.['_section'] === true)
+                  return (
+                    <tr key={r}>
+                      <th scope="colgroup" colSpan={row.length} className={cx('pb-1 text-left font-semibold', r > 0 && 'pt-4')}>
+                        <span className={cx('sticky left-0', WRAP.section)}>{row[0]}</span>
+                      </th>
+                    </tr>
+                  );
+                const groupStart = block.columns[0]?.merge && row[0] !== '' && r > 0;
+                return (
+                  <tr key={r} className={cx('group hover:bg-canvas', total && 'font-semibold')}>
+                    {row.map((text, i) => {
+                      const Cell = i < names ? 'th' : 'td';
+                      return (
+                        <Cell
+                          key={i}
+                          style={held(i)}
+                          {...(i < names ? { scope: 'row' } : {})}
+                          className={cx(
+                            names > 1 ? 'px-3 py-1.5 align-top whitespace-nowrap first:pl-0' : 'px-4 py-1.5 whitespace-nowrap first:pl-0',
+                            i === 0 ? 'sticky left-0 z-10 bg-surface text-left font-medium group-hover:bg-canvas' : i < names && !total ? 'font-normal' : '',
+                            held(i) && 'sticky z-10 bg-surface group-hover:bg-canvas',
+                            numeric[i] ? 'text-right' : 'text-left',
+                            firstTotal ? 'border-t border-ink/60' : groupStart ? 'border-t border-divider' : '',
+                          )}
+                        >
+                          {i === 0 ? (
+                            <span className={WRAP[names > 1 ? 'firstOfTwo' : 'first']}>{text || (group[r] && <span className="sr-only">{group[r]}</span>)}</span>
+                          ) : i < names ? (
+                            <span className={WRAP.second}>{text}</span>
+                          ) : (
+                            text
+                          )}
+                        </Cell>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </SideScroll>
+      )}
       {block.footnotes && block.footnotes.length > 0 && (
         <figcaption lang={ENGINE_LANGUAGE} className="flex flex-col gap-0.5 border-t border-divider pt-2 text-xs text-muted">
           {block.footnotes.map((note) => (

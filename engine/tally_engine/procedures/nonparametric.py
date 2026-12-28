@@ -15,7 +15,7 @@ from ..happened import told_of
 from ..ratings import side_by_side
 from ..results import Result, as_named, bar_chart, chance, box_chart, col, diverging_chart, dot_chart, fmt_n, fmt_num, in_a_line, in_step, fmt_p, higher_or_lower, histogram, line_chart, listed, significant, size_word, slope_chart, told
 from . import Opt, Slot, plain_code, procedure
-from .compare import two_groups
+from .compare import two_groups, who_differed
 from .describe import proportion_ci, shape
 
 CAT = ("nominal", "ordinal")
@@ -458,9 +458,9 @@ def kruskal_wallis(ctx, slots, o):
         else:
             res.plain(f"Of the {k} groups of {ctx.short(by)}, “{top['group']}” tended to give the highest {ctx.short(name)} and “{bottom['group']}” the lowest{medians}. {chance(p)}")
         if significant(p):
-            sig = [f"“{labels[x['i']]}” and “{labels[x['j']]}”" for x in sorted(pairs, key=lambda x: x["p"]) if significant(x["p"])]
+            sig = [x for x in pairs if significant(x["p"])]
             res.sentence(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}, H({k - 1}) = {fmt_num(H)}, {fmt_p(p)}, ε² = {fmt_num(eps, 3)}."
-                         + ((" The groups that differed were " + ", ".join(sig[:4]) + (f", and {len(sig) - 4} more" if len(sig) > 4 else "") + ".") if sig else (" No single pair differed after adjustment." if pairs else "")))
+                         + (f" {who_differed(labels, sig)}" if sig else (" No single pair differed after adjustment." if pairs else "")))
         else:
             res.sentence(f"{ctx.short(name)} did not differ significantly between the groups of {ctx.short(by)}, H({k - 1}) = {fmt_num(H)}, {fmt_p(p)}.")
         if o["chart"] and k <= 30:
@@ -470,8 +470,8 @@ def kruskal_wallis(ctx, slots, o):
                            description=f"{answers_told(answers)} ({fmt_p(p)})." if answers else f"Box plots of {ctx.short(name)} for each of {k} groups of {ctx.short(by)}: each box spans the middle half of the group's cases, with a line at its median ({fmt_p(p)}).",
                            n=sum(len(g) for g in groups)))
         if o["medians"] and k <= 30:
-            sig = [f"“{labels[x['i']]}” and “{labels[x['j']]}”" for x in sorted(pairs, key=lambda x: x["p"]) if significant(x["p"])]
-            note = (f" Dunn's test (Bonferroni) finds these pairs different: {', '.join(sig[:6])}{' and more' if len(sig) > 6 else ''}." if sig
+            sig = [x for x in pairs if significant(x["p"])]
+            note = (f" By Dunn's test (Bonferroni), {who_differed(labels, sig)[:1].lower() + who_differed(labels, sig)[1:]}" if sig
                     else " Dunn's test finds no single pair different." if pairs else "")
             if c := medians_chart(ctx, name, by, group_rows, p=p, pairs_note=note):
                 res.chart(c)

@@ -54,6 +54,20 @@ export function headingsOver(block: TableBlock): ColumnHeading[] {
   return block.spanner && from > 0 ? [{ text: block.spanner, from, to: block.columns.length }] : [];
 }
 
+const MANY_COLUMNS = 8;
+
+/**
+ * One row of ten figures runs out of sight to the right, so it is read down
+ * the page: this gives the name of each line, or null for a table set as
+ * usual. Beside "95% CI from" a heading of "to" is enough, but a line of its
+ * own says what it is the end of.
+ */
+export function downThePage(block: TableBlock): string[] | null {
+  const labels = block.columns.map((c) => c.label);
+  if (block.rows.length !== 1 || labels.length < MANY_COLUMNS || !labels.every(Boolean) || headingsOver(block).length) return null;
+  return labels.map((label, i) => (label === 'to' && labels[i - 1]?.endsWith(' from') ? `${labels[i - 1]!.replace(/ from$/, '')} to` : label));
+}
+
 /** What a column is called on its own: under a banner, the question before the answer, since two questions can both have a "Yes". */
 export function columnName(block: TableBlock, column: number): string {
   const label = block.columns[column]?.label ?? '';

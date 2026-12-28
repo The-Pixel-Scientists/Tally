@@ -294,6 +294,10 @@ NUMBER_THEM = "If its answers run from low to high, give them numbers first (Dat
 GROUP_DATES = "Group its dates first (Data, Change, Group dates), such as by month."
 
 
+# The label transforms.py gives a score, unless the person types one.
+_A_SCORE = re.compile(r"(.+) \((mean of \d+ questions|total of \d+ questions|0 to 100, from \d+ questions)\)")
+
+
 class Ctx:
     """One file, read for analysis: the variables' own missing codes set
     aside, the filter applied and the weight alongside."""
@@ -349,6 +353,16 @@ class Ctx:
             self.asked_when = bool(stem)
         self.called |= dict(zip(names, parts)) if stem else {}
         return stem
+
+    def scores_among(self, names: list[str]) -> list[str]:
+        """A score made here is labelled “engagement (mean of 8 questions)”.
+        From here on it is called engagement; this says what each is, to be
+        told once."""
+        found = [(n, m) for n in names if n in self.vars and n not in self.called and (m := _A_SCORE.fullmatch(self.label(n)))]
+        others = {self.label(n) for n in names}
+        found = [(n, m) for n, m in found if m[1] not in others]
+        self.called |= {n: m[1] for n, m in found}
+        return [f"{m[1]} {'runs from' if m[2][0] == '0' else 'is the'} {m[2]}." for _, m in found]
 
     def label(self, name: str) -> str:
         if name in self.called:
@@ -1191,7 +1205,10 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         try:
             lines = [n for box in ONE_QUESTION.get(proc.id, ()) for n in spec["slots"].get(box) or []]
             stem = c.asked_of(lines) if c is not None and len(lines) > 1 and not of_one_thing([c.label(n) for n in lines])[0] else ""
+            scores = c.scores_among(shared["beside"]) if c is not None else []
             r = proc.fn(c, spec["slots"], spec["options"])
+            if table := next((b for b in r.blocks if b["type"] == "table"), None) if scores else None:
+                table["footnotes"] = [*(table.get("footnotes") or []), *scores]
             if stem:
                 _say_the_question(r.blocks, stem, c.asked_when)
             warned = [] if c is None else [*gaps_warning(c, r.blocks), *few_warning(c, r.blocks), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]

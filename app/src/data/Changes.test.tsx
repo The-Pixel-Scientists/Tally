@@ -207,7 +207,9 @@ describe('Changing the file', () => {
     await chooseChange(user, 'Variables', 'Compute a variable');
     const dialog = await screen.findByRole('dialog', { name: 'Compute a variable' });
     await user.click(within(dialog).getByRole('button', { name: 'Compute' }));
-    expect(within(dialog).getByRole('alert').textContent).toContain('Fill in Formula.');
+    // Each field that lacks something says so under it, and the first of them has the focus.
+    expect(within(dialog).getAllByRole('alert').map((a) => a.textContent)).toContain('Fill in Formula.');
+    expect(document.activeElement).toBe(within(dialog).getAllByRole('textbox')[0]);
     expect(transform).not.toHaveBeenCalled();
 
     await user.type(within(dialog).getByRole('textbox', { name: /^Into/ }), 'total');

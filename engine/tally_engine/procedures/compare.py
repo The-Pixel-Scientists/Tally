@@ -660,13 +660,33 @@ def pair_table(res, title, labels, pairs, note):
     return rows
 
 
-def differing_pairs(labels, pairs, limit=4) -> str:
+def who_differed(labels, pairs: list[dict]) -> str:
+    """The pairs of groups that differed, surest first, as few clauses as
+    will tell them: “Customer Services” differed from “Digital”, “Finance”
+    and “People”, and not three pairs with the same name in each."""
+    left = [(p["i"], p["j"]) for p in sorted(pairs, key=lambda p: p["p"])]
+    if len(left) == len(labels) * (len(labels) - 1) // 2 and len(labels) > 2:
+        return "Every group differed from each of the others."
+    said = []
+    while left and len(said) < 3:
+        ends = [g for pair in left for g in pair]
+        one = max(dict.fromkeys(ends), key=ends.count)
+        others = sorted({b if a == one else a for a, b in left if one in (a, b)})
+        left = [pair for pair in left if one not in pair]
+        whom = [f"“{labels[g]}”" for g in others]
+        if len(others) == len(labels) - 1 and len(others) > 3:
+            whom = ["each of the others"]
+        elif len(whom) > 6:
+            whom = [*whom[:5], f"{len(whom) - 5} more"]
+        said.append(f"“{labels[one]}” {'' if said else 'differed '}from {' and '.join([', '.join(whom[:-1]), whom[-1]] if len(whom) > 1 else whom)}")
+    if left:
+        said.append(f"{len(left)} more pair{'s' if len(left) != 1 else ''} differed")
+    return "; ".join(said[:-1]) + ("; and " if len(said) > 1 else "") + said[-1] + "."
+
+
+def differing_pairs(labels, pairs) -> str:
     sig = [p for p in pairs if significant(p["p"])]
-    if not sig:
-        return "No pair of groups differed significantly."
-    named = [f"“{labels[p['i']]}” and “{labels[p['j']]}”" for p in sorted(sig, key=lambda p: p["p"])[:limit]]
-    more = len(sig) - len(named)
-    return "The groups that differed were " + ", ".join(named) + (f", and {more} more pair{'s' if more != 1 else ''}" if more > 0 else "") + "."
+    return who_differed(labels, sig) if sig else "No pair of groups differed significantly."
 
 
 def letters_for(rows, pairs, test_name) -> dict:
