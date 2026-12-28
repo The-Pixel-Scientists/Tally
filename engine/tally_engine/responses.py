@@ -11,13 +11,13 @@ from .datasets import apply_missing
 from .expressions import FormulaError, mask, names_used
 from .published import only
 
-# What Qualtrics, SmartSurvey, Alchemer, Typeform and LimeSurvey put beside the questions
+# What Qualtrics, SmartSurvey, Alchemer, Typeform, LimeSurvey and Prolific put beside the questions
 _OF_A_SURVEY = re.compile(r"response ?(?:id|type|status)|respondent ?(?:id)?|user ?id|duration \(in seconds\)|time taken.*|progress|finished|recorded ?date|(?:start|end|submit|submitted|started|completed) ?(?:date|time|at)(?: \(utc\))?|"
-                          r"date (?:submitted|started)|time started|ip ?address|network id|distribution ?channel|collector(?: ?id)?|last ?page|start ?language|survey ?(?:id|link)", re.I)
+                          r"date (?:submitted|started)|time started|ip ?address|network id|submission ?id|participant ?id|completion ?code|total ?approvals|(?:reviewed|archived) ?at|distribution ?channel|collector(?: ?id)?|last ?page|start ?language|survey ?(?:id|link)", re.I)
 _HOW_IT_CAME = re.compile(r"(?:response )?(?:status|type)|distribution ?channel|completion(?: status)?", re.I)
 _A_TRIAL = re.compile(r"survey (?:preview|test)|preview|test(?: data| response)?|spam(?: status)?", re.I)
-_PART_WAY = re.compile(r"partial(?:ly complete[d]?)?|in ?complete|unfinished|not (?:finished|completed?)|abandoned|started|in progress|dropped out", re.I)
-_ALL_OF_IT = re.compile(r"(?:fully )?complete[d]?|finished|submitted", re.I)
+_PART_WAY = re.compile(r"partial(?:ly complete[d]?)?|in ?complete|unfinished|not (?:finished|completed?)|abandoned|started|in progress|dropped out|returned|timed[- ]?out|rejected|screened out", re.I)
+_ALL_OF_IT = re.compile(r"(?:fully )?complete[d]?|finished|submitted|approved|awaiting review", re.I)
 
 
 # LimeSurvey heads a column by its code and the words both: submitdate. Date submitted

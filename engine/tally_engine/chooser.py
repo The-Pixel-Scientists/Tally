@@ -3193,13 +3193,15 @@ def laid_in_blocks(files, meta: dict, variables: dict[str, dict], slots: dict) -
 
 
 # What a figure can be of, where a file has a row for each: times at 50 m and at 200 m, or glucose and cholesterol under Result
-OF_A_KIND = re.compile(r"\b(events?|distance|stroke|tests?|analytes?|assay|measures?|metrics?|parameters?|indicators?|variables?|units?|products?|items?|sizes?|species|breed|crop|pollutants?|currency|course|discipline|kind|type|category|model|targets?|genes?|markers?|metabolites?|compounds?|elements?|proteins?|antibod(?:y|ies))\b", re.I)
+OF_A_KIND = re.compile(r"\b(events?|distance|stroke|tests?|analytes?|assay|measures?|metrics?|parameters?|indicators?|variables?|units?|products?|items?|sizes?|species|breed|crop|pollutants?|currency|course|discipline|kind|type|category|model|targets?|genes?|markers?|metabolites?|compounds?|elements?|determinands?|determinants?|substances?|chemicals?|nutrients?|proteins?|antibod(?:y|ies))\b", re.I)
 
 
 def several_kinds(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
     """Swimmers' times at three distances in one column: which distance it
     was says nearly all of what a time is, so an average of them all is of
     nothing, and a club that swam more long races looks slow."""
+    import numpy as np
+
     from .quality import ID_NAME
 
     groups = goal == "groups"
@@ -3226,6 +3228,9 @@ def several_kinds(files, meta: dict, goal: str, variables: dict[str, dict], slot
         if any(d.groupby(b, observed=True)[v["name"]].nunique().min() < 2 or d.groupby(v["name"], observed=True)[b].nunique().min() < 2 for b in by):
             continue                    # each group has one kind of its own, and there is nothing to hold steady
         share = 1 - float(((y - each.transform("mean")) ** 2).sum() / ((y - y.mean()) ** 2).sum())
+        if share < 0.8 and y.min() > 0 and each.mean().max() > 3 * each.mean().min():              # ammonia about 0.05 and nitrate anywhere from 1 to 30 are told apart by how many times the one is the other
+            y = np.log(y)
+            share = 1 - float(((y - y.groupby(d[v["name"]], observed=True).transform("mean")) ** 2).sum() / ((y - y.mean()) ** 2).sum())
         if share >= 0.8 and (best is None or share > best[0]):
             best = (share, v, each.mean().sort_values())
     if best is None:

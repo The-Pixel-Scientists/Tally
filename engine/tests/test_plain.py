@@ -53,7 +53,7 @@ def test_wilcoxon_labels_keep_the_words_that_differ(study):
     known = {"pre": {"label": stem + "BEFORE the workshop?"}, "post": {"label": stem + "AFTER the workshop?"}}
     rows = study(df, known=known).run("wilcoxon", first=["pre"], second=["post"]).tables()[0]["rows"]
     named = " ".join(str(v) for r in rows for v in r.values())
-    assert "BEFORE the workshop?" in named and "AFTER the workshop?" in named
+    assert "Before the workshop" in named and "After the workshop" in named
 
 
 def test_suggestions_say_what_the_test_does_and_come_with_a_chart(study):
@@ -196,7 +196,7 @@ def test_long_labels_that_differ_at_the_end_stay_apart_in_the_plain_words(study)
     known = {"pre": {"label": stem + "BEFORE the workshop?"}, "post": {"label": stem + "AFTER the workshop?"}}
     for proc in ("wilcoxon", "ttest_paired"):
         said = study(df, known=known).run(proc, first=["pre"], second=["post"]).plain()[0]
-        assert "BEFORE" in said and "AFTER" in said, proc
+        assert "Before the workshop" in said and "After the workshop" in said, proc
 
 
 def test_the_words_about_chance_do_not_judge_size():

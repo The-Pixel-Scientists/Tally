@@ -89,6 +89,7 @@ def test_a_grid_between_groups_first_says_whether_they_differ(files):
     (["How much do you know about cancer now?", "How much did you know about cancer before today's course?"], "How much do you know about cancer?", ["Now", "Before today's course"]),
     (["Prior to the training, I understood my role", "Following the training, I understand my role"], "I understand my role", ["Prior to the training", "Following the training"]),
     (["I felt anxious before surgery", "I felt anxious after surgery", "I felt anxious at the end of treatment"], "I felt anxious", ["Before surgery", "After surgery", "At the end of treatment"]),
+    (["How safe do you feel, BEFORE the course?", "How safe do you feel, AFTER the course?"], "How safe do you feel?", ["Before the course", "After the course"]),
     (["Confidence before", "Confidence after"], "", None), (["Weight before", "Height after"], "", None), (["How often do you exercise after work?", "How often do you drink after work?"], "", None),
 ])
 def test_a_question_asked_before_and_after(labels, stem, parts):

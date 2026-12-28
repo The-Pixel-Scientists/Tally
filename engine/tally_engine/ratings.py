@@ -25,7 +25,7 @@ MOST = 30               # different answers a scale in words may have
 MOST_IN_TURN = 1200     # and as many months as anyone has
 
 # Answers that stand beside a scale and not on it.
-NO_ANSWER = re.compile(r"^(i )?(do not|don'?t|dont|didn'?t|did not) (know|remember|recall)|\bdk\b|\brefuse|^(not applicable|not relevant|does not apply|doesn'?t apply|n[/ ]?a|n\.a\.)\b|no answer|no response|no opinion|prefer not|rather not|^missing|not stated|not asked|^no ?data!?$|^invalid!?$|^(unknown|unspecified|undisclosed|not (known|recorded|given|provided|specified|disclosed|reported|available))$|"
+NO_ANSWER = re.compile(r"^(i )?(do not|don'?t|dont|didn'?t|did not) (know|remember|recall)|\bdk\b|\brefuse|^(not applicable|not relevant|does not apply|doesn'?t apply|n[/ ]?a|n\.a\.)\b|no answer|no response|no opinion|prefer not|rather not|^missing|not stated|not asked|^no ?data!?$|^(?:data[ _]?expired|consent[ _]?revoked)$|^invalid!?$|^(unknown|unspecified|undisclosed|not (known|recorded|given|provided|specified|disclosed|reported|available))$|"
                        r"^(i'?m |i am )?(not sure|unsure)|^(can'?t|cannot|could not|couldn'?t) (say|choose|decide|remember)|^(-+|\.+|\?+|null|nan|nil)$")
 
 
@@ -90,6 +90,8 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "reject|rejected|decline;resubmit|revise and resubmit|reject and resubmit;major revisions|major revision|major corrections;minor revisions|minor revision|minor corrections;accept|accepted|accept as is|no corrections",
     "fail|failed|ungraded|unclassified|refer|u;pass|passed;merit|credit;distinction;distinction*|starred distinction|high distinction",
     "inadequate|special measures;requires improvement|satisfactory|ri;good;outstanding",
+    "well below average|much worse than average|much lower than average|far below average|well below the average;below average|worse than average|lower than average|below the average;average|about average|about the same|around average|"
+    "same as average|close to average|at the average;above average|better than average|higher than average|above the average;well above average|much better than average|much higher than average|far above average|well above the average",
     "well below|well below expected|pre-key stage;below|below expected|working below|working towards|working towards expected|towards|emerging|developing;expected|at expected|as expected|at|met|meeting|secure|working at;"
     "above|above expected|working above|exceeding|exceeded|greater depth|mastered;well above|well above expected",
     "unskilled;semi-skilled|semi skilled|partly skilled;skilled;highly skilled",
@@ -97,7 +99,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "not met;partly met|partially met|nearly met;met|fully met;exceeded",
     "none;partial|partly|in part;full|fully|complete",
     "complete beginner;beginner|novice;improver;elementary;pre-intermediate|pre intermediate|lower intermediate;intermediate;upper intermediate|upper-intermediate;advanced;expert|fluent|native|proficient|proficiency",
-    "pre-key stage|well below;below|working below;towards|working towards|working towards expected|wts;at|working at|expected|exs;greater depth|working above|exceeding|gds",
+    "pre-key stage|well below;below|working below;towards|working towards|working towards expected|working towards the expected standard|wts;at|working at|expected|expected standard|working at expected standard|working at the expected standard|met expected standard|exs;greater depth|working at greater depth|higher standard|working above|exceeding|gds",
     "beginning|beginner|entering;emerging;developing;secure|expected;exceeding|mastery|mastered|advanced",
     "not important|not at all important|unimportant;slightly important|a little important;quite important|fairly important|somewhat important|moderately important;important;very important;extremely important;essential|critical|vital",
     "unsatisfactory;satisfactory;good;very good;excellent|outstanding",
@@ -894,8 +896,8 @@ def asked_again(labels: list[str]) -> tuple[str, list[str]]:
     found = [list(_WHEN_ASKED.finditer(x)) for x in labels]
     if len(labels) < 2 or not all(len(f) == 1 for f in found):
         return none
-    parts = [f[0][0].strip() for f in found]
-    rest = [" ".join(re.sub(r"\s+(?=[?,.])", "", x[:f[0].start()] + x[f[0].end():]).split()).strip(" ,;:-\u2013\u2014") for x, f in zip(labels, found)]
+    parts = [re.sub(r"^[A-Z]{3,}\b", lambda m: m[0].lower(), f[0][0].strip()) for f in found]           # BEFORE the course
+    rest = [" ".join(re.sub(r"[\s,]+(?=[?,.])", "", x[:f[0].start()] + x[f[0].end():]).split()).strip(" ,;:-\u2013\u2014") for x, f in zip(labels, found)]
     asked = {tuple(w[:4] for w in re.findall(r"\w+", x.lower()) if w not in _TENSES) for x in rest}
     if len(asked) != 1 or len(rest[0].split()) < 3 or len({p.lower() for p in parts}) < len(parts):
         return none
