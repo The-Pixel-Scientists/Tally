@@ -2,7 +2,7 @@
 name a note, the two ends of a scale under its question, and grids."""
 
 import pytest
-from tally_engine import chooser, layout, quality, textfiles, transforms
+from tally_engine import beginnings, chooser, layout, quality, textfiles, transforms
 from tally_engine.datasets import name_and_label
 
 pd = pytest.importorskip("pandas")
@@ -100,3 +100,42 @@ def test_two_groupings_of_different_people_are_left_to_the_test_of_both(files):
     df = pd.DataFrame({"record_id": range(120), "arm": ["A", "B"] * 60, "event": ["One", "Two", "Three"] * 40, "score": [i * 7 % 23 for i in range(120)]})
     meta = files.adopt("apart", df, {}, {"kind": "upload"})
     assert not [c for c in chooser.cautions(files, meta, "groups", {"outcome": ["score"], "groups": ["arm", "event"]}) if c["kind"] == "same_people"]
+
+
+def test_samples_named_by_group_and_number_are_grouped_by_the_name():
+    ways = [f"{w} {i}" for w in ("Ctrl", "Treated") for i in range(1, 5)]
+    assert set(beginnings.numbered([*ways, "NTC"]).values()) == {"Ctrl", "Treated", "NTC"}
+    assert set(beginnings.numbered(["WT1", "WT2", "KO1", "KO2"]).values()) == {"WT", "KO"}
+    assert set(beginnings.numbered(["Soprano 1", "Soprano 2", "Tank no 1", "Tank no 2"]).values()) == {"Soprano", "Tank"}
+    for not_so in ([f"{a}{n}" for a in "ABCDEFGH" for n in range(1, 13)], ["HR0123", "HR0456", "IT0101", "IT0999"], [f"Week {i}" for i in range(1, 9)], ["LS6", "LS17", "BD1", "BD18"], ["Leeds", "York", "Hull", "Bath"]):
+        assert beginnings.numbered(not_so) is None, not_so
+
+
+def test_the_guide_offers_the_name_without_its_number(files):
+    df = pd.DataFrame([{"Sample": f"{w} {i}", "Gene": g, "CT": 20 + j * 5 + i * .3 + r * .1 + 2 * (w == "Ctrl")} for w in ("Ctrl", "Treated") for i in range(1, 5) for j, g in enumerate(("IL6", "TNF")) for r in range(3)])
+    meta = files.adopt("plate", df, {}, {"kind": "upload"})
+    said = asked(files, meta, "groups", {"outcome": ["CT"], "groups": ["Sample"]})
+    assert said["kind"] == "first_part" and "“Ctrl” and “Treated”" in said["text"]
+    transforms.apply(files, meta["id"], "first_part", {"vars": ["Sample"]})
+    assert files.read_frame(files.read_meta(meta["id"]))[said["becomes"]].value_counts().to_dict() == {"Ctrl": 24, "Treated": 24}
+
+
+def marks(heads):
+    return pd.DataFrame({"Student Name": [f"Pupil {i}" for i in range(30)], **{h: [("N" if (i + k) % 9 == 0 else "L" if (i + k) % 11 == 0 else "/" if h.upper().endswith("AM") else "\\") for i in range(30)] for k, h in enumerate(heads)}})
+
+
+@pytest.mark.parametrize("heads, first", [([f"0{d}/01/2026 {h}" for d in range(5, 8) for h in ("AM", "PM")], pd.Timestamp("2026-01-05")), ([f"{d} {h}" for d in ("Mon", "Tue") for h in ("am", "pm")], "Mon")])
+def test_a_school_register_of_mornings_and_afternoons(files, heads, first):
+    meta = files.adopt("register", marks(heads), {}, {"kind": "upload"})
+    found = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "a_register")
+    assert len(found["vars"]) == len(heads) and "for each session" in found["detail"]
+    transforms.apply(files, meta["id"], "attendance", {})
+    made = files.read_meta(transforms.apply(files, meta["id"], "restructure", {"to": "days"})["new_file"]["id"])
+    df = files.read_frame(made)
+    assert df["Day"].iloc[0] == first and df["Half"].tolist() == ["AM", "PM"] * (len(heads) // 2) and (df["Out_of"] == 30).all()
+
+
+def test_takings_are_added_up_by_the_day_though_the_time_is_beside_the_date(files):
+    df = pd.DataFrame({"Date": [f"{1 + i // 4:02d}/10/2025" for i in range(100)], "Time": [f"{8 + 3 * (i % 4):02d}:15:00" for i in range(100)], "Net": [5.25 + i * 7 % 40 for i in range(100)], "Depth": [5.25 + i * 7 % 40 for i in range(100)]})
+    meta = files.adopt("takings", df, {}, {"kind": "upload"}, dates=True)
+    assert [asked(files, meta, "series", {"series": [y], "time": ["Date"]})["kind"] for y in ("Net", "Depth")] == ["several_a_period", "date_in_parts"]

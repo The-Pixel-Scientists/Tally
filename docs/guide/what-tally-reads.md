@@ -150,7 +150,8 @@ Sun, each row is given its own date as well.
 
 ## A register
 
-A register has a row for each person and a column for each day or session, with P and A, a
+A register has a row for each person and a column for each day or session, or each morning and
+afternoon (`05/01/2026 AM`, `Mon PM`), with P and A, a
 tick and a cross, or a school's `/`, `L` and `N`. Data check offers how often each person came,
 as a number and as a percentage, and says which marks it counted as there. Those can then be
 compared between classes, or set beside anything else in the file. Once that is done, it

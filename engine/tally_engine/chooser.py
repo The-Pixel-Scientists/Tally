@@ -30,7 +30,7 @@ import re
 import threading
 from collections import OrderedDict
 
-from . import amounts, counted, dated, studies, worked_out
+from . import amounts, beginnings, counted, dated, studies, worked_out
 from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
@@ -1037,6 +1037,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append(hourly)
             elif said:
                 numbered.append(begins_with(files, meta, variables[n], r["id"]) or {"kind": "case_number", "variable": n, "text": said})
+            elif r["id"] in GROUP_ROLES and grouped and goal == "groups" and (of_a_name := begins_with(files, meta, variables[n], r["id"], only=beginnings.NUMBERED)):
+                numbered.append(of_a_name)
             elif r["id"] in GROUP_ROLES and _HAS_AN_AREA.search(f"{n} {variables[n].get('label') or ''}".replace("_", " ")) and (area := begins_with(files, meta, variables[n], r["id"])):
                 numbered.append(area)
     if goal not in ("missing", "population") and (one := a_row_for_each_pair(files, meta, variables)):
@@ -1108,8 +1110,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         if one := taken_again(variables, list(dict.fromkeys(as_list(slots.get("measures"))))):
             numbered = [one]
     if goal == "series" and not numbered and (at := as_list(slots.get("time"))) and variables.get(at[0], {}).get("type") == "date" and (variables[at[0]].get("stats") or {}).get("distinct", 0) < int(meta.get("rows") or 0) \
-            and (one := _date_in_parts(files, meta)) and "date" in one["fix"]:
-        return [one]
+            and not any(n in variables and adds_up(variables[n]) for n in as_list(slots.get("series"))) and (one := _date_in_parts(files, meta)) and "date" in one["fix"]:
+        return [one]                    # a reading belongs to its minute; what was taken is added up by the day
     if goal == "series" and not numbered and (one := several_a_period(files, meta, variables, slots)):
         return [one]
     if goal in ("series", "describe", "groups", "relate", "predict") and not numbered and (one := only_climbs(files, meta, variables, slots)):
@@ -1199,13 +1201,13 @@ def same_twice(variables: dict[str, dict], roles: list[dict], slots: dict) -> di
     return None
 
 
-def begins_with(files, meta: dict, v: dict, role: str) -> dict | None:
+def begins_with(files, meta: dict, v: dict, role: str, only: str = "") -> dict | None:
     """A postcode or a code as what to compare by: nobody shares one, and the
     area, or the letters it begins with, is a group."""
     from .transforms import first_part
 
     distinct = (v.get("stats") or {}).get("distinct", 0)
-    if v["type"] != "text" or distinct <= MANY_GROUPS or role not in (*GROUP_ROLES, "predictors", "allow"):
+    if v["type"] != "text" or distinct <= MANY_GROUPS and not only or role not in (*GROUP_ROLES, "predictors", "allow"):
         return None
     try:
         made = first_part({**meta, "variables": [v]}, files.read_frame(meta, [v["name"]]), {"vars": [v["name"]]})
@@ -1216,6 +1218,12 @@ def begins_with(files, meta: dict, v: dict, role: str) -> dict | None:
         return None
     label, many = v.get("label") or v["name"], made["df"][into].value_counts()
     what = about["label"].rsplit("(", 1)[1].rstrip(")")
+    if only and what != only:
+        return None
+    if what == beginnings.NUMBERED:
+        return {"kind": "first_part", "variable": v["name"], "becomes": into,
+                "text": f"{label} names {distinct:,} things, numbered within {len(many)} kinds: {in_a_line([f'“{k}”' for k in many.index[:4]])}{' and more' if len(many) > 4 else ''}. To compare the kinds, rather than each with every other, use the name without its number.",
+                "fix": {"op": "first_part", "vars": [v["name"]]}, "fix_label": "Use the name without its number"}
     return {"kind": "first_part", "variable": v["name"], "becomes": into,
             "text": f"{label} has {distinct:,} different answers, too many to compare. By {what} there are {len(many)} groups, such as {' and '.join(f'“{k}” ({n:,})' for k, n in many.head(2).items())}.",
             "fix": {"op": "first_part", "vars": [v["name"]]}, "fix_label": f"Use the {what}"}
