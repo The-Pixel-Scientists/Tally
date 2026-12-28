@@ -264,11 +264,31 @@ _WORD = r"([a-z]{2,}|[lwhd](?![a-z]))"
 _THREE_NAMED = re.compile(rf"(?<![a-z]){_WORD}\s?[x×*]\s?{_WORD}\s?[x×*]\s?{_WORD}(?![a-z])", re.I)
 
 
+_BY_THREE = re.compile(r"(?<![A-Za-z])([A-Z])\s?/\s?([A-Z])\s?/\s?([A-Z])(?![A-Za-z])")               # K/D/A, W/D/L
+_THREE = re.compile(r"^(\d{1,4})\s?[/-]\s?(\d{1,4})\s?[/-]\s?(\d{1,4})$")
+_COMA = re.compile(r"^(?:(?:gcs)?\s?(\d{1,2})(?:/15)?\s?[(=:,]?\s?)?E\s?([1-4])[\s,]*V\s?([1-5])[\s,]*M\s?([1-6])\s?\)?(?:\s?=\s?(\d{1,2})(?:/15)?)?$", re.I)
+
+
+def _of_a_kind(answers, label: str) -> tuple[dict[str, tuple[float, ...]], tuple[str, ...]] | None:
+    """7/2/11 under K/D/A or 12-4-6 under W/D/L, and E3V4M6 on the Glasgow
+    Coma Scale, with what the three add up to first."""
+    if (m := _BY_THREE.search(label)) and len(set(names := m.groups())) == 3 and set(names) not in ({"D", "M", "Y"}, {"H", "M", "S"}):
+        said = {a: tuple(float(x) for x in got.groups()) for a in answers if (got := _THREE.match(str(a).strip()))}
+    elif _likely(_COMA, answers):
+        names = ("total", "eyes", "verbal", "motor")
+        said = {a: (float(sum(each)), *map(float, each)) for a in answers if (got := _COMA.match(str(a).strip())) for each in [(int(got[2]), int(got[3]), int(got[4]))]}
+    else:
+        return None
+    return (said, names) if len(said) >= FEWEST and len(said) >= 0.9 * len(answers) else None
+
+
 def multiplied(answers, label: str = "") -> tuple[dict[str, tuple[float, ...]], tuple[str, ...]] | None:
     """60kg x 5 in a training log, 30cm x 40cm and 30 x 40 x 50 of a parcel,
     and 3 x 10 @ 60kg: the numbers in each answer, and what to call them. None
     where two of them are in different units, as 60kg and 130lb are not one
     measure."""
+    if lettered := _of_a_kind(answers, label):
+        return lettered
     if not _likely(_MULTIPLIED, answers):
         return None
     said = {a: m for a in answers if (m := _MULTIPLIED.match(" ".join(str(a).split())))}
@@ -444,6 +464,8 @@ def half_named(name: str, label: str, what: str) -> str:
     if what in ("mean", "SD", "SE", "spread"):
         return f"{re.sub(r'_(?:mean|average|avg|m)?_*(?:sd|sem?)?_*$', '', name, flags=re.I)[:50] or name[:50]}_{what}"
     alone = re.sub(r"\W+", "_", one_of_the_two(re.sub(r"(?<=\w)\s*\([^()]{1,8}\)\s*$", "", label), what)).strip("_")          # Grip_L for the L of Grip L/R (kg)
+    if (three := _BY_THREE.search(label)) and what in three.groups() and re.match(r"[A-Za-z]", alone):
+        return alone[:50]
     named = _headed(label) and alone.lower().endswith(what.lower()) and not alone.lower().startswith(re.sub(r"\W+", "_", label.lower()).strip("_"))
     what = {"£": "pounds", "$": "dollars", "€": "euros", "%": "percent"}.get(what, re.sub(r"[^\w\s]", "", what))         # Temp_C and Price_pounds, for °C and £
     return alone if named and re.fullmatch(r"[A-Za-z]\w{1,49}", alone) else f"{name[:50]}_{what.split()[0]}"
@@ -465,6 +487,8 @@ def one_of_the_two(label: str, what: str) -> str:
         return "Apgar at 1 minute" if what == "1min" else "Apgar at 5 minutes"
     if what in ("pregnancies", "births"):
         return what.capitalize()
+    if (m := _BY_THREE.search(label)) and what in m.groups():                 # K of K/D/A
+        return " ".join(f"{label[:m.start()]}{what}{label[m.end():]}".split())
     if what in ("mean", "SD", "SE", "spread"):
         return f"{re.sub(r'[(,]?[^(,]*(?:±|[+] ?/ ?[-−–]).*$', '', label).strip() or 'Value'} ({what})"
     if m := _OF_BOTH.fullmatch(label.strip()):

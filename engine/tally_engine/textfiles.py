@@ -1285,13 +1285,13 @@ def look_at_text(text: str, laid_out: bool = True) -> Table:
 _TIME = r"(?:(?:,?\s+(?:at\s+)?|T|:)(\d{1,2})[:.](\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}:?\d{2})?)?"
 # Sun 05 Jul 2026 and w/c 06/01/2025: the day of the week in front adds nothing, and neither does what the date is of
 _WEEKDAY = r"^\s*(?:(?:w/?[cebs]|wk|week)\.?(?: ?(?:commencing|beginning|starting|start|ending|end|com|comm|beg|of))?\.?:?\s+)?(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\.?,?\s+)?"
-_YEAR_FIRST = rf"{_WEEKDAY}(\d{{4}})([-/])(\d{{1,2}})\2(\d{{1,2}}){_TIME}\s*$"
+_YEAR_FIRST = rf"{_WEEKDAY}(\d{{4}})(?=[-/]|\.\d\d\.\d\d(?!\d))([-/.])(\d{{1,2}})\2(\d{{1,2}}){_TIME}\s*$"
 _YEAR_LAST = rf"{_WEEKDAY}(\d{{1,2}})([/.-])(\d{{1,2}})\2(\d{{4}}|\d{{2}}),?{_TIME}\s*$"
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
 _IN_WORDS = rf"{_WEEKDAY}(\d{{1,2}})(?:st|nd|rd|th)?[-/. ]{_MONTH}[-/,. ]+(\d{{4}}|\d{{2}}){_TIME}\s*$"
 _MONTH_FIRST = rf"{_WEEKDAY}{_MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}}),?{_TIME}\s*$"
-DATE = re.compile(f"{_YEAR_FIRST.replace(chr(92) + '2', '[-/]')}|{_YEAR_LAST.replace(chr(92) + '2', '[/.-]')}|{_IN_WORDS}|{_MONTH_FIRST}", re.I)
+DATE = re.compile(f"{_YEAR_FIRST.replace(chr(92) + '2', '[-/.]')}|{_YEAR_LAST.replace(chr(92) + '2', '[/.-]')}|{_IN_WORDS}|{_MONTH_FIRST}", re.I)
 
 
 def whole_year(said: str) -> int:
@@ -1451,6 +1451,7 @@ def _with_the_year(s: pd.Series, month_first: bool, today: dt.date | None):
 
 _DAY_AND_MONTH = re.compile(rf"\s*(\d{{1,2}})(?:st|nd|rd|th)?[- ]{_MONTH}\s*", re.I)
 _DAY_SLASH_MONTH = re.compile(r"\s*(\d{1,2})[/.](\d{1,2})\s*")                 # 01/03, and only under a heading that says it is a date: marks are written so too
+_AND_THE_TIME = re.compile(r"^\s*(\S.*?),?\s+(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\s*$")
 _SAYS_WHEN_IT_WAS = re.compile(r"(?<![a-z])(?:date|day|when|on|visited|seen|dob)(?![a-z])", re.I)
 _LONG_GAP = 60          # days with nothing in them, after which a list of dates may be said to begin
 
@@ -1461,12 +1462,22 @@ def span_of(when: pd.Series) -> str:
     return f"{said(when.min())} to {said(when.max())}"
 
 
-def days_of_no_year(s: pd.Series, latest: int | None = None, today: dt.date | None = None) -> tuple[pd.Series, int] | None:
+def days_of_no_year(s: pd.Series, latest: int | None = None, today: dt.date | None = None, timed: bool = False) -> tuple[pd.Series, int] | None:
     """23-Apr, as Excel shows a date typed with no year: the dates, and the
     year of the last of them. Nothing says which it is, so it is the latest
     that puts none of them after today, or the one given. Where they run from
-    October to March, with a long gap in the summer, they are over two years."""
+    October to March, with a long gap in the summer, they are over two years.
+    timed: a time of day was beside each, so 23-Apr is no month of 2023."""
     have = s.dropna()
+    if len(have) >= 3 and _AND_THE_TIME.match(str(have.iloc[0])):                       # 02/03 06:12
+        parts = {x: _AND_THE_TIME.match(str(x)) for x in have.unique()}
+        if not all(parts.values()) or len({m[1] for m in parts.values()}) < 2:
+            return None
+        found = days_of_no_year(pd.Series([m[1] for m in parts.values()], name="date"), latest, today, timed=True)
+        if not found or not found[0].notna().all():
+            return None
+        made = {x: day + pd.Timedelta(hours=int(m[2]), minutes=int(m[3]), seconds=int(m[4] or 0)) for (x, m), day in zip(parts.items(), found[0])}
+        return pd.to_datetime(s.astype("object").map(made)), found[1]
     if len(have) < 3 or not (form := _DAY_AND_MONTH if _DAY_AND_MONTH.fullmatch(str(have.iloc[0])) else _DAY_SLASH_MONTH if _DAY_SLASH_MONTH.fullmatch(str(have.iloc[0])) and _SAYS_WHEN_IT_WAS.search(str(s.name or "").replace("_", " ")) else None):
         return None
     read, turned = {}, form is _DAY_SLASH_MONTH and any((m := form.fullmatch(str(x))) and int(m[2]) > 12 for x in have.unique())          # 01/13 has its month first
@@ -1480,7 +1491,7 @@ def days_of_no_year(s: pd.Series, latest: int | None = None, today: dt.date | No
         if not got or not 1 <= int(got[1]) <= (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[month - 1]:
             return None
         read[said] = (month, int(got[1]))
-    if len({d for _, d in read.values()}) < 5 or not any(d < 13 for _, d in read.values()):           # 23-Apr, 24-Apr and 25-May may be months of 2023 to 2025
+    if not timed and (len({d for _, d in read.values()}) < 5 or not any(d < 13 for _, d in read.values())):           # 23-Apr, 24-Apr and 25-May may be months of 2023 to 2025
         return None
     at = sorted({(dt.date(2000, *x) - dt.date(2000, 1, 1)).days for x in read.values()})
     gap, start = max(((b - a) % 366 or 366, b) for a, b in zip(at, [*at[1:], at[0]]))

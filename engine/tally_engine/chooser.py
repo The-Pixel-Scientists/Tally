@@ -1147,7 +1147,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             or goal == "groups" and not any(c["kind"] == "several_each" for c in together) and (one := laid_in_blocks(files, meta, variables, slots))):
         together = [one, *(c for c in together if c["kind"] != "few_cases")]
     out = dates + bands + numbered + out_of + together
-    empty = [c for n in (as_list(slots.get("groups")) if goal == "groups" else ()) if n in variables and (c := gaps_beside(variables[n], int(meta.get("rows") or 0)))]
+    empty = [c for n in (as_list(slots.get("groups")) if goal == "groups" else ()) if n in variables and (c := gaps_beside(variables[n], int(meta.get("rows") or 0))) and told_in_the_gaps(files, meta, n, [x for x in as_list(slots.get("outcome")) if x in variables])]
     if any(c["kind"] not in ("few_cases", "few_periods") for c in out):
         return out + empty              # what is wrong has been said, and in plainer words than a refusal
     told: list[dict] = []
@@ -1795,6 +1795,15 @@ def gaps_beside(v: dict, rows: int) -> dict | None:
     return {"kind": "gaps_beside", "variable": v["name"],
             "text": f"{label} is empty for {empty:,} of the {rows:,} cases, and they are left out here. If empty means none, count the gaps as a group. If it means that nobody knows, leave them.",
             "fix": {"op": "recode", "vars": [v["name"]], "rules": [{"from": "missing", "to": "None"}, {"from": "else", "to": "copy"}]}, "fix_label": "Count the gaps as “None”"}
+
+
+def told_in_the_gaps(files, meta: dict, group: str, outcome: list[str]) -> bool:
+    """Whether the cases with no group have an outcome. A bottle has no side,
+    and no minutes at the breast either: a group of those would be empty."""
+    if not outcome:
+        return True
+    df = files.read_frame(meta, [group, *outcome])
+    return bool(df.loc[df[group].isna(), outcome].notna().any(axis=1).sum() >= 3)
 
 
 A_FEW_OF_THEM = 3000
@@ -2589,7 +2598,7 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
                 s["options"]["horizon"] = season            # tomorrow, and not only its morning
 
 
-_TO_AVERAGE = re.compile(r"%|°|[µμumn]?g\s?(/|per )\s?(m³|m3|m\^3|d?l|ml|kg)(?![a-z])|\b(ppb|no2|nox|pm10|pm2\.?5|ozone|noise|db|concentration|temp(erature)?s?|humidity|rh|pressure|speed|pace|price|unit cost|response|avg|median|aht|asa|(handl(e|ing)|hold|answer) time|cadence|heart ?rate|bpm|spm|rpe|ctr|cpc|cpm|cpa|roas|aov|nps|csat|wait(ing|s)?|delays?|turnaround|duration|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|ratings?|stars?|scores?|confidence|mood|quality|balance|salary|wage)\b", re.I)
+_TO_AVERAGE = re.compile(r"%|°|[µμumn]?g\s?(/|per )\s?(m³|m3|m\^3|d?l|ml|kg)(?![a-z])|\b(ppb|no2|nox|pm10|pm2\.?5|ozone|noise|db|concentration|temp(erature)?s?|humidity|rh|pressure|speed|pace|price|unit cost|response|avg|median|aht|asa|(handl(e|ing)|hold|answer) time|cadence|heart ?rate|hr|pulse|resps?|respirat\w+( rate)?|sp ?o2|o2 sats?|sats|news ?2?|gcs|coma|bpm|spm|rpe|ctr|cpc|cpm|cpa|roas|aov|nps|csat|wait(ing|s)?|delays?|turnaround|duration|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|ratings?|stars?|scores?|confidence|mood|quality|balance|salary|wage)\b", re.I)
 
 
 def to_average(v: dict) -> bool:
