@@ -419,6 +419,14 @@ def frequencies(ctx, slots, o):
 
 # ---------------------------------------------------------------- descriptives
 
+def _pulled(r: dict, fig) -> str:
+    """Said of incomes and blood tests, where the average is nobody's: the middle one, and what moved the average off it."""
+    lean, sd, middle = (r.get(k) for k in ("skew", "sd", "median"))
+    if any(x is None or not math.isfinite(x) for x in (lean, sd, middle)) or r["n"] < 20 or abs(lean) < 1.5 or abs(r["mean"] - middle) < 0.2 * sd or fig(middle) == fig(r["mean"]):
+        return ""
+    return f" Half the cases were {fig(middle)} or {'less, as a few high values pull' if lean > 0 else 'more, as a few low values pull'} the average {'up' if lean > 0 else 'down'}."
+
+
 STAT_COLS = [("n", "N", "int"), ("mean", "Mean", "num"), ("se", "Std. error", "num"), ("sd", "Std. deviation", "num"), ("variance", "Variance", "num"),
              ("min", "Minimum", "auto"), ("max", "Maximum", "auto"), ("range", "Range", "auto"), ("sum", "Sum", "auto"), ("median", "Median", "num"),
              ("q1", "25th percentile", "num"), ("q3", "75th percentile", "num"), ("skew", "Skewness", "num"), ("kurtosis", "Kurtosis", "num")]
@@ -438,6 +446,7 @@ STAT_COLS = [("n", "N", "int"), ("mean", "Mean", "num"), ("se", "Std. error", "n
     about="Mean, standard deviation, minimum and maximum for each variable, on one line each.",
 )
 def descriptives(ctx, slots, o):
+    """With what the average hides where a few values pull it well away from the middle one."""
     res = Result("Descriptives")
     rows = []
     for name in slots["vars"]:
@@ -469,7 +478,7 @@ def descriptives(ctx, slots, o):
         others = [x for x in rows[1:] if x.get("n")]
         fig = lambda r: in_step([r["sd"]], [r["mean"]])
         told_as = f"{r['mean']:.0f}" if like_a_year(r["mean"]) and r["sd"] and r["sd"] >= 1 else fig(r)(r["mean"])          # in 2013, and not 2013.38
-        res.plain(f"On average, {r['variable']} was {told_as}, over {fmt_n(r['n'])} cases with an answer."
+        res.plain(f"On average, {r['variable']} was {told_as}, over {fmt_n(r['n'])} cases with an answer.{_pulled(r, fig(r))}"
                   + (f" {others[0]['variable']} was {fig(others[0])(others[0]['mean'])}." if len(others) == 1 else f" The table {'has' if parts else 'and chart have'} the other {len(others)} too." if others else "")
                   + (f" Added together, that is {fmt_num(r['sum'], 0 if float(r['sum']).is_integer() else 2)}." if "sum" in chosen and not others and r.get("sum") is not None else ""))
         res.sentence(f"{r['variable']} had a mean of {fig(r)(r['mean'])} (SD = {fig(r)(r['sd'])}, N = {fmt_n(r['n'])})" + (f". The table also covers {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''}." if len(rows) > 1 else "."))

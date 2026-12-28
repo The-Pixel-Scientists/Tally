@@ -350,7 +350,17 @@ def _numbers(ctx, res: Result, names: list[str], o) -> None:
 
 
 def as_numbers(ctx, names: list[str], o) -> bool:
-    return o["kind"] == "numbers" or o["kind"] == "auto" and all(ctx.var(v)["type"] == "number" for v in names) and any(ctx.var(v).get("measure") == "scale" for v in names)
+    return o["kind"] == "numbers" or o["kind"] == "auto" and are_numbers([ctx.var(v) for v in names])
+
+
+def are_numbers(raters: list[dict]) -> bool:
+    """Whether what they gave is measured. The marks out of ten of three
+    judges are, as an 8 beside a 7 is close: how often three gave the very same
+    mark would call them at odds."""
+    if any(v["type"] != "number" for v in raters):
+        return False
+    marks = len(raters) > 2 and all(v.get("measure") == "ordinal" and not v.get("values") for v in raters) and max((v.get("stats") or {}).get("distinct", 0) for v in raters) >= 7
+    return marks or any(v.get("measure") == "scale" for v in raters)
 
 
 def _beside(gap: float) -> str:

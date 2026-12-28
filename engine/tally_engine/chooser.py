@@ -954,7 +954,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             add("rake", ("You give the shares you know, and raking weights the cases until the sample has all of them." if len(cats) > 1 else f"You give the population's shares for {label(cats[0])}, and each case is weighted so that the sample has them.")
                 + (f" It starts from the weight now on the file ({design['weight']})." if weighted else ""), {"vars": cats, "start": [design["weight"]] if weighted and design["weight"] not in cats else []})
     elif goal == "agree":
-        numbers = any(kind(n) == "scale" and variables[n]["type"] == "number" for n in got["raters"])
+        from .procedures.agree import are_numbers
+        numbers = are_numbers([variables[n] for n in got["raters"]])
         add("agreement", "Shows how far apart two readings of the same thing are, whether one reads higher than another, and how much of the difference between readings is real." if numbers
             else "Shows how often they give the same answer, and how much of that is more than chance would give.", {"raters": got["raters"]})
         if numbers and len(got["raters"]) == 2:
