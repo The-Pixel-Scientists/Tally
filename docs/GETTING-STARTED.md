@@ -420,6 +420,7 @@ file**. The dialog says what will happen before it does.
 - **Telling the two apart** makes a variable, `wave`, that says which file each
   case came from. In Basic, the Analyse workspace then starts with **See what
   changed**. In Expert, choose **Change between waves**. Add a third wave to the same file and it joins the others.
+  Where the names say when each wave was, such as October 2026, the earliest comes first whichever you opened first.
 
 **Its variables, beside these** is for more about the same people. Where
 the other file has hardly a question in common with this one and mostly the same
