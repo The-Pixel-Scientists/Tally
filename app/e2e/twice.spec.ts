@@ -38,7 +38,7 @@ test('the same people before and after a course are compared person by person', 
   await settled(page);
   expect((await new AxeBuilder({ page }).include('[role=dialog]').analyze()).violations).toEqual([]);
   await dialog.getByRole('button', { name: 'Put their answers side by side' }).click();
-  await expect(dialog.getByText('2 cases there have no match here, so they are left out.')).toBeVisible();
+  await expect(dialog.getByText('Ann Pugh and Ben Pugh have no match here, so they are left out.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(dialog).toBeHidden();
 

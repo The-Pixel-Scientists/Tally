@@ -51,6 +51,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
   const [turned, setTurned] = useState(false); // to its variables, for more about the same cases
   const [ending, setEnding] = useState('');
   const [apart, setApart] = useState<{ here: string; there: string } | null>(null); // what the answers of the same people here and there are called, such as before and after
+  const [same, setSame] = useState<Record<string, string>>({}); // names there that the person says are a name here, written another way
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [look, setLook] = useState<{ of: string; found?: LineUp; problem?: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -59,17 +60,19 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
   const chosen = others.find((f) => f.id === other);
   const called = (name: string) => file.variables.find((v) => v.name === name)?.label || name;
   const marked = file.variables.some((v) => v.name.toLowerCase() === mark.trim().toLowerCase());
+  const ticked = Object.entries(same).filter(([theirs, mine]) => look?.found?.near?.some((n) => n.there === theirs && n.here === mine)); // of the key as it is now
   const body =
     how === 'add_cases'
       ? { other, how, answers, ...(mark.trim() ? { mark: mark.trim(), here: here.trim(), there: there.trim() } : {}) }
       : how === 'later'
         ? { other, how }
-      : { other, how, keys, ...(keys.some((k) => named[k]) ? { named: Object.fromEntries(keys.flatMap((k) => (named[k] ? [[k, named[k]]] : []))) } : {}), ...(ending.trim() ? { ending: ending.trim(), ...(apart ? { called: apart } : {}) } : {}) };
+      : { other, how, keys, ...(keys.some((k) => named[k]) ? { named: Object.fromEntries(keys.flatMap((k) => (named[k] ? [[k, named[k]]] : []))) } : {}), ...(ending.trim() ? { ending: ending.trim(), ...(apart ? { called: apart } : {}) } : {}), ...(ticked.length > 0 ? { same: Object.fromEntries(ticked) } : {}) };
   const sent = JSON.stringify(body);
   const enough = other !== '' && (how !== 'add_variables' || keys.length > 0);
   const current = look?.of === sent ? look : null;
   const asks = how === 'add_cases' && enough ? (look?.found?.asks ?? []) : [];
   const open = asks.filter((a) => a.must && !a.options.includes(answers[a.var] as never));
+  const near = how === 'add_variables' && enough ? (look?.found?.near ?? []) : [];
   const unnamed = how === 'add_variables' ? (current?.found?.unnamed ?? []) : [];
   const ready = enough && current?.found !== undefined && open.length === 0 && unnamed.length === 0;
   const { refuse, refused } = useRefused(
@@ -133,6 +136,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
       setHow('add_cases');
     }
     setTurned(false);
+    setSame({});
     setNamed({});
     setNames([]);
     setLook(null);
@@ -289,6 +293,26 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
             )}
             {reworded.length > 0 && (
               <Asks title={t('Worded differently')} about={t('Lined up by name. Check that they ask the same thing.')} asks={reworded} answers={answers} onAnswer={(name, to) => setAnswers((a) => ({ ...a, [name]: to }))} />
+            )}
+            {near.length > 0 && (
+              <fieldset className="grid gap-1.5 text-sm">
+                <legend className="mb-1 font-semibold">{t('Nearly the same')}</legend>
+                <p className="mb-1 text-muted">{t('These have no match as they are written. Tick any that are one and the same.')}</p>
+                {near.map(({ here: mine, there: theirs }) => (
+                  <label key={theirs} className="flex cursor-pointer items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={same[theirs] === mine}
+                      onChange={(e) => {
+                        const { [theirs]: _, ...rest } = same;
+                        setSame(e.target.checked ? { ...rest, [theirs]: mine } : rest);
+                      }}
+                      className="mt-0.5 size-4 accent-(--color-accent)"
+                    />
+                    {t('{theirs} there is {mine} here', { theirs, mine })}
+                  </label>
+                ))}
+              </fieldset>
             )}
             <div aria-live="polite" className="grid gap-2 text-sm">
               {enough && !current && <p className="text-muted">{t('Comparing the files…')}</p>}

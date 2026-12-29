@@ -19,12 +19,14 @@ from __future__ import annotations
 
 import itertools
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 
 import pandas as pd
 
 from . import opentext, ratings
 from .datasets import NAME_RE, Problem, code_key, missing_mask, once_trimmed, safe_var_name
+from .results import in_a_line
 
 NAMED = 5               # how many variables a sentence names before "and 3 more"
 MOST_WORDS = 60         # different answers in a text variable that may stand for codes
@@ -622,8 +624,65 @@ def loosely(meta: dict, other_meta: dict, pairs: dict[str, str], read) -> dict[s
     return out
 
 
-def keyed(df: pd.DataFrame, names: list[str], loose: list[bool]) -> pd.DataFrame:
+_WORDS_OF_A_NAME = re.compile(r"[^\W\d_]+")
+MOST_NEAR = 300                 # keys with no match in a file, beyond which none is looked at one by one
+
+
+def _nearly(a: str, b: str) -> bool:
+    """Whether two names could be one person's: Smith, John and John Smith;
+    Jon Smith; J Smith; John Paul Smith; or a letter out. Never where the
+    figures in them differ, as P101 and P102 are two people."""
+    if re.findall(r"\d+", a) != re.findall(r"\d+", b):
+        return False
+    one, two = _WORDS_OF_A_NAME.findall(a), _WORDS_OF_A_NAME.findall(b)
+    if min(len(one), len(two)) > 1 and "@" not in a + b:
+        if sorted(one) == sorted(two) or set(one) < set(two) or set(two) < set(one):
+            return True
+        if one[-1] == two[-1] and (one[0].startswith(two[0]) or two[0].startswith(one[0])):
+            return True
+        same = sum(x == y for x, y in zip(one, two))
+        if len(one) == len(two) and same == len(one) - 1:                # one of the names a letter or two out
+            return any(x != y and min(len(x), len(y)) > 2 and _letters_out(x, y) <= (1 if min(len(x), len(y)) < 6 else 2) for x, y in zip(one, two))
+        return False
+    return min(len(a), len(b)) >= 6 and _letters_out(a, b) == 1
+
+
+def _letters_out(a: str, b: str) -> int:
+    """How many letters are put in, left out, changed or swapped with the next between two words."""
+    rows = [list(range(len(b) + 1))]
+    for i, x in enumerate(a, 1):
+        row = [i]
+        for j, y in enumerate(b, 1):
+            row.append(min(rows[-1][j] + 1, row[-1] + 1, rows[-1][j - 1] + (x != y)))
+            if i > 1 and j > 1 and x == b[j - 2] and a[i - 2] == y:
+                row[-1] = min(row[-1], rows[-2][j - 2] + 1)
+        rows.append(row)
+    return rows[-1][-1]
+
+
+def near(mine, theirs) -> list[dict]:
+    """The names with no match in the other file that may be the same person
+    written another way: [{"here", "there"}]. Only where each is like one
+    other and no more. For the person to say, never taken as so."""
+    a, b = {written(v): str(v) for v in mine}, {written(v): str(v) for v in theirs}
+    a, b = {k: v for k, v in a.items() if k not in b}, {k: v for k, v in b.items() if k not in a}
+    if not a or not b or max(len(a), len(b)) > MOST_NEAR:
+        return []
+    like = [(x, y) for y in b for x in a if _nearly(x, y)]
+    here, there = Counter(x for x, _ in like), Counter(y for _, y in like)
+    return [{"here": a[x], "there": b[y]} for x, y in like if here[x] == there[y] == 1]
+
+
+def said_the_same(o: dict) -> dict[str, str]:
+    """The keys there that a person said are a key here, written another way."""
+    same = o.get("same")
+    return {str(k): str(v) for k, v in same.items()} if isinstance(same, dict) else {}
+
+
+def keyed(df: pd.DataFrame, names: list[str], loose: list[bool], same: dict[str, str] | None = None) -> pd.DataFrame:
     """A file's keys as they are matched, numbered from the first."""
+    if same and len(names) == 1:
+        df = df[names].assign(**{names[0]: df[names[0]].map(lambda v: same.get(v, v), na_action="ignore").astype(df[names[0]].dtype)})
     return pd.DataFrame({f"__key{i}": df[n].map(written, na_action="ignore").astype(object) if free else df[n] for i, (n, free) in enumerate(zip(names, loose))}, index=df.index)
 
 
@@ -775,6 +834,12 @@ def beside_said(plan: dict, other_name: str, cases: int, matched: int, rows: int
     return say
 
 
+def in_words(meta: dict, other: dict, plan: dict) -> bool:
+    """Whether cases are matched by one thing written in words in both files, such as a name."""
+    kinds = [next(v["type"] for v in m["variables"] if v["name"] == n) for m, names in ((meta, plan["keys"]), (other, plan["there"])) for n in names]
+    return kinds == ["text", "text"]
+
+
 def look(files, meta: dict, o: dict) -> dict:
     """What adding the other file would do, for the dialog. Nothing changes."""
     from . import later
@@ -809,7 +874,8 @@ def look(files, meta: dict, o: dict) -> dict:
     read = both.read if both else files.read_frame
     plan = beside(meta, other, o, read)
     keys, loose = plan["keys"], [k in plan["loose"] for k in plan["keys"]]
-    mine, theirs = keyed(read(meta, keys), keys, loose), keyed(read(other, plan["there"]), plan["there"], loose)
+    mine, theirs = keyed(read(meta, keys), keys, loose), keyed(read(other, plan["there"]), plan["there"], loose, said_the_same(o))
+    alike = near(*(read(m, [n])[n].dropna().unique() for m, n in ((meta, keys[0]), (other, plan["there"][0])))) if in_words(meta, other, plan) else []
     on = list(mine)
     blank = int(mine.isna().any(axis=1).sum())
     mine, theirs = mine.dropna(), theirs.dropna()
@@ -824,8 +890,11 @@ def look(files, meta: dict, o: dict) -> dict:
         notes.append(f"{blank:,} case{' has' if blank == 1 else 's have'} no {named(keys)}, so nothing is matched to {'it' if blank == 1 else 'them'}.")
     if not found.notna().any():
         notes.append("No case found a match. Check that the key is written the same way in both files.")
+    elif in_words(meta, other, plan) and 0 < len(left := theirs[~theirs[on[0]].isin(mine[on[0]])]) <= NAMED:
+        who = in_a_line([str(v) for v in read(other, plan["there"]).loc[left.index, plan["there"][0]]])
+        notes.append(f"{who} {'has' if len(left) == 1 else 'have'} no match here, so {'that case is' if len(left) == 1 else 'they are'} left out.")
     elif alone := int((~theirs.assign(_=True).merge(mine.drop_duplicates(), on=on, how="left", indicator=True)["_merge"].eq("both")).sum()):
         notes.append(f"{alone:,} case{' there has' if alone == 1 else 's there have'} no match here, so {'it is' if alone == 1 else 'they are'} left out.")
     if both:
         notes.append(both.beside_note)
-    return {"shared": len(plan["both"]), "asks": [], "notes": notes, "rows": rows, "names": names}
+    return {"shared": len(plan["both"]), "asks": [], "notes": notes, "rows": rows, "names": names, **({"near": alike} if alike else {})}

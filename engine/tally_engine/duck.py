@@ -200,7 +200,7 @@ def merge(files, meta: dict, other_meta: dict, o: dict) -> dict:
     here = [v["name"] for v in meta["variables"]]
     stack = (o.get("how") or "add_cases") == "add_cases"
     plan = cases_plan(meta, other_meta, o, files.read_frame) if stack else waves.beside(meta, other_meta, o, files.read_frame)
-    if not stack and plan["loose"]:             # keys matched however they are written are matched in Python
+    if not stack and (plan["loose"] or o.get("same")):             # keys matched however they are written are matched in Python
         return pandas_merge(meta, files.read_frame(meta), o, other_meta, files.read_frame(other_meta), files.read_frame)
     mine, theirs = str(files.local_parquet(meta)), str(files.local_parquet(other_meta))
     folder = tempfile.mkdtemp(prefix="tally-merge-")

@@ -517,6 +517,8 @@ export interface LineUp {
   /** The other file's variables, and the keys that are in it under no name yet. */
   names?: { name: string; label: string }[];
   unnamed?: string[];
+  /** Names with no match that may be the same one written another way, for the person to say. */
+  near?: { here: string; there: string }[];
 }
 
 /** The open file that another is a later download of. */
