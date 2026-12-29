@@ -384,6 +384,45 @@ and filters**, **Select cases**.
 
 If you would sooner write a formula, **Type a formula instead** is in the same place.
 
+### Put answers together
+
+**Change**, **Values**, **Put answers together** lists the answers to a question, with how
+many gave each. Tick some, say what to call them and press **Put together**: Agree and
+Strongly agree as Agree, or the smaller towns as Elsewhere. **Leave out** takes the ticked
+ones out altogether. The rest stay as they are. Choose several questions with the same
+answers and they are all done alike.
+
+The grouped answers go in a new variable. If they still run in order, Tally still treats
+them as in order.
+
+### Answers that stand for no answer
+
+**Change**, **Values**, **Mark values as missing** lists every answer the variables you
+choose have, with how many gave each. Tick the ones that are no answer, such as 9 for
+“Refused”. The data stays as it is, and those answers are left out of the results.
+
+**Count values across variables** has the same list, for how many questions each person
+gave one of the answers you tick.
+
+### Cut a number into bands
+
+**Change**, **Values**, **Cut into bands** makes bands such as age groups. Choose equal
+numbers of cases, equal widths or your own cut points, and the dialog says what each band
+would be and how many cases it would have before you make them.
+
+You can name what a change makes in plain words. Age band becomes the variable Age_band,
+and is called Age band in results.
+
+### Work one thing out from others
+
+**Change**, **Variables**, **Add, take away or divide** makes a new variable from ones you
+have, a step at a time and from the top down: income, less costs, as a percentage of
+income. A step can go by a number you type, such as a rate or 12 months. As you go, the
+dialog says from what to what the answer runs. A case with one of the figures missing
+has no answer.
+
+If you would sooner write a formula, choose **Compute a variable**.
+
 ### Groups of your own
 
 **Change**, **Variables**, **Make your own groups** puts cases in groups that you name,
@@ -424,7 +463,7 @@ desktop app. [The data itself](guide/reports.md#the-data-itself) and
 
 The **Change** menu holds the rest, under five headings: Variables, Values,
 Cases, Weights and filters, and Combine and reshape files. There you can compute
-a variable, make your own groups, recode values, make a scale from several questions, cut into bands,
+a variable, put answers together, make your own groups, recode values, make a scale from several questions, cut into bands,
 select or sort cases, weight cases (with a survey design if you have one), split
 the output by group, add another file, summarise by group and restructure.
 **Find anything** (Ctrl+K) opens any of them by its name. The menu can also

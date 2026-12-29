@@ -6,6 +6,8 @@
 
 import type { DataFile, Measure, VariableType } from '../engine/types.ts';
 import { msg, t, tr } from '../i18n/index.ts';
+import { asName, formulaOfWorking, freeName, freeNames, lackingOfWorking, nameOfWorking, workingOf } from './workings.ts';
+import { mergingOf, settled } from './merging.ts';
 import { boxesOf, groupsOf, lacking, wholeFormula } from './conditions.ts';
 
 export type Values = Record<string, string | string[]>;
@@ -23,7 +25,14 @@ export type Field =
   /** Which cases: conditions chosen from lists, or a formula. */
   | { kind: 'cases'; id: string; label: string }
   /** Groups to make, each with a name and conditions of its own. */
-  | { kind: 'groups'; id: string; label: string };
+  | { kind: 'groups'; id: string; label: string }
+  /** One variable from others, a step at a time. */
+  | { kind: 'working'; id: string; label: string }
+  /** Answers of the first variable chosen in that field, put together under names. */
+  /** Answers of the variables chosen in that field, to tick; typed where there are too many. marked: those that stand for no answer as well. */
+  | { kind: 'ticks'; id: string; label: string; hint?: string; of: string; marked?: boolean }
+  | { kind: 'day'; id: string; label: string; hint?: string }
+  | { kind: 'merge'; id: string; label: string; of: string };
 
 export interface Change {
   op: string;
@@ -105,6 +114,18 @@ export function measuresOf(v: Values, id = 'measures'): Summary[] {
   }
 }
 
+/** Answers ticked, and those typed where there were too many to tick. */
+export function ticksOf(v: Values, id: string): (string | number)[] {
+  const kept = text(v, id);
+  try {
+    const held: unknown = JSON.parse(kept || '[]');
+    if (Array.isArray(held)) return held as (string | number)[];
+  } catch {
+    /* typed */
+  }
+  return list(kept.replace(/^=/, ''));
+}
+
 export function rulesOf(v: Values): Rule[] {
   try {
     return JSON.parse(text(v, 'rules') || '[]') as Rule[];
@@ -171,6 +192,22 @@ export const CHANGES: Change[] = [
     verb: msg('Compute'),
   },
   {
+    op: 'compute',
+    title: msg('Add, take away or divide'),
+    group: 'Variables',
+    about: msg('Works out one thing from others for every case, such as income less costs, or a share as a percentage, into a new variable.'),
+    fields: [
+      { kind: 'working', id: 'working', label: msg('Work out') },
+      { kind: 'text', id: 'label', label: msg('What to call it'), hint: msg('Left empty, it is called what it is, such as Income less Costs.') },
+    ],
+    body: (v, file) => {
+      const working = workingOf(text(v, 'working'));
+      const label = text(v, 'label') || (file ? nameOfWorking(working, file) : '');
+      return { target: freeName(label, file?.variables ?? []), expr: formulaOfWorking(working), label };
+    },
+    verb: msg('Work it out'),
+  },
+  {
     op: 'time_between',
     title: msg('Time between two dates or times'),
     group: 'Variables',
@@ -212,7 +249,7 @@ export const CHANGES: Change[] = [
           { value: 'leave', label: msg('Has no time'), hint: msg('Left empty.') },
         ],
       },
-      { kind: 'text', id: 'until', label: msg('Count up to'), hint: msg('The day the file was made, such as 2025-06-30. Left empty, it is the last date in either variable, or today where there is only one.'), when: (v) => one(v, 'open') !== 'leave' },
+      { kind: 'day', id: 'until', label: msg('Count up to'), hint: msg('The day the file was made. Left empty, it is the last date in either variable, or today where there is only one.'), when: (v) => one(v, 'open') !== 'leave' },
       { kind: 'text', id: 'into', label: msg('New variable'), hint: msg('Left empty, it is named after the second date, such as days_to_closed.'), name: true },
     ],
     body: (v) => ({ start: one(v, 'start'), end: one(v, 'end'), unit: one(v, 'unit'), ...(one(v, 'unit') === 'days' && one(v, 'days') !== 'between' ? { days: one(v, 'days') } : {}), open: one(v, 'open'), ...(one(v, 'open') !== 'leave' && text(v, 'until') ? { until: text(v, 'until') } : {}), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) }),
@@ -226,7 +263,7 @@ export const CHANGES: Change[] = [
     fields: [
       { kind: 'vars', id: 'start', label: msg('Date of birth'), min: 1, max: 1, types: ['date'] },
       { kind: 'vars', id: 'end', label: msg('On the day in'), hint: msg('Another date, such as the day of the visit. Left empty, it is one day for everybody.'), min: 0, max: 1, types: ['date'] },
-      { kind: 'text', id: 'on', label: msg('On one day'), hint: msg('Such as 2025-06-30. Left empty, it is today.'), when: (v) => many(v, 'end').length === 0 },
+      { kind: 'day', id: 'on', label: msg('On one day'), hint: msg('Left empty, it is today.'), when: (v) => many(v, 'end').length === 0 },
       { kind: 'text', id: 'into', label: msg('New variable'), hint: msg('Left empty, it is named Age.'), name: true },
     ],
     body: (v) => {
@@ -235,6 +272,19 @@ export const CHANGES: Change[] = [
       return { start: one(v, 'start'), ...(at ? { end: at } : on), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) };
     },
     verb: msg('Work it out'),
+  },
+  {
+    op: 'group_answers',
+    title: msg('Put answers together'),
+    group: 'Values',
+    about: msg('Puts several answers under one name, such as Agree and Strongly agree as Agree, or the smaller towns as Elsewhere. They go in a new variable; the answers as they were stay in the file.'),
+    fields: [
+      { kind: 'vars', id: 'vars', label: msg('Variable'), hint: msg('Several questions with the same answers can be done alike.'), min: 1, max: null, types: ['number', 'text'] },
+      { kind: 'merge', id: 'to', label: msg('Answers to put together'), of: 'vars' },
+      { kind: 'text', id: 'label', label: msg('What to call it'), hint: msg('Optional.'), when: (v) => many(v, 'vars').length === 1 },
+    ],
+    body: (v) => ({ vars: many(v, 'vars'), to: settled(mergingOf(text(v, 'to'))), ...(many(v, 'vars').length === 1 && text(v, 'label') ? { label: text(v, 'label') } : {}) }),
+    verb: msg('Put them together'),
   },
   {
     op: 'recode',
@@ -253,15 +303,15 @@ export const CHANGES: Change[] = [
           { value: 'same', label: msg('Into the same variables'), hint: msg('Values no rule names stay as they are.') },
         ],
       },
-      { kind: 'list', id: 'names', label: msg('New names'), hint: msg('One for each variable, in order, separated by commas.'), when: (v) => one(v, 'into') === 'new' },
+      { kind: 'list', id: 'names', label: msg('New names'), hint: msg('One for each variable, in order, separated by commas. Left empty, each is named after the old one, such as q1_recoded.'), when: (v) => one(v, 'into') === 'new' },
       { kind: 'rules', id: 'rules', label: msg('Rules') },
     ],
-    body: (v) => ({
+    body: (v, file) => ({
       vars: many(v, 'vars'),
       rules: rulesOf(v)
         .filter((r) => r.from.trim() && r.to.trim())
         .map((r) => ({ from: ruleFrom(r.from), to: ruleTo(r.to) })),
-      ...(one(v, 'into') === 'new' ? { into: list(text(v, 'names')) } : {}),
+      ...(one(v, 'into') === 'new' ? { into: text(v, 'names') ? list(text(v, 'names')).map((n) => asName(String(n))) : freeNames(many(v, 'vars'), file?.variables ?? [], '_recoded') } : {}),
     }),
     verb: msg('Recode'),
   },
@@ -273,7 +323,7 @@ export const CHANGES: Change[] = [
     start: { method: 'quantiles', n: '4' },
     fields: [
       { kind: 'vars', id: 'var', label: msg('Number to cut'), min: 1, max: 1, ...NUMBERS },
-      { kind: 'text', id: 'into', label: msg('New variable'), required: true, name: true, placeholder: 'age_band' },
+      { kind: 'text', id: 'into', label: msg('New variable'), name: true, hint: msg('Left empty, it is named after the number, such as age_band.') },
       {
         kind: 'choice',
         id: 'method',
@@ -287,7 +337,7 @@ export const CHANGES: Change[] = [
       { kind: 'number', id: 'n', label: msg('How many bands'), min: 2, max: 20, when: (v) => one(v, 'method') !== 'cutpoints' },
       { kind: 'list', id: 'cuts', label: msg('Cut points'), numeric: true, hint: msg('The top of each band but the last, such as 24, 44, 64.'), when: (v) => one(v, 'method') === 'cutpoints' },
     ],
-    body: (v) => ({ var: one(v, 'var'), into: text(v, 'into'), method: one(v, 'method'), ...(one(v, 'method') === 'cutpoints' ? { cuts: list(text(v, 'cuts'), true) } : { n: Number(text(v, 'n')) }) }),
+    body: (v, file) => ({ var: one(v, 'var'), into: text(v, 'into') || freeName(one(v, 'var'), file?.variables ?? [], '_band'), method: one(v, 'method'), ...(one(v, 'method') === 'cutpoints' ? { cuts: list(text(v, 'cuts'), true) } : { n: Number(text(v, 'n')) }) }),
     verb: msg('Make bands'),
   },
   {
@@ -420,7 +470,7 @@ export const CHANGES: Change[] = [
     start: { order: 'asc', ties: 'average' },
     fields: [
       { kind: 'vars', id: 'var', label: msg('Rank by'), min: 1, max: 1, ...NUMBERS },
-      { kind: 'text', id: 'into', label: msg('New variable'), required: true, name: true, placeholder: 'rank' },
+      { kind: 'text', id: 'into', label: msg('New variable'), name: true, hint: msg('Left empty, it is named after the number, such as sales_rank.') },
       { kind: 'choice', id: 'order', label: msg('Rank 1 is'), options: [{ value: 'asc', label: msg('The smallest value') }, { value: 'desc', label: msg('The largest value') }] },
       {
         kind: 'choice',
@@ -435,7 +485,7 @@ export const CHANGES: Change[] = [
       },
       { kind: 'vars', id: 'by', label: msg('Within groups of'), hint: msg('Optional.'), min: 0, max: 3, ...CATEGORIES },
     ],
-    body: (v) => ({ var: one(v, 'var'), into: text(v, 'into'), order: one(v, 'order'), ties: one(v, 'ties'), by: many(v, 'by') }),
+    body: (v, file) => ({ var: one(v, 'var'), into: text(v, 'into') || freeName(one(v, 'var'), file?.variables ?? [], '_rank'), order: one(v, 'order'), ties: one(v, 'ties'), by: many(v, 'by') }),
     verb: msg('Rank'),
   },
   {
@@ -445,11 +495,10 @@ export const CHANGES: Change[] = [
     about: msg('Counts, for each case, how many of the chosen variables hold one of the values, such as how many questions were answered “Agree”.'),
     fields: [
       { kind: 'vars', id: 'vars', label: msg('Variables'), min: 1, max: null },
-      { kind: 'list', id: 'values', label: msg('Values to count'), hint: msg('Separated by commas, such as 4, 5.') },
-      { kind: 'text', id: 'into', label: msg('New variable'), required: true, name: true },
-      { kind: 'text', id: 'label', label: msg('Label') },
+      { kind: 'ticks', id: 'values', label: msg('Answers to count'), of: 'vars' },
+      { kind: 'text', id: 'into', label: msg('New variable'), name: true, hint: msg('Left empty, it is called times_answered.') },
     ],
-    body: (v) => ({ vars: many(v, 'vars'), values: list(text(v, 'values')), into: text(v, 'into'), ...(text(v, 'label') ? { label: text(v, 'label') } : {}) }),
+    body: (v, file) => ({ vars: many(v, 'vars'), values: ticksOf(v, 'values'), into: text(v, 'into') || freeName('times answered', file?.variables ?? []) }),
     verb: msg('Count'),
   },
   {
@@ -738,9 +787,9 @@ export const CHANGES: Change[] = [
     about: msg('Marks codes such as 8 for “Don’t know” or −9 for “Not asked” as missing in several variables at once. The data stays as it is.'),
     fields: [
       { kind: 'vars', id: 'vars', label: msg('Variables'), min: 1, max: null },
-      { kind: 'list', id: 'codes', label: msg('Codes'), hint: msg('Separated by commas, such as 8, 9, -9.') },
+      { kind: 'ticks', id: 'codes', label: msg('Those that stand for no answer'), of: 'vars', marked: true },
     ],
-    body: (v) => ({ items: many(v, 'vars').map((name) => ({ name, codes: list(text(v, 'codes')) })) }),
+    body: (v) => ({ items: many(v, 'vars').map((name) => ({ name, codes: ticksOf(v, 'codes').map(String) })) }),
     verb: msg('Mark as missing'),
   },
   {
@@ -913,6 +962,9 @@ export function needs(field: Field, v: Values, file?: DataFile): string | null {
   if (field.kind === 'vars') return many(v, field.id).length < field.min ? (field.max === 1 ? t('Choose a variable for {field}.', { field: tr(field.label) }) : t('Choose at least one variable for {field}.', { field: tr(field.label) })) : null;
   if (field.kind === 'text' && field.required && !text(v, field.id)) return t('Fill in {field}.', { field: tr(field.label) });
   if (field.kind === 'cases') return one(v, 'by') === 'formula' ? (text(v, 'expr') ? null : t('Fill in {field}.', { field: tr(field.label) })) : lacking(boxesOf(text(v, field.id)), file);
+  if (field.kind === 'ticks') return !many(v, field.of).length || ticksOf(v, field.id).length ? null : t('Choose at least one for {field}.', { field: tr(field.label) });
+  if (field.kind === 'merge') return !many(v, field.of).length || settled(mergingOf(text(v, field.id))).length ? null : t('Tick the answers that belong together, and say what to call them.');
+  if (field.kind === 'working') return lackingOfWorking(workingOf(text(v, field.id)));
   if (field.kind === 'groups') {
     const groups = groupsOf(text(v, field.id));
     for (const [i, g] of groups.entries()) {

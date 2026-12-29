@@ -4,7 +4,7 @@
 // where, as many as wanted, with how many cases that leaves said all along.
 // Whoever would sooner type a formula can.
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { useStore } from '../app/store.tsx';
 import type { OwnGroup } from './conditions.ts';
@@ -15,10 +15,12 @@ import { plural, t } from '../i18n/index.ts';
 import { Icon } from '../ui/icons.tsx';
 import { boxesOf, groupsOf, wholeFormula } from './conditions.ts';
 
-const input = 'min-h-control rounded-md border border-edge bg-surface px-2.5 text-sm';
-const tick = 'mt-0.5 size-4 shrink-0 accent-(--color-accent)';
+export const input = 'min-h-control rounded-md border border-edge bg-surface px-2.5 text-sm';
+export const tick = 'mt-0.5 size-4 shrink-0 accent-(--color-accent)';
 /** Past this many answers there is a box to look for one. */
-const A_LONG_LIST = 12;
+export const A_LONG_LIST = 12;
+/** Past this many a list to tick is no quicker than typing one or two. */
+const A_FEW = 60;
 
 type By = 'answers' | 'range' | 'contains';
 const byOf = (box: PickedCases): By | null => (box.answers || box.leave ? 'answers' : box.contains !== undefined ? 'contains' : box.from !== undefined || box.to !== undefined ? 'range' : null);
@@ -38,7 +40,7 @@ export function ChooseCases({ file, boxes, formula, by, set }: Props) {
   const change = (list: PickedCases[]) => set('conditions', JSON.stringify(list));
   const now = conditionOf({ by, expr: formula, conditions: boxes }, file);
   return (
-    <div className="grid gap-3">
+    <div className="grid min-w-0 grid-cols-1 gap-3">
       {typed ? (
         <label className="grid gap-1 text-sm font-semibold">
           {t('Condition')}
@@ -62,9 +64,67 @@ export function ChooseCases({ file, boxes, formula, by, set }: Props) {
 }
 
 /** Conditions that must all hold. of: the group they are for, where there are several. */
+/** Answers to tick, of one question or of several together. Where there are too many, they are typed. */
+export function Ticks({ label, hint, of, marked, file, kept, onChange }: { label: string; hint?: string; of: string[]; marked?: boolean; file: DataFile; kept: string; onChange: (kept: string) => void }) {
+  const { engine } = useStore();
+  const [seen, setSeen] = useState<{ of: string; is: Choosing } | null>(null);
+  const now = useRef({ kept, onChange });
+  now.current = { kept, onChange };
+  const names = of.join('\n');
+  const v = file.variables.find((x) => x.name === of[0]);
+  useEffect(() => {
+    if (!engine || !v) return;
+    let here = true;
+    const known = (a: Choosing | null) => {
+      if (!here) return;
+      const is = a ?? labelledAnswers(v);
+      setSeen({ of: names, is });
+      // Those ticked for other variables, which this list does not show, are not kept out of sight
+      const { kept: was, onChange: say } = now.current;
+      if (was && is.answers && is.answers.length <= A_FEW) say(JSON.stringify((was.startsWith('[') ? (JSON.parse(was) as (string | number)[]) : []).filter((x) => is.answers!.some((b) => b.value === x))));
+    };
+    engine.choosing(file.id, { var: v.name, also: of.slice(1, 40), ...(marked ? { marked } : {}) }).then(known, () => known(null));
+    return () => {
+      here = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each choice of variables
+  }, [engine, file.id, names]);
+  if (!v) return <p className="text-sm text-muted">{t('The answers are listed here once a variable is chosen.')}</p>;
+  if (!seen) return null;
+  const answers = seen.is.answers;
+  if (!answers || answers.length > A_FEW)
+    return (
+      <label className="grid gap-1 text-sm font-semibold">
+        {label}
+        <input value={kept.startsWith('[') ? '' : kept.replace(/^=/, '')} onChange={(e) => onChange(`=${e.target.value}`)} spellCheck={false} className={cx(input, 'w-full')} />
+        <span className="text-xs font-normal text-muted">{t('Separated by commas, such as 8, 9, -9.')}</span>
+      </label>
+    );
+  let ticked: (string | number)[] = [];
+  if (kept.startsWith('[')) ticked = JSON.parse(kept) as (string | number)[];
+  return (
+    <fieldset className="grid min-w-0 grid-cols-1 gap-2">
+      <legend className="mb-1 text-sm font-semibold">{label}</legend>
+      {hint && <p className="-mt-1 text-xs text-muted">{hint}</p>}
+      <div className="grid max-h-56 gap-1.5 overflow-y-auto sm:grid-cols-2">
+        {answers.map((a) => (
+          <label key={String(a.value)} className="flex min-w-0 cursor-pointer items-start gap-2.5 text-sm">
+            <input type="checkbox" checked={a.already || ticked.includes(a.value)} disabled={a.already} onChange={(e) => onChange(JSON.stringify(e.target.checked ? [...ticked, a.value] : ticked.filter((x) => x !== a.value)))} className={tick} />
+            <span className="min-w-0 wrap-anywhere">
+              {a.label ? `${saidOf(a)} (${a.value})` : saidOf(a)}
+              {a.n !== undefined && <span className="text-muted"> {a.n.toLocaleString('en-GB')}</span>}
+              {a.already && <span className="text-muted"> {t('already marked')}</span>}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export function Boxes({ legend, held, file, onChange, of }: { legend: string; held: PickedCases[]; file: DataFile; onChange: (list: PickedCases[]) => void; of?: number }) {
   return (
-    <fieldset className="grid min-w-0 gap-3">
+    <fieldset className="grid min-w-0 grid-cols-1 gap-3">
       <legend className="mb-1 text-sm font-semibold">{legend}</legend>
       {held.map((box, i) => (
         <OneBox
@@ -130,8 +190,8 @@ function OneBox({ n, of, box, file, onChange, onRemove }: { n: number; of?: numb
     if (!engine || !v) return;
     let here = true;
     engine.choosing(file.id, { var: v.name }).then(
-      (a) => here && setSeen({ of: v.name, is: a ?? withoutCounts(v) }),
-      () => here && setSeen({ of: v.name, is: withoutCounts(v) }),
+      (a) => here && setSeen({ of: v.name, is: a ?? labelledAnswers(v) }),
+      () => here && setSeen({ of: v.name, is: labelledAnswers(v) }),
     );
     return () => {
       here = false;
@@ -143,7 +203,7 @@ function OneBox({ n, of, box, file, onChange, onRemove }: { n: number; of?: numb
   const ways: By[] = !v || !known ? [] : v.type === 'number' && known.answers ? ['answers', 'range'] : v.type === 'text' && known.answers ? ['answers', 'contains'] : [];
   const called = v ? v.label || v.name : '';
   return (
-    <div className="grid min-w-0 gap-3 rounded-lg border border-divider p-3">
+    <div className="grid min-w-0 grid-cols-1 gap-3 rounded-lg border border-divider p-3">
       <div className="flex items-center gap-2">
         <select aria-label={of ? t('Variable for condition {n} of group {group}', { n, group: of }) : t('Variable for condition {n}', { n })} value={box.var} onChange={(e) => onChange({ var: e.target.value })} className={cx(input, 'w-full min-w-0')}>
           <option value="">{t('Choose a variable')}</option>
@@ -178,6 +238,7 @@ function OneBox({ n, of, box, file, onChange, onRemove }: { n: number; of?: numb
               {end === 'from' ? t('From') : t('To')}
               <input
                 type={v.type === 'date' ? 'date' : 'text'}
+                placeholder={v.type === 'date' ? '2025-06-30' : undefined} // shown where a box for a date is one to type in
                 inputMode={v.type === 'date' ? undefined : 'decimal'}
                 value={String(box[end] ?? '')}
                 onChange={(e) => onChange({ from: '', to: '', ...box, [end]: e.target.value })}
@@ -208,7 +269,7 @@ function OneBox({ n, of, box, file, onChange, onRemove }: { n: number; of?: numb
 }
 
 /** The labelled answers, for an engine that counts nothing. */
-const withoutCounts = (v: Variable): Choosing => ({
+export const labelledAnswers = (v: Variable): Choosing => ({
   missing: 0,
   by: Object.keys(v.values).length ? 'answers' : v.type === 'text' ? 'contains' : 'range',
   ...(Object.keys(v.values).length ? { answers: Object.entries(v.values).map(([value, label]) => ({ value: v.type === 'number' ? Number(value) : value, label })) } : {}),
@@ -217,10 +278,13 @@ const withoutCounts = (v: Variable): Choosing => ({
 const ending = (value: string | number, v: Variable) =>
   v.type === 'date' ? new Date(`${value}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : Number(value).toLocaleString('en-GB', { maximumFractionDigits: 6, useGrouping: Math.abs(Number(value)) >= 3000 });
 
+/** An answer as it is read. */
+export const saidOf = (a: { value: string | number; label?: string | null }) => a.label || (a.value === '' ? t('Blank') : String(a.value));
+
 function Answers({ box, known, called, onChange }: { box: PickedCases; known: Choosing; called: string; onChange: (box: PickedCases) => void }) {
   const [look, setLook] = useState('');
   const answers = known.answers ?? [];
-  const said = (a: { value: string | number; label?: string | null }) => a.label || (a.value === '' ? t('Blank') : String(a.value));
+  const said = saidOf;
   const shown = look.trim() ? answers.filter((a) => said(a).toLowerCase().includes(look.trim().toLowerCase())) : answers;
   const on = (value: string | number) => (box.leave ? !box.leave.includes(value) : (box.answers ?? []).includes(value));
   const turn = (value: string | number, to: boolean) => {
@@ -232,7 +296,7 @@ function Answers({ box, known, called, onChange }: { box: PickedCases; known: Ch
   };
   const blank = known.missing > 0 ? { missing: true } : {};
   return (
-    <fieldset className="grid min-w-0 gap-2">
+    <fieldset className="grid min-w-0 grid-cols-1 gap-2">
       <legend className="sr-only">{t('Answers to {name}', { name: called })}</legend>
       <div className="flex flex-wrap items-center gap-3">
         {answers.length > A_LONG_LIST && <input type="search" value={look} onChange={(e) => setLook(e.target.value)} aria-label={t('Look for an answer')} placeholder={t('Look for an answer')} className={cx(input, 'w-56')} />}
@@ -266,9 +330,9 @@ export function OwnGroups({ groups, file, onChange }: { groups: string; file: Da
   const change = (list: OwnGroup[]) => onChange(JSON.stringify(list));
   const edit = (i: number, next: Partial<OwnGroup>) => change(held.map((g, j) => (j === i ? { ...g, ...next } : g)));
   return (
-    <div className="grid min-w-0 gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       {held.map((g, i) => (
-        <section key={i} aria-label={t('Group {n}', { n: i + 1 })} className={cx('grid min-w-0 gap-3', i > 0 && 'border-t border-divider pt-4')}>
+        <section key={i} aria-label={t('Group {n}', { n: i + 1 })} className={cx('grid min-w-0 grid-cols-1 gap-3', i > 0 && 'border-t border-divider pt-4')}>
           <div className="flex items-end gap-2">
             <label className="grid min-w-0 flex-1 gap-1 text-sm font-semibold">
               {t('Name of group {n}', { n: i + 1 })}

@@ -137,3 +137,52 @@ def test_the_cases_set_aside_are_known_in_the_table(store):
     name = client.get(url).json()["file"]["variables"][0]["name"]
     client.post(f"{url}/transform", json={"op": "variable", "name": name, "missing": [4]})
     assert client.get(f"{url}/rows").json()["aside"] == [0, 3]
+
+
+def test_what_a_formula_comes_to(files):
+    import pandas as pd
+    from conftest import Study
+
+    from tally_engine import transforms
+    from tally_engine.datasets import Problem
+
+    s = Study(files, pd.DataFrame({"Income": [100.0, 200, None, 50], "Costs": [50.0, 0, 10, 100]}))
+    assert chosen.look(files, s.meta, {"value": "Income - Costs"}) == {"missing": 1, "least": -50, "most": 200, "average": 200 / 3}
+    # Nothing divided by 0 is a figure, there or in the variable made
+    assert chosen.look(files, s.meta, {"value": "100 * Income / Costs"}) == {"missing": 2, "least": 50, "most": 200, "average": 125}
+    made = transforms.apply(files, s.meta["id"], "compute", {"target": "share", "expr": "100 * Income / Costs"})["meta"]
+    assert files.read_frame(made)["share"].notna().sum() == 2
+    assert chosen.look(files, s.meta, {"value": "Costs / 0"}) == {"missing": 4}
+    assert chosen.look(files, s.meta, {"value": "Income > 60"})["average"] == pytest.approx(2 / 3)
+    assert chosen.look(files, s.meta, {"value": "text(Costs)"}) == {"missing": 0, "by": "contains"}
+    with pytest.raises(Problem):
+        chosen.look(files, s.meta, {"value": "Income -"})
+
+
+def test_answers_of_several_questions_and_codes_marked_as_missing(files):
+    import pandas as pd
+    from conftest import Study
+
+    from tally_engine.datasets import Problem
+
+    s = Study(files, pd.DataFrame({"q1": [1.0, 2, 9, None], "q2": [3.0, 3, 1, 9], "Town": ["a", "B", "c", "a"]}), known={q: {"values": {"1": "No", "2": "Yes", "9": "Refused"}, "missing": [9]} for q in ("q1", "q2")})
+    look = lambda **o: chosen.look(files, s.meta, o)  # noqa: E731
+    assert look(var="q1", also=["q2", "Town"])["answers"] == [{"value": 1, "label": "No", "n": 2}, {"value": 2, "label": "Yes", "n": 1}, {"value": 3, "label": None, "n": 2}]
+    assert [a["value"] for a in look(var="q1", also=["q2"], marked=True)["answers"]] == [1, 2, 3, 9]
+    assert [a.get("already") for a in look(var="q1", also=["q2"], marked=True)["answers"]] == [None, None, None, True]
+    with pytest.raises(Problem):
+        look(var="q1", also=["gone"])
+
+
+def test_the_bands_a_number_would_be_cut_into(files):
+    import pandas as pd
+    from conftest import Study
+
+    from tally_engine.datasets import Problem
+
+    s = Study(files, pd.DataFrame({"Age": [18.0, 24, 25, 40, 44, 45, 70, None]}))
+    got = chosen.look(files, s.meta, {"bands": {"var": "Age", "method": "cutpoints", "cuts": ["24", 44]}})
+    assert got == {"missing": 1, "answers": [{"value": 1, "label": "24 or less", "n": 2}, {"value": 2, "label": "25 to 44", "n": 3}, {"value": 3, "label": "45 or more", "n": 2}]}
+    assert "_the_bands" not in s.files.read_frame(s.meta) and len(chosen.look(files, s.meta, {"bands": {"var": "Age", "method": "quantiles", "n": 2}})["answers"]) == 2
+    with pytest.raises(Problem, match="not a number"):
+        chosen.look(files, s.meta, {"bands": {"var": "Age", "method": "cutpoints", "cuts": ["old"]}})

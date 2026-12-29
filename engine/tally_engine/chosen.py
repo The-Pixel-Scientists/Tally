@@ -13,9 +13,10 @@ import json
 import threading
 
 import numpy as np
+import pandas as pd
 
-from .datasets import Problem, apply_missing, code_key, json_value
-from .expressions import FormulaError, mask, names_used, parse
+from .datasets import Problem, apply_missing, code_key, json_value, missing_mask
+from .expressions import FormulaError, evaluate, mask, names_used, parse
 
 MOST = 240                      # letters: past this the words are no easier than the formula
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
@@ -329,31 +330,68 @@ LISTED = 200                    # answers: past this nobody ticks their way down
 def look(files, meta: dict, o: dict) -> dict:
     """What Select cases shows as it is filled in. {"expr"}: how many cases
     the condition leaves, and it in words. {"var"}: the answers a variable
-    holds, with how many gave each, and the least and the most."""
+    holds, with how many gave each, and the least and the most. {"value"}:
+    from what to what a formula comes, for one variable worked out of others."""
     if isinstance(o.get("expr"), str):
         try:
             n = int(in_use(files, meta, o["expr"]).sum())
         except FormulaError as e:
             raise Problem(str(e)) from None
         return {"n": n, "of": int(meta.get("rows") or 0), "words": in_words(o["expr"], meta["variables"])}
-    v = next((v for v in meta["variables"] if v["name"] == o.get("var")), None)
-    if v is None:
+    if isinstance(o.get("value"), str):
+        try:
+            named = [v["name"] for v in meta["variables"] if v["name"] in names_used(o["value"])]
+            df = files.read_frame(meta, named or [meta["variables"][0]["name"]])
+            comes = pd.Series(evaluate(o["value"], apply_missing(df, meta)), index=df.index)
+        except FormulaError as e:
+            raise Problem(str(e)) from None
+        if not pd.api.types.is_numeric_dtype(comes) and not pd.api.types.is_bool_dtype(comes):
+            return {"missing": int(comes.isna().sum()), "by": "contains"}               # words, or days
+        comes = pd.to_numeric(comes, errors="coerce").astype("float64").replace([np.inf, -np.inf], np.nan)
+        there = comes.dropna()
+        return {"missing": int(comes.isna().sum()), **({"least": json_value(there.min()), "most": json_value(there.max()), "average": json_value(there.mean())} if len(there) else {})}
+    if isinstance(o.get("bands"), dict):
+        return _bands(files, meta, o["bands"])
+    known = {v["name"]: v for v in meta["variables"]}
+    named = [o.get("var"), *(n for n in o.get("also") or [] if n != o.get("var"))]
+    if any(not isinstance(n, str) or n not in known for n in named):
         raise Problem("There is no variable of that name in this file.", 404)
-    held = apply_missing(files.read_frame(meta, [v["name"]]), meta)[v["name"]]
-    there = held.dropna()
-    out: dict = {"missing": int(held.isna().sum())}
+    v = known[named[0]]
     if v["type"] == "date":
-        return out | {"by": "range", **({"least": json_value(there.min().normalize()), "most": json_value(there.max().normalize())} if len(there) else {})}
-    many = there.value_counts(sort=False)
-    labels = v.get("values") or {}
+        there = files.read_frame(meta, named[:1])[named[0]]
+        out = {"missing": int(there.isna().sum()), "by": "range"}
+        return out | ({"least": json_value(there.min().normalize()), "most": json_value(there.max().normalize())} if there.notna().any() else {})
+    labels, counts, missing, still = {}, {}, 0, set()
+    for n in (n for n in named if known[n]["type"] == v["type"]):
+        held = files.read_frame(meta, [n])
+        held = (held if o.get("marked") else apply_missing(held, meta))[n]          # with the codes that are marked as missing, for who marks them
+        missing += int(held.isna().sum())
+        labels = {**(known[n].get("values") or {}), **labels}
+        each = held.value_counts(sort=False)
+        if o.get("marked"):
+            still |= {a for a, no in zip(each.index, missing_mask(pd.Series(each.index), known[n])) if not no}
+        for a, k in each.items():
+            counts[a] = counts.get(a, 0) + int(k)
+    out = {"missing": missing}
     if v["type"] == "number":
-        many = many.sort_index()
-        if len(there):
-            out |= {"least": json_value(there.min()), "most": json_value(there.max())}
-        by = "range" if v.get("measure") == "scale" and not labels else "answers"
+        if counts:
+            out |= {"least": json_value(min(counts)), "most": json_value(max(counts))}
+        out["by"] = "range" if v.get("measure") == "scale" and not labels else "answers"
     else:
-        many = many.sort_index(key=lambda s: s.astype(str).str.casefold())
-        by = "answers"
-    if len(many) > LISTED:
+        out["by"] = "answers"
+    if len(counts) > LISTED:
         return out | {"by": "contains" if v["type"] == "text" else "range"}
-    return out | {"by": by, "answers": [{"value": json_value(a), "label": labels.get(code_key(a)), "n": int(n)} for a, n in many.items()]}
+    order = sorted(counts, key=(lambda a: str(a).casefold()) if v["type"] == "text" else None)
+    return out | {"answers": [{"value": json_value(a), "label": labels.get(code_key(a)), "n": counts[a], **({"already": True} if o.get("marked") and a not in still else {})} for a in order]}
+
+
+def _bands(files, meta: dict, o: dict) -> dict:
+    """The bands a number would be cut into, with how many cases each has."""
+    import copy
+
+    from .transforms import bins
+
+    names = [n for n in dict.fromkeys([o.get("var"), *names_used((meta.get("filter") or {}).get("expr") or "0"), meta.get("weight")]) if any(v["name"] == n for v in meta["variables"])]
+    made = bins(copy.deepcopy(meta), files.read_frame(meta, names or None), {**o, "into": "_the_bands"})
+    n = made["df"]["_the_bands"].value_counts()
+    return {"missing": int(made["df"]["_the_bands"].isna().sum()), "answers": [{"value": int(k), "label": label, "n": int(n.get(float(k), 0))} for k, label in made["known"]["_the_bands"]["values"].items()]}

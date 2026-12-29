@@ -133,7 +133,8 @@ test('bringing data in, sorting it and sending it out, by keyboard alone', async
   await tabTo(page, /^button Remove .*Hours/);
   await page.keyboard.press('Enter');
   await on(page, /^button Money/);
-  await tabTo(page, /^button Save/);
+  // It stands above the list. Forwards is by way of every file in the sidebar.
+  await tabTo(page, /^button Save/, 'Shift+Tab');
   await page.keyboard.press('Enter');
   await expect(page.getByText('Not saved yet')).toBeHidden();
   await tabTo(page, /^button Close/, 'Shift+Tab');

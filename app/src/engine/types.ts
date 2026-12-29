@@ -330,13 +330,17 @@ export interface PickedCases {
   missing?: boolean;
 }
 
+/** What is asked for while a change is filled in. also: more questions, their answers put with these; marked: with the codes that stand for no answer. */
+export type Choice = { var: string; also?: string[]; marked?: boolean } | { expr: string } | { value: string } | { bands: Record<string, unknown> };
+
 /** What Select cases shows as it is filled in: a variable's answers, or how many cases a condition leaves. */
 export interface Choosing {
   by?: 'answers' | 'range' | 'contains';
-  answers?: { value: string | number; label?: string | null; n?: number }[];
+  answers?: { value: string | number; label?: string | null; n?: number; already?: boolean }[];
   missing: number;
   least?: string | number;
   most?: string | number;
+  average?: number;
   n?: number;
   of?: number;
   words?: string | null;

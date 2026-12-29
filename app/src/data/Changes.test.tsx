@@ -55,6 +55,9 @@ describe('The changes', () => {
       into: ['age_r', 'q1_r'],
     });
     expect(change('Recode values').body({ vars: ['q1'], into: 'same', rules: '[{"from":"1","to":"2"}]' })).not.toHaveProperty('into');
+    const alike = ['How likely are you to come to us again this year', 'How likely are you to come to us again next year'];
+    expect(change('Recode values').body({ vars: ['Q1', ...alike], into: 'new', rules: '[{"from":"1","to":"2"}]' })).toMatchObject({ into: ['q1_recoded', 'how_likely_are_you_to_come_to_us_again_t_recoded', 'how_likely_are_you_to_come_to_us_again_n_recoded'] });
+    expect(change('Recode values').body({ vars: ['Q1'], into: 'new', names: 'Q one, two', rules: '[]' })).toMatchObject({ into: ['Q_one', 'two'] });
     expect(change('Cut into bands').body({ var: ['age'], into: 'band', method: 'cutpoints', n: '4', cuts: '24, 44 64' })).toEqual({ var: 'age', into: 'band', method: 'cutpoints', cuts: [24, 44, 64] });
     expect(change('Cut into bands').body({ var: ['age'], into: 'band', method: 'quantiles', n: '5' })).toEqual({ var: 'age', into: 'band', method: 'quantiles', n: 5 });
     expect(change('Sort cases').body({ by: ['region', 'age'], dir: 'desc' })).toEqual({ by: [{ var: 'region', dir: 'desc' }, { var: 'age', dir: 'desc' }] });
@@ -131,7 +134,7 @@ describe('The changes', () => {
   });
 
   it('names every change once, and only engine changes', () => {
-    const ops = new Set(['compute', 'recode', 'autorecode', 'bins', 'standardise', 'rank', 'count', 'scale', 'dummies', 'sort', 'select', 'weight', 'split', 'variable', 'delete_variables', 'reorder', 'cells', 'delete_cases', 'add_case', 'sets', 'aggregate', 'restructure', 'fill_periods', 'missing_codes', 'clean_cases', 'as_numbers', 'tidy_text', 'split_answers', 'one_choice', 'swap_dates', 'split_pair', 'one_date', 'clock_hours', 'first_part', 'study_effects', 'date_groups', 'time_between', 'age', 'count_table', 'base', 'measures', 'make_groups']);
+    const ops = new Set(['compute', 'recode', 'autorecode', 'bins', 'standardise', 'rank', 'count', 'scale', 'dummies', 'sort', 'select', 'weight', 'split', 'variable', 'delete_variables', 'reorder', 'cells', 'delete_cases', 'add_case', 'sets', 'aggregate', 'restructure', 'fill_periods', 'missing_codes', 'clean_cases', 'as_numbers', 'tidy_text', 'split_answers', 'one_choice', 'swap_dates', 'split_pair', 'one_date', 'clock_hours', 'first_part', 'study_effects', 'date_groups', 'time_between', 'age', 'count_table', 'base', 'measures', 'make_groups', 'group_answers']);
     expect(CHANGES.every((c) => ops.has(c.op))).toBe(true);
     expect(new Set(CHANGES.map((c) => c.title)).size).toBe(CHANGES.length);
   });

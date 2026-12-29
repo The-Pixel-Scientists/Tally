@@ -18,7 +18,10 @@ import { SlotPicker } from '../analyse/SlotPicker.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { SUMMARIES, measuresOf, needs, rulesOf } from './changes.ts';
 import type { Change, Field, Rule, Summary, Values } from './changes.ts';
-import { ChooseCases, HowMany, OwnGroups, conditionOf } from './ChooseCases.tsx';
+import { MergeAnswers } from './MergeAnswers.tsx';
+import { AnswersNow, WhatBands, WhatItIs, WorkOut } from './WorkOut.tsx';
+import { asName, formulaOfWorking, workingOf } from './workings.ts';
+import { ChooseCases, HowMany, OwnGroups, Ticks, conditionOf } from './ChooseCases.tsx';
 import { t, tr } from '../i18n/index.ts';
 
 const input = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm';
@@ -58,7 +61,11 @@ export function ChangeDialog({ change, file, onClose, goOn, onDone }: { change: 
     }
     if (saving) return;
     setSaving(true);
-    const body = change.body(values, file);
+    // A name typed as words is made one a formula can use, and the words are what the variable is called.
+    const named = change.fields.filter((f) => f.kind === 'text' && f.name && typeof values[f.id] === 'string' && asName(String(values[f.id])) !== String(values[f.id]).trim());
+    const said = named.length === 1 ? String(values[named[0]!.id]).trim() : '';
+    const body = change.body({ ...values, ...Object.fromEntries(named.map((f) => [f.id, asName(String(values[f.id]))])) }, file);
+    if (said && !body.label) body.label = said;
     const ok = await transform({ op: change.op, ...body }, { guide: goOn?.(body) });
     setSaving(false);
     if (ok) {
@@ -76,6 +83,8 @@ export function ChangeDialog({ change, file, onClose, goOn, onDone }: { change: 
       wide
       actions={
         <>
+          {change.op === 'bins' && <WhatBands file={file} bands={missing.length ? null : change.body(values, file)} />}
+          {change.op === 'compute' && <WhatItIs file={file} formula={fields.some((f) => f.kind === 'working') ? formulaOfWorking(workingOf(String(values.working ?? ''))) : String(values.expr ?? '').trim()} />}
           {fields.some((f) => f.kind === 'cases') && <HowMany file={file} formula={conditionOf(values, file)} />}
           <Button onClick={onClose}>{t('Cancel')}</Button>
           <Button variant={change.danger ? 'danger' : 'primary'} type="submit" form={`${id}-form`} aria-disabled={saving || undefined}>
@@ -153,9 +162,28 @@ function FieldInput({ field, file, values, set, id }: { field: Field; file: Data
         </fieldset>
       );
     case 'rules':
-      return <RulesInput rules={rulesOf(values)} onChange={(rules) => set(field.id, JSON.stringify(rules))} />;
+      return (
+        <div className="grid min-w-0 gap-3">
+          <AnswersNow file={file} of={[values.vars ?? []].flat()} />
+          <RulesInput rules={rulesOf(values)} onChange={(rules) => set(field.id, JSON.stringify(rules))} />
+        </div>
+      );
     case 'cases':
       return <ChooseCases file={file} boxes={str} formula={String(values.expr ?? '')} by={String(values.by ?? '')} set={set} />;
+    case 'ticks':
+      return <Ticks label={tr(field.label)} hint={field.hint ? tr(field.hint) : undefined} of={[values[field.of] ?? []].flat()} marked={field.marked} file={file} kept={str} onChange={(ticks) => set(field.id, ticks)} />;
+    case 'day':
+      return (
+        <label className="grid gap-1 text-sm font-semibold">
+          {tr(field.label)}
+          <input type="date" placeholder="2025-06-30" value={str} onChange={(e) => set(field.id, e.target.value)} aria-describedby={described} className="min-h-control w-48 rounded-md border border-edge bg-surface px-2.5 text-sm" />
+          {hint}
+        </label>
+      );
+    case 'merge':
+      return <MergeAnswers merging={str} file={file} of={[values[field.of] ?? []].flat()[0]} also={[values[field.of] ?? []].flat().slice(1, 40)} onChange={(m) => set(field.id, m)} />;
+    case 'working':
+      return <WorkOut working={str} file={file} onChange={(working) => set(field.id, working)} />;
     case 'groups':
       return <OwnGroups groups={str} file={file} onChange={(groups) => set(field.id, groups)} />;
     case 'measures':
