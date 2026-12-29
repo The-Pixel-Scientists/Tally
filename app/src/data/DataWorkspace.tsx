@@ -120,7 +120,7 @@ function OpenFile({ file }: { file: DataFile }) {
               </>
             )}
             <FileState icon="weight" label={t('Weight')} value={weightWords(file)} onClear={() => void transform({ op: 'weight', var: null })} clear={t('Turn off weighting')} />
-            <FileState icon="filter" label={t('Filter')} value={file.filter?.expr ?? null} onClear={() => void transform({ op: 'select', mode: 'all' })} clear={t('Clear filter')} />
+            <FileState icon="filter" label={t('Filter')} value={file.filter?.words ?? file.filter?.expr ?? null} onClear={() => void transform({ op: 'select', mode: 'all' })} clear={t('Clear filter')} />
             <FileState icon="split" label={t('Split by')} value={file.split.length ? file.split.join(', ') : null} onClear={() => void transform({ op: 'split', vars: [] })} clear={t('Clear split by')} />
             <FileState icon="table" label={t('Percentages of')} value={file.base === 'asked' ? t('everyone asked') : null} onClear={() => void transform({ op: 'base', base: 'valid' })} clear={t('Base percentages on the cases with an answer')} />
           </>
@@ -210,7 +210,9 @@ function FileState({ icon, label, value, onClear, clear }: { icon: IconName; lab
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-info-soft py-0.5 pr-1 pl-2 text-xs font-medium text-info">
       <Icon name={icon} className="size-3.5" />
-      {label} {value}
+      <span className="max-w-md truncate" title={value}>
+        {label} {value}
+      </span>
       <button type="button" onClick={onClear} className="inline-flex size-5 items-center justify-center rounded-full hover:bg-info/15">
         <Icon name="close" className="size-3" />
         <span className="sr-only">

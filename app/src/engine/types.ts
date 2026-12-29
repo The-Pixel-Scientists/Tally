@@ -202,7 +202,8 @@ export interface DataFile {
   design?: { kind: 'survey' | 'frequency'; strata: string | null; cluster: string | null } | null;
   /** What percentages are out of: the cases with an answer, or everyone asked. */
   base?: 'valid' | 'asked';
-  filter: { expr: string } | null;
+  /** Which cases are in use: the formula, and the same in words where it comes to plain ones. */
+  filter: { expr: string; words?: string } | null;
   split: string[];
   /** Questions answered with several variables, a tick for each answer: made by splitting or sorting answers. */
   sets?: ResponseSet[];
@@ -324,6 +325,8 @@ export interface ResultContext {
   /** "asked" when percentages are of everyone asked, missing codes included. */
   base?: 'asked';
   filter?: string | null;
+  /** The filter in words, where it comes to plain ones. */
+  filter_words?: string;
   split?: string[];
 }
 

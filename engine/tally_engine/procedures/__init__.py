@@ -46,7 +46,7 @@ from typing import Callable, Iterable
 import numpy as np
 import pandas as pd
 
-from .. import survey
+from .. import chosen, survey
 from ..asked import Only, only_where
 from ..datasets import Problem, apply_missing, base_of_file, code_key, json_value, missing_mask
 from ..expressions import FormulaError, mask as formula_mask, names_used
@@ -1341,6 +1341,8 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
     out.update(effects)
     if meta is not None:
         out["context"] = {"weight": ctx.weight if (proc.weights == "survey" or counts) else None, "filter": (meta.get("filter") or {}).get("expr"), "split": split}
+        if words := chosen.in_words(out["context"]["filter"], meta.get("variables") or []):
+            out["context"]["filter_words"] = words
         if out["context"]["weight"] and counts:
             out["context"]["kind"] = "frequency"
         if out["context"]["weight"] and ctx.complex:

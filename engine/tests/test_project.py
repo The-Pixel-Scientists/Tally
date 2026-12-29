@@ -39,7 +39,7 @@ def test_a_project_holds_the_whole_piece_of_work(client, tmp_path):
     again = client.get(f"/files/{opened.json()['file']['id']}").json()["file"]
     gender = [v for v in again["variables"] if v["name"] == "gender"][0]
     assert gender["label"] == "Gender" and gender["values"] == {"1": "Women", "2": "Men"} and gender["missing"] == [9]
-    assert again["weight"] == "wt" and again["filter"] == {"expr": "age >= 30"} and again["rows"] == 600
+    assert again["weight"] == "wt" and again["filter"] == {"expr": "age >= 30", "words": "age is 30 or more"} and again["rows"] == 600
     assert again["unsaved"] is False and again["project"]["path"] == str(path)
     kept = client.get(f"/files/{again['id']}/output").json()["results"]
     assert [r["id"] for r in kept] == [result["id"]] and kept[0]["script"] == result["script"]
@@ -130,7 +130,7 @@ def test_a_project_from_someone_else_cannot_carry_anything_in(client, tmp_path):
     assert got.status_code == 200, got.text
     f = client.get(f"/files/{got.json()['file']['id']}").json()["file"]
     assert f["id"] != "AAAAAAAAAAAAAAAAAAAAAA" and "owner" not in f and f["weight"] is None and f["split"] == []
-    assert f["project"]["path"] == str(path) and f["filter"] == {"expr": "a > 0"} and f["name"] == "Theirs"
+    assert f["project"]["path"] == str(path) and f["filter"] == {"expr": "a > 0", "words": "A is over 0"} and f["name"] == "Theirs"
     assert not (tmp_path.parent / "escape.txt").exists()
 
 

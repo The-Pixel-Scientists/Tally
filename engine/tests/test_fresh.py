@@ -46,7 +46,7 @@ def test_a_change_the_result_does_not_use_leaves_it_alone(client, kept):
 def test_each_change_that_matters_is_said_and_undo_takes_it_back(client, kept):
     url, means, counts = kept
     for o, says in (
-        ({"op": "select", "expr": "age >= 30"}, {means: "the filter is now age >= 30.", counts: "the filter is now age >= 30."}),
+        ({"op": "select", "expr": "age >= 30"}, {means: "the filter is now: age is 30 or more.", counts: "the filter is now: age is 30 or more."}),
         ({"op": "weight", "var": "wt"}, {means: "the weight is now wt.", counts: "the weight is now wt."}),
         ({"op": "split", "vars": ["clinic"]}, {means: "the file is now split by clinic.", counts: "the file is now split by clinic."}),
         ({"op": "base", "base": "asked"}, {counts: "percentages are now of everyone asked."}),
@@ -125,7 +125,7 @@ def test_results_kept_before_this_was_noted_still_tell_of_the_filter(client, kep
     item = client.get(f"{url}/output").json()["results"][0]
     item.pop("seen")
     meta = {**client.get(url).json()["file"], "filter": {"expr": "age > 3"}}
-    assert changed(None, meta, item) == ["the filter is now age > 3"]
+    assert changed(None, meta, item) == ["the filter is now: age is over 3"]
 
 
 def told_by_order(files, frame, proc, spec):

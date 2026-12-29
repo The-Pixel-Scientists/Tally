@@ -84,7 +84,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, figures, find, fresh, later, memory, notes, opentext, parted, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves, zipped
+from . import addons, assistant, bygroup, cells, chooser, chosen, codebook, export as exporting, figures, find, fresh, later, memory, notes, opentext, parted, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves, zipped
 from .datasets import (FILE_TYPES, KEPT_DAYS, OPENS, UNDO_LEVELS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value, raised_at,
                        read_in_pieces, read_sent, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -623,7 +623,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         return [{k: v for k, v in s.items() if k != "o"} for s in steps or []]
 
     def describe(files: Files, meta: dict) -> dict:
-        return {**meta, "base": base_of_file(meta), "steps": told(meta.get("steps")), "earlier": told(meta.get("earlier")), "can_undo": files.can_undo(meta["id"]), "redo": files.can_redo(meta), "unsaved": project.unsaved(files, meta)}
+        return {**meta, "filter": chosen.as_said(meta.get("filter"), meta.get("variables") or []), "base": base_of_file(meta), "steps": told(meta.get("steps")), "earlier": told(meta.get("earlier")), "can_undo": files.can_undo(meta["id"]), "redo": files.can_redo(meta), "unsaved": project.unsaved(files, meta)}
 
     @app.post("/files/together")
     async def put_together(request: Request):

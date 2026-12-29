@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from . import expressions
+from .chosen import in_words
 from .datasets import Files, base_of_file
 
 SAID = 2                # what has changed, said in full; the rest are counted
@@ -180,7 +181,8 @@ def changed(files: Files, meta: dict, result: dict, weights: str = "survey", spl
     out = []
 
     if was.get("filter") != now["filter"]:
-        out.append(f"the filter is now {now['filter']}" if now["filter"] else "the filter is now off")
+        words = in_words(now["filter"], meta["variables"])
+        out.append(f"the filter is now: {words}" if words else f"the filter is now {now['filter'] or 'off'}")
     design, today = was.get("design") or {}, now.get("design") or {}
     counted = "frequency" in (design.get("kind"), today.get("kind"))
     by_weight = weights == "survey" or (weights == "ignored" and counted)
