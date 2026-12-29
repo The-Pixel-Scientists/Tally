@@ -1003,6 +1003,24 @@
   "checked_by": "engine/tests/test_other_families.py::test_runs_and_normality"
  },
  {
+  "procedure": "paired_change",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "first": [
+    "score1"
+   ],
+   "second": [
+    "score2"
+   ]
+  },
+  "options": {
+   "follow": "mean"
+  },
+  "checked_by": "engine/tests/test_change.py::test_one_number_twice_is_the_paired_t_test"
+ },
+ {
   "procedure": "partial_correlation",
   "file": "study.csv",
   "known": true,
@@ -1435,14 +1453,14 @@
   "weight": null,
   "slots": {
    "first": [
-    "score1"
+    "score2"
    ],
    "second": [
-    "score2"
+    "score1"
    ]
   },
   "options": {},
-  "checked_by": "engine/tests/test_compare.py::test_paired_t"
+  "checked_by": "engine/tests/test_change.py::test_one_number_twice_is_the_paired_t_test"
  },
  {
   "procedure": "wave_change",

@@ -1,5 +1,6 @@
 """Change between waves: how each question has moved since the wave before,
-or since the first, with what chance alone could give."""
+or since the first, with what chance alone could give. And change for each
+person, where the same people answered twice."""
 
 from __future__ import annotations
 
@@ -8,14 +9,16 @@ import re
 from dataclasses import replace
 
 import numpy as np
+import pandas as pd
 from scipy import stats
 
 from .. import ratings, survey
 from ..datasets import Problem, missing_mask, text_key
 from ..models import holm
+from ..occasions import twice
 from ..results import Result, col, dot_chart, fmt_num, fmt_p, line_chart, listed, significant, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
-from .describe import CAT, SMALL_BASE, YES, chi_square_table, proportion_ci, shared_answers, small_base_notice, weights_note
+from .describe import CAT, SMALL_BASE, YES, chi_square_table, describe_numbers, proportion_ci, shared_answers, small_base_notice, weights_note
 from .grid import together
 
 MOST_WAVES = 12
@@ -347,7 +350,7 @@ def wave_change(ctx, slots, o):
             res.chart(told(dot_chart(f"Change since {since}" + ("" if share else ", means"), [{"label": ctx.short(r["_name"]) + (f": {r['answer']}" if share else ""), "est": r["change"], "lo": r["lo"], "hi": r["hi"]} for r in shown],
                                      x_label=f"Change since {since}" + (", in percentage points" if share else ""), decimals=1 if share else 2, ref={"value": 0, "label": "No change"}),
                            words[0].upper() + words[1:],
-                           f"The change in {len(shown)} figures from {since} to {heads[-1]}, each a dot with its 95% interval. " + listed([(ctx.short(r["_name"]), r["change"]) for r in shown], most=6, decimals=1 if share else 2) + ".",
+                           f"The change in {f'{len(shown)} figures' if len(shown) > 1 else 'one figure'} from {since} to {heads[-1]},{' each' if len(shown) > 1 else ''} a dot with its 95% interval. " + listed([(ctx.short(r["_name"]), r["change"]) for r in shown], most=6, decimals=1 if share else 2) + ".",
                            n=sum(cases)))
         if G >= 3 and len(mine) <= MOST_LINES:
             series = [{"name": ctx.short(r["_name"]) + (f": {r['answer']}" if share else ""), "values": [r[f"g{g}"] for g in range(G)]} for r in mine]
@@ -361,4 +364,221 @@ def wave_change(ctx, slots, o):
     if ctx.weighted:
         listing = "# These are before weighting.\n" + listing
     res.code = ctx.code_intro(names + [by], counted, respelt) + blank + listing + "\n"
+    return res
+
+
+Z = float(stats.norm.ppf(0.975))
+
+
+def share_moved(up: int, down: int, n: int) -> tuple[float, float, float]:
+    """The interval and the p of a change in a share among the same n people:
+    up who moved to the answer and down who moved from it. The interval is
+    Bonett and Price's (2012), which holds in small samples, and the p that of
+    the McNemar test: exact where fewer than 25 moved."""
+    a, b = (up + 1) / (n + 2), (down + 1) / (n + 2)
+    half = Z * math.sqrt(max(a + b - (a - b) ** 2, 0.0) / (n + 2))
+    if not up + down:
+        return max(a - b - half, -1.0), min(a - b + half, 1.0), float("nan")
+    p = float(stats.binomtest(up, up + down, 0.5).pvalue) if up + down < 25 else float(stats.chi2.sf((abs(up - down) - 1) ** 2 / (up + down), 1))
+    return max(a - b - half, -1.0), min(a - b + half, 1.0), p
+
+
+def two_times(ctx, first: list[str], second: list[str]) -> tuple[list[tuple[str, str]], list[str] | None, list[str]]:
+    """The pairs, each question's words and what the two times are called.
+    In the order given, unless the words pair them another way."""
+    if found := twice([ctx.var(n) for n in [*first, *second]]):
+        pairs, stems, times = found
+        for turned in (False, True):            # the later was given first, and is taken so
+            if all((b if turned else a) in first and (a if turned else b) in second for a, b in pairs):
+                return [(b, a) if turned else (a, b) for a, b in pairs], stems, times[::-1] if turned else times
+    return list(zip(first, second)), None, ["First time", "Second time"]
+
+
+def both_times(ctx, a: str, b: str) -> dict:
+    """The cases that answered a question both times: {"df", "respelt"}."""
+    df, respelt = ctx.frame([a, b]), {}
+    if ctx.var(a)["type"] != ctx.var(b)["type"]:
+        raise Problem(f"{ctx.short(a)} holds {'words' if ctx.var(a)['type'] == 'text' else 'numbers'} and {ctx.short(b)} {'words' if ctx.var(b)['type'] == 'text' else 'numbers'}, so they cannot be compared. Number the answers of both (Data, Change, Number the categories).")
+    one, two = ctx.var(a).get("values") or {}, ctx.var(b).get("values") or {}
+    if clash := next((c for c in one if c in two and text_key(one[c]) != text_key(two[c])), None):
+        raise Problem(f"{ctx.short(a)} and {ctx.short(b)} do not share the same answers: {clash} is “{one[clash]}” in the one and “{two[clash]}” in the other. Give the same answer the same number (Data, Change, Recode values).")
+    if ctx.var(a)["type"] == "text":
+        long = pd.concat([df[a], df[b]], ignore_index=True)
+        words, respelt = one_spelling(long, ctx.var(a))
+        df = df.assign(**{a: words.iloc[:len(df)].to_numpy(), b: words.iloc[len(df):].to_numpy()})
+    return {"df": df, "respelt": respelt}
+
+
+def in_places(ctx, held: dict[tuple[str, str], dict], follow: str) -> None:
+    """What is followed in each question asked twice: adds "kind", "answers",
+    "more", "given", "order", and "beside", the answers that are none. For
+    their mean, ratings in words are taken by their places: 1 for the lowest."""
+    said = {a: set(got["df"][a]) | set(got["df"][b]) for (a, b), got in held.items() if ctx.var(a)["type"] == "text"}
+    orders = rated_in_words(ctx, said) if follow != "each" else {}
+    for (a, b), got in held.items():
+        df, order = got["df"], orders.get(a)
+        got["order"], got["beside"] = order, tuple(w for w in order.beside if w in said[a]) if order else ()
+        if got["beside"]:
+            df = df[~(df[a].isin(order.beside) | df[b].isin(order.beside))]
+        got["places"] = {w: float(i) for i, w in enumerate(order.steps, 1)} if order and follow == "mean" else {}
+        if got["places"]:
+            df = df.assign(**{n: df[n].map(got["places"]).astype("float64") for n in (a, b)})
+        got["df"] = df
+        long = pd.concat([df[a], df[b]], ignore_index=True)
+        got["given"] = ctx.levels(a, long)
+        share = np.array([float((long == g).sum()) for g in got["given"]])
+        got["kind"], got["answers"], got["more"] = ("mean", [], 0) if got["places"] or not got["given"] else followed(ctx, a, got["given"], share, follow, order)
+
+
+@procedure(
+    "paired_change", "compare", "Change for each person", "What has changed for the same people between two times, over several questions?",
+    slots=[Slot("first", "The first time", types=("number", "text"), max=60, hint="One question or several, as answered before"),
+           Slot("second", "The second time", types=("number", "text"), max=60, hint="The same questions, answered again")],
+    options=[
+        Opt("follow", "In a rating, follow", "select", "mean", (("mean", "The mean answer"), ("share", "The share of high answers"), ("each", "Every answer"))),
+        Opt("chart", "Chart of the changes", "check", True),
+    ],
+    about="One table with a line for each question: the first time, the second, the change with its 95% interval, how many people went up, stayed and went down, and whether it is more than chance would easily give. A rating and a number are followed by their means, and a choice by each answer. For the same people twice; Change between waves is for different people each time.",
+)
+def paired_change(ctx, slots, o):
+    first, second = slots["first"], slots["second"]
+    if len(first) != len(second):
+        raise Problem(f"There {'is' if len(first) == 1 else 'are'} {len(first)} for the first time and {len(second)} for the second. Choose the same questions for both.")
+    if again := [n for n in first if n in second]:
+        raise Problem(f"{ctx.short(again[0])} is under both times. Choose its answers from the other time for one of them.")
+    res = Result("Change for each person")
+    pairs, stems, times = two_times(ctx, first, second)
+    times = [t or ("First time" if i == 0 else "Second time") for i, t in enumerate(times)]
+    called = dict(zip([a for a, _ in pairs], stems)) if stems else {a: ctx.short(a) if ctx.short(a) == ctx.short(b) else f"{ctx.short(a)} → {ctx.short(b)}" for a, b in pairs}
+    rows: dict[str, list[dict]] = {"share": [], "mean": []}
+    nobody, few, cut, respelt, none_of = [], [], [], {}, {}
+    held = {(a, b): both_times(ctx, a, b) for a, b in pairs}
+    in_places(ctx, held, o["follow"])
+    for (a, b), got in held.items():
+        df = got["df"]
+        if len(df) < 2:
+            nobody.append(called[a])
+            continue
+        if len(df) < SMALL_BASE:
+            few.append((called[a], len(df)))
+        if got["respelt"]:
+            respelt[a] = got["respelt"]
+        if got["beside"]:
+            none_of[a] = got["beside"]
+        if got["more"]:
+            cut.append((called[a], got["more"]))
+        x, y, w = df[a].to_numpy(), df[b].to_numpy(), ctx.w(df) if ctx.weighted else None
+        ladder = {v: i for i, v in enumerate(got["order"].steps)} if got["order"] and not got["places"] else None
+        rising = ladder is not None or ctx.var(a)["type"] == "number" and (got["kind"] == "mean" or len(got["answers"]) == 1 and len(got["given"]) > 2)
+        for words, codes in got["answers"] or [("Mean", None)]:
+            one, two = (v.astype("float64") if codes is None else np.isin(v, codes).astype("float64") for v in (x, y))
+            step = np.array([ladder[v] - ladder[u] for u, v in zip(x, y)]) if ladder else y.astype("float64") - x.astype("float64") if rising else two - one
+            d, unit = two - one, 1 if codes is None else 100
+            if w is not None or codes is None:
+                varies = np.ptp(d) > 0
+                s = describe_numbers(d, w)
+                lo, hi = (s.get("ci_lo"), s.get("ci_hi")) if varies else (float("nan"), float("nan"))
+                p = float(2 * stats.t.sf(abs(s["mean"] / s["se"]), s["dof"])) if varies and s["se"] > 0 else float("nan")
+                at = [describe_numbers(v, w)["mean"] for v in (one, two)]
+            else:
+                lo, hi, p = share_moved(int((d > 0).sum()), int((d < 0).sum()), len(d))
+                at = [float(one.mean()), float(two.mean())]
+            rows["mean" if codes is None else "share"].append({
+                "question": called[a], "answer": words, "one": unit * at[0], "two": unit * at[1], "change": unit * (at[1] - at[0]), "lo": unit * lo, "hi": unit * hi, "p": p,
+                "up": int((step > 0).sum()), "same": int((step == 0).sum()), "down": int((step < 0).sum()), "n": len(df), "_a": a, "_b": b})
+    lines = rows["share"] + rows["mean"]
+    if not lines:
+        raise Problem("Nobody answered any of these questions both times, so there is no change to show. Each case has to hold one person's answers from both times.")
+    tested = [r for r in lines if r["p"] == r["p"]]
+    for r, p in zip(tested, holm([r["p"] for r in tested])):
+        r["p"] = p
+    for r in lines:
+        r["moved"] = "" if r["p"] != r["p"] else ("Up" if r["change"] > 0 else "Down") if significant(r["p"]) else "No clear change"
+
+    def some(items: list[str]) -> str:
+        return ", ".join(items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
+    if nobody:
+        res.notice(f"Not answered both times by anybody, so left out: {some(nobody)}.", "warn")
+    if few:
+        res.notice((f"Only {max(n for _, n in few):,} people answered both times." if len(few) == len(pairs) - len(nobody) else f"Fewer than {SMALL_BASE} people answered both times: {some([f'{q} ({n})' for q, n in few])}.")
+                   + " Take the figures as a first sign and no more.", "warn")
+    if none_of:
+        res.notice(f"Counted as no answer: {some([f'{called[a]} (' + ', '.join(f'“{w}”' for w in beside) + ')' for a, beside in none_of.items()])}.")
+    if respelt:
+        res.notice(f"The same answers are spelt in more than one way, and are counted as one here: {some([f'{called[a]} (' + some([f'“{x}” as “{y}”' for x, y in sorted(m.items())]) + ')' for a, m in respelt.items()])}.", "warn")
+    for q, more in cut:
+        res.notice(f"{q} has {more + MOST_ANSWERS} answers. The {MOST_ANSWERS} most common are shown.")
+    scales = list(dict.fromkeys(f"from 1 (“{next(iter(got['places']))}”) to {len(got['places'])} (“{list(got['places'])[-1]}”)" for got in held.values() if got["places"]))
+    if scales:
+        res.notice(f"Answers in words are counted by their place, {some(scales)}.")
+
+    then, now = times
+
+    def named(r) -> str:
+        return f"“{r['question']}”" + (f" ({r['answer']})" if r["answer"] != "Mean" else " (mean)")
+
+    def moved(r) -> str:
+        share = r["answer"] != "Mean"
+        fig = (lambda v: f"{fmt_num(v, 1)}%") if share else (lambda v: fmt_num(v, 2))
+        if r["change"] == 0:
+            return f"{named(r)} stayed at {fig(r['two'])}"
+        return f"{named(r)} went {'up' if r['change'] > 0 else 'down'} from {fig(r['one'])} to {fig(r['two'])}"
+    sure = sorted((r for r in tested if significant(r["p"])), key=lambda r: r["p"])
+    many = len(tested) > 1
+    if sure:
+        res.sentence((f"{len(sure)} of {len(tested)} figures moved by more than chance would easily give. The clearest: " if many else "") + f"{moved(sure[0])}, {fmt_p(sure[0]['p'])}. "
+                     f"Of the {sure[0]['n']:,} people who answered both times, {sure[0]['up']:,} went up, {sure[0]['same']:,} stayed and {sure[0]['down']:,} went down.")
+    elif tested:
+        near = min(tested, key=lambda r: r["p"])
+        res.sentence((f"No clear change in any of the {len(tested)} figures tested. The nearest to one: {moved(near)}, {fmt_p(near['p'])}." if many else f"No clear change: {moved(near)}, {fmt_p(near['p'])}.")
+                     + " The intervals show how large a change could have been missed.")
+    else:
+        res.sentence("Nobody moved, or everybody moved by the same amount, so no change could be tested.")
+    went = []
+    for way in ("Up", "Down"):
+        which = list(dict.fromkeys(f"“{r['question']}”" + (f" ({r['answer']})" if r["answer"] != "Mean" else "") for r in lines if r["moved"] == way))
+        if which:
+            shown = which if len(which) < 6 else [*which[:4], f"{len(which) - 4} more"]
+            went.append(f"{', '.join(shown[:-1])} and {shown[-1]}" if len(shown) > 1 else shown[0])
+            went[-1] += f" went {way.lower()}"
+    if went:
+        res.plain(f"For the same people, {', and '.join(went)}, by more than chance would easily give.{' Nothing else clearly changed.' if len(sure) < len(lines) else ''} "
+                  "This shows that people changed, and not why: something else between the two times could be the reason.")
+    else:
+        res.plain(f"The same people gave much the same answers both times{' on all of these' if len(pairs) > 1 else ''}, or too few of them changed to be sure.")
+
+    for kind, mine in rows.items():
+        if not mine:
+            continue
+        share, fmt = kind == "share", "pct" if kind == "share" else "num"
+        res.table(f"{'Shares' if share else 'Means'} at the two times, for the same people",
+                  [col("question", "Question", "text")] + ([col("answer", "Answer", "text")] if share else []) + [col("one", then, fmt), col("two", now, fmt)]
+                  + [*(col(k, h, "num1" if share else "num") for k, h in (("change", "Change"), ("lo", "95% CI from"), ("hi", "to"))), col("p", "p, corrected" if many else "p", "p"), col("moved", "Moved", "text")]
+                  + [col("up", "Went up", "int"), col("same", "Stayed", "int"), col("down", "Went down", "int"), col("n", "People", "int")],
+                  [{k: v for k, v in r.items() if k[0] != "_" and (share or k != "answer")} for r in mine],
+                  [("Changes are in percentage points." if share else "Changes are in the units of each question.") + " Only people who answered both times are counted.",
+                   "Each p is from " + ("a t test of each person's change that allows for the weight" if ctx.weighted else "the McNemar test" if share else "a paired t test") + (f", corrected by Holm's method for the {len(tested)} figures tested; the intervals are not corrected." if many else "."),
+                   "Went up and went down go by the whole of a rating, and not only by whether the answer was a high one." if share and any(" or " in r["answer"] or " to " in r["answer"] for r in mine) else "",
+                   weights_note(ctx, max(r["n"] for r in mine), what="percentages are weighted" if share else "means are weighted") if ctx.weighted else ""])
+        here = [r for r in mine if r["lo"] == r["lo"]]
+        if o["chart"] and here:
+            shown = here if len(here) <= MOST_DOTS else sorted(here, key=lambda r: r["p"] if r["p"] == r["p"] else 2)[:MOST_DOTS]
+            clear = [r for r in here if r in sure]
+            top = clear and (max(clear, key=lambda r: abs(r["change"])) if share else min(clear, key=lambda r: r["p"]))
+            words = f"{named(top)} {'rose' if top['change'] > 0 else 'fell'}{f', the largest of {len(clear)} clear changes' if len(clear) > 1 and share else ''}" if top else "No clear change"
+            res.chart(told(dot_chart(f"Change for the same people: {then} to {now}" + ("" if share else ", means"), [{"label": r["question"] + (f": {r['answer']}" if share else ""), "est": r["change"], "lo": r["lo"], "hi": r["hi"]} for r in shown],
+                                     x_label="Change" + (", in percentage points" if share else ""), decimals=1 if share else 2, ref={"value": 0, "label": "No change"}),
+                           words[0].upper() + words[1:],
+                           f"The change in {f'{len(shown)} figures, each' if len(shown) > 1 else 'one figure,'} a dot with its 95% interval. " + listed([(r["question"] + (f" ({r['answer']})" if share else ""), r["change"]) for r in shown], most=6, suffix=" points" if share else "", decimals=1 if share else 2),
+                           n=max(r["n"] for r in mine)))
+    names = [n for p in pairs for n in p]
+    def lines_for(a: str, b: str) -> str:
+        blank = f"d = d[~d.isin({list(none_of[a])!r}).any(axis=1)]\n" if a in none_of else ""
+        return f"d = df[[{a!r}, {b!r}]].dropna()\n{blank}" + (f"d = d.apply(lambda x: x.map({places!r}).astype(float))\n" if (places := held[a, b]["places"]) else "")
+    listing = "".join(f"{lines_for(r['_a'], r['_b'])}print(d.mean(), (d[{r['_b']!r}] - d[{r['_a']!r}]).mean())\n" for r in rows["mean"])
+    for a, b in dict.fromkeys((r["_a"], r["_b"]) for r in rows["share"]):
+        listing += f"{lines_for(a, b)}print(pd.crosstab(d[{a!r}], d[{b!r}]))\nprint(d.apply(lambda x: x.value_counts(normalize=True)).mul(100))\n"
+    if ctx.weighted:
+        listing = "# These are before weighting.\n" + listing
+    res.code = ctx.code_intro(names, respelt={n: m for a, b in pairs if (m := respelt.get(a)) for n in (a, b)}) + listing
     return res

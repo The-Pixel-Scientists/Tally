@@ -977,6 +977,49 @@ def wave_change(c: Lines):
     return None if tests else False
 
 
+@maker("paired_change", survey=True)
+def paired_change(c: Lines):
+    from .change import both_times, in_places, two_times
+
+    pairs, _, _ = two_times(c.ctx, c.slots["first"], c.slots["second"])
+    held = {(a, b): both_times(c.ctx, a, b) for a, b in pairs}
+    if any(got["respelt"] for got in held.values()):
+        return False
+    in_places(c.ctx, held, c.o["follow"])
+    if c.weighted:
+        c.design()
+        c.add("follow <- function(before, after) {", "  known <- !is.na(before) & !is.na(after)", "  d <- update(subset(design, known), before = before[known], after = after[known])",
+              "  print(svymean(~before + after, d), digits = 7); test <- svyttest(I(after - before) ~ 0, d); print(test); test$p.value", "}")
+    else:
+        c.add("follow <- function(before, after, share) {", "  known <- !is.na(before) & !is.na(after); a <- before[known]; b <- after[known]; change <- mean(b) - mean(a); print(c(mean(a), mean(b), change), digits = 7)",
+              "  if (!share) { test <- t.test(b, a, paired = TRUE); print(test$conf.int, digits = 7); return(test$p.value) }",
+              "  up <- sum(b > a); down <- sum(b < a); n <- length(a); p1 <- (up + 1) / (n + 2); p2 <- (down + 1) / (n + 2)",
+              "  print(100 * (p1 - p2 + c(-1, 1) * qnorm(0.975) * sqrt((p1 + p2 - (p1 - p2)^2) / (n + 2))), digits = 7)  # Bonett and Price's interval",
+              "  if (up + down == 0) NA else if (up + down < 25) binom.test(up, up + down)$p.value else pchisq((abs(up - down) - 1)^2 / (up + down), 1, lower.tail = FALSE)  # McNemar", "}")
+    c.add("p <- c()")
+    tests = 0
+    for (a, b), got in held.items():
+        if len(got["df"]) < 2:
+            continue
+        for words, codes in got["answers"] or [("the mean", None)]:
+            if codes is None and (got["df"][b] - got["df"][a]).nunique() < 2:
+                return False
+            tests += 1
+
+            def made(v: str) -> str:
+                if got["places"]:  # noqa: B023
+                    return f"match({name(v)}, {vector(got['places'])})"  # noqa: B023
+                if codes is None:  # noqa: B023
+                    return name(v)
+                none = f" | {name(v)} %in% {vector(got['beside'])}" if got["beside"] else ""  # noqa: B023
+                return f"ifelse(is.na({name(v)}){none}, NA, 100 * ({name(v)} {f'== {value(codes[0])}' if len(codes) == 1 else f'%in% {vector(codes)}'}))"  # noqa: B023
+            c.add((f"p <- c(p, with(df, follow({made(a)}, {made(b)})))" if c.weighted else f"p <- c(p, with(df, follow({made(a)}, {made(b)}, share = {'FALSE' if codes is None else 'TRUE'})))")
+                  + f"  # {' '.join(f'{c.ctx.short(a)}: {words}'.split())}")
+    c.add("print(p.adjust(p, \"holm\"), digits = 6)")
+    c.unsaid.append("how many went up, stayed and went down")
+    return None if tests else False
+
+
 @maker("key_drivers", survey=True)
 def key_drivers(c: Lines):
     y, factors = c.one("dependent"), c.slots["factors"]

@@ -18,6 +18,7 @@ export const ALSO_CALLED: Record<string, string> = {
   question_grid: msg('matrix battery Likert stacked bars'),
   net_score: msg('nps net promoter score recommend top box'),
   wave_change: msg('tracker trend over time'),
+  paired_change: msg('before and after pre post evaluation outcomes repeated same people'),
   careless: msg('straightlining straight-lining speeders data quality'),
   regression_linear: msg('ols multiple regression least squares interaction'),
   regression_logistic: msg('logit odds ratio interaction'),

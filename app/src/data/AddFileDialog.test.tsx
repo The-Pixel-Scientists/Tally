@@ -81,6 +81,16 @@ it('adds variables only once there is a key', async () => {
   expect(look.mock.calls.every(([, body]) => body['how'] === 'add_cases')).toBe(true);
 });
 
+it('says when the same people were asked twice, and puts their answers side by side at a press', async () => {
+  const { user, look, dialog } = await opened({ ...FOUND, asks: [], twice: { key: 'gender', there: 'gender', matched: 29, of: 34 } });
+  expect(await within(dialog).findByText(/^29 of the 34 people there are in this file too, by “.+”\./)).toBeTruthy();
+  await user.click(within(dialog).getByRole('button', { name: 'Put their answers side by side' }));
+  await waitFor(() => expect(look.mock.lastCall?.[1]).toMatchObject({ how: 'add_variables', keys: ['gender'], ending: '_survey_2026', called: { there: 'Survey 2026' } }));
+  // The other way is still there to go back to.
+  await user.click(within(dialog).getByRole('radio', { name: /Its cases, below these/ }));
+  await waitFor(() => expect(look.mock.lastCall?.[1]).toMatchObject({ how: 'add_cases' }));
+});
+
 it('turns to its variables when it has more about the same cases, with the key under its own name there', async () => {
   const names = [{ name: 'Person_No', label: 'Person No.' }, { name: 'mark', label: '' }];
   const { user, look, transform, dialog } = await opened({ ...FOUND, asks: [], notes: ['1 variable to add from Survey 2026; 480 of 600 cases found a match.'], beside: { key: 'gender', there: 'Person_No' }, names });

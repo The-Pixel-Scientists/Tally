@@ -1043,6 +1043,68 @@ def asked_again(labels: list[str]) -> tuple[str, list[str]]:
     return stem[0].upper() + stem[1:], [p[0].upper() + p[1:] for p in parts]
 
 
+_IN_ENDS = re.compile(r"^(.*\S)\s*[(\[]([^()\[\]]+)[)\]]$")
+_PIECES = re.compile(r"[^\W\d_]+|\d+")
+_FOLLOW_UP = re.compile(r"follow[ _-]?up", re.I)
+_FIRST_TIME = re.compile(r"\b(before|pre|baseline|first|start|initial|entry|t ?[01]|w(ave)? ?1|time ?1|1)\b", re.I)
+
+
+def asked_twice(words: list[str]) -> tuple[list[tuple[int, int]], list[str], list[str]] | None:
+    """Several questions that were each asked at the same two times, as
+    "Confidence (before)" and "Confidence (after)" or pre_mood, pre_sleep,
+    post_mood and post_sleep: the places of each pair, the earlier first,
+    what each question is, and what the two times are called."""
+    def whole(w: str) -> tuple[str, str]:
+        return w, ""
+
+    def in_ends(w: str) -> tuple[str, str]:
+        m = _IN_ENDS.match(w)
+        return (m[1], m[2].strip()) if m else whole(w)
+
+    def at_an_end(w: str, last: bool) -> tuple[str, str]:
+        found = list(_PIECES.finditer(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w)))
+        said = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w)
+        if len(found) < 2:
+            return whole(w)
+        m = found[-1] if last else found[0]
+        if m[0].isdigit() and not last and m.end() < len(said) and said[m.end()].isalpha():
+            return whole(w)
+        if last and m[0].isdigit() and found[-2][0].lower() in ("t", "w", "wave", "time", "week", "month", "year") and len(found) > 2:         # mood_t1
+            return said[:found[-2].start()].strip(" _-.:,"), said[found[-2].start():m.end()]
+        if not last and len(found) > 2 and found[1][0].isdigit() and m[0].lower() in ("t", "w", "wave", "time", "week", "month", "year"):        # T1 mood
+            return said[found[1].end():].strip(" _-.:,"), said[m.start():found[1].end()]
+        return (said[:m.start()] if last else said[m.end():]).strip(" _-.:,"), m[0]
+
+    words = [_FOLLOW_UP.sub("followup", w) for w in words]
+    for cut in (in_ends, lambda w: at_an_end(w, True), lambda w: at_an_end(w, False)):
+        parts = [cut(w) for w in words]
+        for some in (parts, [p if p[1] and _WHEN.search(p[1]) else whole(w) for p, w in zip(parts, words)]):         # mood beside mood_after
+            tags = list({text_key(t): t for _, t in some}.values())
+            if len(tags) != 2 or all(t.isdigit() and len(t) < 4 for t in tags) or not (all(not t or _WHEN.search(t) or _FIGURE_AND_TIME.search(t) for t in tags) or by_when(tags)):
+                continue
+            of: dict[str, dict[str, int]] = {}
+            for i, (stem, tag) in enumerate(some):
+                of.setdefault(text_key(stem), {}).setdefault(text_key(tag), i)
+            if not all(len(x) == 2 for x in of.values()) or 2 * len(of) != len(words) or "" in of:
+                continue
+            turn = by_when(tags) or sorted(tags, key=lambda t: not _FIRST_TIME.search(t) if t else bool(_FIRST_TIME.search(next(x for x in tags if x))))
+            one, two = (text_key(t) for t in turn)
+            pairs = [(x[one], x[two]) for x in of.values()]
+            return pairs, [some[i][0] for i, _ in pairs], [t[:1].upper() + t[1:] if t != "followup" else "Follow-up" for t in turn]
+    if len(words) > 40:
+        return None
+    pairs, stems, tags = [], [], []                     # Before the session, how confident were you?
+    for i, w in enumerate(words):
+        for j in range(i + 1, len(words)):
+            stem, parts = asked_again([w, words[j]])
+            if stem:
+                turn = by_when(parts) or parts
+                pairs.append((i, j) if turn[0] == parts[0] else (j, i))
+                stems.append(stem)
+                tags.append(tuple(turn))
+    return (pairs, stems, list(tags[0])) if pairs and 2 * len(pairs) == len(words) and len({x for p in pairs for x in p}) == len(words) and len(set(tags)) == 1 else None
+
+
 _AGED_BETWEEN = re.compile(r"\bage[ds]?\b\W*(?:\d{1,3} ?(?:-|–|to|and) ?\d{1,3}\b|\d{1,3} ?(?:\+|plus\b|(?:and|or) (?:over|older|above|under|younger|below)\b)|(?:under|over|below|above) \d{1,3}\b)"
                            r"|\b(?:under|over)[ -]\d{1,3}s\b", re.I)
 
