@@ -3639,7 +3639,7 @@ def set_against(files, meta: dict, goal: str, slots: dict) -> dict | None:
     """A count that was picked to be compared between groups, in a file that
     says out of how many: {"events", "base", "by"}. The biggest region has
     the most deaths whatever the rate."""
-    from .procedures.rate import ROOM_FOR, TOOK_IT_UP, counts_of, out_of
+    from .procedures.rate import ROOM_FOR, TOOK_IT_UP, counts_of, out_of, some_of_those
 
     variables = {v["name"]: v for v in (meta or {}).get("variables", [])}
     said = lambda n: str(variables[n].get("label") or n).strip()
@@ -3663,6 +3663,10 @@ def set_against(files, meta: dict, goal: str, slots: dict) -> dict | None:
         room = [n for n in variables if n not in (*filled, *by, *steady) and ROOM_FOR.search(said(n).replace("_", " "))]
         if len(room) == 1 and set(picked) <= {*filled, *room} and _some_of(files, meta, filled[0], room[0]):
             return {"events": filled, "base": room, "by": by, **({"within": steady} if steady else {})}
+    if len(by) == 1 == len(count) and by[0] in variables and variables[by[0]]["type"] != "date":
+        all_ = [n for n in variables if n not in (*count, *by, *steady) and variables[n]["type"] == "number" and some_of_those(said(count[0]), said(n))]
+        if len(all_) == 1 and set(picked) <= {*count, *all_} and _some_of(files, meta, count[0], all_[0]):
+            return {"events": count, "base": all_, "by": by, **({"within": steady} if steady else {})}
     if len(by) != 1 or by[0] not in variables or len(count) != 1 or len(picked) > 2 or not went_on and not counts_of(said(count[0])):
         return None
     of = came if went_on else [n for n in variables if n not in (*count, *by, *steady) and out_of(said(n))]

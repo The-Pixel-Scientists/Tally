@@ -33,6 +33,20 @@ ROOM_FOR = re.compile(r"^\s*(?:(?:number|no\.?|total|max(?:imum)?|full)[ ]?(?:of
 TOOK_IT_UP = re.compile(r"^\s*(?:(?:number|no\.?|total|count)[ ]?(?:of)?[ ]?)?(?:(?:class |course |online )?(?:booked|bookings|attended|attendance|attendees|enrolled|enrolments?|occupied|filled|taken|sold|on roll|pupils|residents|delegates|sign[- ]?ups)|(?:places|seats|spaces|beds|pitches|rooms|desks|bays|slots|tickets) (?:booked|filled|taken|sold|occupied|used))\s*$", re.I)
 
 
+# Whatever else was looked at or could have been, where the count is of the same: ponds with newts of the ponds surveyed
+_LOOKED_AT = re.compile(r"^\s*(?:(?:number|no\.?|total)[ ]?(?:of)?[ ]?)?(?:(?P<things>[a-z]{3,}s) (?:surveyed|checked|inspected|sampled|sown|laid|planted|scheduled|knocked|visited|asked|tested|examined|screened|monitored|assessed|possible|offered|available|planned|due|expected|attempted|played|set|trapped|ringed|contacted|in total)"
+                        r"|(?:possible|scheduled|available|planned|expected|total|all) (?P<these>[a-z]{3,}s))\s*$", re.I)
+
+
+def some_of_those(count: str, of: str) -> bool:
+    """Whether two headings are of the same things, some of them and all
+    that were looked at: Sessions absent, and Possible sessions."""
+    if not (m := _LOOKED_AT.match(of.replace("_", " "))):
+        return False
+    bare, things = " ".join(count.replace("_", " ").split()), re.escape(m["things"] or m["these"])
+    return bool(re.match(rf"(?:(?:number|no\.?) (?:of )?)?{things} \w+|(?:(?:number|no\.?) (?:of )?)?\w+ {things}$", bare, re.I)) and not _LOOKED_AT.match(bare)
+
+
 # Numbers that are no count of anything, beside those in NOT_COUNTS
 _NO_COUNT = re.compile(r"\b(?:hosp|case|pat|sch|school|site|unit|shop|store|acc|rec)\w{0,5} ?(?:no|num|nr|id)\b|\b(row number|no heading|periods?|visits?|waves?|rounds?|study|trial|strat(a|um)|blocks?|cent(er|re)|replicates?|grade|level|types?|ref|grp|groups?|class|gdp|prop(ortion)?|per|pc|month|week|day|quarter|temp(erature)?|places?|positions?|rank(ing)?|finish)\b", re.I)
 
@@ -62,7 +76,7 @@ def once_each(ctx, base: str, events: np.ndarray, n: np.ndarray, of: str = "") -
     many times. of: the variable that counts the events: places are each
     booked once, and may have several falls."""
     said = counted.said_as(ctx.var(base)).replace("_", " ")
-    return not AT_RISK.search(said) and (out_of(said) or bool(ROOM_FOR.search(said) and of and TOOK_IT_UP.search(counted.said_as(ctx.var(of)).replace("_", " ")))) and bool((events <= n).all() and (n == np.round(n)).all())
+    return not AT_RISK.search(said) and (out_of(said) or bool(ROOM_FOR.search(said) and of and TOOK_IT_UP.search(counted.said_as(ctx.var(of)).replace("_", " "))) or bool(of) and some_of_those(counted.said_as(ctx.var(of)), said)) and bool((events <= n).all() and (n == np.round(n)).all())
 
 
 def apart_by(e: np.ndarray, n: np.ndarray, rows_of: list, once: bool) -> tuple[float, int]:
@@ -267,6 +281,10 @@ def rates(ctx, slots, o):
                   [{"name": {"f": "F, allowing for how far the rows of a group differ", "exact": "Exact test of two rates" if not once else "Fisher's exact test", "chi": "Chi-square"}[t["name"]], "chi": t["chi"], "df": t["df"], "f": t.get("f"), "p": t["p"]}], [])
         if by and all(re.fullmatch(r"[\d.]+", str(x)) for x in names):                 # 2 had the highest rate, of the deciles 1 to 10
             names = [f"{ctx.label(by)} {x}" for x in names]
+        elif by and all(re.fullmatch(r"y|n|yes|no|true|false", str(x), re.I) for x in names):          # N had the higher rate, of what?
+            names = [f"“{x}” for {ctx.short(by, 40)}" for x in names]
+        elif all(len(str(x)) < 3 for x in names):
+            names = [f"“{x}”" for x in names]
         order = sorted(range(len(levels)), key=lambda i: -rate[i])
         top, low = order[0], order[-1]
         measure = "" if unit == "%" else f" {unit}"
