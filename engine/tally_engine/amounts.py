@@ -1676,12 +1676,30 @@ def places(answers) -> dict[str, float]:
     return {a: float(m[2]) for a, m in said.items()}
 
 
+_WITH_A_COMMA = re.compile(r"([-+]?(?:\d{1,3}(?:[.\s'\u2019]\d{3})+|\d+))(?:,(\d+))?(\s?(?:[^\W\d]|[%°/€$£])[^,;]{0,12})")
+
+
+def _with_points(answers: list) -> dict[str, str]:
+    """170,6 kg as 170.6 kg, for each answer of a column where the comma can
+    only be a decimal one: some have one or two figures after it, all of them
+    a unit, and none a point that is no thousand. {} for any other."""
+    if not any("," in str(a) for a in answers[:50]):
+        return {}
+    held = {a: m for a in answers if (m := _WITH_A_COMMA.fullmatch(" ".join(str(a).split())))}
+    if len(held) < max(FEWEST, 0.9 * len(answers)) or sum(len(m[2] or "") in (1, 2) for m in held.values()) < 3:
+        return {}
+    return {a: re.sub(r"[.\s'\u2019]", "", m[1]) + (f".{m[2]}" if m[2] else "") + m[3] for a, m in held.items()}
+
+
 def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out. label:
     the variable's name and label, which may say what a bare number is in."""
     label = label.replace("_", " ")
     answers = list(answers)
+    if pointed := _with_points(answers):
+        got = as_written(list(dict.fromkeys(pointed.values())), label)
+        return got and ({a: got[0][t] for a, t in pointed.items() if t in got[0]}, got[1])
     if len(answers) > 20 * LOOK and as_written(answers[:: len(answers) // (2 * LOOK)], label) is None:           # names and references, by the hundred thousand
         return None
     if at := places(answers):

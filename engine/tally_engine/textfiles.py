@@ -274,6 +274,20 @@ def _all_alike(s: pd.Series, first: str) -> tuple[pd.Series, str] | None:
     return pd.Series(figures.to_numpy(zero_copy_only=False), index=s.index, name=s.name), sign
 
 
+_SWISS = re.compile(r"[-+\u2212]?(?:\d{1,3}(?:['\u2019]\d{3})*|\d+)(?:\.\d+)?")
+
+
+def _with_apostrophes(s: pd.Series) -> tuple[pd.Series, str] | None:
+    """6'822.66 beside 950.00, as the Swiss part their thousands, and
+    1.250.000 beside 950.000 and 12, where the two points say what they are."""
+    kinds = s.dropna().unique()
+    if len(kinds) > 1 and all(isinstance(a, str) and re.fullmatch(r"\s*[-+\u2212]?[1-9]\d{0,2}(?:\.\d{3})*\s*|0", a) for a in kinds) and any(a.count(".") > 1 for a in kinds):
+        return s.map({a: float(a.replace(".", "").replace("\u2212", "-")) for a in kinds}).astype("float64"), ""
+    if len(kinds) < 2 or not all(isinstance(a, str) and _SWISS.fullmatch(a.strip()) for a in kinds) or not any("'" in a or "\u2019" in a for a in kinds):
+        return None
+    return s.map({a: float(re.sub("['\u2019]", "", a).replace("\u2212", "-")) for a in kinds}).astype("float64"), ""
+
+
 _IN = {"GBP": "£", "EUR": "€", "USD": "$", "US$": "$"}
 _CODED = re.compile(rf"(?P<out>\()?(?P<less>[-+\u2212])?\s*(?:(?P<sign>[A-Z]{{3}}|US\$|A\$|C\$|[₹¥])\s*(?P<also>[-+\u2212])?\s*)?[£$€]?(?P<n>{_WHOLE}(?:\.\d+)?)(?:\s*(?P<after>[A-Z]{{3}}))?(?(out)\))")
 _CURRENCIES = frozenset("GBP EUR USD AUD CAD NZD CHF JPY CNY INR SEK NOK DKK PLN CZK HUF ZAR SGD HKD BRL MXN TRY AED SAR ILS KRW THB MYR IDR PHP NGN KES EGP PKR BDT LKR RON BGN ISK".split()) | {"US$", "A$", "C$", "₹", "¥"}
@@ -396,7 +410,7 @@ def _with_decimal_commas(s: pd.Series) -> tuple[pd.Series, str] | None:
 
 
 # Signs and short words for money. Those in capitals (EUR, SEK) are in _CURRENCIES.
-_SIGNS = r"(?:US|CA|AU|NZ|HK|[ACSR])\$|[£$€¥₹₦₪₩₺₱₫₽₴₵฿₡₲₸₾]|Kč|kr\.?|zł|Ft|лв\.?|lei|грн\.?|руб\.?|Rs\.?|[A-Z]{3}|R(?=\s?\d)"
+_SIGNS = r"Fr\.|(?:US|CA|AU|NZ|HK|[ACSR])\$|[£$€¥₹₦₪₩₺₱₫₽₴₵฿₡₲₸₾]|Kč|kr\.?|zł|Ft|лв\.?|lei|грн\.?|руб\.?|Rs\.?|[A-Z]{3}|R(?=\s?\d)"
 _APART = " .,'\u2019\u00a0\u202f\u2009"                    # what may stand between thousands
 _AN_AMOUNT = re.compile(rf"(?P<out>\()?\s*(?P<less>[-+\u2212\u2013])?\s*(?:(?P<a>{_SIGNS})\s*)?(?P<also>[-+\u2212\u2013])?\s*(?P<n>\d(?:[\d{_APART}]*\d)?)\s*(?P<b>{_SIGNS})?\s*(?(out)\))")
 _IN_THREES = re.compile(rf"(\d{{1,3}}(?:([{_APART}])\d{{3}})(?:\2\d{{3}})*)(?:(?!\2)([.,])(\d+))?")
@@ -533,7 +547,7 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> lis
         if found := _with_decimal_commas(df.iloc[:, i]) if sep == ";" else None:
             continental.append((f"“{name}”", next(a.strip() for a in df.iloc[:, i].dropna() if "," in a), next(x for a, x in zip(df.iloc[:, i].dropna(), found[0].dropna()) if "," in a)))
         else:
-            found = _figures(df.iloc[:, i], sep == ",")
+            found = _figures(df.iloc[:, i], sep == ",") or _with_apostrophes(df.iloc[:, i])
         if found is None and (money := _money_as_said(df.iloc[:, i], str((known.get(name) or {}).get("label") or name))) is not None:
             found = money[:2]
             if money[2]:
@@ -557,7 +571,7 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> lis
                     beside += read[2]
             continue
         numbers, sign = found
-        if not sign and not (continental and continental[-1][0] == f"“{name}”") and not any(_SURE.search(a) for a in df.iloc[:, i].dropna().unique()):
+        if not sign and any("," in str(a) for a in df.iloc[:, i].dropna().unique()) and not (continental and continental[-1][0] == f"“{name}”") and not any(_SURE.search(a) for a in df.iloc[:, i].dropna().unique()):
             guessed.append((name, next(a.strip() for a in df.iloc[:, i].dropna() if "," in a)))
         if _tenths(numbers) and _in_pence(df.iloc[:, i], numbers):
             known.setdefault(name, {})["decimals"] = 2
@@ -1087,6 +1101,7 @@ class Table:
                     self.notes.append(f"“{col}” holds infinity in {far.sum():,} case{'s' if far.sum() != 1 else ''}, which now count{'s' if far.sum() == 1 else ''} as missing.")
         self._as_written(df)
         self._signed(df)
+        self._thousands(df)
         return df
 
     def _as_written(self, df: pd.DataFrame) -> None:
@@ -1099,6 +1114,40 @@ class Table:
         for col, text in self._pass(some, dtype=str, nrows=2000).items():
             if _in_pence(text, df[col].iloc[:2000]):
                 self.known.setdefault(col, {})["decimals"] = 2
+
+    def _thousands(self, df: pd.DataFrame) -> None:
+        """Puts right 6.822 customers beside 992, which read as numbers are
+        under seven and nearly a thousand. Where another column has 170,6 the
+        comma is the decimal point, so a point can only stand between
+        thousands. With no such column, it takes figures that all have three
+        after the point or are whole ones in the hundreds, five of the first and two of the second."""
+        may = []
+        for c in df.columns:
+            if pd.api.types.is_float_dtype(df[c].dtype):
+                x = df[c].dropna().to_numpy(dtype="float64")
+                x = x[np.isfinite(x)]
+                if len(x) and np.abs(x).max() < 1000 and np.any(x != np.round(x)) and np.all(np.abs(x * 1000 - np.round(x * 1000)) < 1e-6):
+                    may.append(c)
+        if not may:
+            return
+        for first in ({"nrows": 2000}, {}):                      # most are known by their first figures
+            text = {c: t[~t.isin(BLANKS + NONE)].dropna().str.strip() for c, t in self._pass(may, dtype=str, **first).items()}
+            may = [c for c in may if text[c].str.fullmatch(r"[-+]?[1-9]\d{0,2}(?:\.\d{3})?|0").all()]
+            if not may:
+                return
+        by, points = None, False
+        for c, t in self._pass(None, dtype=str, nrows=2000).items():
+            said = t[~t.isin(BLANKS + NONE)].dropna().str.strip()
+            if by is None and len(said) and said.str.fullmatch(r"[-+]?(?:\d{1,3}(?:[.\s]\d{3})+|\d+)(?:,\d+)?(?:\s?[^\d,.;]{1,6})?").mean() > 0.95 and said.str.contains(r"\d,\d{1,2}(?!\d)").sum() >= min(3, len(said)):
+                by = c
+            points = points or bool(len(said)) and bool(said.str.fullmatch(r"[-+]?\d+\.(?:\d{1,2}|\d{4,})").mean() > 0.5)
+        for c in may:
+            parted, whole = text[c].str.contains(".", regex=False), text[c].str.fullmatch(r"[-+]?[1-9]\d\d")
+            if points or by is None and (self.sep == "," or parted.sum() < 5 or whole.sum() < 2):
+                continue
+            such = text[c][parted].iloc[0]
+            df[c] = np.round(df[c].where(~parted.reindex(df.index, fill_value=False), df[c] * 1000))
+            self.notes.append(f"The points in “{c}” were taken to stand between thousands, so {such} is {float(such.replace('.', '')):,.0f}{f', as the comma is the decimal point in “{by}”' if by is not None else '. Where they stand before decimals, divide by 1,000 with Compute'}.")
 
     def _signed(self, df: pd.DataFrame) -> None:
         """Notes where the file has +1 and +2 beside -1 and -2, as a change

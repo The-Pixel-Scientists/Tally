@@ -114,3 +114,33 @@ def test_points_and_sales_are_many(files):
     told = Study(files, pd.DataFrame({"Points": range(1, 31), "Price": [2.0 * x + x % 3 for x in range(30)], "Status": [x + x % 2 for x in range(30)]}))
     assert told.run("correlations", vars=["Price", "Points"]).plain()[0].startswith("Cases with a higher Price tended to have higher Points: ")
     assert told.run("correlations", vars=["Points", "Status"]).plain()[0].startswith("Cases with higher Points tended to have a higher Status: ")
+
+
+def test_a_point_between_thousands_is_known_by_the_comma_beside_it(tmp_path):
+    """6.822 customers beside 992 were read as nearly seven and nearly a thousand."""
+    def table(sep, **columns):
+        path = tmp_path / "export.csv"
+        pd.DataFrame(columns).to_csv(path, index=False, sep=sep)
+        return datasets.read_upload(str(path), "export.csv")
+    many, comma, point = ["6.822", "992", "1.045", "2.300", "950", "12.400", "7.000"], [f"{i},5" for i in range(7)], [f"{i}.5" for i in range(7)]
+    made = [6822, 992, 1045, 2300, 950, 12400, 7000]
+    for sep in (";", "\t", ","):
+        df, _, details = table(sep, Kunden=many, Umsatz=comma)
+        assert df["Kunden"].tolist() == made and any("so 6.822 is 6,822, as the comma is the decimal point in “Umsatz”" in n for n in details["notes"])
+    df, _, details = table(";", Case=list("abcdefg"), Kunden=many)
+    assert df["Kunden"].tolist() == made and any("divide by 1,000" in n for n in details["notes"]), "nothing beside it, so what was done can be undone"
+    assert table(";", Kunden=many, Umsatz=point)[0]["Kunden"].iloc[0] == 6.822 and table(",", Case=list("abcdefg"), Weight=many)[0]["Weight"].iloc[0] == 6.822
+    for weights in (["6.82", "9.92", "1.04", "2.30", "9.50", "12.40", "7.00"], ["0.822", "0.992", "1.045", "2.300", "9.501", "12.400", "7.000"]):
+        assert table(";", Weight=weights, Other=comma)[0]["Weight"].tolist() == [float(x) for x in weights]
+
+
+def test_thousands_as_the_swiss_and_the_germans_part_them(tmp_path):
+    df, _, _ = read(tmp_path, {"Betrag": ["6'822.66", "950.00", "-1'000.50"], "Einwohner": ["1.250.000", "950.000", "12.500"], "Name": ["O'Neil", "D'Arcy", "Smith"], "Version": ["1.2.3", "1.3.0", "2.0.1"]})
+    assert df["Betrag"].tolist() == [6822.66, 950, -1000.5] and df["Einwohner"].tolist() == [1250000, 950000, 12500]
+    assert df["Name"].iloc[0] == "O'Neil" and df["Version"].iloc[0] == "1.2.3"
+
+
+def test_amounts_with_a_decimal_comma_and_a_unit():
+    weights, unit = amounts.read(["170,6 kg", "68,2 kg", "1.250,5 kg", "70 kg"], "Gewicht")
+    assert unit == "kg" and list(weights.values()) == [170.6, 68.2, 1250.5, 70]
+    assert amounts.read(["1,250 kg", "2,100 kg", "3,475 kg", "950 kg"], "Weight")[0]["1,250 kg"] == 1250, "all have three after the comma, as thousands have"
