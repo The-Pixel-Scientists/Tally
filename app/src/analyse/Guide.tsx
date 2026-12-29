@@ -27,6 +27,7 @@ import { counted } from '../data/missing.ts';
 import { VariableEditor } from '../data/VariableEditor.tsx';
 import { OptionField } from './OptionField.tsx';
 import { defaults, missing, RECORDED, undecided } from './spec.ts';
+import { stayOf } from './stayOf.ts';
 import { twiceOf } from './twiceOf.ts';
 import { waveOf } from './waveOf.ts';
 import { worthFollowing } from './worthCounting.ts';
@@ -145,6 +146,7 @@ function Goals() {
     <div className="flex max-w-5xl flex-col gap-6">
       <WaveCard />
       <TwiceCard />
+      <StayCard />
       {ASKED.map((part, i) => (
         <section key={part.label} aria-labelledby={`${id}-${i}`} className="flex flex-col gap-2">
           <h2 id={`${id}-${i}`} className="text-sm font-semibold text-muted">
@@ -187,6 +189,25 @@ function WaveCard() {
         about={t('Each question side by side, and whether the change is more than chance would easily give.')}
         on={chosen}
         choose={() => setGuide({ step: 'variables', goal: 'describe', slots: chosen ? guide.slots : { vars: worthFollowing(file.variables, file.sets ?? [], by), by: [by] } })}
+      />
+    </div>
+  );
+}
+
+/** The day each began and the day it ended: how many there were at a time is what a list of members or cases is kept to say, and no column has it. */
+function StayCard() {
+  const { file, guide, setGuide } = useStore();
+  const stay = file && stayOf(file.variables);
+  if (!stay) return null;
+  const { start, end, labels } = stay;
+  const chosen = guide.goal === 'describe' && [start, end].every((n) => guide.slots['vars']?.includes(n));
+  return (
+    <div className="max-w-xl">
+      <Card
+        label={t('See how many there were at a time, from {began} to {ended}', { began: labels[0], ended: labels[1] })}
+        about={t('How many at the end of each month or year, how many came and how many went.')}
+        on={chosen}
+        choose={() => setGuide({ step: 'variables', goal: 'describe', slots: chosen ? guide.slots : { vars: [start, end] } })}
       />
     </div>
   );
@@ -522,7 +543,7 @@ function useCautions(goal: Goal): Caution[] | null {
 }
 
 // The finding of the data check that says the same as a caution of the guide's own.
-const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', order_in_a_cell: 'order_in_a_cell', two_readings: 'two_readings', number_and_word: 'number_and_word', on_a_plate: 'on_a_plate', a_row_each: 'a_row_each', a_register: 'a_register', one_choice: 'one_choice', in_pairs: 'in_pairs', groups_in_columns: 'groups_in_columns', for_everybody: 'for_everybody', period_dates: 'period_dates', years_typed: 'years_typed', no_answer_codes: 'no_answer_codes', order_unused: 'ratings_as_words', studies: 'studies' };
+const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', order_in_a_cell: 'order_in_a_cell', two_readings: 'two_readings', number_and_word: 'number_and_word', on_a_plate: 'on_a_plate', a_row_each: 'a_row_each', a_register: 'a_register', one_choice: 'one_choice', in_pairs: 'in_pairs', groups_in_columns: 'groups_in_columns', for_everybody: 'for_everybody', period_dates: 'period_dates', years_typed: 'years_typed', no_answer_codes: 'no_answer_codes', order_unused: 'ratings_as_words', studies: 'studies', how_long_instead: 'how_long_it_took' };
 
 const CAUTION_TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
@@ -556,6 +577,7 @@ const CAUTION_TITLES: Record<string, string> = {
   in_other_units: msg('Measured in different units'),
   long_since: msg('A date, and not how long ago it was'),
   dates_to_time: msg('A date where a length of time is needed'),
+  how_long_instead: msg('How long each one lasted'),
   no_answer_codes: msg('A code for no answer, counted as a number'),
   an_angle: msg('A direction, which goes round'),
   neither_yes_nor_no: msg('Neither yes nor no'),

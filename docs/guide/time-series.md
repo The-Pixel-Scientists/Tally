@@ -6,7 +6,8 @@ The rest of this guide is in the [index](README.md).
 
 ## Method notes
 
-- Each case is one period. Give the variable that holds the time order. Without one, the cases are taken in the order they are in the file, and the result says so.
+- How many at a time takes a row for each member, case or tenancy, and not one for each period. What ended on a day is not counted at the end of that day. Counting stops at the last date in the file that is not still to come, and the result says which that is. Turnover is how many ended as a share of the average of the start and the end, for whole years with ten or more on average.
+- For the rest, each case is one period. Give the variable that holds the time order. Without one, the cases are taken in the order they are in the file, and the result says so.
 - Where the file has a row for each sale, visit or call, add them up first: Tally offers it when you ask, by the day, the week or the month, whichever gives a series worth having. To choose for yourself, use Change, Summarise by group into a new file, choose the date and say what the dates go by. A day with no sale is 0, but a day of the week that never has one is a day you are shut, and gets no row.
 - Autocorrelation gives the ACF, the PACF and the Ljung-Box test, checked against R's `acf`, `pacf` and `Box.test`.
 - Decomposition is the classical moving-average method, additive or multiplicative, checked against `decompose`.
@@ -94,6 +95,25 @@ Its options:
 - **Seasonal moving-average terms (Q)**: a number from 0 to 4; 0 to start with.
 - **Periods in a season**: a number from 0 to 366. Such as 12 for months, 7 for days, 24 for hours, or 0 for none. Left empty, it goes by the time order.
 - **Periods to forecast**: a number from 1 to 120; 12 to start with.
+
+It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
+
+### How many at a time
+
+*How many were there at the end of each month or year, and how many came and went?*
+
+Counts how many there were at the end of each month, quarter or year from the day each began and the day it ended: members, staff, open cases, tenancies. One table has how many there were at the start, how many began, how many ended and how many there were at the end. Over a year it gives the turnover too: those that ended as a share of the average number.
+
+What goes in its boxes:
+
+- **The day each began** (one): any measure. Such as the day a member joined, a case was opened or a tenancy started.
+- **The day each ended** (optional): any measure. Such as the day they left or it was closed. Empty for the ones that have not ended.
+- **Side by side for each** (optional): nominal or ordinal measures, numbers or text.
+
+Its options:
+
+- **Count at the end of each**: “What suits the dates” (to start with), “Day”, “Week”, “Month”, “Quarter” or “Year”.
+- **Chart**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 

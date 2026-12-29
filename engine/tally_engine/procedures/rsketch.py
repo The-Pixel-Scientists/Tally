@@ -344,6 +344,27 @@ def question_grid(c: Lines):
         return False
 
 
+@maker("how_many_at_a_time")
+def how_many_at_a_time(c: Lines):
+    import pandas as pd
+
+    from .stock import EVERY, dates_of, spaced
+
+    start, stop, by = c.one("start"), c.one("end"), c.one("by")
+    began, ended = dates_of(c.ctx, start, stop)[1:3]
+    every, last = spaced(began, ended, c.o["every"])
+    periods = pd.period_range(began.min().to_period(EVERY[every]), last.to_period(EVERY[every]), freq=EVERY[every])
+    c.add(f"began <- as.Date(df${name(start)})", f"ended <- as.Date(df${name(stop)})" if stop else "ended <- as.Date(rep(NA, nrow(df)))",
+          "keep <- !is.na(began) & !(!is.na(ended) & ended < began)", "at <- function(day, who) sum(who & began <= day & (is.na(ended) | ended > day), na.rm = TRUE)",
+          f"ends <- pmin(seq(as.Date({value((periods[0].end_time + pd.Timedelta(days=1)).strftime('%Y-%m-%d'))}), by = {value(every)}, length.out = {len(periods)}) - 1, as.Date({value(last.strftime('%Y-%m-%d'))}))",
+          "print(data.frame(day = ends, there = sapply(seq_along(ends), function(i) at(ends[i], keep))))")
+    if every == "year" and stop:
+        c.add("there <- sapply(seq_along(ends), function(i) at(ends[i], keep)); went <- sapply(format(ends, \"%Y\"), function(y) sum(keep & format(ended, \"%Y\") %in% y & ended <= max(ends)))",
+              "print(100 * went / ((c(0, head(there, -1)) + there) / 2), digits = 7)  # turnover")
+    if by:
+        c.add(f"for (g in sort(unique(df${name(by)}))) print(sapply(seq_along(ends), function(i) at(ends[i], keep & df${name(by)} %in% g)))")
+
+
 @maker("yes_share", survey=True)
 def yes_share(c: Lines):
     from .standard import said_yes

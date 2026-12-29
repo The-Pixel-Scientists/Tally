@@ -85,6 +85,7 @@ RUNS = {
     "roc": ({"tests": ["score1", "age"], "state": ["satisfied"]}, {"event": "0"}),
     "kaplan_meier": {"time": ["time"], "event": ["event"], "by": ["gender"]},
     "cox": ({"time": ["time"], "event": ["event"], "covariates": ["age"], "factors": ["gender"]}, {"happened": "0"}),
+    "how_many_at_a_time": ({"start": ["came"], "end": ["went"], "by": ["gender"]}, {"every": "month"}),
     "control_chart": {"series": ["value"], "time": ["when"]},
     "autocorrelation": {"series": ["value"], "time": ["when"]},
     "decomposition": {"series": ["value"], "time": ["when"]},
@@ -116,6 +117,8 @@ def study_frame():
     df["effect"], df["error"] = np.nan, np.nan
     df.loc[:11, "effect"], df.loc[:11, "error"] = rng.normal(0.3, 0.3, 12), rng.uniform(0.1, 0.3, 12)
     df.loc[df.index % 9 == 0, "income"] = np.nan
+    df["came"] = pd.Timestamp("2024-01-01") + pd.to_timedelta(np.arange(len(df)) % 500, "D")
+    df["went"] = (df["came"] + pd.to_timedelta(20 + np.arange(len(df)) * 7 % 400, "D")).where(np.arange(len(df)) % 3 > 0)
     df["arm"] = np.random.default_rng(6).choice(["Drug A", "Nobody's drug", "Placebo"], len(df))
     return df
 

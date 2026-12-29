@@ -9,7 +9,7 @@
 import * as Plot from '@observablehq/plot';
 
 import { describeChart } from './describe.ts';
-import { figure, withYears, isoDay } from './number.ts';
+import { figure, tipDecimals, withYears, isoDay } from './number.ts';
 import { shared } from './places.ts';
 import type { ChartTheme } from './theme.ts';
 import { clearSpot, flowLayout, throughPoints } from './flow.ts';
@@ -647,7 +647,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   }
   marks.push(
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
-    Plot.tip(rows, Plot.pointer({ x: 'x', y: 'y', lineWidth: TIP, channels: { Is: calledBy('y', c.y_label || 'Value'), At: calledBy('x', c.x_label), ...(c.series.length > 1 ? { Group: called('series', '') } : {}) }, format: { x: false, y: false, At: days ? longDay : true, ...(c.series.length > 1 ? { Group: true } : {}), Is: (v: number) => `${figure(v, Math.max(1, c.decimals))}${c.suffix}` } })),
+    Plot.tip(rows, Plot.pointer({ x: 'x', y: 'y', lineWidth: TIP, channels: { Is: calledBy('y', c.y_label || 'Value'), At: calledBy('x', c.x_label), ...(c.series.length > 1 ? { Group: called('series', '') } : {}) }, format: { x: false, y: false, At: days ? longDay : true, ...(c.series.length > 1 ? { Group: true } : {}), Is: (v: number) => `${figure(v, tipDecimals(c))}${c.suffix}` } })),
   );
   const plot = render({
     width,

@@ -810,6 +810,9 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         same = {json.dumps(sorted((variables[n].get("values") or {}).items())) for n in rated}
         if len(rated) >= 3 and len(same) == 1 and same != {"[]"} and len(rated) == len(cat):
             add("question_grid", "These questions share the same answers, so one table and one chart can hold them all" + (f", with the groups of {label(by[0])} side by side." if by else "."), {"vars": rated, "by": by})
+        if stay := began_and_ended([variables[n] for n in vs]):
+            add("how_many_at_a_time", f"From the day each began and the day it ended, how many there were at the end of each month or year, and how many came and went{f', with the groups of {label(by[0])} side by side' if by and levels(by[0]) <= 8 else ''}.",
+                {"start": stay[:1], "end": stay[1:], "by": by if by and levels(by[0]) <= 8 else []})
         likely = [n for n in vs if from_nought_to_ten(variables[n])]
         if likely and len(likely) == len(vs):
             add("net_score", "Answers from 0 to 10 are often told as one number: the percentage who said 9 or 10 less the percentage who said 6 or below, as in the Net Promoter Score" + (f", here for each group of {label(by[0])}." if by else "."), {"vars": likely, "by": by})
@@ -1363,6 +1366,10 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             and (since := next((c for c in numbered if c["kind"] == "clock_hours" and c["fix"]["op"] == "time_between"), None) or _two_times(files, meta, variables, pair)):
         return [{**since, "goal": "describe", "fills": {"vars": [since["becomes"]]}}]          # how late each was, and not two times of day
     if goal == "describe" and (one := one_date_then_another(files, meta, variables, {"measures": slots.get("vars"), "groups": slots.get("by")})):
+        if stay := began_and_ended([variables[n] for n in dict.fromkeys(as_list(slots.get("vars"))) if n in variables]):
+            of = [variables[n].get("label") or n for n in stay]
+            one["kind"] = "how_long_instead"
+            one["text"] = f"With these two dates Tally counts how many there were at a time. To say how long each lasted instead, it can {one['fix_label'][0].lower()}{one['fix_label'][1:]}" + ("" if of[0] in one["fix_label"] else f", {of[0]} and {of[1]}") + "."
         return [one]
     if goal == "repeated" and (one := one_date_then_another(files, meta, variables, slots)):
         return [one]
@@ -1981,6 +1988,16 @@ def row_for_each_time(files, meta: dict, goal: str, variables: dict[str, dict], 
 _BEGAN = re.compile(r"(^|[^a-z])(created?|applied|application|arriv(ed|al)|open(ed)?|start(ed)?|beg[au]n|begins?|reported|received|raised|booked|ordered|admi(tted|ssion)|joined|hired|diagnos(ed|is)|submitted|logged|registered|sent|issued|referr(ed|al)|enrol(led|ment)?|entry|baseline|randomi[sz]ed|moved in|first day|from)($|[^a-z])", re.I)
 _ENDED = re.compile(r"(^|[^a-z])(closed?|decided|decision|granted|depart(ed|ure)|withdrawn|end(ed)?|finish(ed)?|completed?|left|leaving|died|death|returned|resolved|delivered|dispatched|discharged?|paid|answered|fixed|cancelled|moved out|last day|to)($|[^a-z])", re.I)
 _PLANNED = re.compile(r"(^|[^a-z])(due|deadline|target|planned|expected|estimated|scheduled|updated|modified|birth|dob|born)($|[^a-z])", re.I)
+
+
+def began_and_ended(variables: list[dict]) -> list[str]:
+    """The names of the day each began and the day it ended, in that order, where these two dates and nothing else say so."""
+    said = {v["name"]: re.sub(r"([a-z])([A-Z])", r"\1 \2", str(v.get("label") or v["name"]).replace("_", " ")) for v in variables}
+    if len(said) != 2 or any(v["type"] != "date" or _PLANNED.search(said[v["name"]]) for v in variables):
+        return []
+    first, last = ([n for n, s in said.items() if way.search(s)] for way in (_BEGAN, _ENDED))
+    first, last = [n for n in first if n not in last] or first, [n for n in last if n not in first] or last
+    return [first[0], last[0]] if len(first) == len(last) == 1 and first != last else []
 
 
 def two_dates(files, meta: dict, variables: dict[str, dict], slots: dict) -> list[dict]:
@@ -3934,7 +3951,7 @@ ONE_AT_A_TIME = {
     "crosstabs": ("rows", "cols"), "paired_change": ("first", "second"), "bayes_crosstab": ("rows",), "roc": ("tests",),
 }
 IN_PAIRS = {"correlations": "vars", "bayes_correlation": "vars"}                                    # ... these two at a time ...
-KEEP_GAPS = {"careless", "latent_class", "frequencies", "summary_table", "tables", "multiple_response", "missing_analysis", "multiple_imputation", "rake"}      # ... and these keep a case that lacks some
+KEEP_GAPS = {"how_many_at_a_time", "careless", "latent_class", "frequencies", "summary_table", "tables", "multiple_response", "missing_analysis", "multiple_imputation", "rake"}      # ... and these keep a case that lacks some
 MOST_SETS = 100
 
 

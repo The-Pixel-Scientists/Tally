@@ -7,7 +7,7 @@
 // statistic. Where the engine sends its own description (chart description
 // version 2), that is used instead.
 
-import { figure, isoDay, withYears } from './number.ts';
+import { figure, tipDecimals, isoDay, withYears } from './number.ts';
 import { shared } from './places.ts';
 import type { Chart, SurvivalChart, TreeNode } from './types.ts';
 
@@ -92,7 +92,7 @@ function tableOf(chart: Chart): ChartTable | null {
     case 'heat':
       return { caption: chart.title, columns: [chart.y_label && chart.x_label ? `${chart.y_label} by ${chart.x_label.toLowerCase()}` : '', ...chart.cols], rows: chart.rows.map((r, i) => [r, ...chart.cols.map((_, j) => num(chart.values[i]?.[j], chart.decimals))]) };
     case 'line': {
-      const v = (x: number | null | undefined) => (x === null || x === undefined ? '' : `${figure(x, Math.max(1, chart.decimals))}${chart.suffix}`);
+      const v = (x: number | null | undefined) => (x === null || x === undefined ? '' : `${figure(x, tipDecimals(chart))}${chart.suffix}`);
       const at = column(chart.x.filter((x): x is number => typeof x === 'number'));
       const all = chart.x.map((x, i) => [
         typeof x === 'number' ? at(x) : x,

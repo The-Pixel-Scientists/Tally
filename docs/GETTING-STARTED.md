@@ -16,7 +16,7 @@ Tally asks how you would like to choose your analyses:
 
 - **Basic** walks you from your question to the right test, a step at a time,
   and explains its choice.
-- **Expert** lists all 82 analyses, with every setting in view.
+- **Expert** lists all 83 analyses, with every setting in view.
 
 You can change this at any time in Preferences (Ctrl+,).
 
@@ -140,6 +140,14 @@ happened, choose **Change**, **Values**, **Group dates**, and say by year, quart
 month, week, day of the week or hour. The groups keep their order and have their
 names, such as Mar 2025, and a month with nobody in it stays on the list. In Basic,
 choose the date itself, and Tally offers to group it.
+
+### How many there were at a time
+
+With a row for each member, member of staff, case or tenancy, and the day each
+began and ended, choose the two dates under **Describe my data**.
+[How many at a time](guide/time-series.md#how-many-at-a-time) counts how many there
+were at the end of each month, quarter or year, how many came and went, and the
+yearly turnover. In Basic it is offered as soon as the file has two such dates.
 
 ### How long something took
 
