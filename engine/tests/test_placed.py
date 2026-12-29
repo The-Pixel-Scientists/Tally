@@ -64,3 +64,26 @@ def test_everything_picked_is_described_before_anybody_is_called_careless(files)
     assert found[0]["procedure"] in ("frequencies", "summary_table")
     [last] = [s for s in found if s["procedure"] == "careless"]
     assert last["slots"]["vars"] == [f"q{i}" for i in range(7)]
+
+
+def test_event_feedback_from_microsoft_forms(files):
+    """None and just me under How many came with you? are 0, one bare 30 among miles is told of, and a grid's question is said once."""
+    who = ["0", "1", "2", "None", "just me", "1", "3", "0"] * 5
+    far = ["5 miles", "12 miles", "9", "2 miles", "8 miles", "15 miles", "20 miles", "3 miles"] * 5
+    meta = opened(files, **{"How many colleagues came with you?": who, "How far did you travel?": far})
+    many, miles = (v["name"] for v in meta["variables"])
+    found = {f["id"]: f for f in quality.check(meta, files.read_frame(meta))["findings"]}
+    done = transforms.apply(files, meta["id"], "as_numbers", found["numbers_as_text"]["fix"]["args"])["meta"]
+    assert files.read_frame(done)[many].tolist()[:5] == [0, 1, 2, 0, 0]
+    done = transforms.apply(files, meta["id"], "as_numbers", found["amounts_as_text"]["fix"]["args"])["meta"]
+    assert files.read_frame(done)[miles].tolist()[:4] == [5, 12, 9, 2]                  # of their size, so miles too
+
+    from tally_engine.ratings import one_question
+
+    assert one_question(["How useful was each session?.Keynote", "How useful was each session?.Workshop"]) == ("How useful was each session?", ["Keynote", "Workshop"])
+
+
+def test_a_bare_number_that_may_be_in_something_else_is_named(files):
+    meta = opened(files, Weight=["70 kg", "65 kg", "80 kg", "55 kg", "90 kg", "154", "72 kg", "61 kg", "66 kg", "75 kg"])
+    [found] = [f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "amounts_as_text"]
+    assert "“154” missing" in found["vars"][0]["note"]

@@ -949,7 +949,8 @@ def of_one_thing(labels: list[str]) -> tuple[str, list[str]]:
     return "", list(labels)
 
 
-_BETWEEN_THEM = re.compile(r" [-\u2013\u2014] |: |\?\s+(?:[-\u2013\u2014/]\s+)?")
+# Microsoft Forms has a full stop and no space: How useful was each session?.Keynote
+_BETWEEN_THEM = re.compile(r" [-\u2013\u2014] |: |\?\.\s?|(?<=[a-z)])\.(?=[A-Z]|$)|\?\s+(?:[-\u2013\u2014/]\s+)?")
 _IN_SQUARES = re.compile(r"^(.*\S)\s*\[([^\[\]]+)\]$")
 
 
