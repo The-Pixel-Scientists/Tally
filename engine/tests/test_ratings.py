@@ -423,3 +423,9 @@ def test_more_words_that_run_in_an_order(said):
     steps = said.split(",")
     found = in_order(tuple(sorted(steps)))
     assert found and list(found.steps) in (steps, steps[::-1]) and not found.beside
+
+
+def test_language_levels_under_a_heading_that_says_so():
+    levels = ["B1", "A1", "C1", "A2", "B2", "C2"]
+    assert ratings.grades(levels, "Level at start").steps == ("A1", "A2", "B1", "B2", "C1", "C2")
+    assert ratings.grades(levels, "Plot") is None

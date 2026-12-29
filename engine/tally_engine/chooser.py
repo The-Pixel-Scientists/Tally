@@ -1283,6 +1283,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [*dates, one]
     if goal == "predict" and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
         numbered.append(one)
+    if goal in ("groups", "predict") and not numbered and (one := blank_where_no(files, meta, goal, variables, slots)):
+        numbered.append(one)
     together = about_together(files, meta, names, series=goal == "series")
     if goal == "describe" and (not (by := as_list(slots.get("by"))) or by[0] in variables and groups_in(variables[by[0]]) == int(meta.get("rows") or 0)):         # each is described by itself, and nothing is tested
         together = [c for c in together if c["kind"] == "long_ordered"]
@@ -3441,7 +3443,7 @@ def order_unused(files, meta: dict, goal: str, variables: dict, slots: dict) -> 
         return []
     likelier = f"a real {'difference' if goal in ('groups', 'repeated') else 'link'}"
     if others and not named and len(what := {kind for _, _, kind in others}) == 1:
-        called, what, (_, steps, _) = in_a_line([variables[n].get("label") or n for n, _, _ in others]), what.pop(), others[0]
+        called, what, (_, steps, _) = in_a_line([variables[n].get("label") or n for n, _, _ in others]), what.pop(), max(others, key=lambda o: len(o[1]))          # nobody starts at C2, and some end there
         lowest, highest = (" ".join(x.split()) for x in (steps[0], steps[-1]))
         return [{"kind": "order_unused", "text": f"{called} {'holds' if len(others) == 1 else 'hold'} {what} as text, so the test here would take no notice of which is higher. "
                                                  f"Number them from the lowest, {lowest}, to the highest, {highest}, with the {what} kept as labels, and a test that uses their order is recommended, which is likelier to find {likelier}.",
@@ -3574,6 +3576,40 @@ def neither_yes_nor_no(files, meta: dict, goal: str, variables: dict[str, dict],
             **({} if not good else {"or": {**({} if all(made) else {"fix": {"op": "recode", "vars": names, "into": into, "rules": [*({"from": plain(c), "to": plain(no)} for c in lost), {"from": "missing", "to": "missing"}, {"from": "else", "to": "copy"}],
                            "labels": [f"{variables[n].get('label') or n} ({in_a_line([said[c] for c in lost])} counted as {said[no]})" for n in names]}}),
                    "fills": {role: [into[names.index(n)] if n in names else n for n in chosen]}, "fix_label": f"Count them as “{said[no]}”"}})}
+
+
+def blank_where_no(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Gift, for those who Responded, and nothing for the rest. The average
+    gift is of the few who gave: pack B may bring in more of them and more
+    money, and look worse. Counted as 0, the rest say what each letter raised."""
+    from .procedures.describe import the_yes
+    from .textfiles import amounts_to_add
+    from .transforms import answer_named
+
+    chosen, rows = list(dict.fromkeys(as_list(slots.get("outcome")))), int(meta.get("rows") or 0)
+    if len(chosen) != 1 or not (v := variables.get(chosen[0])) or v["type"] != "number" or meta.get("filter") or not amounts_to_add(f"{v['name']}\n{v.get('label') or ''}"):
+        return None
+    stats, name, others = v.get("stats") or {}, chosen[0], [x for r in slots.values() for x in as_list(r)]
+    if not 3 <= stats.get("valid", rows) <= rows * 0.8 or not stats.get("min", 0) > 0 or (into := f"{name[:50]}_or_0") in variables:
+        return None
+    has = None
+    for w in variables.values():
+        if w["name"] in others or w["type"] not in ("text", "number") or (w.get("stats") or {}).get("distinct") != 2:
+            continue
+        df = files.read_frame(meta, [name, w["name"]])
+        codes = list(df[w["name"]].dropna().unique())
+        said = [answer_named(w, c).strip() for c in codes]
+        if len(codes) != 2 or (yes := the_yes(said)) is None:
+            continue
+        has = df[name].notna() if has is None else has
+        no = df[w["name"]] == codes[1 - yes]
+        if no.sum() >= 3 and not has[no].any() and has[df[w["name"]] == codes[yes]].mean() >= 0.98 and no.sum() >= 0.98 * (~has).sum():
+            what, which = v.get("label") or name, w.get("label") or w["name"]
+            return {"kind": "blank_where_no", "variable": name,
+                    "text": f"{what} is empty for all {int(no.sum()):,} cases where {which} is “{said[1 - yes]}”, so its average is of the other {int(has.sum()):,} only. That says how much each of those was. To compare what the groups brought in for every case, count the empty ones as 0.",
+                    "fix": {"op": "recode", "vars": [name], "into": [into], "rules": [{"from": "missing", "to": 0}, {"from": "else", "to": "copy"}], "labels": [f"{what}, 0 where {which} is {said[1 - yes]}"]},
+                    "fills": {"outcome": [into]}, "fix_label": "Count them as 0"}
+    return None
 
 
 def codes_for_none(files, meta: dict, these: list[dict]) -> dict | None:

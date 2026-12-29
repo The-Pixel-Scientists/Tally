@@ -428,6 +428,7 @@ _BY_LETTER_ALONE = (
     (re.compile(r"dafor", re.I), ("n", "absent", "r", "o", "f", "a", "d")),
     (re.compile(r"braun|blanquet", re.I), ("r", "+", "1", "2m", "2", "2a", "2b", "3", "4", "5")),
     (re.compile(r"(?<![a-z])ac?vpu(?![a-z])", re.I), ("a", "c", "v", "p", "u")),
+    (re.compile(r"(?<![a-z])(?:cefr?|levels?|english|language|fluency|proficiency|esol|ielts)(?![a-z])", re.I), ("a0", "pre-a1", "a1", "a1+", "a2", "a2+", "b1", "b1+", "b2", "b2+", "c1", "c1+", "c2")),
 )
 _THE_GOING = re.compile(r"(?<![a-z])(?:going|track condition|state of (?:the )?ground)(?![a-z])", re.I)
 _GOINGS = ("hard", "firm", "good to firm", "good", "good to yielding", "good to soft", "yielding", "yielding to soft", "soft", "soft to heavy", "heavy")
