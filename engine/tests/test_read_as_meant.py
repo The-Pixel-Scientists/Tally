@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tally_engine import datasets, quality, textfiles, transforms
+from tally_engine import chooser, datasets, quality, textfiles, transforms
 
 R = np.random.default_rng(130)
 N = 60
@@ -106,6 +106,15 @@ def test_the_person_says_which_part_comes_first(files, tmp_path, said, name, tru
 @pytest.mark.parametrize("name, said", [("Kit", ["11-06-04", "12-05-03", "10-05-03"]), ("Date", ["1,250", "1,310", "2,480"]), ("Day", ["1", "2", "3"]), ("Date", ["Mon", "Tue", "Wed"]), ("When", ["99-99-99", "88-88-88", "77-77-77"]), ("Birth weight", ["251219", "261220", "271221"])])
 def test_nothing_is_asked_of_what_is_no_date(files, tmp_path, name, said):
     assert ways_of(files, opened(files, tmp_path, said * 5, name)[2]) is None
+
+
+def test_the_guide_says_that_such_dates_are_in_no_order(files, tmp_path):
+    _, v, meta, _ = opened(files, tmp_path, ["25/12/19", "25/12/20", "25/12/21"] * 5, beside={"Sales": range(15), "Town": ["Hull", "York", "Leeds"] * 5})
+    slots = {"series": ["Sales"], "time": [v["name"]]}
+    (one,) = chooser.cautions(files, meta, "series", slots)
+    assert one["kind"] == "dates_two_ways" and "with the day or the year first" in one["text"]
+    made = transforms.apply(files, meta["id"], "as_dates", ways_of(files, meta)["ways"][0]["args"])["meta"]
+    assert "dates_two_ways" not in [c["kind"] for c in chooser.cautions(files, made, "series", slots) + chooser.cautions(files, meta, "groups", {"outcome": ["Sales"], "groups": ["Town"]})]
 
 
 def test_the_same_question_is_asked_once_of_dates_alike(files, tmp_path):
