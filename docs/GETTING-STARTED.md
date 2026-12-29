@@ -356,7 +356,11 @@ in what is new**, look over what will happen, then choose **Add**.
 
 - Only the new cases are added, below the ones you have. What you did to the
   file is done to them too: ticks made, codes marked, answers sorted, scales and
-  bands worked out. Codes and bands stay as they were.
+  bands worked out. Codes and bands stay as they were, but for a rating nobody
+  had given before: it takes its place on the scale, and Tally says that the
+  answers are numbered again.
+- If you have worded a question another way since, Tally sees that the people in
+  both files gave it the same answers, and takes it as the question it was.
 - If someone has gone back and changed an answer, the later one is used. A
   variable you typed values into stays as it is for the people already here, and
   so does anything made from it, or drawn at random. Tally says when that leaves
@@ -366,6 +370,7 @@ in what is new**, look over what will happen, then choose **Add**.
 - Tally says what it could not do for the new cases, such as a weight, which has
   to be worked out again.
 - Your Report stays. Its results say the file has changed: choose **Run again**.
+  Two groups you chose to compare stay the same two, whatever their numbers are.
 - **Undo** puts the file back.
 
 Cases are matched by a time, an ID or anything else that differs for each

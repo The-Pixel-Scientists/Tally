@@ -207,6 +207,7 @@ def _sorting(files, meta: dict, o: dict) -> dict | None:
     return {"var": o["var"], "into": made["into"], "many": look["many"], "categories": look["categories"], "answers": {a["key"]: a["codes"] for a in look["answers"] if a["codes"]}}
 
 
+LOOKED_AT = 2_000             # cases gone by to see whether two questions are one
 ONE_BY_ONE = {"autorecode", "as_numbers", "as_dates", "tidy_text", "recode", "missing_codes", "codes_for_people", "split_answers", "variables", "delete_variables"}         # changes to several variables, each by itself
 
 
@@ -428,19 +429,37 @@ def _worded_anew(meta: dict, mine: pd.DataFrame, now: Again, at: np.ndarray, src
     if not here or not there or len(at) < 10:
         return {}
     label = {**{v["name"]: v.get("label") or v["name"] for v in meta["variables"]}, **{v["name"]: v.get("label") or v["name"] for v in now.meta["variables"] if v["name"] in there}}
+    at, src = at[:LOOKED_AT], src[:LOOKED_AT]
+    met: dict = {}
+
+    def held(s: pd.Series) -> tuple[np.ndarray, np.ndarray, int]:
+        """Each answer as a number that is the same in every column, and as one of this column's own; -1 where there is none."""
+        own, kinds = pd.factorize(s.astype(object))
+        return np.array([met.setdefault(k, len(met)) for k in kinds] + [-1])[own], own, len(kinds)
+
+    theirs = [(b, *held(now.df[b].iloc[src])) for b in there]
+    every = np.stack([t[1] for t in theirs], axis=1)
     told = []
     for a in here:
-        x = mine[a].iloc[at].reset_index(drop=True)
-        for b in there:
-            y = now.df[b].iloc[src].reset_index(drop=True)
-            both = (x.notna() & y.notna()).to_numpy(dtype=bool)
-            if both.sum() < 10 or (x.isna() == y.isna()).mean() < 0.9:
+        x, p, kinds = held(mine[a].iloc[at])
+        if kinds < 2:
+            continue
+        both = (x >= 0)[:, None] & (every >= 0)
+        shared, equal = both.sum(axis=0), ((every == x[:, None]) & both).sum(axis=0)
+        gaps = ((x >= 0)[:, None] == (every >= 0)).mean(axis=0)
+        for i, (b, _, q, others) in enumerate(theirs):
+            n = int(shared[i])
+            if n < 10 or gaps[i] < 0.9:
                 continue
-            p, q = x[both].astype(object), y[both].astype(object)
+            same = equal[i] >= 0.98 * n
+            if not same:                    # each answer there always stands beside one here, as words do beside the numbers made from them
+                if others > n / 2:
+                    continue
+                beside = np.bincount(q[both[:, i]] * kinds + p[both[:, i]], minlength=others * kinds).reshape(others, kinds)
+                if beside.max(axis=1).sum() < 0.98 * n or beside.sum(axis=0).max() >= 0.98 * n:
+                    continue
             alike = difflib.SequenceMatcher(None, text_key(label[a]), text_key(label[b])).ratio()
-            same = (p == q).mean() >= 0.98
-            each = p.groupby(q.map(str)).nunique()
-            if p.nunique() > 1 and (same and (alike >= 0.5 or both.sum() >= 30 and p.nunique() > 2) or not same and alike >= 0.5 and len(each) <= both.sum() / 2 and (each == 1).mean() >= 0.98):
+            if alike >= 0.5 or same and n >= 30 and kinds > 2:
                 told.append((same, alike, a, b))
     out: dict[str, str] = {}
     for _, _, a, b in sorted(told, reverse=True):
