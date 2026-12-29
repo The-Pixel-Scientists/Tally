@@ -338,7 +338,7 @@ def counter(files, meta: dict):
     return count
 
 
-TRY_CASES = 5000        # the largest file on which each suggestion is tried before it is made (as Expert's preview is)
+TRY_CASES = 50_000      # the largest file on which each suggestion is tried before it is made: nearly all take under a second on that many
 TRY_SECONDS = 2.5       # the guide waits this long for the trials, and offers the rest untried
 NOT_TRIED = ("multiple_imputation", "mediation")        # they fill or draw the sample many times over: seconds of work, and never the first suggestion
 _tried: OrderedDict[str, list[dict]] = OrderedDict()
@@ -1064,7 +1064,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
     elif goal == "series":
         base = {"series": got["series"], "time": got["time"]}
         short = 0 < min((((variables[n].get("stats") or {}).get("valid") or 0) for n in got["series"]), default=0) < 8
-        line = got["series"] and got["time"] and {"show": got["series"], "along": got["time"][:1], "colour": []}
+        figures = [n for n in got["series"] if variables[n]["type"] == "number"]              # there is no line through words
+        line = figures and got["time"] and {"show": figures, "along": got["time"][:1], "colour": []}
         if len(got["series"]) > 1:
             if line:
                 add("chart", "Draws a line for each on one chart, to see how they went beside one another. For a trend or a forecast of one of them, choose it alone.", line, {"kind": "line", "figure": "mean"})
@@ -1231,6 +1232,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
     if goal in ("repeated", "scale") and not numbered and (one := a_score_each(files, meta, goal, variables, list(dict.fromkeys(as_list(slots.get("items" if goal == "scale" else "measures")))))):
         return [*dates, one]
+    if goal == "describe" and not numbered:
+        numbered += as_one_grid(files, meta, variables, slots)
     if goal == "series" and not numbered:
         numbered += ratings_in_words(files, meta, [variables[n] for n in as_list(slots.get("series")) if n in variables], False)
     if goal in ("groups", "relate", "predict") and not numbered:
@@ -2772,9 +2775,27 @@ def same_choices(found: list[dict], files, meta: dict, slots: dict) -> None:
         return
     given = [set(df[n].dropna().unique()) for n in names]
     every = set().union(*given)
-    if len(every) > MOST_CHOICES or any(len(g) < 0.6 * len(every) for g in given):
+    if len(every) > MOST_CHOICES or any(len(g) < 0.6 * len(every) for g in given) or in_order(tuple(sorted(map(str, every)))):          # Agree to Disagree has to be numbered first (as_one_grid)
         return
     found.insert(0, {**found[0], **first})
+
+
+def as_one_grid(files, meta: dict, variables: dict, slots: dict) -> list[dict]:
+    """Ten questions answered from Strongly disagree to Strongly agree, as a
+    form gives them: ten tables, where one would do once they are numbered."""
+    names = [n for n in dict.fromkeys(as_list(slots.get("vars"))) if n in variables]
+    these = [variables[n] for n in names]
+    if len(names) < 3 or any(v["type"] != "text" or not 3 <= (v.get("stats") or {}).get("distinct", 0) <= 11 for v in these):
+        return []
+    found = ratings_in_words(files, meta, these, False)
+    if not found or len(as_list(found[0]["fix"].get("vars"))) < len(names):
+        return []
+    df = files.read_frame(meta, names)
+    given = [set(df[n].dropna().unique()) for n in names]
+    every = set().union(*given)
+    if any(len(g) < 0.6 * len(every) for g in given) or not in_order(tuple(sorted(every))):
+        return []
+    return [{**found[0], "text": f"These {len(names)} questions share one set of answers, held as words, so each has a table and a chart of its own. Numbered from the lowest up, with the words kept as their labels, one table and one chart can hold them all, with an average for each."}]
 
 
 def put_in_order(found: list[dict], files, meta: dict, slots: dict, role: str) -> None:

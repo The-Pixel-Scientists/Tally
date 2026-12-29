@@ -236,3 +236,9 @@ def test_a_yes_or_no_is_told_by_its_yes(study):
     assert said("late") == "66.7% of the 90 cases with an answer have “Y” for late (10 were missing)."
     assert s.run("frequencies", vars=["reopened"]).charts()[0]["headline"] == "7.0% have “Yes” for reopened"
     assert said("kind").startswith("The most common answer for kind was “Car”")
+
+
+def test_a_table_for_each_of_too_many_groups_is_refused_at_once(study):
+    s = study(pd.DataFrame({"a": ["x", "y"] * 300, "b": ["p", "p", "q"] * 200, "town": [f"Town {i // 2}" for i in range(600)]}))
+    with pytest.raises(Problem, match="town has 300 groups, so this would be 300 tables"):
+        s.run("crosstabs", rows=["a"], cols=["b"], layer=["town"])

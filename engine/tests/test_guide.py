@@ -167,14 +167,14 @@ def test_the_guide_does_not_wait_for_a_slow_test(forms, monkeypatch):
 
 
 def test_what_takes_long_is_not_tried(files, monkeypatch):
-    s = Study(files, pd.DataFrame({"a": [np.nan, *(np.arange(1, 40) % 7.0)], "b": np.arange(40) % 5.0, "times": [400.0] * 40}))
+    s = Study(files, pd.DataFrame({"a": [np.nan, *(np.arange(1, 40) % 7.0)], "b": np.arange(40) % 5.0, "times": [4000.0] * 40}))
     ran = []
     monkeypatch.setattr(chooser, "run", lambda procedure, *a, **k: ran.append(procedure))
     found = chooser.suggest_tried(files, s.meta, "missing", {"vars": ["a", "b"]})
     assert "multiple_imputation" in [x["procedure"] for x in found] and ran == ["missing_analysis"]
-    # 40 rows that stand for 16,000 cases are a big file
+    # 40 rows that stand for 160,000 cases are a big file
     s.meta.update(weight="times", design={"kind": "frequency"})
-    assert chooser.cases_worked_on(files, s.meta) == 16000
+    assert chooser.cases_worked_on(files, s.meta) == 160_000
     chooser.suggest_tried(files, s.meta, "missing", {"vars": ["a", "b"]})
     assert ran == ["missing_analysis"]
 
@@ -1349,3 +1349,26 @@ def test_an_answer_most_have_left_empty_is_told_beside_another_as_well(files):
     assert "gaps_beside" in kinds_of("relate", vars=["Street", "Appeal"]) and "gaps_beside" in kinds_of("groups", outcome=["Appeal"], groups=["Street"])
     assert "gaps_beside" not in kinds_of("relate", vars=["Street", "VAT_rate"])
     assert not [v for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if (f.get("fix") or {}).get("op") == "as_numbers" for v in f["vars"]]          # 20%, 0% and Exempt are three groups
+
+
+def test_ten_questions_in_words_are_offered_as_one_grid(files):
+    """A form gives Agree and Disagree as words. The guide had a Question grid first for them on a big file, and it refused."""
+    words = ["Strongly disagree", "Disagree", "Neither", "Agree", "Strongly agree"]
+    n = 300
+    r = np.random.default_rng(1)
+    s = Study(files, pd.DataFrame({**{f"q{i}": np.array(words)[r.integers(0, 5, n)] for i in range(4)}, "day": np.array(["Early", "Late", "Night"])[r.integers(0, 3, n)]}))
+    four = {"vars": [f"q{i}" for i in range(4)]}
+    (said,) = chooser.cautions(files, s.meta, "describe", four)
+    assert said["kind"] == "ratings_as_words" and "These 4 questions share one set of answers" in said["text"]
+    assert [x["procedure"] for x in chooser.suggest_tried(files, s.meta, "describe", four)] == ["frequencies"]
+    meta = transforms.apply(files, s.meta["id"], said["fix"]["op"], said["fix"])["meta"]
+    assert chooser.suggest_tried(files, meta, "describe", four)[0]["procedure"] == "question_grid" and not chooser.cautions(files, meta, "describe", four)
+    assert not [c for c in chooser.cautions(files, s.meta, "describe", {"vars": ["q0", "q1"]}) if c["kind"] == "ratings_as_words"]
+
+
+def test_a_line_is_drawn_through_figures_and_not_through_words(files, monkeypatch):
+    monkeypatch.setattr(chooser, "TRY_CASES", -1)
+    s = Study(files, pd.DataFrame({"kind": list("xyzx") * 10, "n": np.arange(40.0), "when": np.repeat(np.arange(10), 4)}))
+    found = chooser.suggest_tried(files, s.meta, "series", {"series": ["n", "kind"], "time": ["when"]})
+    assert [(x["procedure"], x["slots"]["show"]) for x in found] == [("chart", ["n"])]
+    assert "chart" not in [x["procedure"] for x in chooser.suggest_tried(files, s.meta, "series", {"series": ["kind"], "time": ["when"]})]

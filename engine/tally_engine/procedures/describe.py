@@ -859,6 +859,8 @@ def crosstabs(ctx, slots, o):
         if not len(df):
             res.notice(f"No case has both {rname} and {cname}.", "warn")
             continue
+        if layer and (each := int(df[layer].nunique())) * len(pairs) > MOST_LAYERS:         # one for each of 4,892 towns took minutes, and nobody would read them
+            raise Problem(f"{ctx.short(layer)} has {each:,} groups, so this would be {each * len(pairs):,} tables. Combine its groups into fewer first, under Data, Change, or choose something else to have separate tables for.")
         parts = [(ctx.vlabel(layer, g), part) for g, part in ctx.parts(df, layer)] if layer else [(None, df)]
         for layer_label, part in parts:
             _one_crosstab(ctx, res, part, rname, cname, o, f"{ctx.short(layer)} = {layer_label}" if layer else "")
@@ -873,6 +875,7 @@ def crosstabs(ctx, slots, o):
     return res
 
 
+MOST_LAYERS = 200
 MOST_ROWS, MOST_COLUMNS, MOST_TABLE_CELLS = 250, 40, 2500     # a question by every country of an international survey (142) fits down the side
 
 
