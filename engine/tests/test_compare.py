@@ -474,3 +474,47 @@ def test_the_guide_puts_one_grouping_across(study):
     first = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": [amount], "by": ["month", "product"]})[0]
     assert first["procedure"] == "means" and first["slots"]["by"] == ["month", "product"] and first["options"]["total"]
     assert chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["product"], "by": ["month", "product"]}) is not None
+
+
+def two_years(until="2026-11-30"):
+    """Two sales a day: £9 and £11 in 2025, and £11 and £13 in 2026."""
+    days = pd.date_range("2025-01-01", until, freq="D").repeat(2)
+    return pd.DataFrame({"Date": days, "Sales (£)": np.where(days.year == 2026, 12.0, 10.0) + np.tile([-1, 1], len(days) // 2), "Till": 1.0 + np.arange(len(days)) % 3})
+
+
+def test_this_year_is_set_beside_last_over_the_months_both_have(files):
+    from tally_engine import chooser, procedures, transforms
+
+    meta = files.adopt("Orders", two_years(), {}, {"kind": "upload"}, dates=True)
+    day, sales, _ = (v["name"] for v in meta["variables"])
+    said = chooser.cautions(files, meta, "describe", {"vars": [sales], "by": [day]})[0]
+    assert said["or"]["fix_label"] == "Set 2025 beside 2026" and said["text"].endswith("Or set 2025 beside 2026, a month at a time.")
+    meta = transforms.apply(files, meta["id"], said["or"]["fix"]["op"], {k: v for k, v in said["or"]["fix"].items() if k != "op"})["meta"]
+    first = chooser.suggest_tried(files, meta, "describe", {"vars": [sales], **said["or"]["fills"]})[0]
+    result = procedures.run("means", {"slots": first["slots"], "options": first["options"]}, files, meta)
+    sentences = [b["text"] for b in result["blocks"] if b["type"] == "sentence"]
+    assert sentences[0] == "Over the 11 months that both years have, 2026 came to £8,016, which is £1,336 (20%) more than the £6,680 of 2025."
+    table = next(b for b in result["blocks"] if b["type"] == "table")
+    assert [c["label"] for c in table["columns"]][1:] == ["2025", "2026", "Total", "2026 less 2025"]
+    assert table["rows"][-2]["g0"] == "December" and "gap" not in table["rows"][-2] and table["rows"][-1]["gap"] == 1336
+
+
+def test_a_date_within_one_year_or_with_nothing_to_add_up_is_not_set_beside_itself(files):
+    from tally_engine import chooser
+
+    meta = files.adopt("Orders", two_years("2025-12-20"), {}, {"kind": "upload"}, dates=True)
+    day, sales, _ = (v["name"] for v in meta["variables"])
+    assert "or" not in chooser.cautions(files, meta, "describe", {"vars": [sales], "by": [day]})[0]
+    meta = files.adopt("Orders", two_years(), {}, {"kind": "upload"}, dates=True)
+    assert "or" not in chooser.cautions(files, meta, "describe", {"vars": [day]})[0]
+
+
+def test_one_figure_a_day_is_a_line_and_can_be_set_beside_last_year(files):
+    from tally_engine import chooser
+
+    days = pd.date_range("2025-01-01", "2026-11-30", freq="D")
+    meta = files.adopt("Takings", pd.DataFrame({"Date": days, "Takings (£)": 10.0 + np.arange(len(days)) % 7 * 3.5}), {}, {"kind": "upload"}, dates=True)
+    day, takings = (v["name"] for v in meta["variables"])
+    said = chooser.cautions(files, meta, "describe", {"vars": [takings], "by": [day]})
+    assert [c["kind"] for c in said] == ["years_beside"] and len(said[0]["fills"]["by"]) == 2
+    assert chooser.suggest_tried(files, meta, "describe", {"vars": [takings], "by": [day]})[0]["procedure"] == "chart"

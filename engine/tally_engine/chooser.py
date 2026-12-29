@@ -1322,6 +1322,9 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]                    # whatever else is true of it, the answer is known before it is asked
     if goal in ("relate", "predict") and (one := the_order_of_it(files, meta, variables, slots)):
         return [one]
+    if goal == "describe" and one_a_time(meta, slots) and (when := ungrouped(variables, as_list(slots["by"])[0])) and (years := year_beside_year(variables, as_list(slots["vars"]), when)):
+        way = years["or"]
+        return [{"kind": "years_beside", "variable": when["variable"], "text": f"There is one figure for each date, so this is a line over time. To {way['fix_label'][0].lower()}{way['fix_label'][1:]}, a month at a time, Tally can take the month and the year apart.", **way}]
     if goal == "describe" and one_a_time(meta, slots):
         return []
     if goal == "describe" and not numbered and (one := row_for_each(meta, variables, names, slots)):
@@ -1341,6 +1344,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if names and goal not in ("missing", "population", "structure") and (one := two_currencies(files, meta, variables, names)):
         return [one]
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
+    if goal == "describe" and len(dates) == 1 and as_list(slots.get("by")) == [dates[0]["variable"]] and (years := year_beside_year(variables, as_list(slots.get("vars")), dates[0])):
+        dates = [{**dates[0], **years}]
     if goal == "relate" and dates and (one := along_its_dates(variables, as_list(slots.get("vars")), dates[0])):
         return [one]
     if goal in ("groups", "predict") and (one := readings_of_one_thing(files, meta, variables, slots)):
@@ -2129,6 +2134,23 @@ DATED = ("vars", "groups", "by", "predictors", "cluster")          # places wher
 
 def as_list(given) -> list[str]:
     return [given] if isinstance(given, str) else [n for n in given or [] if isinstance(n, str)]
+
+
+def year_beside_year(variables: dict[str, dict], given: list[str], said: dict) -> dict | None:
+    """Sales over two years or more are asked about as this January beside
+    last January, which takes the month and the year apart."""
+    if said["fix"].get("op") != "date_groups" or not any(variables[n]["type"] == "number" and variables[n].get("measure") == "scale" for n in given if n in variables):
+        return None
+    name = said["variable"]
+    v = variables[name]
+    first, last = (dt.date.fromisoformat(v["stats"][k][:10]) for k in ("min", "max"))
+    if not 1 <= last.year - first.year <= 5 or (last - first).days < 366:
+        return None
+    taken = {n.lower() for n in variables}
+    month, year = (next(x for x in (f"{name[:50]}_{end}", *(f"{name[:50]}_{end}{i}" for i in range(2, 10_000))) if x.lower() not in taken) for end in ("month_of_year", "year"))
+    span = f"{first.year} beside {last.year}" if last.year - first.year == 1 else f"the years {first.year} to {last.year} side by side"
+    return {"text": f"{said['text']} Or set {span}, a month at a time.",
+            "or": {"fix": {"op": "date_groups", "var": name, "into": month, "by": "month_of_year", "year_into": year}, "fix_label": f"Set {span}", "fills": {"by": [month, year]}}}
 
 
 def ungrouped(variables: dict[str, dict], name: str, few: bool = False) -> dict | None:

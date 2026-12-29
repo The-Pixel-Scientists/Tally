@@ -751,3 +751,11 @@ it('writes the name of each point over it where the chart asks for names', () =>
   expect(texts(chart)).toEqual(expect.arrayContaining(['Q1', 'Q2', 'Q3']));
   expect(texts({ ...chart, named: false })).not.toContain('Q1');
 });
+
+it('starts a line at its foot where only that is given, with the highest figure at the top', () => {
+  const c: Chart = { kind: 'line', title: 'Sales', x_label: '', y_label: '', x: ['a', 'b'], x_type: 'category', suffix: '', decimals: 0, series: [{ name: 's', values: [1200, 5742] }] };
+  const ticks = (chart: Chart) => [...build(chart, palette, 600).plot!.querySelectorAll('g[aria-label="y-axis tick label"] text')].map((t) => t.textContent);
+  expect(ticks(c)[0]).not.toBe('0');
+  expect(ticks({ ...c, y_min: 0 })[0]).toBe('0');
+  expect(ticks({ ...c, y_min: 0 }).at(-1)).toMatch(/^[5-6],\d00$/);
+});

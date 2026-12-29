@@ -13,7 +13,7 @@ from scipy import stats
 from .. import survey
 from ..counted import got_through
 from ..datasets import Problem
-from ..ratings import calendar, in_order, of_one_thing, side_by_side
+from ..ratings import MONTHS, calendar, in_order, of_one_thing, side_by_side
 from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
 from ..results import Result, all_said, as_named, as_said, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, higher_or_lower, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
@@ -189,18 +189,18 @@ def _share_of(percent: float) -> str:
 ACROSS = 12         # the most groups that go across a table and still fit a page
 
 
-def _crossed(ctx, res: Result, df: pd.DataFrame, name: str, by: list[str], rows: list[dict], whole: dict, o: dict) -> str:
+def _crossed(ctx, res: Result, df: pd.DataFrame, name: str, by: list[str], rows: list[dict], whole: dict, o: dict) -> tuple[bool, str]:
     """One grouping down the side and the other across the top, with what
-    each comes to at the ends, and the chart of it. Gives back a sentence on
-    each grouping by itself, or nothing where neither has few enough groups
-    to go across."""
+    each comes to at the ends, and the chart of it. Gives back whether
+    it could, as neither may have few enough groups to go across, and a
+    sentence on each grouping by itself."""
     levels = {b: list(ctx.levels(b, df[b])) for b in by}
     months = lambda b: len(levels[b]) > 3 and bool(calendar([ctx.vlabel(b, v) for v in levels[b]]))
     # Months go down the side, and so does the longer of the two where a chart has no room for it across.
     turned = len(levels[by[1]]) > ACROSS or len(levels[by[0]]) <= 8 and (len(levels[by[1]]) > 8 or months(by[1]) and not months(by[0]))
     down, over = by[::-1] if turned else by
     if len(levels[over]) > ACROSS or min(len(levels[b]) for b in by) < 2:
-        return ""
+        return False, ""
     one = all(r["n"] == 1 for r in rows)            # a table that was counted already: figures, not averages
     key, last = ("sum", "Total") if o["total"] else ("mean", "Average" if one else "All")
     cell = {(r[f"g{by.index(down)}"], r[f"g{by.index(over)}"]): r[key] for r in rows}
@@ -211,18 +211,35 @@ def _crossed(ctx, res: Result, df: pd.DataFrame, name: str, by: list[str], rows:
         sides.sort(key=lambda s: -ends[down][s])
     table = [{"g0": s, **{f"v{i}": cell.get((s, t)) for i, t in enumerate(tops)}, "all": ends[down][s]} for s in sides]
     foot = {"g0": last, **{f"v{i}": ends[over][t] for i, t in enumerate(tops)}, "all": whole[key], "_total": True}
+    # This year beside last: how far apart they are, over the months that both have.
+    since = o["total"] and len(tops) > 1 and all(re.fullmatch(r"(19|20)\d\d", t) for t in tops[-2:]) and int(tops[-1]) == int(tops[-2]) + 1 and [r for r in table if r[f"v{len(tops) - 2}"] is not None and r[f"v{len(tops) - 1}"] is not None]
+    if since:
+        was, this = (f"v{len(tops) - k}" for k in (2, 1))
+        for r in since:
+            r["gap"] = r[this] - r[was]
+        then, now = (math.fsum(r[k] for r in since) for k in (was, this))
+        foot["gap"] = now - then
     places = _decimals([v for v in (*cell.values(), whole[key]) if v is not None], ctx.label(name)) if o["total"] or one else 2
     fmt = _to(places)
     what = f"{ctx.short(name)} by {ctx.short(down)} and {ctx.short(over)}"
-    res.table(f"{what}, {'added together' if o['total'] else 'one figure each' if one else 'averages'}", [col("g0", ctx.short(down), "text"), *(col(f"v{i}", t, fmt) for i, t in enumerate(tops)), col("all", last, "num2" if one and not o["total"] else fmt)], [*table, foot],
-              ["A gap is where no case is in both groups." if any(r[f"v{i}"] is None for r in table for i in range(len(tops))) else None])
+    res.table(f"{what}, {'added together' if o['total'] else 'one figure each' if one else 'averages'}", [col("g0", ctx.short(down), "text"), *(col(f"v{i}", t, fmt) for i, t in enumerate(tops)), col("all", last, "num2" if one and not o["total"] else fmt), *([col("gap", f"{tops[-1]} less {tops[-2]}", fmt)] if since else [])], [*table, foot],
+              ["A gap is where no case is in both groups." if any(r[f"v{i}"] is None for r in table for i in range(len(tops))) else None,
+               f"The last column is over what {tops[-2]} and {tops[-1]} both have, its total too. Where either had only begun, or ended early, it is counted as far as it goes." if since else None])
     _, say = as_said(ctx.short(name), lambda v: fmt_num(v, places))
     if o["total"]:
         most = {b: max(ends[b].items(), key=lambda x: x[1]) for b in by}
         share = lambda v: f", {_share_of(100 * v / whole[key])}" if whole[key] > 0 and all(v >= 0 for v in cell.values()) else ""
         of = lambda b: f"“{most[b][0]}” ({say(most[b][1])}{share(most[b][1])})"
         said = f"Taking each by itself, the most by {ctx.short(down)} is from {of(down)}, and by {ctx.short(over)} from {of(over)}."
-        headline = f"{ctx.short(name)} by {ctx.short(down)} was most for “{most[down][0]}”, and by {ctx.short(over)} for “{most[over][0]}”"
+        if since and then > 0:
+            gap = now - then
+            apart = f"{say(abs(gap))} ({fmt_num(abs(100 * gap / then), 1 if abs(gap) < 0.1 * then else 0)}%) {'more' if gap > 0 else 'less'} than" if gap else "the same as"
+            things = "months" if all(re.fullmatch("|".join(MONTHS), s.lower()) for s in sides) else f"groups of {ctx.short(down)}"
+            same = f"Over the {len(since)} {things} that both years have, " if len(since) < len(table) else ""
+            res.plain(f"{same}{tops[-1]} came to {say(now)}, which is {apart} the {say(then)} of {tops[-2]}.")         # what this table is for comes first
+            headline = f"{tops[-1]} came to {apart} {tops[-2]}{f', over the same {things}' if same else ''}"
+        else:
+            headline = f"{ctx.short(name)} by {ctx.short(down)} was most for “{most[down][0]}”, and by {ctx.short(over)} for “{most[over][0]}”"
     else:
         (a, b), top = max(((k, v) for k, v in cell.items() if v is not None), key=lambda x: x[1])
         high = {g: max(ends[g].items(), key=lambda x: x[1]) for g in by}
@@ -240,7 +257,7 @@ def _crossed(ctx, res: Result, df: pd.DataFrame, name: str, by: list[str], rows:
                            bar_chart(what, sides, lines, x_label="", y_label=ctx.short(name, 40), stacked=stacked, horizontal=len(sides) > 8 or max(map(len, sides)) > 18, decimals=places),
                            headline=headline, description=f"{'A line' if along else 'Bars stacked' if stacked else 'Bars side by side'} for {'each group' if along else 'the groups'} of {ctx.short(over)}, over the {len(sides)} groups of {ctx.short(down)}.",
                            n=len(df)))
-    return said
+    return True, said
 
 
 def _added_up(ctx, res: Result, rows: list[dict], names: list[str], by: str, short: list[str], series: list[str], unit: str, o: dict) -> None:
@@ -328,7 +345,7 @@ def means(ctx, slots, o):
                 add = float((nameless[name].astype("float64") * (ctx.w(nameless) if ctx.weighted else 1.0)).sum())
                 res.notice(f"{fmt_n(len(nameless))} more case{'' if len(nameless) == 1 else 's'} {'has' if len(nameless) == 1 else 'have'} a value for {ctx.short(name)} and none for {' or '.join(ctx.short(b) for b in by)}. "
                            f"{'It adds' if len(nameless) == 1 else 'They add'} up to {fmt_num(add, 0 if add.is_integer() else 2)}, which is not in the table.")
-        crossed = _crossed(ctx, res, df, name, by, rows, tot, o) if len(by) == 2 else ""
+        crossed, each_alone = _crossed(ctx, res, df, name, by, rows, tot, o) if len(by) == 2 else (False, "")
         rows.append({"g0": "Total", **tot, "_total": True})
         cols = ([col(f"g{i}", ctx.short(b), "text", merge=(i == 0 and len(by) > 1)) for i, b in enumerate(by)] + [col("n", "N", "int")] + ([col("eff", "Effective n", "int")] if ctx.weighted else [])
                 + ([col("sum", "Adds up to", _to(_decimals([r["sum"] for r in rows if r.get("sum") is not None], ctx.label(name))))] if o["total"] else []) + ([col("share", "Share of the whole", "pct")] if shares else []) + [col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error"), col("median", "Median"), col("min", "Minimum", "auto"), col("max", "Maximum", "auto")])
@@ -388,7 +405,7 @@ def means(ctx, slots, o):
                       f"On average, {what} was {say(top['mean'])} in every group." if fig(top["mean"]) == fig(low["mean"]) else
                       f"On average, {what} was highest for {whose(top)} ({say(top['mean'])}) and lowest for {whose(low)} ({say(low['mean'])}).{(' ' + chance(p, slight=bool(varies and a['eta2'] < ETA_CUTS[0]))).rstrip() if len(by) == 1 else ''}")
         if crossed:
-            res.plain(crossed)
+            res.plain(each_alone)
         if o["chart"] and o["total"] and len(by) == 1 and len(rows) <= 61 and shown:
             res.chart(told(bar_chart(f"{ctx.short(name)} by {ctx.short(by[0])}, added together", [r["g0"] for r in rows[:-1]], [{"name": "Adds up to", "values": [r["sum"] for r in rows[:-1]]}],
                                      y_label=ctx.short(name, 40), decimals=places),

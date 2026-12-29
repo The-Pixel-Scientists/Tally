@@ -149,6 +149,11 @@ of**. One goes down the side of the table and the other across the top, with the
 totals at the ends, as in a spreadsheet's pivot table. Where one of them is a date,
 Tally offers to group it by month first.
 
+With a date alone and more than one year of it, Tally also offers to set one year
+beside another, January beside January. The difference is worked out over the
+months that both years have, so a year that is not over yet is held against the
+same part of the last one.
+
 ### How many there were at a time
 
 With a row for each member, member of staff, case or tenancy, and the day each

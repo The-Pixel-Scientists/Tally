@@ -649,6 +649,8 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
     Plot.tip(rows, Plot.pointer({ x: 'x', y: 'y', lineWidth: TIP, channels: { Is: calledBy('y', c.y_label || 'Value'), At: calledBy('x', c.x_label), ...(c.series.length > 1 ? { Group: called('series', '') } : {}) }, format: { x: false, y: false, At: days ? longDay : true, ...(c.series.length > 1 ? { Group: true } : {}), Is: (v: number) => `${figure(v, tipDecimals(c))}${c.suffix}` } })),
   );
+  // Where only the foot of the scale is given, such as 0 for what was added up, the top is the highest there is.
+  const tallest = Math.max(...rows.flatMap((r) => [r.y, r.hi, r.hi2]).filter((v) => v !== null), ...(c.points ?? []).map((m) => m.y));
   const plot = render({
     width,
     height: 300 + room,
@@ -656,7 +658,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     marginBottom: 40 + room,
     style: { color: p.muted, background: 'transparent' },
     x: category ? { type: 'point', label: axisLabel(c.x_label), domain: c.x.map(String), padding: spaced ? 0.3 : 0.1, ...named, ...(every > 1 || days ? { ...(every > 1 ? { ticks } : {}), tickFormat: (x: string) => ('tickFormat' in named ? named.tickFormat(written(x)) : written(x)) } : {}) } : { label: axisLabel(c.x_label) },
-    y: { label: axisLabel(c.y_label), domain: c.y_min !== undefined && c.y_max !== undefined ? [c.y_min, c.y_max] : undefined, nice: c.y_min === undefined && series.some((s) => s.lo), tickFormat: (v: number) => onAxis(v, c.suffix) },
+    y: { label: axisLabel(c.y_label), domain: c.y_min === undefined ? undefined : [c.y_min, c.y_max ?? tallest], nice: c.y_min === undefined ? series.some((s) => s.lo) : c.y_max === undefined, tickFormat: (v: number) => onAxis(v, c.suffix) },
     marks,
   });
   const legend: LegendEntry[] = series.length > 1 ? series.map((s) => ({ name: s.name, colour: colour[s.name]!, line: s.dashed ? ('dashed' as const) : ('solid' as const) })) : [];

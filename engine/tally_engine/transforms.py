@@ -2239,6 +2239,10 @@ def date_groups(meta, df, o):
             df = step["df"]
             made.append(step)
         return {"df": df, "known": {k: v for m in made for k, v in m["known"].items()}, "say": " ".join(m["say"] for m in made)}
+    if o.get("year_into"):                          # this year beside last: the month, and the year beside it
+        month = date_groups(meta, df, {k: v for k, v in o.items() if k != "year_into"})
+        year = date_groups({**meta, "variables": [*meta["variables"], *({"name": x, "type": "number"} for x in month["known"])]}, month["df"], {"var": o.get("var"), "by": "year", "into": o["year_into"]})
+        return {"df": year["df"], "known": {**month["known"], **year["known"]}, "say": f"{month['say']} {year['say']}"}
     n, by = _one(meta, o.get("var")), str(o.get("by") or "month")
     var = _vars(meta)[n]
     if var["type"] == "text" and by == "year" and (years := textfiles.years_typed(df[n].dropna().unique())):

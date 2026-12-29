@@ -578,6 +578,7 @@ const CAUTION_TITLES: Record<string, string> = {
   long_since: msg('A date, and not how long ago it was'),
   dates_to_time: msg('A date where a length of time is needed'),
   how_long_instead: msg('How long each one lasted'),
+  years_beside: msg('More than one year'),
   no_answer_codes: msg('A code for no answer, counted as a number'),
   an_angle: msg('A direction, which goes round'),
   neither_yes_nor_no: msg('Neither yes nor no'),
@@ -662,10 +663,10 @@ function Cautions({ goal, saidBelow = [], fits = true }: { goal: Goal; saidBelow
       {cautions.map((c) => (
         <Notice
           key={`${c.kind}:${c.variable ?? ''}`}
-          tone={['time_order', 'studies', 'row_for_each', 'how_many_each'].includes(c.kind) ? 'info' : 'warning'}
+          tone={['time_order', 'years_beside', 'how_long_instead', 'studies', 'row_for_each', 'how_many_each'].includes(c.kind) ? 'info' : 'warning'}
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'order_in_a_cell', 'several_a_period', 'answers_over_time', 'how_many_each', 'nothing_to_count', 'time_order', 'studies', 'row_for_each'].includes(c.kind) && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'order_in_a_cell', 'several_a_period', 'answers_over_time', 'how_many_each', 'nothing_to_count', 'time_order', 'studies', 'row_for_each', 'years_beside', 'how_long_instead'].includes(c.kind) && t('You can still go on.')}
           {/* Beside the words, a button with a long name leaves them a strip an inch wide. */}
           {ways(c) && <div className="mt-2.5">{ways(c)}</div>}
         </Notice>
