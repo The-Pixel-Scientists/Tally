@@ -431,7 +431,7 @@ def _unlike(ctx, res, shows: list[str], sizes: list[float]) -> None:
         res.notice(f"{ctx.short(max(held)[1])} is so much larger than {ctx.short(min(held)[1])} that little can be seen of how the smaller one goes. Chart it by itself to see that.")
 
 
-def _highest_and_lowest(ctx, res, show, places, row, what: str, shown: str) -> None:
+def _highest_and_lowest(ctx, res, show, places, row, what: str, shown: str, alone: bool = False, number: str = "") -> None:
     """Which bar is the tallest and which the shortest, in words."""
     held = [(str(at), r["v"]) for (_, at), r in zip(places, row) if r["v"] is not None and r["v"] == r["v"]]
     if len(held) < 2:
@@ -440,7 +440,7 @@ def _highest_and_lowest(ctx, res, show, places, row, what: str, shown: str) -> N
     figure = (lambda v: f"{v:.1f}") if shown == "{}%" else in_step([float(np.std([v for _, v in held])) or 1.0])
     name, fig = as_said(ctx.short(show), figure) if not what else ("", lambda v: shown.replace("{}", figure(v)))
     if fig(high[1]) != fig(low[1]):
-        res.plain(f"{what or f'The average of {name}'} was highest for “{high[0]}” ({fig(high[1])}) and lowest for “{low[0]}” ({fig(low[1])}).")
+        res.plain(f"{what or (name if alone else f'The average of {name}')} was highest {f'where {number} was {high[0]}' if number else f'for “{high[0]}”'} ({fig(high[1])}) and lowest {f'where it was {low[0]}' if number else f'for “{low[0]}”'} ({fig(low[1])}).")
 
 
 def _commonest(ctx, res, show, along, colour, places, colours, cells, figure: str, line: bool) -> None:
@@ -471,7 +471,8 @@ def _commonest(ctx, res, show, along, colour, places, colours, cells, figure: st
     at = "at" if times else "in"
     where = f"{at} {'both' if all_of == 2 else f'all {all_of}'} {what.split(' ', 2)[2]}" if among == all_of else f"{at} {among} of {what}"
     if all_of <= 3 and among < all_of and -1 not in first and not times:
-        res.plain(f"The most common answer to {ctx.short(show)} was {in_a_line([f'“{answers[a]}” for “{g}”' for a, g in zip(first, groups)])}.")
+        each = [f"“{answers[a]}” for {in_a_line([f'“{g}”' for g, b in zip(groups, first) if a == b])}" for a in dict.fromkeys(first)]
+        res.plain(f"The most common answer to {ctx.short(show)} was {in_a_line(each) if len(each) == all_of else ', and '.join(each)}.")
         return
     if 2 * among <= all_of:
         res.plain(f"No one answer to {ctx.short(show)} was the most common {at} more than half of {what}.")
@@ -492,6 +493,8 @@ def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bo
     counted = re.fullmatch(r"(minute|hour|day|week|month|year)s?(?: (?:number|no\.?))?", ctx.short(along).strip(), re.I) if ctx.var(along)["type"] == "number" and not ctx.var(along).get("values") else None
     unit = counted[1].lower() if counted and all(re.fullmatch(r"\d{1,3}(\.0)?", str(at)) for _, at in places) else ""           # week 1 to week 8
     if not dated and not unit and not of_years(ctx.meta, [along]) and not across_two(ctx.var(along)) and not one_after_another([str(at) for _, at in places]):
+        if len(cells) == 1 and not (len(places) > 12 and _is_measure(ctx, along)):                   # Monday to Sunday, or bands of age: no beginning and end to tell of
+            _highest_and_lowest(ctx, res, show, places, cells[0], called, measured, alone, ctx.short(along) if ctx.var(along)["type"] == "number" and not ctx.var(along).get("values") else "")
         return
     at_ = {"day": "on", "hour": "at", "minute": "at"}.get(unit, "in") if unit else "on" if dated and len(str(places[0][0])) > 7 or not dated and re.match(r"\d{1,2}\D", str(places[0][1])) else "in"
     ends = []

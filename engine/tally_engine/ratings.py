@@ -919,9 +919,9 @@ _PERIOD = re.compile(rf"(?:(?:\d{{1,2}}[-/ ])?{_MONTH}(?:[-/ ]'?\d{{2,4}})?|(?:w
 
 
 def one_after_another(words: list[str]) -> bool:
-    """1 Dec, 2 Dec and 3 Dec, or Week 1 and Week 2: words for when, whose
+    """1 Dec, 2 Dec and 3 Dec, Week 1 and Week 2, or Aut, Spr and Sum: words for when, whose
     order the words themselves give."""
-    return len(words) > 1 and all(_PERIOD.fullmatch(w.strip()) for w in words) and in_order(tuple(words)) is not None
+    return len(words) > 1 and (terms(words) is not None or all(_PERIOD.fullmatch(w.strip()) for w in words) and in_order(tuple(words)) is not None)
 
 
 _WHEN = re.compile(r"before|after|\bpre|\bpost|baseline|follow|start|begin|\bend|first|second|third|last|again|\bnow\b|\bthen\b|week|month|\bday|daily|year|hour|minute|morning|noon|evening|night|spring|summer|autumn|winter|visit(?!s\b|ors?\b)|wave|round|time|trial|session|"

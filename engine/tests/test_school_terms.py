@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pandas as pd
 import pytest
+from conftest import Study
 
 from tally_engine import quality, ratings, sheets, transforms
 
@@ -39,3 +40,15 @@ def test_a_column_for_each_term_becomes_a_row_for_each(files, times, measures, w
 
 def test_sheets_named_after_terms_make_a_term():
     assert sheets.called(["Autumn", "Spring", "Summer"], []) == "Term" and sheets.called(["Spring", "Summer"], []) == "Sheet"
+
+
+def test_a_line_says_what_it_shows_whatever_runs_along_it(files):
+    """In turn where it is time, and the highest and the lowest where it is not."""
+    s = Study(files, pd.DataFrame({"Term": ["Aut", "Spr", "Sum"] * 20, "Age": [20, 30, 40, 50] * 15, "Band": ["Low", "Low", "High"] * 20,
+                                   "Mark": [[90.0, 104.0, 98.0][i % 3] + i // 3 % 5 - 2 for i in range(60)],
+                                   "Fee": [[5.0, 7.0, 9.0, 6.0][i % 4] + (i // 4 % 5 - 2) / 10 for i in range(60)], "Came": ["Yes", "No", "No"] * 20}))
+    say = lambda show, along: s.run("chart", {"kind": "line"}, show=[show], along=[along]).plain()
+    assert say("Mark", "Term") == ["The average of Mark rose from 90.00 in Aut to 98.00 in Sum. It was highest in Spr (104.00)."]
+    assert say("Fee", "Age") == ["The average of Fee was highest where Age was 40 (9.00) and lowest where it was 20 (5.00)."]
+    assert say("Mark", "Band") == ["The average of Mark was highest for “High” (98.00) and lowest for “Low” (97.00)."]
+    assert say("Came", "Term") == ["The most common answer to Came was “Yes” for “Aut”, and “No” for “Spr” and “Sum”."]
