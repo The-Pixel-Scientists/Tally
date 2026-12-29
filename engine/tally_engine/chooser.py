@@ -1492,7 +1492,52 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         many = next(crowded(proc, first["slots"], variables, counter(files, meta)), None)
         out.append({"kind": "refused", "text": f"{first['title']} is the usual choice for these, but it will not run on them as they are. {refused}",
                     **({"variable": many[1], **larger} if many and (larger := largest_kept(files, meta, proc, many[0], many[1], first["slots"])) else {})})
+    elif goal == "groups" and (one := not_a_group(files, meta, variables, slots)):
+        out.append(one)
     return out + empty
+
+
+def not_a_group(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Three people who preferred not to say are no group to set beside the
+    women and the men, and neither is one of four among hundreds. In a
+    trial with four in every group they are what there is."""
+    from . import ratings
+    from .datasets import code_key, missing_mask
+    from .transforms import free_name
+
+    outcomes = [n for n in as_list(slots.get("outcome")) if n in variables]
+    for n in as_list(slots.get("groups")):
+        v = variables.get(n)
+        if v is None or v["type"] not in ("text", "number") or v.get("measure") == "scale" or not 3 <= groups_in(v) <= MANY_GROUPS or v["type"] == "number" and not v.get("values"):
+            continue
+        df = files.read_frame(meta, [n, *outcomes])
+        df = df[df[n].notna() & df[outcomes].notna().any(axis=1) & ~missing_mask(df[n], v)]
+        counts = df[n].value_counts()
+        values = v.get("values") or {}
+        called = {g: str(values.get(code_key(g), g if isinstance(g, str) else code_key(g))).strip() for g in counts.index}
+        none = [g for g in counts.index if ratings.no_answer(called[g])]
+        rest = counts.drop(none)
+        usual = float(rest[rest >= FEW_IN_GROUP].median()) if (rest >= FEW_IN_GROUP).any() else 0.0
+        few = [g for g in rest.index if rest[g] < FEW_IN_GROUP and rest[g] < 0.2 * usual] if v.get("measure") == "nominal" and ratings.in_order(list(called.values())) is None else []
+        kept = [g for g in rest.index if g not in few]
+        if not none + few or len(kept) < 2:
+            continue
+        what = v.get("label") or n
+        quoted = lambda gs: in_a_line([f"“{called[g]}”" for g in gs], 4)
+        said = [f"{quoted(none)} {'is' if len(none) == 1 else 'are'} no answer to {what}, and would be compared as {'a group' if len(none) == 1 else 'groups'} like the rest ({int(counts[none].sum()):,} case{'' if int(counts[none].sum()) == 1 else 's'})."] if none else []
+        if few:
+            sizes = [int(counts[g]) for g in few]
+            said.append(f"{quoted(few)} {'has only' if len(few) == 1 else 'have only' if len(set(sizes)) == 1 else 'have'} "
+                        + (f"{sizes[0]} case{'' if sizes[0] == 1 else 's'}{'' if len(few) == 1 else ' each'}" if len(set(sizes)) == 1 else f"fewer than {FEW_IN_GROUP} cases each") + ". A figure for so few is mostly chance.")
+        away = [*none, *few]
+        rest_of = f"the {len(away)} of them" if len(away) > 2 else " and ".join(called[g] for g in away)
+        name = free_name(f"{n[:52]}_compared", [x["name"] for x in meta["variables"]])
+        together = rest_together({**meta, "variables": meta["variables"]}, v, counts.drop(none), few=FEW_IN_GROUP) if few and not none else {}
+        return {"kind": "not_a_group", "variable": n, "text": " ".join(said), "becomes": name, "fix_label": f"Leave out {rest_of}",
+                "fix": {"op": "recode", "vars": [n], "into": [name], "labels": [f"{what} ({len(kept)} groups)"],
+                        "rules": [*({"from": g if isinstance(g, str) else float(g), "to": "missing"} for g in away), {"from": "else", "to": "copy"}]},
+                **({"or": together} if together else {})}
+    return None
 
 
 _PERIOD = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\b|\bq[1-4]\b|\b(week|wk|month|day|year|quarter|period)\s*\d+\b|\b(19|20)\d\d\b", re.I)
