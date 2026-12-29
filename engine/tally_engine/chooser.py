@@ -3971,9 +3971,12 @@ def along_the_years(found: list[dict], files, meta: dict, slots: dict) -> None:
     crowd, each = (each, None) if each and count(each) > MOST_COLOURS else (None, each)
     what, year = (x.get("label") or x["name"] for x in (v, when))
     said = f"A line for each {each.get('label') or each['name']}" if each else "A line" if count(when) == rows else "A line of the average"
+    adds = when["type"] == "date" and not each and adds_up(v)
+    if adds:
+        said = "A line of what it added up to"
     found.insert(0, {"procedure": "chart", "title": load_all()["chart"].title, "why": f"{said} shows how {what} went from one {year} to the next."
                      + (f" To see a line for each {crowd.get('label') or crowd['name']} instead, keep up to {MOST_COLOURS} of them with Select cases first." if crowd else ""), "best": False, "_unweighted": False,
-                     "slots": {"show": vs, "along": by, "colour": [each["name"]] if each else []}, "options": {"kind": "line"}})
+                     "slots": {"show": vs, "along": by, "colour": [each["name"]] if each else []}, "options": {"kind": "line", **({"figure": "total"} if adds else {})}})
 
 
 def _one_each(files, meta: dict, of: str, name: str, time: str) -> bool:

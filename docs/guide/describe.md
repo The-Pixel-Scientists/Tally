@@ -195,7 +195,7 @@ What goes in its boxes:
 Its options:
 
 - **Chart**: “The one that suits” (to start with), “Bars”, “Lines”, “Histogram”, “Box plots”, “Raincloud plots” or “Points (scatter)”.
-- **Bars and lines show**: “What suits it” (to start with), “The average”, “Percentages” or “Counts”. What suits it is the average of a measure, or the percentage giving each answer.
+- **Bars and lines show**: “What suits it” (to start with), “The average”, “What it adds up to”, “Percentages” or “Counts”. What suits it is the average of a measure, or the percentage giving each answer.
 - **Only one answer**: text. Left empty, every answer is shown.
 - **95% confidence intervals**: off to start with.
 - **Table of the figures as well**: off to start with.
