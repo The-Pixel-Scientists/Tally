@@ -62,3 +62,17 @@ test('which tasks are overdue today, by who has them', async ({ page }) => {
   await page.getByRole('button', { name: 'Run Crosstabs' }).click();
   await expect(page.getByText(/For Overdue on .*, the share answering “Yes”/).first()).toBeVisible();
 });
+
+test('what each event made, once its costs are taken off', async ({ page }) => {
+  const rows = Array.from({ length: 30 }, (_, i) => `Event ${i},${['Quiz', 'Run'][i % 2]},${500 + 31 * i},${900 - 11 * i}`);
+  await open(page, 'e2e events', ['Event,Kind,Income (£),Costs (£)', ...rows]);
+  await page.getByRole('button', { name: /^Describe my data/ }).click();
+  await add(page, 0, /Income/);
+  await add(page, 1, /Kind/);
+  await page.getByRole('button', { name: /^Look at/ }).click();
+  await expect(page.getByText(/Income less Costs is £6,270 over these 30, and 10 of them cost more than they took/)).toBeVisible();
+  await page.getByRole('button', { name: 'Work out what was left' }).click();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: /^Run / }).first().click();
+  await expect(page.getByText(/Added together, Income less costs comes to £6,270/)).toBeVisible();
+});

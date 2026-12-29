@@ -186,6 +186,13 @@ Where each amount has a probability beside it, adding them all up says more than
 come. Tally offers to take each by how likely it is, so that £10,000 at 50% counts as
 £5,000.
 
+### So many, at so much each
+
+A list of orders with a quantity and a price for each has the money in two parts, and so
+has a timesheet with an hourly rate or a stock list with a unit cost. Choose the price
+and Tally offers to work out what each row comes to, and says what that is in all. For
+income beside costs, it offers what was left.
+
 ### Scores where some criteria count for more
 
 Bids and grant applications are often marked on several criteria, each with a weight.
