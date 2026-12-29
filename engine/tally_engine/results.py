@@ -349,9 +349,9 @@ def chance(p, what: str = "difference", slight: bool = False) -> str:
 
 
 # What a label may give as its unit, and how a figure is said in it: £865.49, 12.3°C, 72.3 kg.
-_BEFORE_IT = ("£", "$", "€")
+_BEFORE_IT = ("£", "$", "€", "¥", "₹", "₦", "₪", "₩", "₺", "₱", "₫", "₵", "฿", "R$", "A$", "C$", "US$", "NZ$", "HK$", "S$", "AU$", "CA$")
 _AGAINST_IT = ("%", "°C", "°F", "p")
-_AFTER_IT = frozenset("kg g mg lb lbs st oz km m cm mm miles ml l litres minutes mins min hours hrs seconds secs days weeks months years kWh mmHg mmol/l mg/l bpm mph km/h m/s kWh/m² m² ft² km² ha acres hectares kcal kJ dB dBA tonnes cl inches hands bar pp pts points MB GB TB "
+_AFTER_IT = frozenset("kr zł Kč Ft ₽ ₴ лв lei грн руб CHF SEK NOK DKK PLN CZK HUF RON AUD CAD NZD SGD HKD ZAR INR JPY CNY AED SAR NGN KES kg g mg lb lbs st oz km m cm mm miles ml l litres minutes mins min hours hrs seconds secs days weeks months years kWh mmHg mmol/l mg/l bpm mph km/h m/s kWh/m² m² ft² km² ha acres hectares kcal kJ dB dBA tonnes cl inches hands bar pp pts points MB GB TB "
                      "µm μm nm µg μg ng mcg t/ha kg/ha g/l g/kg mg/kg mg/dl g/dl µg/l μg/l µg/m³ μg/m³ ug/m3 µmol/l μmol/l umol/l nmol/l mmol/mol kg/m² kg/m2 ml/min m³ ppm ppb HRC MPa kPa hPa kN Nm kW MW MWh Hz kHz lux knots rpm gallons mL L".split()) | {"sq m", "sq ft", "sq km", "minutes late"}
 _ITS_UNIT = re.compile(r"(.*\S) \(([^()]{1,12})\)")
 

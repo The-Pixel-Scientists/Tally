@@ -103,7 +103,7 @@ def _decimals(values: list[float], label: str) -> int:
     """How many places what is added up needs: 372.5 days off sick, and £372.50."""
     if all(float(v).is_integer() for v in values):
         return 0
-    return 1 if not re.search(r"[£$€¥]", label) and all(abs(10 * v - round(10 * v)) < 1e-6 for v in values) else 2
+    return 1 if not re.search(r"[£$€¥₹₦₪₩₺₱₫₽₴₵฿]|\((?:kr|zł|Kč|Ft|lei|[A-Z]{3})\)$", label) and all(abs(10 * v - round(10 * v)) < 1e-6 for v in values) else 2
 
 
 def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
@@ -397,7 +397,7 @@ def ttest_one(ctx, slots, o):
     return res
 
 
-_MONEY = re.compile(r"[£$€¥]|(?<![a-z])(pay|salar(y|ies)|incomes?|wages?|earnings?|prices?|costs?|spend(ing)?|spent|revenue|sales|donations?|gifts?|fees?|rents?|bills?|bonus)(?![a-z])", re.I)
+_MONEY = re.compile(r"[£$€¥₹₦₪₩₺₱₫₽₴₵฿]|(?<![a-z])(pay|salar(y|ies)|incomes?|wages?|earnings?|prices?|costs?|spend(ing)?|spent|revenue|sales|donations?|gifts?|fees?|rents?|bills?|bonus)(?![a-z])", re.I)
 
 
 def less_by(label: str, least: float, one: tuple[float, str], other: tuple[float, str]) -> str:

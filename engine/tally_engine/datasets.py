@@ -222,6 +222,7 @@ def _same_in_short(out: dict[str, str]) -> dict[str, str]:
     Human Resources, where only one of the answers can be meant."""
     held, same = set(out.values()), {}
     same |= {k: shut for k in held if (m := _APART.match(k)) and (shut := m[1] + m[2]) in held}
+    same |= {k: calm for k in held if k[-1:] == "!" and (calm := k.rstrip(" !")) in held}              # Yes! beside yes
     companies: dict[str, set[str]] = {}
     for k in held:
         if m := _COMPANY.match(k):
@@ -631,6 +632,8 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
         says(v, s)
         if kind == "date" and k.get("either_way") is True:       # nothing in the file said whether its day or its month came first
             v["either_way"] = True
+        if kind == "number" and k.get("signed") is True:         # the file has +1 beside -1, so -1 is an answer
+            v["signed"] = True
         matched = clean_matched(k.get("matched")) if kind == "number" else None
         if matched:
             v["matched"] = matched
@@ -2478,7 +2481,7 @@ class Files:
             for v in metas[i]["variables"]:
                 if len(kinds[v["name"].casefold()]) > 1:                # numbers here and words there: words, for the data check to speak of
                     df[v["name"]] = as_written(df[v["name"]])
-            parts.append((names[i], df, {v["name"]: {k: v[k] for k in ("label", "either_way", "values", "missing", "missing_range") if v.get(k)} for v in metas[i]["variables"]}, []))
+            parts.append((names[i], df, {v["name"]: {k: v[k] for k in ("label", "either_way", "signed", "values", "missing", "missing_range") if v.get(k)} for v in metas[i]["variables"]}, []))
         df, known, notes = sheets.together(parts, [], "File")
         same = os.path.commonprefix([m["name"].casefold() for m in metas]).rstrip(" _-.(")
         title = clean_name(metas[0]["name"][:len(same)]) if len(same) >= 3 else f"{len(metas):,} files together"
