@@ -616,6 +616,7 @@ const CAUTION_TITLES: Record<string, string> = {
   what_was_left: msg('What came in, and what went out'),
   by_its_chance: msg('Not all of it will happen'),
   by_its_weight: msg('Some of these count for more'),
+  got_there: msg('Against a target of their own'),
   who_came_top: msg('Marks from several judges'),
   on_every_row: msg('The same amount on several rows'),
   already_ended: msg('Some of these have ended'),

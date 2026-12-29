@@ -702,6 +702,11 @@ _A_VEHICLE = re.compile(r"\b(mot|registration|reg (no|number|plate)|(last|next) 
 _HOW_FAR = re.compile(r"(total )?distance( (run|ran|walked|cycled|swum|covered|travelled|driven|ridden))? ?\((km|kms|mi|miles|m|metres|meters|kilometres)\)", re.I)
 
 
+_PAID_SO_FAR = re.compile(r"(amount |total )?(paid|received)( so far| to date)?", re.I)
+_IT_COST = re.compile(r"(total |full )?(cost|price|fee|charge|amount due|total|due|invoiced?)", re.I)
+_STILL_TO_PAY = re.compile(r"(balance|remaining|left|still)( (due|owed|owing|outstanding|remaining|left|to (pay|come)))?", re.I)
+
+
 def all_that_add_up(variables: dict[str, dict], names: list[str], by: dict | None = None) -> list[str]:
     """Those of these that can be added together: Budget, and Actual in the same money beside it."""
     said = lambda n: f"{n} {variables[n].get('label') or ''}".replace("_", " ")
@@ -716,6 +721,10 @@ def all_that_add_up(variables: dict[str, dict], names: list[str], by: dict | Non
         plainly -= {n for n in plainly if re.fullmatch(r"\W*(current |total )?mileage\W*", str(variables[n].get("label") or n), re.I)}       # what is on the clock of each
     if any(v["type"] == "date" and re.fullmatch(r"\W*(date|day|when)\W*", str(v.get("label") or v["name"]), re.I) for v in variables.values()):
         plainly |= {n for n in names if variables[n]["type"] == "number" and variables[n].get("measure") == "scale" and _HOW_FAR.fullmatch(str(variables[n].get("label") or n).strip())}
+    # What is still to pay, beside what it cost and what was paid, and not the balance of an account as each line left it
+    bare = {n: re.sub(r"\([^()]*\)", "", str(v.get("label") or n)).replace("_", " ").strip() for n, v in variables.items()}
+    if any(_PAID_SO_FAR.fullmatch(x) for x in bare.values()) and any(_IT_COST.fullmatch(x) for x in bare.values()) and not any(v["type"] == "date" for v in variables.values()):
+        plainly |= {n for n in names if variables[n]["type"] == "number" and variables[n].get("measure") == "scale" and _STILL_TO_PAY.fullmatch(bare[n]) and unit(n) in ("£", "$", "€")}
     units = {unit(n) for n in plainly}
     return [n for n in names if n in plainly or variables[n].get("measure") == "scale" and unit(n) in units and "%" not in said(n) and _BESIDE_AN_AMOUNT.search(said(n))]
 
@@ -1410,6 +1419,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]
     if goal in ("describe", "groups") and not numbered and (one := by_its_chance(files, meta, goal, variables, slots) or by_its_weight(files, meta, goal, variables, slots)):
         numbered.append(one)
+    if goal in ("describe", "repeated") and not numbered and (one := got_there(files, meta, goal, variables, slots)):
+        return [one]
     if goal in ("describe", "groups", "repeated") and not numbered and (one := against_its_limit(files, meta, goal, variables, slots)):
         return [one]
     if goal == "describe" and not numbered and (one := how_overdue(files, meta, variables, slots)):
@@ -1422,7 +1433,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if goal == "describe" and len(dates) == 1 and as_list(slots.get("by")) == [dates[0]["variable"]] and (years := year_beside_year(variables, as_list(slots.get("vars")), dates[0])):
         dates = [{**dates[0], **years}]
     if goal == "describe" and len(dates) == 1 and dates[0]["kind"] == "dates_apart" and dates[0]["variable"] in as_list(slots.get("vars")) and (by_then := came_by_its_day(files, meta, variables, dates[0]["variable"])):
-        dates = [{**dates[0], "text": f"{dates[0]['text']} Or see whether each came by the day it was due.", "ways": [by_then]}]
+        dates = [{**dates[0], "text": f"{dates[0]['text']} Or see whether each came {'in the time it was allowed' if by_then['fix'].get('within') else 'by the day it was due'}.", "ways": [by_then]}]
     if goal == "relate" and dates and (one := along_its_dates(variables, as_list(slots.get("vars")), dates[0])):
         return [one]
     if goal in ("groups", "predict") and (one := readings_of_one_thing(files, meta, variables, slots)):
@@ -1965,6 +1976,41 @@ def against_its_limit(files, meta: dict, goal: str, variables: dict[str, dict], 
     return {"kind": "against_its_limit", "variable": n, "becomes": into, **({"goal": "describe"} if goal == "repeated" else {}), "fills": fills,
             "text": f"{said(n)} has {said(limit)} beside it, and {past:,} of these {len(d):,} {'is' if past == 1 else 'are'} {how} it. An average does not show which. Tally can make that a yes or a no for each, to count, compare, or list only those.",
             "fix": {"op": "past_limit", "var": n, "limit": limit, "how": how.replace(" ", "_"), "into": into}, "fix_label": f"See which are {how} it"}
+
+
+_AIMED_AT = re.compile(r"\b(target|goal)\b", re.I)
+_AS_IT_IS_NOW = re.compile(r"\b(current|latest|now|end|final|today'?s?|actual)\b", re.I)
+_AS_IT_WAS = re.compile(r"\b(start(ing)?|initial|baseline|first|joining|original)\b", re.I)
+
+
+def got_there(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Current weight beside a target weight for each member: how many have
+    reached their own target, which the two averages do not say. Which way
+    is the right way is told by where they started."""
+    from .transforms import free_name
+
+    about = [n for n in as_list(slots.get("measures" if goal == "repeated" else "vars")) if n in variables]
+    said = lambda n: str(variables[n].get("label") or n).replace("_", " ").strip()
+    bare = lambda n: re.sub(r" \([^()]{1,12}\)$", "", said(n))
+    number = [n for n, v in variables.items() if v["type"] == "number" and not v.get("values")]
+    kinds = [[n for n in number if like.search(said(n))] for like in (_AS_IT_WAS, _AS_IT_IS_NOW, _AIMED_AT)]
+    if any(len(k) != 1 for k in kinds) or len({" ".join(like.sub("", said(k[0])).casefold().split()) for k, like in zip(kinds, (_AS_IT_WAS, _AS_IT_IS_NOW, _AIMED_AT))}) != 1:
+        return None
+    (start,), (now,), (aim,) = kinds
+    if now not in about or set(about) - {start, now, aim} or as_list(slots.get("by" if goal == "describe" else "groups")):
+        return None
+    d = files.read_frame(meta, [start, now, aim]).dropna()
+    down = bool(len(d) >= 5 and (d[aim] < d[start]).mean() > 0.9)
+    if not down and not (len(d) >= 5 and (d[aim] > d[start]).mean() > 0.9):
+        return None                                     # some are to put weight on and others to lose it
+    there = int((d[now] <= d[aim]).sum() if down else (d[now] >= d[aim]).sum())
+    how = "at_or_below" if down else "at_or_above"
+    into = free_name(f"{now[:40]}_reached_target", list(variables))
+    if not there or there == len(d) or any(str(v.get("label") or "").endswith(f"{how.replace('_', ' ')} {bare(aim)}") for v in variables.values()):
+        return None
+    return {"kind": "got_there", "variable": now, "goal": "describe", "fills": {"vars": [into]},
+            "text": f"{there:,} of these {len(d):,} {'has' if there == 1 else 'have'} reached {bare(aim)}, each their own. The averages do not say so. Tally can make that a yes or a no for each, to count, compare, or list only those.",
+            "fix": {"op": "past_limit", "var": now, "limit": aim, "how": how, "into": into}, "fix_label": "See who has reached it"}
 
 
 def how_overdue(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
@@ -2778,6 +2824,31 @@ def months_in_words(files, meta: dict, goal: str, variables: dict[str, dict], sl
             "fix": {"op": "as_dates", "vars": names}, "fix_label": f"Read {said} as dates"}
 
 
+_TIME_ALLOWED = re.compile(r"^\W*(?:(?:response|resolution|fix|repair|service|target|max(?:imum)?|agreed) )*(?:sla|target|time allowed|allowed|time limit|standard|turnaround)(?: (?:time|target|limit))?[ (]+(?:in )?(minutes|mins|hours|hrs|days|weeks)\)?\W*$", re.I)
+
+
+def _within_the_time_allowed(files, meta: dict, variables: dict[str, dict], came: str) -> dict | None:
+    """Whether a ticket was closed in the hours its agreement gives it, where
+    the file has how long each had and not the hour each was due."""
+    from .transforms import free_name
+
+    said = lambda n: str(variables[n].get("label") or n).replace("_", " ")
+    had = [(n, m[1].lower()) for n, v in variables.items() if v["type"] == "number" and not v.get("values") and (m := _TIME_ALLOWED.match(said(n)))]
+    began = [n for n, v in variables.items() if v["type"] == "date" and n != came and _BEGAN.search(said(n))]
+    if len(had) != 1 or len(began) != 1 or _BEGAN.search(said(came)):
+        return None
+    (n, unit), first = had[0], began[0]
+    unit = {"mins": "minutes", "hrs": "hours"}.get(unit, unit)
+    d = files.read_frame(meta, [first, came, n]).dropna()
+    if len(d) < 5 or unit in ("minutes", "hours") and (d[came] == d[came].dt.normalize()).all():
+        return None
+    took = (d[came] - d[first]).dt.total_seconds() / {"minutes": 60, "hours": 3_600, "days": 86_400, "weeks": 604_800}[unit]
+    if not 0 < (took > d[n]).mean() < 1:
+        return None
+    into = free_name(f"{came[:50]}_on_time", list(variables))
+    return {"becomes": into, "fix": {"op": "on_time", "due": first, "came": came, "within": n, "unit": unit, "on": dt.datetime.now().isoformat(timespec="minutes"), "into": into}, "fix_label": f"Within {re.sub(r' [(][^()]*[)]$', '', variables[n].get('label') or n)}, yes or no"}
+
+
 def came_by_its_day(files, meta: dict, variables: dict[str, dict], came: str) -> dict | None:
     """Of the day a repair was done, beside the day it was to be done by:
     whether it was on time, as a change and the variable that makes."""
@@ -2785,6 +2856,8 @@ def came_by_its_day(files, meta: dict, variables: dict[str, dict], came: str) ->
 
     said = lambda n: variables[n].get("label") or n
     due = [n for n, v in variables.items() if v["type"] == "date" and n != came and dated.against_a_target(said(n), said(came))]
+    if not due and variables[came]["type"] == "date":
+        return _within_the_time_allowed(files, meta, variables, came)
     if len(due) != 1 or variables[came]["type"] != "date" or _BEGAN.search(said(came).replace("_", " ")):
         return None
     try:

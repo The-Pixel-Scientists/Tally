@@ -89,7 +89,7 @@ CHANGES = {
     "ends_within": ("Which contracts, certificates or MOTs run out in the months from a day, or today, a yes or a no", {"var": "end_date", "months": 3}),
     "overdue": ("Which cases were due before a day, or today, and are not done, a yes or a no; finished lists the answers of the status that mean done", {"due": "due_date", "status": "status", "finished": ["Complete", "Cancelled"]}),
     "past_limit": ("Whether each number is past the limit held beside it, a yes or a no; how is above, at_or_above, below or at_or_below", {"var": "in_stock", "limit": "reorder_level", "how": "at_or_below"}),
-    "on_time": ("Whether each case came by the day it was due, a yes or a no; one not come yet is late once that day has gone by", {"due": "target_date", "came": "completed"}),
+    "on_time": ("Whether each case came by the day it was due, a yes or a no; one not come yet is late once that day has gone by. Where a number says how long each had from the first date, name it as within, with unit minutes, hours, days or weeks", {"due": "target_date", "came": "completed"}),
     "since_last": ("What was used between one reading of a meter and the next, by date, for each meter if there are several", {"var": "reading", "time": "read_on", "by": "site"}),
     "undilute": ("Colonies per ml, from the colonies on each plate, how it was diluted (10^-3, 1:1000, 0.001) and the ml plated", {"count": "colonies", "dilution": "dilution", "volume": "volume_ml"}),
     "codes_for_people": ("A code in place of each name, email address or phone number, the same one for the same answer", {"vars": ["email"]}),
