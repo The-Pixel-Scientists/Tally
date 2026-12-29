@@ -14,10 +14,13 @@ def asked(files, **columns):
 
 
 def test_codes_with_no_labels_are_asked_about(files):
-    _, found = asked(files, Gender=[1, 2, 2], Region=[1, 2, 3, 4, 5, 3], Smoker=[0, 1, 1, 0], Age=[31, 45, 28, 62, 39, 51, 70])
-    assert [(v["name"], v["note"]) for v in found["vars"]] == [("Gender", "1 and 2"), ("Region", "1 to 5"), ("Smoker", "0 and 1")]
+    _, found = asked(files, Gender=[1, 2, 2], Region=[1, 2, 3, 4, 5, 3], Smoking=[0, 1, 1, 0], Age=[31, 45, 28, 62, 39, 51, 70])
+    assert [(v["name"], v["note"]) for v in found["vars"]] == [("Gender", "1 and 2"), ("Region", "1 to 5"), ("Smoking", "0 and 1")]
     assert found["level"] == "look" and "fix" not in found
-    assert found["detail"].startswith("Gender, Region and Smoker look like codes")
+    assert found["detail"].startswith("Gender, Region and Smoking look like codes")
+    meta, found = asked(files, Gender=[1, 2, 2], Smoker=[0, 1, 1, 0], Age=[31, 45, 28, 62, 39, 51, 70])          # one who smokes or does not is a yes or a no
+    ids = {f["id"]: [v["name"] for v in f["vars"]] for f in quality.check(meta, files.read_frame(meta))["findings"]}
+    assert [v["name"] for v in found["vars"]] == ["Gender"] and ids["yes_or_no_codes"] == ["Smoker"]
 
 
 def test_what_is_a_number_or_a_name_of_its_own_is_left(files):
