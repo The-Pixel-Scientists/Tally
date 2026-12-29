@@ -56,3 +56,16 @@ def test_a_score_before_and_a_score_after_are_measured_alike(files):
     assert chooser.suggest_tried(files, s.meta, "describe", {"vars": both})[0]["procedure"] == "descriptives"
     assert not chooser.cautions(files, s.meta, "repeated", {"measures": both}), "not a set of groups and a number"
     assert chooser.suggest_tried(files, s.meta, "repeated", {"measures": both})[0]["procedure"] == "ttest_paired"
+
+
+def test_marks_in_several_subjects_are_read_as_numbers_with_one_press(files):
+    s = Study(files, marks())
+    (all_five,) = [c for c in chooser.cautions(files, s.meta, "scale", {"items": list(SUBJECTS)}) if c["kind"] == "numbers_as_text"]
+    assert all_five["fix"] == {"op": "as_numbers", "vars": list(SUBJECTS)} and all_five["fix_label"] == "Read all 5 as numbers"
+    assert "English, Maths, Science, History and French are stored as text" in all_five["text"]
+    (two,) = [c for c in chooser.cautions(files, s.meta, "relate", {"vars": ["English", "French"]}) if c["kind"] == "numbers_as_text"]
+    assert two["fix_label"] == "Read both as numbers"
+    done = transforms.apply(files, s.meta["id"], "as_numbers", {"vars": all_five["fix"]["vars"]})["meta"]
+    assert {v["type"] for v in done["variables"] if v["name"] in SUBJECTS} == {"number"}
+    (one,) = [c for c in chooser.cautions(files, s.meta, "describe", {"vars": ["English"]}) if c["kind"] == "numbers_as_text"]
+    assert one["fix_label"] == "Read English as numbers"
