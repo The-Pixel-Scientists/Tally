@@ -154,6 +154,10 @@ beside another, January beside January. The difference is worked out over the
 months that both years have, so a year that is not over yet is held against the
 same part of the last one.
 
+A budget and what was spent of it, chosen together, are set side by side for each
+department: what each comes to, the difference, and who went over and by how much.
+With departments and months both, a table shows where it went over and under.
+
 ### How many there were at a time
 
 With a row for each member, member of staff, case or tenancy, and the day each

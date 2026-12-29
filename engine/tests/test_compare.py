@@ -552,3 +552,56 @@ def test_a_long_list_of_names_is_counted_from_the_most_common(study):
     out = s.run("frequencies", first["options"], vars=["donor"])
     assert out.charts()[0]["categories"][:2] == ["Donor 00", "Donor 01"] and len(out.charts()[0]["categories"]) == 20
     assert not s.run("frequencies", vars=["donor"]).charts()            # in the order of the alphabet there is no twenty to pick
+
+
+def _budgets():
+    months = ["Apr 2026", "May 2026", "Jun 2026", "Jul 2026"]
+    planned = {"Housing": 42000.0, "IT": 15500.0, "Parks": 9500.0}
+    off = {"Housing": [-1200.0, 800, -900, -2100], "IT": [900.0, 1300, 400, 1100], "Parks": [-300.0, 0, -450, -120]}
+    return pd.DataFrame([{"Month": m, "Department": d, "Actual (£)": planned[d] + off[d][i], "Budget (£)": planned[d]} for i, m in enumerate(months) for d in planned])
+
+
+def test_a_budget_over_several_months_is_added_up_for_each_department(files):
+    s = Study(files, _budgets())
+    actual, budget = (v["name"] for v in s.meta["variables"][2:4])
+    first = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": [actual, budget], "by": ["Department"]})[0]
+    assert first["procedure"] == "means" and "side by side, and how far apart they are" in first["why"]
+    out = s.run("means", first["options"], **first["slots"])
+    (table,) = out.tables()
+    assert [r["g0"] for r in table["rows"]] == ["Housing", "IT", "Parks", "Total"]
+    assert [r["gap"] for r in table["rows"]] == [-3400, 3700, -870, -570]          # what was spent less the budget, whichever was chosen first
+    assert "1 of the 3 went over: “IT” (by £3,700, 6.0%). Furthest under is “Housing” (by £3,400, 2.0%)." in " ".join(out.plain())
+
+
+def test_a_budget_by_department_and_month_says_where_it_went_over(files):
+    s = Study(files, _budgets())
+    actual, budget = (v["name"] for v in s.meta["variables"][2:4])
+    out = s.run("means", {"total": True}, vars=[actual, budget], by=["Department", "Month"])
+    table = out.tables()[0]
+    assert table["title"] == "Actual less Budget, by Month and Department"
+    assert [r["all"] for r in table["rows"]] == [-600, 2100, -950, -1120, -570]
+    said = " ".join(out.plain())
+    assert "Altogether, Actual is £570 (0.2%) under Budget. It went furthest over for “May 2026” and “IT”, by £1,300." in said
+    assert "By Department, 1 of the 3 went over: “IT” (by £3,700)." in said
+    assert "By Month there is no one highest" in said          # the same budget every month
+    assert "Actual less Budget" not in str(s.run("means", {}, vars=[actual, budget], by=["Department", "Month"]).tables()[0]["title"])
+
+
+def test_money_with_no_department_is_told_of(files):
+    df = _budgets()
+    df.loc[0, "Department"] = None
+    s = Study(files, df)
+    actual, budget = (v["name"] for v in s.meta["variables"][2:4])
+    assert "1 case has figures and no Department" in str(s.run("means", {"total": True}, vars=[budget, actual], by=["Department"]).notices())
+
+
+def test_months_still_to_come_are_not_money_saved(files):
+    df = _budgets()
+    df.loc[df["Month"] == "Jul 2026", "Actual (£)"] = np.nan
+    s = Study(files, df)
+    actual, budget = (v["name"] for v in s.meta["variables"][2:4])
+    for by in (["Department"], ["Department", "Month"]):
+        out = s.run("means", {"total": True}, vars=[budget, actual], by=by)
+        assert "3 cases have a figure for Budget and none for Actual. Budget and Actual are set side by side over the 9 with both." in str(out.notices())
+        total = out.tables()[0]["rows"][-1]
+        assert total["gap" if len(by) == 1 else "all"] == 550          # over what has been spent so far, and not £66,450 under

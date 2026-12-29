@@ -687,7 +687,7 @@ def test_budget_and_actual_are_added_up_side_by_side(files):
     foot = table["rows"][-1]
     assert (foot["v0"], foot["v1"], foot["gap"]) == (184000, 179350, -4650) and round(foot["of"], 2) == 97.47
     said = str(out.result["blocks"])
-    assert "which is 4,650 (2.5%) less" in said and "higher than Budget for 1 of the 5 and lower for 3" in said and "“Training”: 5,000 and 1,200" in said
+    assert "which is £4,650 (2.5%) less" in said and "1 of the 5 went over: “Travel” (by £1,650, 21%)" in said and "Furthest under is “Training” (by £3,800, 76%)" in said
     assert len(out.charts()) == 1
     shares = s.run("means", {"total": True}, vars=[budget, used], by=["Category"])          # money beside percentages has no one total
     assert len(shares.charts()) == 2

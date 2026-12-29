@@ -691,6 +691,19 @@ def adds_up(v: dict) -> bool:
     return v["type"] == "number" and v.get("measure") == "scale" and amounts_to_add(f"{v['name']}\n{v.get('label') or ''}")
 
 
+# What stands beside a budget, or beside another year's: named so, it says nothing of being added up by itself.
+_BESIDE_AN_AMOUNT = re.compile(r"\b(actuals?|outturn|forecast|target|plan(ned)?|last year|this year|prior year|ytd|variance|(19|20)\d\d)\b", re.I)
+
+
+def all_that_add_up(variables: dict[str, dict], names: list[str], by: dict | None = None) -> list[str]:
+    """Those of these that can be added together: Budget, and Actual in the same money beside it."""
+    said = lambda n: f"{n} {variables[n].get('label') or ''}".replace("_", " ")
+    unit = lambda n: m[1] if (m := re.search(r"\(([^()]*)\)\s*$", str(variables[n].get("label") or ""))) else ""
+    plainly = {n for n in names if adds_up(variables[n]) or by and time_spent(variables[n], by)}
+    units = {unit(n) for n in plainly}
+    return [n for n in names if n in plainly or variables[n].get("measure") == "scale" and unit(n) in units and "%" not in said(n) and _BESIDE_AN_AMOUNT.search(said(n))]
+
+
 _SPENT = re.compile(r"\b(duration|time( spent)?|hours|hrs|minutes|mins|logged|tracked)\b", re.I)
 _SPENT_ON = re.compile(r"\b(projects?|clients?|tasks?|activit(y|ies)|matters?|jobs?|work ?(package|type|stream)|cost cent(re|er)|budget code)\b", re.I)
 
@@ -792,7 +805,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
     if goal == "describe" and len(got["by"]) == 2:             # one down the side and one across the top, which few analyses take
         vs, by = got["vars"], got["by"]
         num = [n for n in vs if kind(n) == "scale" and variables[n]["type"] == "number"]
-        sums = [] if weighted else [n for n in num if adds_up(variables[n]) or time_spent(variables[n], variables[by[0]])]
+        sums = [] if weighted else all_that_add_up(variables, num, variables[by[0]])
         both = f"{label(by[0])} and {label(by[1])}"
         if sums:
             add("means", f"What {in_a_line([label(n) for n in sums])} {'adds' if len(sums) == 1 else 'add'} up to by {both}, with one down the side of the table, the other across the top, and the totals of each.",
@@ -848,14 +861,17 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if by:
             if cat:
                 add("crosstabs", f"A table of each answer by {label(by[0])}, with percentages and a chi-square test.", {"rows": cat, "cols": by})
-            sums = [] if weighted else [n for n in num if adds_up(variables[n]) or time_spent(variables[n], variables[by[0]])]
+            sums = [] if weighted else all_that_add_up(variables, num, variables[by[0]])
             if sums and alone:
                 out[0]["options"].update(total=True, order="total")
                 out[0]["title"] = "Totals and means"
             elif sums:
                 when = _TURNS.search(f"{by[0]} {variables[by[0]].get('label') or ''}".replace("_", " ")) or variables[by[0]]["type"] != "text"
-                add("means", f"What {label(sums[0])} adds up to for each group of {label(by[0])}, with each group's share of the whole and its average.", {"vars": sums, "by": by}, {"total": True, "order": "coded" if when else "total"})
+                add("means", f"What {label(sums[0])} adds up to for each group of {label(by[0])}, with each group's share of the whole and its average." if len(sums) == 1 else
+                    f"What {in_a_line([label(n) for n in sums])} add up to for each group of {label(by[0])}, side by side{', and how far apart they are' if len(sums) == 2 else ''}.", {"vars": sums, "by": by}, {"total": True, "order": "coded" if when else "total"})
                 out[-1]["title"] = "Totals and means"
+                if 1 < len(sums) == len(vs):    # budget beside actual is asked about for what each comes to, and not for whether departments differ
+                    out.insert(0, out.pop())
             if num and not alone:
                 add("explore", f"Averages, spread, box plots and histograms for each group of {label(by[0])}.", {"vars": num, "by": by})
                 if not sums and not alone:
@@ -865,8 +881,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 add("frequencies", "These are groups, so counts and percentages describe them best.", {"vars": cat},
                     {"order": "count"} if any(variables[n]["type"] == "text" and kind(n) == "nominal" and levels(n) > 20 for n in cat) else None)
             if num:
-                sums = [] if weighted else [n for n in num if adds_up(variables[n])]
-                add("descriptives", "These are numbers, so the mean, spread and range describe them best." + (f" {label(sums[0])} can be added up too, so its sum is there." if sums else ""), {"vars": num},
+                sums = [] if weighted else all_that_add_up(variables, num)
+                add("descriptives", "These are numbers, so the mean, spread and range describe them best." + (f" {in_a_line([label(n) for n in sums])} can be added up too, so {'its sum is' if len(sums) == 1 else 'their sums are'} there." if sums else ""), {"vars": num},
                     {"stats": ["n", "sum", "mean", "sd", "min", "max"]} if sums else None)
                 add("explore", "A fuller look: medians, percentiles, box plots, histograms and a test of normality.", {"vars": num})
             if len(cat) >= 2 and not one:
