@@ -62,8 +62,8 @@ def strength(r: float) -> str:
 
 
 def _higher(way: str, what: str) -> str:
-    """a higher Price, but higher Points and lower Sales per visit."""
-    head = re.split(r"[_ ](?:per|in|of|at|on|for|from|by|a|an|the|each)[_ ]", what, maxsplit=1)[0]
+    """a higher Price, but higher Points, lower Sales per visit and lower Cakes left."""
+    head = re.split(r"[_ ](?:(?:per|in|of|at|on|for|from|by|a|an|the|each)[_ ]|(?:left|remaining|sold|spare|lost|used|eaten|seen|found|taken|missing|worked|attended)$)", what, maxsplit=1)[0]
     many = re.search(r"[a-z]{3}s$", head) and not re.search(r"(?:ss|us|is|diabetes|series|news)$", head, re.I)
     return f"{way} {what}" if many else f"a {way} {what}"
 

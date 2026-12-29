@@ -927,13 +927,25 @@ def two_rows(rows: list[list]) -> list[tuple[str, str]] | None:
     under += [""] * (width - len(under))
     if not top[0] and _grouped(top, under, rows[2:]):
         return _joined(top, under)
-    if not top[0] or under[0] or not any(under) or not all(r and words(r[0]) for r in rows[2:]):
+    if not top[0] or under[0] or not any(under) or not (all(r and words(r[0]) for r in rows[2:]) or _once_for_several(under, rows[2:])):
         return None
     bare = [j for j in range(width) if not top[j]]
     told = any(c.casefold() in ONE_ANSWER for c in under)
     if not (told or bare) or any(not under[j] or not (top[j - 1] or not top[j - 1] and under[j - 1]) for j in bare) or any(top[j - 1] and not under[j - 1] for j in bare):
         return None
     return _joined(top, under)
+
+
+def _once_for_several(under: list[str], rows: list[list]) -> bool:
+    """Whether the first column names each region once, over the rows of its
+    reps: every column with a word in the second row has only numbers under
+    it, so that row is no case, and each row is named in one of the others."""
+    told = [j for j, c in enumerate(under) if c]
+    named = [j for j, c in enumerate(under) if not c]
+    return (_said(rows[0][0] if rows[0] else None) != "" and all(_number(under[j]) is None and under[j] not in (*BLANKS, *NONE) for j in told)
+            and all(any(j < len(r) and _said(r[j]) for j in named) for r in rows)
+            and all(_number(r[j]) is not None or _said(r[j]) in ("", *BLANKS, *NONE, "-") for r in rows for j in told if j < len(r))
+            and all(any(j < len(r) and _number(r[j]) is not None for r in rows) for j in told))
 
 
 def _grouped(top: list[str], under: list[str], rows: list[list]) -> bool:

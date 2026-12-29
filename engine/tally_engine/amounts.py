@@ -682,7 +682,10 @@ _STARS = re.compile(r"^([★⭐🌟]{1,10}|[✓✔]{1,10})(½|1/2|0?\.5)?(☆{0,
 
 
 def _stars(answers: list[str]):
-    """★★★★, ★★★½ and ★★★☆☆, by how many are filled in."""
+    """★★★★, ★★★½ and ★★★☆☆, by how many are filled in, and **** typed for
+    the same. Three at most are as likely to say how small a p value is."""
+    if all(re.fullmatch(r"\*{1,10}", a.strip()) for a in answers) and len(answers) > 1 and max(len(a.strip()) for a in answers) > 3:
+        return {a: float(len(a.strip())) for a in answers}, "stars"
     found = {a: (len(m[1]) + 0.5 * bool(m[2]), len(m[1] + m[3]) + bool(m[2])) for a in answers if (m := _STARS.match(a.replace("\ufe0f", "").replace(" ", "")))}
     ticks = any(a[:1] in "✓✔" for a in found)
     if not found or ticks and max(n for n, _ in found.values()) < 2:              # ✓ alone is yes
@@ -1166,6 +1169,8 @@ def _agrees(unit: str, label: str, with_it: int, without: int) -> bool:
 
 
 _WORDS = {w: float(i) for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)} | {"a couple": 2.0, "couple": 2.0, "a dozen": 12.0, "a few": 3.0}
+_TIMES_OVER = {"once": 1.0, "twice": 2.0, "three times": 3.0, "thrice": 3.0}
+_HOW_OFTEN = re.compile(r"\b(?:times|how often|visits|frequency)\b", re.I)
 _OF_TIME = r"(?:second|sec|minute|min|hour|hr|day|week|wk|month|year|yr|mile)s?"
 _IN_WORDS = re.compile(rf"\b(?:half|quarters?|couple|an?|{'|'.join(list(_WORDS)[:12])})\b.*\b{_OF_TIME}\b|\bhour and a|\d\s?h(?:ou)?rs?\.?\s?\d\d?$|\d\s?h\s?\d\d$|\d and a half", re.I)
 _AS_FIGURES = tuple((re.compile(rf"\b(?:{said})\b", re.I), now) for said, now in (
@@ -1691,6 +1696,11 @@ def _with_points(answers: list) -> dict[str, str]:
     return {a: re.sub(r"[.\s'\u2019]", "", m[1]) + (f".{m[2]}" if m[2] else "") + m[3] for a, m in held.items()}
 
 
+# How far a race is that goes by its name.
+_RACES = dict.fromkeys(("half", "half marathon", "half-marathon", "hm"), "21.1") | dict.fromkeys(("marathon", "full", "full marathon", "fm"), "42.2")
+_K = re.compile(r"^\d+(?:\.\d+)?\s?(?:k|km|kms)$", re.I)
+
+
 def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out. label:
@@ -1723,6 +1733,9 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         if len(plain) >= FEWEST and len(plain) >= 0.9 * len(held):
             return plain, ""
     held = _without_the_heading(held, label)
+    if _FAR.search(label) and any(t.lower() in _RACES for t in held.values()) and sum(bool(_K.match(t)) for t in held.values()) >= 2:           # 5k, 10k and Half
+        unit = next(t.lstrip("0123456789. ") for t in held.values() if _K.match(t))
+        held = {a: _RACES[t.lower()] + unit if t.lower() in _RACES else t for a, t in held.items()}
     if any(_METRES.match(t) and "c" in t.lower() for t in held.values()):              # a jump of 3m 29cm
         held = {a: f"{100 * int(m[1]) + int(m[2])} cm" if (m := _METRES.match(t)) else t for a, t in held.items()}
     if _WEIGHED.search(label):                                          # a target of 13st
@@ -1745,7 +1758,7 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         if all(_BARE.match(t) for t in held.values()):
             return {a: _number(t) for a, t in held.items()}, ""
     plain = list(dict.fromkeys(held.values()))
-    if not any(c.isdigit() or c in "★⭐🌟✓✔" for a in plain[:50] for c in a):
+    if not any(c.isdigit() or c in "★⭐🌟✓✔" for a in plain[:50] for c in a) and not all(set(a) == {"*"} for a in plain[:50]):
         return None
     if (shares := _with_its_share(plain)):              # 42/69 (68%)
         return {a: shares[t] for a, t in held.items() if t in shares}, "%"
@@ -1868,6 +1881,7 @@ def roughly(answers, label: str) -> dict[str, float]:
     if any(_SIGN.match(t) for t in typed.values()):
         typed = {a: _in_full(t) for a, t in typed.items()}
     signs = {m[1] for t in typed.values() if (m := _SIGN.match(_ABOUT.sub("", t)))}
+    often = _HOW_OFTEN.search(label) or any(t.strip().lower() in _TIMES_OVER for t in typed.values())
     signed = signs.pop() if len(signs) == 1 and all(_SIGN.match(_ABOUT.sub("", t)) for t in typed.values() if any(c.isdigit() for c in t)) else ""          # £25-30 beside £12, and about £15
     for a, t in typed.items():
         said = parts_as_decimals(" ".join((t.replace(signed, "") if signed else t).lower().replace("\u2212", "-").split())).rstrip(".!")
@@ -1887,6 +1901,8 @@ def roughly(answers, label: str) -> dict[str, float]:
             out[a] = _number(said)
         elif said in _WORDS:
             out[a] = _WORDS[said]
+        elif said in _TIMES_OVER or often and said in ("never", "not at all"):
+            out[a] = _TIMES_OVER.get(said, 0.0)
         elif said in _NOBODY_AHEAD and _AHEAD.search(label):
             out[a] = 0.0
         elif counted and (m := _AND_MORE.match(said)):
@@ -1901,7 +1917,7 @@ def roughly(answers, label: str) -> dict[str, float]:
         elif (m := _DECADE.match(said)) and re.search(r"\b(age[ds]?|old)\b", label):
             out[a] = float(m[2]) + {"early": 2, "late": 8}.get(m[1], 5)
     among = ranges and len(ranges) <= len(plain) / 2 and all({_number(x) for x in _BETWEEN.match(r).groups()} <= plain for r in ranges)          # 7-8 beside 7, 8 and 9
-    enough = 3 if signed or among or re.search(r"\bhow (many|much|long|often|far|old)\b|\bnumber of\b", label) or counted else 5
+    enough = 3 if signed or among or re.search(r"\bhow (many|much|long|often|far|old)\b|\bnumber of\b", label) or counted or often else 5
     return out | over if out and len(plain) >= enough and len(ranges) <= len(plain) / 2 else {}
 
 

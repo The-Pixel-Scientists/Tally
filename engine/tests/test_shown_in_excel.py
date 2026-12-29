@@ -52,7 +52,7 @@ def test_units_go_in_the_heading_and_shares_are_out_of_100(tmp_path):
     df, labels, notes = opened(tmp_path, {"Price": ([w / 4 for w in W], '"£"#,##0.00'), "Weight (kg)": (W, '0" kg"'), "Attended": (share, "0.0%"), "Points": (W, "0")})
     assert labels == {"Case": "Case", "Price": "Price (£)", "Weight (kg)": "Weight (kg)", "Attended": "Attended (%)", "Points": "Points"}
     assert df["Price"].tolist() == [w / 4 for w in W] and np.allclose(df["Attended"], np.array(share) * 100, atol=1e-9)
-    assert f"so {share[0] * 100:.10g}% is {share[0] * 100:.10g} and not {share[0]:.10g}" in notes
+    assert "“Attended” is a percentage, and read as the workbook shows it: 25% is 25 and not 0.25." in notes
 
 
 def test_a_share_is_left_where_some_cells_show_none(tmp_path):
@@ -110,3 +110,20 @@ def test_an_opendocument_sheet_says_it_in_the_cell(tmp_path):
     assert {c: v["label"] for c, v in known.items()} == {"Price": "Price (£)", "Attended": "Attended (%)", "Weight": "Weight (kg)"}
     assert df["Student"].tolist() == [f"{w:05d}" for w in W] and df["Score"].tolist() == W and np.allclose(df["Attended"], np.array(W) / 10)
     assert "as the workbook shows it" in " ".join(details["notes"])
+
+
+def test_headings_that_are_dates_and_a_total_are_no_cells_of_the_column(tmp_path):
+    book = openpyxl.Workbook()
+    ws = book.active
+    ws.append(["Shop", *[dt.datetime(2025, m, 1) for m in range(1, 7)]])
+    for i in range(6):
+        ws.append([f"S{i}", *[round(0.1 * m + i / 100, 3) for m in range(1, 7)]])
+    ws.append(["Total", *["=SUM(B2:B7)"] * 6])
+    for row in ws.iter_rows(min_row=2, max_row=7, min_col=2):
+        for c in row:
+            c.number_format = "0.0%"
+    for c in ws[1][1:]:
+        c.number_format = "mmm yy"
+    book.save(path := tmp_path / "a.xlsx")
+    df, known, _ = datasets.read_upload(str(path), "a.xlsx")
+    assert df["Jan 2025"].tolist()[:6] == [10, 11, 12, 13, 14, 15] and known["Jan 2025"]["label"] == "Jan 2025 (%)"

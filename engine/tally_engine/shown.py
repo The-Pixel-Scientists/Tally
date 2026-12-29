@@ -16,8 +16,8 @@ import pandas as pd
 
 from . import textfiles
 
-_CELL = re.compile(rb'<(?:\w+:)?c r="([A-Z]+)\d+" s="(\d+)"(?: t="n")?>(?:<(?:\w+:)?f(?:\s[^>]*)?/>|<(?:\w+:)?f(?:\s[^>]*)?>[^<]*</(?:\w+:)?f>)?<(?:\w+:)?v>')
-_PLAIN = re.compile(rb'<(?:\w+:)?c r="([A-Z]+)\d+"(?: t="n")?>(?:<(?:\w+:)?f(?:\s[^>]*)?/>|<(?:\w+:)?f(?:\s[^>]*)?>[^<]*</(?:\w+:)?f>)?<(?:\w+:)?v>')
+_CELL = re.compile(rb'<(?:\w+:)?c r="([A-Z]+)(\d+)" s="(\d+)"(?: t="n")?>(?:<(?:\w+:)?f(?:\s[^>]*)?/>|<(?:\w+:)?f(?:\s[^>]*)?>[^<]*</(?:\w+:)?f>)?<(?:\w+:)?v>')
+_PLAIN = re.compile(rb'<(?:\w+:)?c r="([A-Z]+)(\d+)"(?: t="n")?>(?:<(?:\w+:)?f(?:\s[^>]*)?/>|<(?:\w+:)?f(?:\s[^>]*)?>[^<]*</(?:\w+:)?f>)?<(?:\w+:)?v>')
 _BUILT_IN = {9: "0%", 10: "0.00%"}                  # the ones Excel keeps by number alone; its own money is that of the computer
 _A_UNIT = re.compile(r"[^\W\d_]{1,8}(?:/[^\W\d_]{1,6})?[²³]?|°[CF]?|%")
 
@@ -73,8 +73,9 @@ def _styles(z: zipfile.ZipFile) -> list[tuple[str, str | int] | None]:
     return [shows.get(int(x.get("numFmtId") or 0)) for x in (held if held is not None else ())]
 
 
-def in_sheet(z: zipfile.ZipFile, part: str) -> dict[int, collections.Counter]:
-    """For each column of a sheet, from 0, how many of its numbers show what.
+def in_sheet(z: zipfile.ZipFile, part: str, top: int, leave: frozenset[int] = frozenset()) -> dict[int, collections.Counter]:
+    """For each column of a sheet, from 0, how many of its numbers show what,
+    without those in the rows down to top, its headings, and in leave, such as a total.
     Of a long sheet it is of the first megabyte, unless there are shares or codes in that."""
     styles = _styles(z)
     if not any(styles):
@@ -87,9 +88,9 @@ def in_sheet(z: zipfile.ZipFile, part: str) -> dict[int, collections.Counter]:
             text = held + more
             cut = len(text) if not more else text.rfind(b"</") if b"</" in text else 0
             piece, held = text[:cut], text[cut:]
-            for (letters, style), n in collections.Counter(_CELL.findall(piece)).items():
+            for (letters, style), n in collections.Counter((c, s) for c, r, s in _CELL.findall(piece) if (row := int(r)) > top and row not in leave).items():
                 found.setdefault(_column(letters), collections.Counter())[styles[int(style)] if int(style) < len(styles) else None] += n
-            for letters, n in collections.Counter(_PLAIN.findall(piece)).items():
+            for letters, n in collections.Counter(c for c, r in _PLAIN.findall(piece) if (row := int(r)) > top and row not in leave).items():
                 found.setdefault(_column(letters), collections.Counter())[None] += n
             if not more:
                 return {j: c for j, c in found.items() if any(c)}
@@ -161,8 +162,7 @@ def put(df: pd.DataFrame, formats: dict[int, collections.Counter]) -> tuple[dict
     notes = list(mixed)
     if shares:
         some = [c for c in df.columns if c in shares]
-        such = next(v for v in df[some[0]].dropna())
-        notes.append(f"{_named(some)} {'is' if len(some) == 1 else 'are'} read as the workbook shows {'it' if len(some) == 1 else 'them'}, so {such:,.10g}% is {such:,.10g} and not {such / 100:.10g}.")
+        notes.append(f"{_named(some)} {'is a percentage' if len(some) == 1 else 'are percentages'}, and read as the workbook shows {'it' if len(some) == 1 else 'them'}: 25% is 25 and not 0.25.")
     if codes:
         notes.append(f"{_named(codes)} {'holds' if len(codes) == 1 else 'hold'} codes that the workbook shows with noughts in front, such as {df[codes[0]].dropna().sort_values().iloc[0]}, so {'it was' if len(codes) == 1 else 'they were'} kept as text with the noughts.")
     return units, shares, notes

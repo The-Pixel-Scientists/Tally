@@ -313,6 +313,11 @@ def words_for_nought(answers, about: str = "") -> set[str]:
 _CAN_BE_NONE = re.compile(r"\b(down ?time|(lost|extra) (time|hours|minutes)|(time|hours|minutes|days) lost|over ?time|delays?|snow(fall)?|rain(fall)?|alcohol|arrears|savings|discounts?|deductions?|waste|wastage|scrap|leakage|spillage)\b", re.I)
 
 
+# How much, for those who did not count. Beside figures they say that "none" is a figure too.
+_VAGUE = {"lots", "loads", "many", "several", "plenty", "a few", "few", "some", "a lot", "tons", "heaps", "masses", "too many", "not many", "a couple", "lots and lots", "loads and loads"}
+_SO_MANY = re.compile(r"\b[a-z]{2,}(?:s|ren|ple) (?:left|remaining|left over|over|spare|eaten|sold|found|seen|caught|used|taken|lost|broken|missing|returned|unsold)\b", re.I)          # Cakes left
+
+
 def none_is_nought(answers, label: str) -> bool:
     """Whether "None" is how many, and not that nobody said: beside 1, 2 and
     3 or more, or under How many children?, where nobody has 0."""
@@ -320,7 +325,9 @@ def none_is_nought(answers, label: str) -> bool:
     numbers = [_as_number(a) for a in plain]
     if HOW_MANY.search(label) and amounts.roughly(answers, label):
         return True                         # typed by hand, beside "about 6" and maybe 0
-    if _CAN_BE_NONE.search(label.replace("_", " ")) and (len(plain) > 2 and sum(x is not None or _LIMIT.match(a) is not None for a, x in zip(plain, numbers)) >= 0.9 * len(plain) or as_amounts(pd.Series(sorted(plain)), label)):
+    if len(plain & _VAGUE) and len(counted := {x for x in numbers if x is not None}) >= 3 and all(x >= 0 and x % 1 == 0 for x in counted) and len(plain) - len(counted) - len(plain & _VAGUE) <= 1:
+        return True                         # 1, 2, 5, lots and none
+    if (_CAN_BE_NONE.search(label.replace("_", " ")) or _SO_MANY.search(label.replace("_", " "))) and (len(plain) > 2 and sum(x is not None or _LIMIT.match(a) is not None for a, x in zip(plain, numbers)) >= 0.9 * len(plain) or as_amounts(pd.Series(sorted(plain)), label)):
         return True                         # no downtime beside 20m and 1h 5m
     if all(x is None for x in numbers) and (read := as_amounts(pd.Series(sorted(plain)), label)) and amounts.of_things(read[1]):
         return True                         # ½ bag, 2 bags and none
@@ -1082,7 +1089,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                                     + (f", and {_show(bare[0])} with no unit as {_show(round(read[0][bare[0]], 2))}" if (bare := [spell[i] for i in real_at if nums[i] and spell[i] in read[0] and abs(read[0][spell[i]] - nums[i]) > 1e-9]) else "")})
             elif real and ok < real and len(real_at) <= 6 and 0 < sum(nums[i] is None and _LIMIT.match(spell[i].strip()) is not None for i in real_at) == sum(nums[i] is None for i in real_at) and in_order(tuple(spell[i] for i in real_at)) is not None:
                 pass                    # 0, 1 and "2+" are three groups in order, and those at "2+" matter most
-            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 2 if all(re.search(r"[£$€]", spell[i]) for i in real_at if nums[i]) else 3 if how_many or amounts.in_units_of_time(about) or "U" in free else 10)
+            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.5 and len({x for x in nums.values() if x is not None}) >= 3 and all(keys[i] in _VAGUE for i in real_at if nums[i] is None) or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 2 if all(re.search(r"[£$€]", spell[i]) for i in real_at if nums[i]) else 3 if how_many or amounts.in_units_of_time(about) or "U" in free else 10)
                                                 or ok / real >= 0.5 and all(i in no_figure for i in real_at if nums[i] is None) and (len({x for x in nums.values() if x is not None}) > 2 or ok < 10)          # 20%, 0% and Exempt are the groups of a tax
                                                 or ok / real >= 0.25 and ok >= 10 and all(re.search(r"[£$€]", spell[i]) for i in real_at if nums[i]) and words_that_tell({spell[i]: cases[i] for i in real_at if nums[i] is None}, real)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
@@ -1091,7 +1098,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 zero = f"with {', '.join(_show(x) for x in nought)} read as 0" if nought else ""
                 money = sorted(set(amounts.currencies(spell).values()))
                 told = words_that_tell({spell[i]: cases[i] for i in real_at if nums[i] is None}, real)
-                as_text.append({"name": name, "note": f"in {' and '.join(money)}, so a second variable will say which" if money else zero or ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''} ({_n(sum(cases[i] for i in range(len(spell)) if spell[i] in odd), 'case')}){', ' + zero if zero else ''}{', kept in a second variable' if told else ''}"})
+                as_text.append({"name": name, "_much": [spell[i] for i in real_at if nums[i] is None and keys[i] in _VAGUE - {"few", "a few", "some", "not many", "a couple"}], "note": f"in {' and '.join(money)}, so a second variable will say which" if money else zero or ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''} ({_n(sum(cases[i] for i in range(len(spell)) if spell[i] in odd), 'case')}){', ' + zero if zero else ''}{', kept in a second variable' if told else ''}"})
             else:
                 if own_words([spell[i] for i in real_at], [cases[i] for i in real_at], (v.get("label") or name).replace("_", " ")) and not _is_id(v) and not made_from(meta, name):
                     written.append({"name": name, "note": f"{_n(real, 'answer')}, {len(real_at):,} of them different" if len(real_at) < real else f"{_n(real, 'answer')}, all different"})
@@ -1198,7 +1205,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     if as_text:
         out.append(_finding(
             "numbers_as_text", "fix", "Numbers stored as text",
-            f"{_n(len(as_text), 'variable')} {'is' if len(as_text) == 1 else 'are'} stored as text though {'its' if len(as_text) == 1 else 'their'} values are numbers, usually because a few cells hold a word or a stray character. Text cannot be averaged or used as a measure.",
+            f"{_n(len(as_text), 'variable')} {'is' if len(as_text) == 1 else 'are'} stored as text though {'its' if len(as_text) == 1 else 'their'} values are numbers, usually because a few cells hold a word or a stray character. Text cannot be averaged or used as a measure."
+            + (f" Those that said {_list_or([_show(x) for x in much])} would be left out, and as they had many, an average would come out too low." if (much := sorted({w for i in as_text for w in i.pop('_much', [])})) else ""),
             as_text, fix={"label": "Read them as numbers" + ("" if all(i["note"] == ALL_NUMBERS or i["note"].startswith("with ") for i in as_text) else " (anything that is not a number becomes missing)"), "op": "as_numbers", "args": {"vars": [i["name"] for i in as_text]}}))
     if measured_in:
         units = amounts.in_one_unit({i["name"]: i["_unit"] for i in measured_in}, {i["name"]: i["_about"] for i in measured_in})
