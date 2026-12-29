@@ -223,13 +223,15 @@ function Look({ goal }: { goal: Goal }) {
   const { engine, file, guide, setGuide, transform } = useStore();
   const remedy = useRemedy();
   const [check, setCheck] = useState<Check | null>(null);
-  const warned = useCautions(goal);
+  const told = useCautions(goal);
+  const warned = told ?? [];
   const inUse = useInUse(goal);
   const dated = warned.some((c) => c.kind === 'time_order' || c.kind === 'date_in_parts');
   // The guide's own warning goes on with the new variables, so the data check does not say it again.
   const [naming, setNaming] = useState<string | null>(null); // the variable whose numbers are being given words
   const toName = file?.variables.find((v) => v.name === naming);
-  const saidAbove = warned.flatMap((c) => SAID_BY_CHECK[c.kind] ?? []);
+  // Until the guide has said its own, what both would say waits: a button that then went, or did less, could be pressed first.
+  const saidAbove = told ? told.flatMap((c) => SAID_BY_CHECK[c.kind] ?? []) : Object.values(SAID_BY_CHECK);
   const names = chosenNames(goal, guide.slots);
 
   useEffect(() => {
@@ -444,9 +446,10 @@ function useInUse(goal: Goal): InUse | null {
 }
 
 /** Warnings about the chosen variables taken together, read again whenever the variables or the file change. */
-function useCautions(goal: Goal): Caution[] {
+/** What the guide says of these variables, or null until it first has. */
+function useCautions(goal: Goal): Caution[] | null {
   const { engine, file, guide } = useStore();
-  const [found, setFound] = useState<Caution[]>([]);
+  const [found, setFound] = useState<Caution[] | null>(null);
   const key = JSON.stringify([goal.id, guide.slots, file?.id, fileVersion(file)]);
   useEffect(() => {
     if (!engine || !file) return;
@@ -576,7 +579,7 @@ function Cautions({ goal, saidBelow = [], fits = true }: { goal: Goal; saidBelow
       </div>
     ) : undefined;
   // A test that will not run says so on its own card, and so does a variable held as the wrong thing.
-  const cautions = useCautions(goal).filter((c) => !saidBelow.includes(c.kind));
+  const cautions = (useCautions(goal) ?? []).filter((c) => !saidBelow.includes(c.kind));
   if (!cautions.length) return null;
   return (
     <div className="flex flex-col gap-3" role="status">

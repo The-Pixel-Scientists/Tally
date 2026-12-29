@@ -42,7 +42,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 47
+RULES = 48
 LEVELS = ("fix", "look", "note")
 SHOWN = 5            # cases named for one variable, to be gone to
 LISTED = 12          # variables named in one finding; the rest are counted

@@ -91,6 +91,11 @@ Where some say `Yes (20)` and some `No`, the answer and the amount part too.
 Three or more numbers part in the same way: `7/2/11` under K/D/A, and `E4V5M6` under GCS,
 which has its total too.
 
+A question that asks people to rank things comes from Microsoft Forms with the whole order in
+one cell: `Lower prices;Longer hours;More classes;`. **Give each thing its place** makes a
+variable for each that says where it came, and Question grid then gives the average place of
+each, how often it came first and whether people agree.
+
 One amount told twice, such as `10 miles (16 km)`, is one number, in the metric unit.
 
 ## Codes that look like numbers

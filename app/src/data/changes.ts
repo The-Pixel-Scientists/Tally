@@ -434,7 +434,7 @@ export const CHANGES: Change[] = [
     op: 'split_answers',
     title: msg('Split several answers in one cell'),
     group: 'Variables',
-    about: msg('For a question where people could choose more than one answer, written as “Email;Phone” in one cell. Makes a 1 or 0 variable for each answer, and a set of them for Multiple response. Where the cell says how many of each, such as “2 adults, 1 child”, it makes a number for each and one for all of them.'),
+    about: msg('For a question where people could choose more than one answer, written as “Email;Phone” in one cell. Makes a 1 or 0 variable for each answer, and a set of them for Multiple response. Where the cell says how many of each, such as “2 adults, 1 child”, it makes a number for each and one for all of them. Where people put things in order, it makes the place of each, 1 for first.'),
     fields: [
       { kind: 'vars', id: 'vars', label: msg('Questions'), min: 1, max: null, types: ['text'] },
       {

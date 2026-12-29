@@ -96,3 +96,28 @@ test('a question answered in writing is sorted into categories on the way to its
   await page.getByRole('button', { name: 'Run Frequencies' }).click();
   await expect(page.getByRole('article', { name: 'Frequencies' }).getByRole('row', { name: /^Parking 7 33/ })).toBeVisible();
 });
+
+test('things put in order in one cell are given their places on the way to a result', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
+  await page.goto('/');
+  await expect(page.getByText('Engine ready')).toBeVisible();
+  // As Microsoft Forms writes a Ranking question. Parking is first for most.
+  const orders = ['Parking;Hours;Prices;', 'Parking;Prices;Hours;', 'Hours;Parking;Prices;', 'Parking;Hours;Prices;', 'Prices;Parking;Hours;'];
+  const rows = Array.from({ length: 60 }, (_, i) => `${i + 1},${orders[i % 5]},${['North', 'South', 'East'][i % 3]}`);
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'e2e ranked.csv', mimeType: 'text/csv', buffer: Buffer.from(['ID,Rank what matters to you,Area', ...rows].join('\n')) });
+  await expect(page.getByRole('heading', { name: 'e2e ranked', level: 1 })).toBeVisible();
+
+  await page.keyboard.press('Control+2');
+  await page.getByRole('button', { name: /^Describe/ }).click();
+  await page.getByRole('button', { name: /^Add a variable to/ }).first().click();
+  // A number for each case is nothing to count, and is left out of all of them.
+  await expect(page.getByRole('option', { name: 'Every variable here without ID: nothing there to count Add all 2' })).toBeVisible();
+  await page.getByRole('option', { name: /Rank what matters/ }).click();
+  await page.keyboard.press('Tab');
+  await page.getByRole('button', { name: 'Look at these variables' }).click();
+  await page.getByRole('button', { name: 'Give each thing its place' }).click();
+  await expect(page.getByText(/now has the place that each of 3 things was given/)).toBeVisible();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: 'Run Question grid' }).click();
+  await expect(page.getByRole('article', { name: 'Question grid' }).getByText(/Parking was placed highest, 1\.4 on average where 1 is first/)).toBeVisible();
+});
