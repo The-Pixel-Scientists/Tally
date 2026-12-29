@@ -35,7 +35,7 @@ from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem, a_questions_mark, code_key
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
-from .occasions import a_score_each, one_time_only, twice
+from .occasions import a_score_each, again_and_again, one_time_only
 from .ratings import WOULD_RECOMMEND, as_asked, ends_in_words, grades, in_bands, in_order, in_steps_of_a_grade
 from .ratings import months as ratings_months
 from .ratings import one_question as said_of_one_question
@@ -429,12 +429,10 @@ def counts_in_use(files, meta: dict, names: list[str]) -> dict | None:
     return {"rows": now["rows"], "variables": {n: {"valid": s["valid"], "distinct": s["distinct"]} for n, s in said.items()}}
 
 
-def _asked_twice(variables: dict, names: list[str]) -> tuple[list[str], list[str]] | None:
-    """Questions that were each answered at the same two times, by what they are called: those of the first time and those of the second."""
-    found = None if len(names) % 2 else twice([variables[n] for n in names])
-    if not found or any(variables[a]["type"] != variables[b]["type"] for a, b in found[0]):
-        return None
-    return [a for a, _ in found[0]], [b for _, b in found[0]]
+def _asked_again(variables: dict, names: list[str]) -> list[list[str]] | None:
+    """Several questions that were each answered at the same times, by what they are called: those of each time, the earliest first."""
+    found = again_and_again([variables[n] for n in names]) if len(names) >= 4 else None
+    return found if found and all(len({variables[n]["type"] for n in q}) == 1 for q in zip(*found)) else None
 
 
 def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
@@ -938,10 +936,10 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         binary = all(levels(n) == 2 for n in ms)
         scale = all(kind(n) == "scale" and variables[n]["type"] == "number" for n in ms)
         numeric = all(variables[n]["type"] == "number" for n in ms)
-        both = _asked_twice(variables, ms) if len(ms) >= 4 else None
+        both = _asked_again(variables, ms)
         if both:                               # several questions, and not one at several times
-            add("paired_change", f"These look like {len(both[0])} questions, each answered twice. This has a line for each, with the change for the same people, how many went up and down, and whether it is more than chance would easily give."
-                + (f" It is for everybody together: for each group of {label(gs[0])} apart, split the file by it first." if gs else ""), {"first": both[0], "second": both[1]})
+            add("paired_change", f"These look like {len(both[0])} questions, each answered {'twice' if len(both) == 2 else f'{len(both)} times'}. This has a line for each{'' if len(both) == 2 else ' later time'}, with the change {'' if len(both) == 2 else 'since the first '}for the same people, how many went up and down, and whether it is more than chance would easily give."
+                + (f" The change is compared between the groups of {label(gs[0])}." if gs else ""), {"first": both[0], "second": both[1], **({"later": [n for t in both[2:] for n in t]} if both[2:] else {}), **({"by": gs} if gs else {})})
         elif binary:
             if len(ms) == 2:
                 add("mcnemar", "Counts how many people changed from no to yes and from yes to no, and checks whether more changed one way than chance would give.", {"first": ms[:1], "second": ms[1:2]})
@@ -1197,8 +1195,8 @@ MOST_PAIRS = 8
 def _pairs_of(meta: dict, slots: dict) -> list[tuple[str, str]]:
     variables = {v["name"]: v for v in meta["variables"]}
     names = [n for n in dict.fromkeys(as_list(slots.get("measures"))) if n in variables]
-    both = _asked_twice(variables, names) if len(names) >= 4 and len(names) == len(as_list(slots.get("measures"))) else None
-    return list(zip(*both)) if both else []
+    times = _asked_again(variables, names) if len(names) == len(as_list(slots.get("measures"))) else None
+    return [(a, b) for later in times[1:] for a, b in zip(times[0], later)] if times else []
 
 
 def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
@@ -1211,7 +1209,7 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     pairs = _pairs_of(meta, slots) if goal == "repeated" and meta else []
     if pairs:                           # several questions, each at two times: what matters is within each
         told = [c for pair in pairs[:MOST_PAIRS] for c in judged(files, meta, goal, {"measures": list(pair)}) if c["kind"] != "ratings_as_words"]
-        one = a_score_each(files, meta, goal, {v["name"]: v for v in meta["variables"]}, [n for i in (0, 1) for n in (p[i] for p in pairs)])
+        one = a_score_each(files, meta, goal, {v["name"]: v for v in meta["variables"]}, list(dict.fromkeys(n for i in (0, 1) for n in (p[i] for p in pairs))))
         found = questions_quoted([*list({c["text"]: c for c in told}.values())[:3], *([one] if one else [])], meta)
     else:
         found = questions_quoted(judged(files, meta, goal, slots), meta)

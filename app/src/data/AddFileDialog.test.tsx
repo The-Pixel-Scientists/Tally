@@ -91,6 +91,17 @@ it('says when the same people were asked twice, and puts their answers side by s
   await waitFor(() => expect(look.mock.lastCall?.[1]).toMatchObject({ how: 'add_cases' }));
 });
 
+it('asks of a name that is nearly one here, and sends what is ticked', async () => {
+  const { user, look, dialog } = await opened({ ...FOUND, asks: [], twice: { key: 'gender', there: 'gender', matched: 29, of: 34 }, near: [{ here: 'Bilal Ahmed', there: 'Billal Ahmed' }] });
+  await user.click(await within(dialog).findByRole('button', { name: 'Put their answers side by side' }));
+  const tick = await within(dialog).findByRole('checkbox', { name: 'Billal Ahmed there is Bilal Ahmed here' });
+  expect(tick).toHaveProperty('checked', false);
+  await user.click(tick);
+  await waitFor(() => expect(look.mock.lastCall?.[1]).toMatchObject({ how: 'add_variables', same: { 'Billal Ahmed': 'Bilal Ahmed' } }));
+  await user.click(within(dialog).getByRole('checkbox', { name: 'Billal Ahmed there is Bilal Ahmed here' }));
+  await waitFor(() => expect(look.mock.lastCall?.[1]).not.toHaveProperty('same'));
+});
+
 it('turns to its variables when it has more about the same cases, with the key under its own name there', async () => {
   const names = [{ name: 'Person_No', label: 'Person No.' }, { name: 'mark', label: '' }];
   const { user, look, transform, dialog } = await opened({ ...FOUND, asks: [], notes: ['1 variable to add from Survey 2026; 480 of 600 cases found a match.'], beside: { key: 'gender', there: 'Person_No' }, names });

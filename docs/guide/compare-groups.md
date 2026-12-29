@@ -6,7 +6,7 @@ The rest of this guide is in the [index](README.md).
 
 ## Method notes
 
-- Change for each person gives each question the paired t-test's interval and p-value. For a share it uses the Bonett-Price interval and McNemar's test. The p-values are adjusted together by Holm's method.
+- Change for each person gives each question the paired t-test's interval and p-value. For a share it uses the Bonett-Price interval and McNemar's test. With groups to compare, each person's own change is compared between them by Welch's t-test, or by Welch's analysis of variance for three groups or more. With a third time or more, each is compared with the first, for the people who answered at both. The p-values are adjusted together by Holm's method.
 - Every t-test gives a confidence interval for the difference. The independent-samples test gives both Welch's version and Student's, with Levene's test (centred on the mean, as SPSS does) to say which to read, plus Cohen's d and Hedges' g. These are checked against R's `t.test`, `car::leveneTest` and the effectsize package.
 - An equivalence test shows that two means are close enough to count as the same. A t-test that finds no difference does not show that: it may only have had too few cases. You say how big a difference would still count as the same (the margin), and two one-sided t-tests ask whether the real difference is inside it (TOST). They count as the same when both tests give p below .05, which is when the 90% interval for the difference lies inside the margin. Asking one side only shows that the first is not lower, or not higher, than the second by more than the margin (non-inferiority). The tests are Welch's for two groups, checked against R's one-sided `t.test`, and design-based with a weight on, checked against the survey package.
 - Choose the margin before you look at the result, from what would matter in practice. The dialog starts at half a standard deviation, which is a wide margin and only a starting point. A margin in standard deviations uses the pooled standard deviation of the two groups, or the standard deviation of the differences for pairs, so it is measured on the same scale as the Cohen's d beside it. It moves a little with the sample, so a margin in the measure's own units is better when you have one.
@@ -29,14 +29,16 @@ The rest of this guide is in the [index](README.md).
 
 ### Change for each person
 
-*What has changed for the same people between two times, over several questions?*
+*What has changed for the same people since the first time, over several questions?*
 
-One table with a line for each question: the first time, the second, the change with its 95% interval, how many people went up, stayed and went down, and whether it is more than chance would easily give. A rating and a number are followed by their means, and a choice by each answer. For the same people twice; Change between waves is for different people each time.
+One table with a line for each question: the first time, the second, the change with its 95% interval, how many people went up, stayed and went down, and whether it is more than chance would easily give. A rating and a number are followed by their means, and a choice by each answer. Later times, such as six months on, are each compared with the first. With groups to compare, it says whether one changed more than another. For the same people twice; Change between waves is for different people each time.
 
 What goes in its boxes:
 
 - **The first time** (one to 60): any measure, numbers or text. One question or several, as answered before.
 - **The second time** (one to 60): any measure, numbers or text. The same questions, answered again.
+- **Later times** (optional, up to 240): any measure, numbers or text. The same questions once more, such as six months on. Each time is compared with the first.
+- **Groups to compare** (optional): any measure, numbers or text. Such as those who had the course and those who did not. Leave empty for everybody together.
 
 Its options:
 

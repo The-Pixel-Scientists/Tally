@@ -355,7 +355,7 @@ def test_the_same_people_asked_twice_are_put_side_by_side(files):
     assert look["twice"] == {"key": "Name", "there": "Name", "matched": 24, "of": 26} and not any("same people" in n for n in look["notes"])
     how = {"other": b["id"], "how": "add_variables", "keys": ["Name"], "ending": "_after", "called": {"here": "before", "there": "after"}}
     notes = " ".join(waves.look(files, a, how)["notes"])
-    assert "24 of 28 cases found a match" in notes and "2 cases there have no match here, so they are left out." in notes and "Left out, as every answer there is the same or blank: Email." in notes
+    assert "24 of 28 cases found a match" in notes and "fay bell and fay shah have no match here, so they are left out." in notes and "Left out, as every answer there is the same or blank: Email." in notes
     made = transforms.apply(files, a["id"], "merge", how)["meta"]
     asked = [v["name"] for v in made["variables"] if v["label"].startswith("How")]
     assert [next(v["label"] for v in made["variables"] if v["name"] == n) for n in asked] == ["How confident are you? (before)", "How confident are you? (after)"]
@@ -379,3 +379,28 @@ def test_numbers_that_only_count_the_answers_are_no_people(files):
     a, b = twice_asked(files)
     one, two = (files.adopt(n, files.read_frame(m).drop(columns="Name"), {}, {"kind": "upload"}) for n, m in (("June", a), ("July", b)))
     assert "twice" not in waves.look(files, one, {"other": two["id"], "how": "add_cases"})
+
+
+@pytest.mark.parametrize("a, b, like", [
+    ("jon smith", "john smith", True), ("smith, john", "john smith", True), ("j smith", "john smith", True), ("john paul smith", "john smith", True), ("catherine moss", "katherine moss", True), ("ann-marie o'neil", "ann-marie o'neill", True),
+    ("ann lee", "ben lee", False), ("p101", "p102", False), ("ann lee 2", "anne lee 3", False), ("ann.lee@example.org", "ann.leee@example.org", True), ("sam", "pam", False), ("dan clark", "dan evans", False),
+])
+def test_names_that_may_be_one_person(a, b, like):
+    assert waves._nearly(a, b) is like and waves._nearly(b, a) is like
+
+
+def test_a_name_spelt_another_way_is_asked_of_and_matched_once_ticked(files):
+    names = [f"{a} {b}" for a in ("Amy", "Bilal", "Cara", "Dan") for b in ("Ahmed", "Brown", "Clark", "Dean", "Evans")]
+    before = files.adopt("before", pd.DataFrame({"Full name": names, "Sure": range(20)}), {}, {"kind": "upload"})
+    theirs = [n.lower() if i == 3 else n for i, n in enumerate(names)]
+    theirs[5], theirs[19] = "Billal Ahmed", "Zed Young"
+    after = files.adopt("after", pd.DataFrame({"Full name": theirs, "Sure": range(20, 40)}), {}, {"kind": "upload"})
+    ask = {"other": after["id"], "how": "add_variables", "keys": ["Full_name"], "ending": "_after"}
+    found = waves.look(files, before, ask)
+    assert found["near"] == [{"here": "Bilal Ahmed", "there": "Billal Ahmed"}] and "Billal Ahmed and Zed Young have no match here, so they are left out." in found["notes"]
+    ticked = waves.look(files, before, ask | {"same": {"Billal Ahmed": "Bilal Ahmed"}})
+    assert ticked["near"] == found["near"] and "Zed Young has no match here, so that case is left out." in ticked["notes"] and "19 of 20 cases found a match" in ticked["notes"][0]
+    said = transforms.apply(files, before["id"], "merge", ask | {"same": {"Billal Ahmed": "Bilal Ahmed"}})["say"]
+    assert "Taken as the same: “Billal Ahmed” as “Bilal Ahmed”." in said
+    d = files.read_frame(files.read_meta(before["id"]))
+    assert d.loc[d["Full_name"] == "Bilal Ahmed", "Sure_after"].tolist() == [25] and d["Sure_after"].isna().sum() == 1 and "Billal Ahmed" not in set(d["Full_name"])

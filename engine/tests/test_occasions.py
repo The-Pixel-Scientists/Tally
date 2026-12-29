@@ -71,12 +71,20 @@ def test_two_measures_twice_each_have_a_line_each(files, names, first, second):
     assert not chooser.cautions(files, meta, "repeated", {"measures": names})
 
 
-def test_two_measures_three_times_each_are_looked_at_one_at_a_time(files):
+def test_two_measures_three_times_each_have_a_line_for_each_later_time(files):
     rng = np.random.default_rng(1)
     names = [f"{m}_{t}" for m in ("height", "weight") for t in ("pre", "mid", "post")]
     meta = files.adopt("clinic", pd.DataFrame({n: rng.normal(170 if n[0] == "h" else 80, 9, 40) for n in names}), {}, {"kind": "upload"})
-    one = next(c for c in chooser.cautions(files, meta, "repeated", {"measures": names}) if c["kind"] == "asked_each_time")
-    assert "2 measures, each taken 3 times" in one["text"] and "fix" not in one and one["fills"] == {"measures": names[:3]} and one["or"]["fills"] == {"measures": names[3:]}
+    got = chooser.suggest_tried(files, meta, "repeated", {"measures": names})
+    assert got[0]["procedure"] == "paired_change" and got[0]["slots"] == {"first": ["height_pre", "weight_pre"], "second": ["height_mid", "weight_mid"], "later": ["height_post", "weight_post"]}
+    assert not chooser.cautions(files, meta, "repeated", {"measures": names})
+
+
+@pytest.mark.parametrize("times", [["before the course", "after the course", "3 months later"], ["Baseline", "Post", "6 month follow-up", "12 month follow-up"], ["Before", "After", "Three months later", "Six months on"], ["March 2025", "September 2025", "January 2026"], ["2024", "2025", "2026"]])
+def test_times_in_brackets_are_put_in_order(times):
+    named = [{"name": f"{q}{i}", "label": f"{label} ({t})"} for i, t in reversed(list(enumerate(times))) for q, label in (("a", "How sure are you?"), ("b", "Hours a week"))]
+    found = apart(named)
+    assert [t.lower() for t in found["times"]] == [t.lower() for t in times] and list(found["of"].values()) == [[f"{q}{i}" for i in range(len(times))] for q in "ab"]
 
 
 def test_every_question_from_the_start_alone_is_no_before_and_after(files):
