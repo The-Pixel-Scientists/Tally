@@ -55,6 +55,10 @@ CLOSE = 1e-12          # relative: about the last three of a double's 16 figures
 # million million of a smoothing one, whose last steps go by the slope and not by the sum (series.lowest).
 STEPPED = {"smoothing": 1e-10, "arima": 2e-5, "latent_class": 1e-9}
 
+# The degrees of freedom of a mixed model come of how its likelihood bends, taken from differences of it a thousandth apart, and the
+# spread of a negative binomial one is searched for. Moving the data by one in their 16th figure moves them by up to 5 parts in 1e9.
+BY_DIFFERENCES = 2e-8
+
 
 def same_figures(a, b, path: str = "", close: float = CLOSE, least: float = 0.0) -> str | None:
     """None when two results are the same: every word, kind and count
@@ -110,8 +114,10 @@ def largest(a) -> float:
     return abs(a) if isinstance(a, float) and math.isfinite(a) else 0.0
 
 
-def how_close(proc: str, blocks=None) -> dict:
+def how_close(proc: str, blocks=None, title: str = "") -> dict:
     """How near two runs of an analysis have to come, for same_figures."""
+    if proc == "mixed" or "negative binomial" in title:
+        return {"close": BY_DIFFERENCES, "least": 1e-3}
     if proc in LEFT_OVER:
         return {"close": CLOSE, "least": largest(blocks)}
     return {"close": STEPPED[proc], "least": 1.0} if proc in STEPPED else {"close": CLOSE}
@@ -130,7 +136,7 @@ def run_again(files, meta: dict, result: dict) -> None:
         copy.parent.mkdir(exist_ok=True)
         copy.write_bytes(export_frame(files.read_frame(meta), meta, "parquet", False)[0])
     again = replay.replay(copy, result.get("reading"), result["procedure"], result["spec"]).result
-    why = same_figures(again["blocks"], result["blocks"], **how_close(result["procedure"], result["blocks"]))
+    why = same_figures(again["blocks"], result["blocks"], **how_close(result["procedure"], result["blocks"], result["title"]))
     assert why is None, f"{result['procedure']}: the script a person downloads does not give the result the page gave ({why})"
 
 
