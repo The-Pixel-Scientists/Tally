@@ -3606,7 +3606,7 @@ def blank_where_no(files, meta: dict, goal: str, variables: dict[str, dict], slo
         if no.sum() >= 3 and not has[no].any() and has[df[w["name"]] == codes[yes]].mean() >= 0.98 and no.sum() >= 0.98 * (~has).sum():
             what, which = v.get("label") or name, w.get("label") or w["name"]
             return {"kind": "blank_where_no", "variable": name,
-                    "text": f"{what} is empty for all {int(no.sum()):,} cases where {which} is “{said[1 - yes]}”, so its average is of the other {int(has.sum()):,} only. That says how much each of those was. To compare what the groups brought in for every case, count the empty ones as 0.",
+                    "text": f"{what} is empty for all {int(no.sum()):,} cases where {which} is “{said[1 - yes]}”, so its average is of the other {int(has.sum()):,} only: how much each of those came to, and not what each group brought in. To compare that, count the empty ones as 0.",
                     "fix": {"op": "recode", "vars": [name], "into": [into], "rules": [{"from": "missing", "to": 0}, {"from": "else", "to": "copy"}], "labels": [f"{what}, 0 where {which} is {said[1 - yes]}"]},
                     "fills": {"outcome": [into]}, "fix_label": "Count them as 0"}
     return None
