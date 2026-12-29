@@ -139,7 +139,8 @@ A date has nearly as many answers as cases. To count or compare by when things
 happened, choose **Change**, **Values**, **Group dates**, and say by year, quarter,
 month, week, day of the week or hour. The groups keep their order and have their
 names, such as Mar 2025, and a month with nobody in it stays on the list. In Basic,
-choose the date itself, and Tally offers to group it.
+choose the date itself, and Tally offers to group it. It then counts how many there
+were each month, and says so when the first or last month is only part of one.
 
 ### Totals by two things at once
 

@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from conftest import Study, data, ref, run_shown
-from tally_engine import chooser
+from tally_engine import chooser, transforms
 
 KNOWN = {"region": {"values": {"1": "North", "2": "South", "3": "East", "4": "West"}, "measure": "nominal", "label": "Region"},
          "gender": {"values": {"1": "Women", "2": "Men"}, "measure": "nominal", "label": "Gender"}}
@@ -605,3 +605,44 @@ def test_months_still_to_come_are_not_money_saved(files):
         assert "3 cases have a figure for Budget and none for Actual. Budget and Actual are set side by side over the 9 with both." in str(out.notices())
         total = out.tables()[0]["rows"][-1]
         assert total["gap" if len(by) == 1 else "all"] == 550          # over what has been spent so far, and not £66,450 under
+
+
+def _tickets():
+    r = np.random.default_rng(5)
+    days = pd.date_range("2026-01-02", "2026-07-03", freq="D")
+    days = days[(days.dayofweek < 5) & (days.month != 4)]          # nobody in April
+    at = np.sort(r.choice(len(days), 300))
+    return pd.DataFrame({"Opened": days[at], "Cost (£)": r.gamma(4, 20, 300).round(2)})
+
+
+def test_how_many_each_month_is_counted_and_a_month_only_begun_is_told_of(files):
+    s = Study(files, _tickets())
+    s.meta = transforms.apply(s.files, s.meta["id"], "date_groups", {"var": "Opened", "by": "month"})["meta"]
+    first = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["Opened_month"]})[0]
+    assert first["procedure"] == "frequencies" and first["why"] == "How many there were each month, and which had the most."
+    out = s.run("frequencies", vars=["Opened_month"])
+    counts = {r["value"]: r["count"] for r in out.tables()[0]["rows"]}
+    assert counts["Apr 2026"] == 0 and list(counts)[:7] == [f"{m} 2026" for m in ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul")]
+    (chart,) = out.charts()
+    assert chart["series"][0]["values"] == [counts[c] for c in chart["categories"]]          # how many, and not a percentage of the year
+    most = max(list(counts)[:7], key=counts.get)
+    assert f"By Opened (month), the most were in “{most}”: {counts[most]:g} of the 300 cases" in " ".join(b["text"] for b in out.result["blocks"] if b["type"] == "sentence")
+    note = "The dates end on 3 Jul 2026, so “Jul 2026” is only part of a month."
+    assert note in str(out.notices())
+    cost = s.meta["variables"][1]["name"]
+    assert note in str(s.run("means", {"total": True}, vars=[cost], by=["Opened_month"]).notices())
+    assert note not in str(s.run("means", {}, vars=[cost], by=["Opened_month"]).notices())          # an average is as good for three days
+
+
+def test_months_that_are_all_there_are_not_called_part_of_one(files):
+    df = _tickets()
+    s = Study(files, df[df["Opened"] < "2026-06-30"])
+    s.meta = transforms.apply(s.files, s.meta["id"], "date_groups", {"var": "Opened", "by": "month"})["meta"]
+    assert "only part of" not in str(s.run("frequencies", vars=["Opened_month"]).notices())
+
+
+def test_many_weeks_are_a_line(files):
+    s = Study(files, _tickets())
+    s.meta = transforms.apply(s.files, s.meta["id"], "date_groups", {"var": "Opened", "by": "week"})["meta"]
+    (chart,) = s.run("frequencies", vars=["Opened_week"]).charts()
+    assert chart["kind"] == "line" and len(chart["x"]) == 27 and chart["y_min"] == 0 and 0 in chart["series"][0]["values"]

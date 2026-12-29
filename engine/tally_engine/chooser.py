@@ -878,7 +878,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                     add("means", "A compact table of means and standard deviations by group.", {"vars": num, "by": by})
         else:
             if cat:
-                add("frequencies", "These are groups, so counts and percentages describe them best.", {"vars": cat},
+                when = re.fullmatch(r".* \((month|week|quarter|year)\)", str(variables[cat[0]].get("label") or "")) if len(cat) == 1 else None
+                add("frequencies", f"How many there were each {when[1]}, and which had the most." if when else "These are groups, so counts and percentages describe them best.", {"vars": cat},
                     {"order": "count"} if any(variables[n]["type"] == "text" and kind(n) == "nominal" and levels(n) > 20 for n in cat) else None)
             if num:
                 sums = [] if weighted else all_that_add_up(variables, num)

@@ -17,6 +17,7 @@ from ..ratings import MONTHS, calendar, in_order, of_one_thing, side_by_side
 from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
 from ..results import Result, all_said, as_named, as_said, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, higher_or_lower, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
+from .periods import not_whole
 from .describe import as_sound, describe_numbers, scale_words, small_base_notice, weights_note
 
 CAT = ("nominal", "ordinal")
@@ -300,6 +301,13 @@ def _crossed(ctx, res: Result, df: pd.DataFrame, name: str, by: list[str], rows:
     return True, said
 
 
+def _ends_early(ctx, res: Result, by: list[str]) -> None:
+    """Three days of July add up to less than the whole of June."""
+    for b in by:
+        if note := not_whole(ctx, b):
+            res.notice(note)
+
+
 def _where_both_are(ctx, df: pd.DataFrame, names: list[str]) -> tuple[pd.DataFrame, str]:
     """The rows with a budget and what was spent of it. A year's budget has
     months still to come, with nothing spent yet: set beside the whole year's
@@ -418,6 +426,8 @@ def means(ctx, slots, o):
     res = Result("Totals and means" if o["total"] else "Means")
     by = slots["by"]
     if len(by) == 1 and not o["anova"] and _side_by_side(ctx, res, slots["vars"], by[0], o):
+        if o["total"]:
+            _ends_early(ctx, res, by)
         res.code = ctx.code_intro(slots["vars"] + by) + f"print(df.set_index({by[0]!r})[{slots['vars']!r}])\n"
         return res
     if len(by) == 2 and o["total"] and not ctx.weighted:
@@ -557,6 +567,8 @@ def means(ctx, slots, o):
                            description=(f"A bar chart of {ctx.short(name)} for each {ctx.short(by[0])}: " if single else f"A bar chart of the mean of {ctx.short(name)} for each group of {ctx.short(by[0])}, with 95% confidence intervals: ")
                                        + listed(sorted(((r["g0"], r["mean"]) for r in shown), key=lambda x: -x[1]), suffix="", fig=fig) + ".",
                            n=sum(r.get("n") or 0 for r in rows[:-1])))
+    if o["total"]:
+        _ends_early(ctx, res, by)
     res.code = ctx.code_intro(slots["vars"] + by) + f"print(df.groupby({by!r})[{slots['vars']!r}].agg(['count', {"'sum', " if o['total'] else ''}'mean', 'std']))\n" + (
         f"print(df.pivot_table(index={by[0]!r}, columns={by[1]!r}, values={slots['vars']!r}, aggfunc={'sum' if o['total'] else 'mean'!r}, margins=True))\n" if len(by) == 2 else "") + (
         f"from scipy import stats\nprint(stats.f_oneway(*[g[{slots['vars'][0]!r}].dropna() for _, g in df.groupby({by[0]!r})]))\n" if o["anova"] else "")

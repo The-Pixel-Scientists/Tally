@@ -15,8 +15,9 @@ from .. import survey
 from ..happened import control_of, happened_of, told_of
 from ..datasets import Problem, code_key, missing_mask
 from ..ratings import ends_in_words, in_order
-from ..results import (Result, as_said, in_a_line, in_step, like_a_year, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, listed, rain_chart, rare_chart, yes_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
+from ..results import (Result, as_said, in_a_line, in_step, like_a_year, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, line_chart, listed, rain_chart, rare_chart, yes_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure
+from .periods import made_from, not_whole, of_every
 from .small import HIDE, STAR, hidden_in, hidden_in_banner, note as small_note, to_hide
 
 ANY = ("number", "text", "date")
@@ -309,6 +310,10 @@ def frequencies(ctx, slots, o):
             grouped = grouped.loc[ctx.levels(name, valid[name])]
         if o["order"] == "count":
             grouped = grouped.sort_values("sum", ascending=False, kind="mergesort")
+        months = not counted and not few and o["order"] != "count" and 2 < len(grouped) <= 400 and made_from(ctx, name) is not None
+        if months:                                    # nobody in March is a figure of its own, and not a month to be left out
+            every = of_every(ctx, name, grouped.index)
+            grouped = grouped.reindex(every, fill_value=0) if len(every) <= 150 else grouped
         shown = grouped
         too_many = len(grouped) > 150
         if too_many:
@@ -369,8 +374,15 @@ def frequencies(ctx, slots, o):
         at_top = shown.index.isin(grouped.index[tied])
         # Seven in a hundred were opened again: that is what is wanted, and not that No is the commoner answer.
         said = [ctx.vlabel(name, v) for v in grouped.index]
+        if months:
+            top, level = fmt_num(float(grouped["sum"].max()), 0), len(tops) > 1
+            where = f"{len(tops)} of the {len(grouped)}, level" if len(tops) > 3 else _and(tops) if level else f"“{tops[0]}”"
+            found = f"{where} had the most, with {top}{' each' if level else ''}"
+            res.sentence(f"By {ctx.short(name)}, the most were in {where}: {top}{' each' if level else ''} of the {fmt_n(n_valid)} cases{' with a date' if gone else ''} ({fmt_num(100 * float(grouped['sum'].max()) / w_valid, 1)}%)" + (f". {fmt_n(gone)} were missing." if gone else "."))
         yes = the_yes(said) if len(said) == 2 and not counted and not veil.any() and len(tops) == 1 else None
-        if yes is not None:
+        if months:
+            pass
+        elif yes is not None:
             share = fmt_num(100 * float(grouped["sum"].iloc[yes]) / w_valid, 1)
             found = f"{share}% have “{said[yes]}” for {ctx.short(name)}"
             res.sentence(f"{share}% of the {fmt_n(n_valid)} cases with an answer have “{said[yes]}” for {ctx.short(name)}" + (f" ({fmt_n(gone)} were missing)." if gone else "."))
@@ -400,7 +412,14 @@ def frequencies(ctx, slots, o):
         drawn = "% of those asked" if counted else "% of cases" if nobody_missing else "% of cases with an answer"
         counted_down = o["order"] == "count" and len(shown) > 40 and not veil.any()          # of a long list, the 20 most common
         in_it = shown.iloc[:20] if counted_down else shown
-        if o["chart"] in ("bar", "scale") and (len(shown) <= 40 or counted_down and o["chart"] == "bar"):
+        if months and o["chart"] == "bar" and not o["ci"]:                     # how many there were each month, and a line where a bar each has no room
+            at, counts = [ctx.vlabel(name, v) for v in grouped.index], [float(v) for v in grouped["sum"]]
+            what = "Cases, weighted" if ctx.weighted else "Cases"
+            res.chart(told(line_chart(ctx.label(name), at, [{"name": what, "values": counts}], y_label=what, decimals=0, y_min=0) if len(at) > 14 else
+                           bar_chart(ctx.label(name), at, [{"name": what, "values": counts}], y_label=what, decimals=0),
+                           headline=found,
+                           description=f"{'A line' if len(at) > 14 else 'Bars'} for how many of the {fmt_n(n_valid)} cases each has, from “{at[0]}” to “{at[-1]}”: {listed(sorted(zip(at, counts), key=lambda x: -x[1]), '', decimals=0)}.", n=n_valid))
+        elif o["chart"] in ("bar", "scale") and (len(shown) <= 40 or counted_down and o["chart"] == "bar"):
             secret = {v for v, gone in zip(shown.index, veil) if gone}
             ranked = [(ctx.vlabel(name, v), 100 * w / w_valid) for v, w in grouped["sum"].sort_values(ascending=False, kind="mergesort").items() if v not in secret]
             (held.append if o["chart"] == "scale" else res.chart)(told(bar_chart(ctx.label(name) + (f", the {len(in_it)} most common" if counted_down else ""), [ctx.vlabel(name, v) for v in in_it.index], [{"name": drawn, "values": [None if gone else 100 * v / w_valid for v, gone in zip(in_it["sum"], veil)]}],
@@ -417,6 +436,8 @@ def frequencies(ctx, slots, o):
                 (held.append if o["chart"] == "scale" else res.chart)(told(h, headline=f"How {ctx.short(name)} is spread across {fmt_n(len(valid))} cases",
                                description=f"A histogram of {ctx.short(name)} for the {fmt_n(len(valid))} cases with a value, from {float(valid[name].min()):,.6g} to {float(valid[name].max()):,.6g}.",
                                n=len(valid)))
+        if months and (note := not_whole(ctx, name)):
+            res.notice(note, "info")
     if o["chart"] == "scale" and scale:
         chart = _scale_chart(ctx, scale)
         if chart:
