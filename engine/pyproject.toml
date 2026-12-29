@@ -33,6 +33,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest==9.2.0",
+    "pytest-xdist==3.8.0",
     "httpx==0.29.0",
 ]
 # Optional add-on for very large files (#137): not installed with Tally,

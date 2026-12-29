@@ -1305,19 +1305,23 @@ def _code(c: Lines, v: str, at: str) -> object:
 def power(c: Lines):
     o, test, deff, ratio = c.o, c.o["test"], float(c.o.get("deff") or 1), float(c.o["ratio"])
     solve, shares = o["solve"], o["p1"] is not None and o["p2"] is not None
-    if ratio != 1 and test in ("ttest_ind", "proportions"):
+    whole, left = o.get("whole") and test in ("ttest_ind", "proportions", "anova"), 1 - float(o.get("lost") or 0)
+    if ratio != 1 and test in ("ttest_ind", "proportions") or whole:
         return False
+    down = (f" / {deff:g}" if deff != 1 else "") + (f" * {left:g}" if left != 1 else "")          # from the cases collected to what they are worth
+    up = (f" * {deff:g}" if deff != 1 else "") + (f" / {left:g}" if left != 1 else "")
+    why = " and ".join([f"a design effect of {deff:g}"] * (deff != 1) + [f"{100 * (1 - left):g}% lost"] * (left != 1))
     call, size, n = {"ttest_ind": ("pwr.t.test", "d", "n"), "ttest_paired": ("pwr.t.test", "d", "n"), "correlation": ("pwr.r.test", "r", "n"), "anova": ("pwr.anova.test", "f", "n"),
                      "proportions": ("pwr.2p.test", "h", "n"), "chisquare": ("pwr.chisq.test", "w", "N")}[test]
     c.use("pwr")
     more = {"ttest_ind": ", type = \"two.sample\"", "ttest_paired": ", type = \"paired\"", "anova": f", k = {int(o['groups'])}", "chisquare": f", df = {int(o['df'])}"}.get(test, "")
     effect = f"abs(ES.h({value(o['p1'])}, {value(o['p2'])}))" if test == "proportions" and shares else value(o["effect"])
-    cases, wanted = f"{n} = {value(o['n'])}{f' / {deff:g}' if deff != 1 else ''}", f"power = {value(o['power'])}"
+    cases, wanted = f"{n} = {value(o['n'])}{down}", f"power = {value(o['power'])}"
     given = {"n": [f"{size} = {effect}", wanted], "power": [f"{size} = {effect}", cases], "effect": [cases, wanted]}[solve]
     c.add(f"found <- {call}({', '.join(given)}, sig.level = {value(o['alpha'])}{more}); print(found, digits = 7)")
     if solve == "n":
-        c.add(f"cases <- ceiling(found${n}{f' * {deff:g}' if deff != 1 else ''}); print(cases){f'  # for a design effect of {deff:g}' if deff != 1 else ''}",
-              f"print({call}({size} = {effect}, {n} = cases{f' / {deff:g}' if deff != 1 else ''}, sig.level = {value(o['alpha'])}{more})$power, digits = 7)  # the power that many give")
+        c.add(f"cases <- ceiling(found${n}{up}); print(cases){f'  # for {why}' if why else ''}",
+              f"print({call}({size} = {effect}, {n} = cases{down}, sig.level = {value(o['alpha'])}{more})$power, digits = 7)  # the power that many give")
     return None
 
 

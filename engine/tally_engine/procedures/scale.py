@@ -106,7 +106,7 @@ def _opened(words: str) -> str:
 @procedure(
     "reliability", "scale", "Reliability analysis", "Do a set of questions hang together as one scale?",
     slots=[Slot("items", "Items in the scale", measures=NUM, two=True, min=2, max=200)],
-    options=[Opt("reverse", "Items to reverse-score first (names, separated by commas)", "text", "", hint="For items worded the other way round"), Opt("chart", "Chart of the correlations between items", "check", False)],
+    options=[Opt("reverse", "Items to reverse-score first (names, separated by commas)", "text", "", hint="For items worded the other way round"), Opt("chart", "Chart of how the items go together", "check", False)],
     about="Cronbach's alpha with a confidence interval, the standardised alpha, split-half reliability, and what each item adds. With a survey weight they describe the population, and the interval allows for the weighting and the file's strata and clusters.",
 )
 def reliability(ctx, slots, o):
@@ -151,26 +151,39 @@ def reliability(ctx, slots, o):
     res.table("Reliability", [col("alpha", "Cronbach's alpha", "num"), col("lo", "95% CI from"), col("hi", "to"), col("std", "Standardised alpha"), col("split", "Split-half (Spearman-Brown)"), col("rbar", "Mean correlation between items", "num3"), col("k", "Items", "int"), col("n", "N", "int"), col("mean", "Scale mean"), col("sd", "Scale SD")],
               [summary], [f"{n:,} cases with every item." + (f" Reversed first: {', '.join(rev)}." if rev else ""), "Split-half compares the odd-numbered items with the even-numbered ones." if k >= 4 else "",
                           weights_note(ctx, n, what="every figure but N is weighted")])
+    # Marked right or wrong, or answered yes or no: a mean of noughts and ones is a share, and is read as one.
+    noughts = bool(np.isin(X, (0.0, 1.0)).all())
+    # Marks cannot be worded the other way round: a question that good candidates get wrong is hard to follow, or has the wrong key.
+    marks = all({str(x).casefold() for x in (ctx.var(v).get("values") or {}).values()} in ({"right", "wrong"}, {"correct", "incorrect"}) for v in names)
     rows, worse = [], []
     for j, name in enumerate(names):
         others = np.arange(k) != j
         rest = S[np.ix_(others, others)]
         r_it = float(S[j, others].sum() / math.sqrt(S[j, j] * together(rest))) if together(rest) > 0 else float("nan")
         a_del = cronbach(rest) if k > 2 else None
-        rows.append({"item": ctx.short(name, 50), "mean": float(means[j]), "sd": float(sds[j]), "r": r_it, "alpha": a_del})
+        rows.append({"item": ctx.short(name, 50), "mean": float(means[j]) * (100 if noughts else 1), "sd": float(sds[j]), "r": r_it, "alpha": a_del})
         if a_del is not None and a_del > alpha + 0.005:
             worse.append((a_del, name))
     turn = against(S, n)
-    # Marks cannot be worded the other way round: a question that good candidates get wrong is hard to follow, or has the wrong key.
-    marks = all({str(x).casefold() for x in (ctx.var(v).get("values") or {}).values()} in ({"right", "wrong"}, {"correct", "incorrect"}) for v in names)
     for j in turn:
         res.notice(f"{names[j]} runs against the rest: those who got it right tended to get the others wrong. Check its answer key, and whether the question could be misread." if marks else
-                   f"{names[j]} runs against the rest of the scale: cases high on it are low on the others. If it is worded the other way round, reverse-score it under Options.", "warn")
-    res.table("What each item adds", [col("item", "", "text"), col("mean", "Mean"), col("sd", "Std. deviation"), col("r", "Correlation with the rest", "num3"), col("alpha", "Alpha if item deleted")], rows, ["An item whose correlation with the rest is below about 0.3 adds little to the scale."])
+                   f"{names[j]} runs against the rest of the scale: cases high on it are low on the others. If it is worded the other way round, reverse-score it under Options." + (" If it is a question marked right or wrong, check its answer key." if noughts else ""), "warn")
+    if noughts:
+        ones = {str((ctx.var(v).get("values") or {}).get("1", "")) for v in names if v not in rev}
+        share = "Share right" if marks else f"Share {ones.pop()}" if len(ones) == 1 and ones != {""} and not rev else "Share with 1"
+    res.table("What each item adds", [col("item", "", "text"), *([col("mean", share, "pct")] if noughts else [col("mean", "Mean"), col("sd", "Std. deviation")]), col("r", "Correlation with the rest", "num3"), col("alpha", "Alpha if item deleted")], rows,
+              ["For answers of 0 and 1 this alpha is also called KR-20. In a test marked right or wrong, the share with 1 is how easy a question was, and one whose correlation with the rest is below about 0.2 hardly tells those who know the subject from those who do not." if noughts else
+               "An item whose correlation with the rest is below about 0.3 adds little to the scale."])
     text = f"The {k} items formed a scale of {alpha_word(alpha)} reliability, Cronbach's α = {fmt_num(alpha)}, 95% CI [{fmt_num(lo)}, {fmt_num(hi)}]."
     if worse:
         best = max(worse)
         text += f" Leaving out {ctx.short(best[1], 40)} would raise it to {fmt_num(best[0])}."
+    if noughts and k >= 5:
+        order = sorted(rows, key=lambda r: r["mean"])
+        if order[-1]["mean"] - order[0]["mean"] >= 10:
+            least, most = order[0], order[-1]
+            text += (f" {most['item']} was the easiest, with {most['mean']:.0f}% right, and {least['item']} the hardest, with {least['mean']:.0f}%." if marks else
+                     f" {most['item']} has the most answers of 1 ({most['mean']:.0f}%) and {least['item']} the fewest ({least['mean']:.0f}%).")
     if turn and marks:
         them = [ctx.short(names[j], 40) for j in turn]
         text += f" {_and(them)} {'runs' if len(turn) == 1 else 'run'} against the rest, so check the answer key."
@@ -193,7 +206,13 @@ def reliability(ctx, slots, o):
     res.sentence(text)
     if alpha > 0.995:
         res.notice("The items are all but copies of one another. Check that the same question is not here more than once.", "warn")
-    if o["chart"] and k <= 40:
+    if o["chart"] and noughts and 5 <= k <= 60 and all(len(r["item"]) <= 12 for r in rows) and all(math.isfinite(r["r"]) for r in rows):
+        weak = [r["item"] for r in rows if r["r"] < 0.2]
+        chart = scatter_chart("How easy each question was, and how well it goes with the rest" if marks else "How many have 1 on each item, and how well it goes with the rest", [r["mean"] for r in rows], [r["r"] for r in rows], x_label=f"{share} (%)", y_label="Correlation with the rest", labels=[r["item"] for r in rows])
+        chart["named"] = True
+        res.chart(told(chart, f"{in_a_line(weak)} {'goes' if len(weak) == 1 else 'go'} least with the rest" if 0 < len(weak) <= 3 else f"{len(weak)} of the {k} items hardly go with the rest" if weak else f"All {k} items go with the rest",
+                       f"A dot for each of the {k} items: the further right, the more had 1 on it, and the higher, the better it goes with the others. Below about 0.2 it adds little.", n=n))
+    elif o["chart"] and k <= 40:
         off = R[~np.eye(k, dtype=bool)]
         res.chart(told(heat_chart("Correlations between items", [ctx.short(v, 24) for v in names], [ctx.short(v, 24) for v in names], R.tolist()),
                        f"The {k} items formed a scale of {alpha_word(alpha)} reliability (α = {fmt_num(alpha)})",

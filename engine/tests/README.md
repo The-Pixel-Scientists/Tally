@@ -1,7 +1,7 @@
 # engine/tests
 
-The engine's own tests (pytest). Run them from `engine/`: `uv run python -m pytest`. They take under
-a minute and need no R.
+The engine's own tests (pytest). Run them from `engine/`: `uv run python -m pytest`. They take about ten
+minutes, four files at a time (`-n logical --dist loadfile`), and need no R.
 
 ## What is here
 

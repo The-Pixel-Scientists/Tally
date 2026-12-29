@@ -227,3 +227,12 @@ def test_a_table_of_counts_says_one_percentage_where_nobody_is_missing(files):
     whole, some = out.table("team"), out.table("grade")
     assert [c["label"] for c in whole["columns"]] == ["team", "Count", "Percent"] and [r["value"] for r in whole["rows"]][-1] == "Total"
     assert [c["label"] for c in some["columns"]] == ["grade", "Count", "Percent", "Valid percent", "Cumulative percent"], "low to high are in order, and three have no answer"
+
+
+def test_a_yes_or_no_is_told_by_its_yes(study):
+    s = study(pd.DataFrame({"reopened": ["Yes"] * 7 + ["No"] * 93, "late": ["Y"] * 60 + ["N"] * 30 + [None] * 10, "kind": ["Car"] * 60 + ["Van"] * 40}))
+    said = lambda name: s.run("frequencies", vars=[name]).sentences()[0]
+    assert said("reopened") == "7.0% of the 100 cases with an answer have “Yes” for reopened."
+    assert said("late") == "66.7% of the 90 cases with an answer have “Y” for late (10 were missing)."
+    assert s.run("frequencies", vars=["reopened"]).charts()[0]["headline"] == "7.0% have “Yes” for reopened"
+    assert said("kind").startswith("The most common answer for kind was “Car”")

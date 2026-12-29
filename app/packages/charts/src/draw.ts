@@ -636,8 +636,14 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     marks.push(Plot.dot(full, { x: 'x', y: 'y', r: 5, fill: own, stroke: p.surface, strokeWidth: 2 }), Plot.dot(open, { x: 'x', y: 'y', r: 4.5, fill: p.surface, stroke: own, strokeWidth: 2 }));
     // Near the right edge a name goes to the left of its point, where there is room for it.
     const late = (m: (typeof marked)[number]) => category && c.x.map(String).indexOf(String(m.x)) > (c.x.length - 1) * 0.75;
-    for (const [some, side] of [[marked.filter((m) => !late(m)), 1], [marked.filter(late), -1]] as const)
-      marks.push(Plot.text(some, { x: 'x', y: 'y', text: 'label', dx: 9 * side, dy: 10, textAnchor: side > 0 ? 'start' : 'end', fill: p.ink, stroke: p.surface, strokeWidth: 4, fontSize: 11 }));
+    // A level just under a point on a rising line, such as the power wanted, would run through a name set there: it goes above, on the side the line leaves free.
+    const height = (c.y_max ?? 0) - (c.y_min ?? 0);
+    const struck = (m: (typeof marked)[number]) => {
+      const i = c.x.findIndex((x) => Number(x) >= Number(m.x));
+      return !category && height > 0 && i > (c.x.length - 1) * 0.2 && series.some((s) => s.name !== m.series && s.values[i] != null && m.y >= s.values[i]! && m.y - s.values[i]! < height * 0.1);
+    };
+    for (const [some, side, dy] of [[marked.filter((m) => !late(m) && !struck(m)), 1, 10], [marked.filter((m) => !late(m) && struck(m)), -1, -10], [marked.filter(late), -1, 10]] as const)
+      marks.push(Plot.text(some, { x: 'x', y: 'y', text: 'label', dx: 9 * side, dy, textAnchor: side > 0 ? 'start' : 'end', fill: p.ink, stroke: p.surface, strokeWidth: 4, fontSize: 11 }));
   }
   marks.push(
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
@@ -790,7 +796,7 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
   const stands = (d: (typeof pts)[number]) => (d.aside ? onDay(d.at + d.aside * 1.7 * biggest * onePixel) : d.x);
   const most = places?.[0]?.n ?? 1;
   const size = (d: { n: number }) => Math.max(abreast > 1 ? 3 : 2, biggest * Math.sqrt(d.n / most));
-  const inset = places ? Math.ceil(biggest) : 0;
+  const inset = places ? Math.ceil(biggest) : c.named ? 14 : 0; // room for a name over a dot at the edge
   const [wholeX, wholeY] = [c.x_days ? undefined : wholeTicks(across), wholeTicks(up)];
   // The axis has the days and months, and gives the year only where a new one begins.
   const years = new Set(c.x_days ? across.map((x) => isoDay(onDay(x) as Date).slice(0, 4)) : []);
@@ -824,6 +830,8 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
         channels,
         tip: { lineWidth: TIP, format: { x: false, y: false, r: false, Across: c.x_days ? (d: Date) => longDay(isoDay(d)) : true, Up: true } },
       }),
+      // Where the points are things with short names, each has its own over it.
+      ...(c.named && c.labels ? [Plot.text(pts, { x: 'x', y: 'y', text: 'label', dy: -7, lineAnchor: 'bottom', fill: p.ink, fontSize: 11, stroke: p.surface, strokeWidth: 3, paintOrder: 'stroke' })] : []),
       // A confidence band sits over the cases, light enough to see them through it.
       ...(c.band ? [Plot.areaY(c.band.points.map(([x, lo, hi]) => [onDay(x), lo, hi]), { x: '0', y1: '1', y2: '2', fill: p.series[0], fillOpacity: BAND_OPACITY })] : []),
       // Arrows sit over the cases in ink, each named just beyond its tip on the side it points to.

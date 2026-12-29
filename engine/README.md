@@ -62,11 +62,11 @@ With [uv](https://docs.astral.sh/uv/) installed, from this folder:
 
 ```
 uv sync --all-groups
-uv run python -m pytest
+uv run python -m pytest          # add -n logical --dist loadfile for a file on each processor, as CI does
 ```
 
 That runs every analysis against R's figures, then opening files, the Data menu, the data check, the
-scripts and the exports. It takes about a minute and needs no R: R's figures are committed in
+scripts and the exports. Four at a time, it takes about ten minutes and needs no R: R's figures are committed in
 `tests/reference/`, and R is only needed to work them out again (`tests/reference/README.md`).
 
 ## Moving versions

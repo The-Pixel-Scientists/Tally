@@ -815,9 +815,28 @@ def as_asked(order: Order, asked: str) -> Order:
 _OTHER = re.compile(r"^other\b(?!.*\d)", re.IGNORECASE)
 
 
+POINTS = ("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")
+_NO_WIND = re.compile(r"calm|var(iable|ies)?|vrb|none|unknown", re.I)
+
+
+def round_the_compass(words: list) -> list | None:
+    """N, NE, E and round to NW, clockwise from north, with calm at the end;
+    None for anything else. North, South and East alone may be sales regions,
+    which keep the order of the alphabet."""
+    if not 3 <= len(words) <= 20 or not all(isinstance(w, str) for w in words):
+        return None
+    beside = sorted(w for w in words if _NO_WIND.fullmatch(w.strip()))
+    letters = {w: re.sub(r"[^a-z]", "", re.sub(r"(north|south|east|west)(erly|ern)?", lambda m: m[1][0], w.lower())).upper() for w in words if w not in beside}
+    if len(letters) < 3 or not set(letters.values()) <= set(POINTS) or all(len(w.strip()) > 1 and len(x) == 1 for w, x in letters.items()):
+        return None
+    return [*sorted(letters, key=lambda w: (POINTS.index(letters[w]), w)), *beside]
+
+
 def sort_words(words: list) -> list:
     """Answers in the order their words give, with those that are no answer
     last, and in the order of the alphabet where the words do not say."""
+    if round_ := round_the_compass(words):
+        return round_
     found = in_order(tuple(words))
     rest = [] if found is not None or not all(isinstance(w, str) for w in words) else [w for w in words if _OTHER.match(w.strip())]
     if rest:                                    # Bronze, Silver, Gold and Other

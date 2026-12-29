@@ -485,7 +485,7 @@ def by_rank_first(found: list[dict], files, meta: dict, goal: str, slots: dict) 
     df = files.read_frame(meta, [*names, *([by] if by else [])]).dropna()
     for name in names:
         y = df[name].astype(float)
-        if len(y) < 20 or not y.min() >= 0 or not y.median() > 0 or y.median() * 1.4 > y.mean() or not y.skew() > 2:
+        if len(y) < 20 or (y < 0).mean() > 0.05 or not y.median() > 0 or y.median() * 1.4 > y.mean() or not y.skew() > 2:
             continue
         if by:                  # one group far above the rest is a difference, and not a long tail
             each = y.groupby(df[by], observed=True).agg(["mean", "median", "size"])
@@ -647,7 +647,7 @@ _TURNS = re.compile(r"\b(months?|weeks?|days?|weekdays?|quarters?|years?|terms?|
 
 def adds_up(v: dict) -> bool:
     """Whether the numbers of a variable are plainly amounts to add together."""
-    return v["type"] == "number" and v.get("measure") == "scale" and amounts_to_add(f"{v['name']} {v.get('label') or ''}")
+    return v["type"] == "number" and v.get("measure") == "scale" and amounts_to_add(f"{v['name']}\n{v.get('label') or ''}")
 
 
 _SPENT = re.compile(r"\b(duration|time( spent)?|hours|hrs|minutes|mins|logged|tracked)\b", re.I)
@@ -1254,6 +1254,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]
     if goal in ("series", "describe", "groups", "relate", "predict") and not numbered and (one := only_climbs(files, meta, variables, slots)):
         return [*dates, one]
+    if goal in ("describe", "groups", "relate", "predict") and not numbered and (one := an_angle(files, meta, goal, variables, slots)):
+        return [one]
     if goal in ("relate", "predict") and not numbered and (one := goes_up_in_multiples(files, meta, variables, slots)):
         numbered.append(one)
     if goal in ("relate", "predict") and not numbered and (one := a_part_of_it(files, meta, goal, variables, slots)):
@@ -2476,6 +2478,11 @@ def do_they_agree(found: list[dict], files, meta: dict, goal: str, slots: dict) 
     found.insert(at, step)
 
 
+# Those who came or were sent something, and what some of them went on to do
+_CAME = re.compile(r"^\s*(?:(?:number|no\.?|total|count) ?(?:of)? ?)?(?:unique |web ?site |web |store )?(?:visitors|visits|sessions|users|impressions|page ?views|(?:e-?mails |letters |texts |leaflets )?(?:sent|delivered)|e-?mails|recipients|invited|contacted|footfall)\s*$", re.I)
+_WENT_ON = re.compile(r"^\s*(?:(?:number|no\.?|total|count) ?(?:of)? ?)?(?:orders|bookings|booked|leads|applications|appointments|opens|opened|calls|sign[- ]?ups|purchases|transactions)(?: (?:made|placed|taken))?\s*$", re.I)
+
+
 def set_against(files, meta: dict, goal: str, slots: dict) -> dict | None:
     """A count that was picked to be compared between groups, in a file that
     says out of how many: {"events", "base", "by"}. The biggest region has
@@ -2495,10 +2502,12 @@ def set_against(files, meta: dict, goal: str, slots: dict) -> dict | None:
         picked, by = given.get("outcome" if goal == "groups" else "vars") or [], given.get("groups" if goal == "groups" else "by") or []
     if goal in ("groups", "describe") and len(picked) == 1 == len(by) and by[0] in variables and variables[by[0]]["type"] != "date" and (parts := share_of(files, meta, picked[0], [*by, *steady])):
         return {"events": [parts[0]], "base": [parts[1]], "by": by, **({"within": steady} if steady else {})}
-    count = [n for n in picked if n in variables and not out_of(said(n))]
-    if len(by) != 1 or by[0] not in variables or len(count) != 1 or len(picked) > 2 or not counts_of(said(count[0])):
+    came = [n for n in variables if n not in (*by, *steady) and _CAME.search(said(n).replace("_", " "))]
+    went_on = [n for n in picked if n in variables and n not in came and came and _WENT_ON.search(said(n).replace("_", " "))]          # orders are out of the sessions, whatever is out of the orders
+    count = went_on or [n for n in picked if n in variables and not out_of(said(n))]
+    if len(by) != 1 or by[0] not in variables or len(count) != 1 or len(picked) > 2 or not went_on and not counts_of(said(count[0])):
         return None
-    of = [n for n in variables if n not in (*count, *by, *steady) and out_of(said(n))]
+    of = came if went_on else [n for n in variables if n not in (*count, *by, *steady) and out_of(said(n))]
     of = [n for n in picked if n in of] or ([] if len(picked) > 1 else of)
     if not of or variables[by[0]]["type"] == "date" or not _some_of(files, meta, count[0], of[0]):
         return None
@@ -3423,6 +3432,44 @@ def ratings_in_words(files, meta: dict, these: list[dict], scale: bool) -> list[
 # Why nobody knows how it came out. "Don't know" is what somebody said, and stays an answer.
 _NOT_KNOWN = re.compile(r"(lost( to (f/?u|follow[- ]?up))?|ltfu|withdr(ew|awn)|dropped out|drop[- ]?out|(not|never|un) ?(known|recorded|reported|assessed|tested|measured|followed( up)?|available|contacted|reached|returned|completed)|"
                         r"(no|awaiting) (outcome|result|data|record|follow[- ]?up|contact)( recorded| yet| known)?|(result |outcome )?(pending|missing)|did not (attend|respond|reply|return)|non[- ]?respon(se|der)|inconclusive|void|dna|moved away|uncontactable|unable to contact)( \(.*\))?", re.I)
+
+
+_A_DIRECTION = re.compile(r"(?<![a-z])(wind ?(dir(ection)?|from|bearing)|w ?dir|wd|bearing|heading|azimuth|aspect|direction|compass)(?![a-z])", re.I)
+
+
+def of_the_compass(v: dict) -> bool:
+    """Whether a number is a direction in degrees, from 0 at north round to 360."""
+    stats = v.get("stats") or {}
+    low, high = stats.get("min"), stats.get("max")
+    said = re.sub(r"([a-z])([A-Z])", r"\1 \2", f"{v['name']}\n{v.get('label') or ''}").replace("_", " ")
+    return (v["type"] == "number" and not v.get("values") and isinstance(low, (int, float)) and isinstance(high, (int, float)) and (0 <= low or low == -1) and 270 < high <= 360
+            and stats.get("distinct", 0) > 8 and bool(_A_DIRECTION.search(said)))
+
+
+def to_the_compass(name: str, called: str, no_one_way: bool) -> dict:
+    """The change that puts degrees in the eight points of the compass. A
+    weather station has -1 for a wind that keeps changing."""
+    from .ratings import POINTS
+
+    ends = [{"from": {"lo": 45 * i - 22.5, "hi": 45 * i + 22.5}, "to": p} for i, p in enumerate(POINTS[::2]) if i]
+    rules = [*([{"from": -1, "to": "Variable"}] if no_one_way else []), {"from": {"lo": 0, "hi": 22.5}, "to": "N"}, *ends, {"from": {"lo": 337.5, "hi": 360}, "to": "N"}, {"from": "missing", "to": "missing"}]
+    return {"op": "recode", "vars": [name], "into": [f"{name[:50]}_compass"], "rules": rules, "labels": [f"{called} (compass)"]}
+
+
+def an_angle(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Wind from 350 and from 10 degrees is from the north both times, and
+    the average of the two is 180, due south."""
+    given = {r: as_list(x) for r, x in slots.items()}
+    names = [n for chosen in given.values() for n in chosen if n in variables and of_the_compass(variables[n])]
+    if not names:
+        return None
+    name = names[0]
+    called = re.sub(r"\s*\((?:°|deg(?:rees)?)[^()]*\)\s*$", "", variables[name].get("label") or name.replace("_", " "), flags=re.I)
+    fix = to_the_compass(name, called, variables[name]["stats"]["min"] == -1)
+    into = fix["into"][0]
+    return {"kind": "an_angle", "variable": name, **({} if into in variables else {"fix": fix}),
+            "fills": {r: [into if n == name else n for n in chosen] for r, chosen in given.items() if name in chosen}, "fix_label": "Use the points of the compass",
+            "text": f"{called} goes round the compass: 350° and 10° are both close to north, and their average, 180°, is south. So an average of it, or a straight line through it, means little. As the eight points of the compass, it can be counted and compared."}
 
 
 _BAD_NEWS = re.compile(r"\b(died?|dead|death|mortality|relapsed?|readmi\w+|fell|falls?|infect\w+|complications?|adverse|reoffend\w*|re-?arrest\w*|injur\w+|harm\w*|recurr\w+|failed|failure|smok\w+|symptoms?|pain)\b", re.I)
