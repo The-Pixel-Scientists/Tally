@@ -41,12 +41,13 @@ import importlib
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, Iterable
 
 import numpy as np
 import pandas as pd
 
 from .. import survey
+from ..asked import Only, only_where
 from ..datasets import Problem, apply_missing, base_of_file, code_key, json_value, missing_mask
 from ..expressions import FormulaError, mask as formula_mask, names_used
 from ..ratings import asked_again, in_order, no_answer, of_one_thing, one_question, sort_words
@@ -769,6 +770,16 @@ class Ctx:
             resting.set(self.shared["rests"])
         return df
 
+    def only_where(self, names: Iterable[str]) -> dict[str, Only]:
+        """Those of the variables that were only for some of the cases, and
+        which cases (asked.py). Only the variable that decides counts as one
+        the result was made from, and not those looked at beside it."""
+        used = set(self.used)
+        found = only_where(self._base, self.vars, names)
+        self.used.clear()
+        self.used.update(used, (o.by for o in found.values()))
+        return found
+
     def _gaps(self, df: pd.DataFrame, names: list[str], kept: int) -> None:
         """Notes that most cases lack an answer to one of several variables,
         which one is the most to blame, and how many there would be without it."""
@@ -1132,7 +1143,8 @@ def gaps_warning(ctx: Ctx, blocks: list[dict]) -> list[str]:
         return []
     kept, of, without = g["kept"], g["of"], g["without"]
     return [f"Only {kept:,} of {of:,} cases {'has' if kept == 1 else 'have'} an answer to all {len(g['names'])} of the variables here, so the rest are left out. "
-            + (f"Without {ctx.short(g['most'], 40)}, {without:,} could be used." if without >= max(1.25 * kept, kept + 5) else "They are missing here and there, so no single variable is to blame.")]
+            + (f"{ctx.short(g['most'], 40)} is given only where {only}, so this is about those cases." if (only := ctx.only_where([g["most"]]).get(g["most"])) else
+               f"Without {ctx.short(g['most'], 40)}, {without:,} could be used." if without >= max(1.25 * kept, kept + 5) else "They are missing here and there, so no single variable is to blame.")]
 
 
 def of_years(meta: dict, names: list[str]) -> tuple[float, float] | None:
