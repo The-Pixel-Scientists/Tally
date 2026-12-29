@@ -86,7 +86,7 @@ function Cases({ rows, name, onShow }: { rows: number[]; name?: string; onShow: 
 }
 
 /** Those put right by saying what a number stands for, which only the person can. */
-const TO_NAME = new Set(['codes_unnamed', 'unlabelled_values']);
+export const TO_NAME = new Set(['codes_unnamed', 'unlabelled_values']);
 
 export function CheckView({ check, error, onShow, onName }: { check: Check | null; error: string | null; onShow?: (row: number, name?: string) => void; onName?: (name: string) => void }) {
   const remedy = useRemedy();

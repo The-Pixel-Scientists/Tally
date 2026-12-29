@@ -23,6 +23,8 @@ export interface Writing {
   text: string;
   /** The words as the Report has them, or as the editor opened. */
   kept: string;
+  /** Which bringing back these words came from, if they were let go and asked for again. */
+  brought?: number;
 }
 
 /** The most the engine keeps of a heading and of a note. */
@@ -59,6 +61,31 @@ export function endWriting(file: string, place: Place) {
   if (all.delete(keyOf(file, place))) tell();
 }
 
+/** The editor was closed without keeping its words: what they were, if there was anything to lose. */
+export function letGo(file: string, place: Place): Writing | null {
+  const at = writingAt(file, place);
+  endWriting(file, place);
+  return at && at.text !== at.kept && at.text.trim() ? at : null;
+}
+
+let times = 0;
+const taken = new Set<number>();
+
+/** Words let go, asked for again. Any begun in the same place since go after them. */
+export function bringBack(w: Writing, between: string) {
+  const since = writingAt(w.file, w.place);
+  const text = since && since.text !== since.kept && since.text.trim() ? `${w.text}${between}${since.text}` : w.text;
+  all.set(keyOf(w.file, w.place), { ...w, text, brought: ++times });
+  tell();
+}
+
+/** Whether words brought back are to have the keyboard, which they are once: not each time their page is come back to. */
+export function takesKeyboard(w: Writing): boolean {
+  if (!w.brought || taken.has(w.brought)) return false;
+  taken.add(w.brought);
+  return true;
+}
+
 /** The editor went away with its page: words not kept stay here for when it is back. */
 export function leaveWriting(file: string, place: Place) {
   const at = writingAt(file, place);
@@ -77,6 +104,9 @@ export const unkept = () => [...all.values()].filter((w) => w.text !== w.kept);
 
 /** Whether anything is being written that the Report does not have yet. */
 export const useUnkept = () => useSyncExternalStore(listen, () => unkept().length > 0);
+
+/** Which bringing back the words at a place came from, or 0: an editor opens for them, afresh each time. */
+export const useBrought = (file: string | undefined, place: Place) => useSyncExternalStore(listen, () => writingAt(file, place)?.brought ?? 0);
 
 /** The item that the note or heading being added to a file already is, once saving has put it there. */
 export const useMade = (file: string | undefined) =>

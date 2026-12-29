@@ -25,7 +25,7 @@ import { TemplateMenu } from './TemplateMenu.tsx';
 import { usedIn } from '../data/folders.ts';
 import { LeaveOutButton, LeftOutNote, MoveButtons, OwnItemView, ReplayMenu, SectionButtons, TextEditor } from './ReportItems.tsx';
 import { ResultCard } from './ResultCard.tsx';
-import { useMade, writingAt } from './writing.ts';
+import { useBrought, useMade, writingAt } from './writing.ts';
 import type { Place } from './writing.ts';
 import { ENGINE_LANGUAGE, plural, t } from '../i18n/index.ts';
 
@@ -37,11 +37,19 @@ export function ReportWorkspace() {
   const [runningAll, setRunningAll] = useState(false);
   const about = (r: Result) => usedIn(Object.values(r.spec.slots).flat(), file?.sets, (name) => file?.variables.find((v) => v.name === name)?.label || name);
   // A heading or note being written, and the item it will follow (null: at the top).
-  const [adding, setAdding] = useState<Extract<Place, { on: 'new' }> | null>(() => {
-    const left = writingAt(file?.id, { on: 'new', kind: 'note', after: null })?.place;
-    if (left?.on !== 'new') return null;
-    return left.after === null || output.some((r) => r.id === left.after) ? left : { ...left, after: output.at(-1)?.id ?? null };
-  });
+  const left = () => {
+    const place = writingAt(file?.id, { on: 'new', kind: 'note', after: null })?.place;
+    if (place?.on !== 'new') return null;
+    return place.after === null || output.some((r) => r.id === place.after) ? place : { ...place, after: output.at(-1)?.id ?? null };
+  };
+  const [adding, setAdding] = useState<Extract<Place, { on: 'new' }> | null>(left);
+  // Words let go, and asked for again.
+  const brought = useBrought(file?.id, { on: 'new', kind: 'note', after: null });
+  const [seen, setSeen] = useState(brought);
+  if (brought !== seen) {
+    setSeen(brought);
+    if (brought) setAdding(left);
+  }
   // Saving the project while it is written adds it: until the editor closes it shows there and not twice.
   const saved = useMade(file?.id);
   const made = adding ? saved : undefined;

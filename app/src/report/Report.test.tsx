@@ -109,6 +109,23 @@ describe('The Report', () => {
     await waitFor(() => expect(change).toHaveBeenLastCalledWith(FILE, expect.objectContaining({ op: 'scale', into: 'mood', score: 'mean' })));
   });
 
+  it('gives back what was being written when Escape closed it', async () => {
+    const { user } = await openReport();
+    await user.click(screen.getByRole('button', { name: 'Heading' }));
+    await user.type(await screen.findByRole('textbox', { name: 'New heading' }), 'What we found');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('textbox', { name: 'New heading' })).toBeNull();
+    expect(screen.getByText('What you wrote was not kept.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Put it back' }));
+    const again = await screen.findByRole<HTMLInputElement>('textbox', { name: 'New heading' });
+    expect(again.value).toBe('What we found');
+    await waitFor(() => expect(document.activeElement).toBe(again));
+    // Nothing written is nothing to lose, and nothing is said.
+    await user.clear(again);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('What you wrote was not kept.')).toBeNull();
+  });
+
   it('says which results are out of date, and runs them again in their places (#399)', async () => {
     const SINCE = 'The file has changed since this was run: the filter is now age > 30.';
     let old: Record<string, string> = {};
