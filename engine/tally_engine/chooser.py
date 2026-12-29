@@ -1852,7 +1852,7 @@ def still_in_date(files, meta: dict, goal: str, variables: dict[str, dict], slot
     if len(ends) == 1 and (k := int(((x := days[0].dt.normalize()) >= pd.Timestamp(now)).mul(x <= pd.Timestamp(now) + pd.DateOffset(months=3)).sum())) and k < len(x):
         into = free_name(f"{ends[0][:50]}_soon", list(variables))
         soon = {"fix": {"op": "ends_within", "var": ends[0], "months": 3, "on": now.isoformat(), "into": into}, "fix_label": f"See the {k:,} that run out in the next 3 months" if k > 1 else "See the one that runs out in the next 3 months",
-                "becomes": into, "fills": {r: [into if n == ends[0] else n for n in as_list(given)] for r, given in slots.items() if ends[0] in as_list(given)}}
+                "becomes": into, "goal": "describe", "fills": {"vars": [into], "by": [n for n in as_list(slots.get("by" if goal == "describe" else "groups")) if n != ends[0]]}}
     or_ = ungrouped(variables, ends[0]) if len(ends) == 1 else None
     month = {"or": {k: or_[k] for k in ("fix", "fix_label", "becomes")}} if or_ and "fix" in or_ and or_.get("becomes") else {}
     if not any((x.dt.date < now).any() for x in days):             # all of them to come
@@ -3944,8 +3944,10 @@ def which_ones(found: list[dict], files, meta: dict, goal: str, slots: dict) -> 
         return
     if not how:
         return
-    k, proc = how.pop("many"), load_all()["case_list"]
-    found.insert(1, {**{x: y for x, y in found[0].items() if x not in ("refused", "ask")}, **how, "title": proc.title, "best": False,
+    k, op, proc = how.pop("many"), how.pop("made_by"), load_all()["case_list"]
+    # “See the 14 that run out” was pressed for the 14 themselves, and only then for how many of all they are.
+    first = goal == "describe" and op == "ends_within"
+    found.insert(0 if first else 1, {**{x: y for x, y in found[0].items() if x not in ("refused", "ask")}, **how, "title": proc.title, "best": False,
                      "why": f"{'Names the one' if k == 1 else f'Lists the {k:,}, a line for each'}, so you can see which {'it is' if k == 1 else 'they are'}." if how["options"].get("say") != "no" else
                      f"{'Names the one that is not' if k == 1 else f'Lists the {k:,} that are not, a line for each'}, so you can see which {'it is' if k == 1 else 'they are'}."})
 

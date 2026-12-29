@@ -16,3 +16,16 @@ export function headingOf(v: Pick<Variable, 'name' | 'label'>, mode: Mode | null
   const [label, name] = [letters(v.label), letters(v.name)];
   return name !== '' && (label === name || (v.name.length >= CUT_AT && label.startsWith(name))) ? v.label.trim() : v.name;
 }
+
+/**
+ * A variable in a list to choose from: "q1 (How old are you?)". Where the name
+ * is only the heading with its signs taken out, "Price" from "Price (£)", the
+ * heading says it all.
+ */
+export function inAList(v: Pick<Variable, 'name' | 'label'>): string {
+  const label = v.label.trim();
+  if (!label || label === v.name) return v.name;
+  // A score is labelled "engagement (mean of 8 questions)" after its name.
+  const madeOfIt = headingOf(v, 'basic') !== v.name || letters(label.replace(/ \([^()]*\)$/, '')) === letters(v.name);
+  return madeOfIt ? label : `${v.name} (${label})`;
+}

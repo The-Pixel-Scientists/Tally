@@ -11,6 +11,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { plural, t, tr } from '../i18n/index.ts';
 import { Icon } from '../ui/icons.tsx';
+import { inAList } from './heading.ts';
 import { A_NUMBER, STEP_OPS, workingOf } from './workings.ts';
 import type { StepOp, Working, WorkingStep } from './workings.ts';
 
@@ -23,8 +24,7 @@ export function WorkOut({ working, file, onChange }: { working: string; file: Da
   const numbers = file.variables.filter((v) => v.type === 'number');
   const options = numbers.map((v) => (
     <option key={v.name} value={v.name}>
-      {v.name}
-      {v.label && v.label !== v.name ? ` (${v.label})` : ''}
+      {inAList(v)}
     </option>
   ));
   return (

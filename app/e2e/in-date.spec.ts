@@ -72,8 +72,7 @@ test('the contracts that end in the next three months, and which they are', asyn
   await expect(page.getByText(/End date is the day each comes to an end/)).toBeVisible();
   await page.getByRole('button', { name: /^See the 6 that run out in the next 3 months/ }).click();
   await page.getByRole('button', { name: 'Find the right test' }).click();
-  await page.getByRole('button', { name: 'Run Frequencies' }).click();
-  await page.getByRole('button', { name: 'List which ones they are' }).click();
+  await page.getByRole('button', { name: 'Run List of cases' }).click();
   await expect(page.getByText(/6 of the 40 cases \(15%\) say “Yes” to Ends from /)).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Supplier' })).toBeVisible();
 });

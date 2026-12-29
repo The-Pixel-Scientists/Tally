@@ -13,6 +13,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { plural, t } from '../i18n/index.ts';
 import { Icon } from '../ui/icons.tsx';
+import { inAList } from './heading.ts';
 import { boxesOf, groupsOf, wholeFormula } from './conditions.ts';
 
 export const input = 'min-h-control rounded-md border border-edge bg-surface px-2.5 text-sm';
@@ -209,8 +210,7 @@ function OneBox({ n, of, box, file, onChange, onRemove }: { n: number; of?: numb
           <option value="">{t('Choose a variable')}</option>
           {file.variables.map((x) => (
             <option key={x.name} value={x.name}>
-              {x.name}
-              {x.label && x.label !== x.name ? ` (${x.label})` : ''}
+              {inAList(x)}
             </option>
           ))}
         </select>
