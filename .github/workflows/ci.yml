@@ -252,7 +252,14 @@ jobs:
         run: uv sync --project engine --frozen --all-groups
       - name: Run the engine's tests, every analysis against R
         working-directory: engine
-        run: uv run --frozen python -m pytest
+        # A file to each processor: one after another, the slowest runner had
+        # reached its limit. A thread each for the sums, or they get in each
+        # other's way.
+        env:
+          OPENBLAS_NUM_THREADS: 1
+          OMP_NUM_THREADS: 1
+          VECLIB_MAXIMUM_THREADS: 1
+        run: uv run --frozen python -m pytest -n logical --dist loadfile
 
   interface:
     name: Interface typecheck, tests and build
