@@ -1732,9 +1732,14 @@ def still_to_do(files, meta: dict, goal: str, variables: dict[str, dict], slots:
     or_ = ungrouped(variables, due)
     k = int(late.sum())
     return {"kind": "overdue", "variable": due, "becomes": into, "fills": {role: [into]},
-            "text": f"{k:,} of these {len(d):,} {'is' if k == 1 else 'are'} past {said(due)}, and under {said(state)} {'does' if k == 1 else 'do'} not say {' or '.join(f'“{x}”' for x in called[:3])}{' or the like' if len(called) > 3 else ''}. Tally can make that a yes or a no for each, as things stand today.",
+            "text": f"{k:,} of these {len(d):,} {'has' if k == 1 else 'have'} a day before today under {said(due)}, and {'does' if k == 1 else 'do'} not say {' or '.join(f'“{x}”' for x in called[:3])}{' or the like' if len(called) > 3 else ''} under {said(state)}. Tally can make that a yes or a no for each, as things stand today.",
             "fix": {"op": "overdue", "due": due, "status": state, "finished": over, "on": now.isoformat(), "into": into}, "fix_label": "See which are overdue",
             **({"or": {k: or_[k] for k in ("fix", "fix_label", "becomes")}} if or_ and "fix" in or_ and or_.get("becomes") else {})}
+
+
+def _within(label: str) -> str:
+    """A label as it goes on after another word: Value (£) in Expected value (£), and VAT as it was."""
+    return label[:1].lower() + label[1:] if label[1:2].islower() else label
 
 
 _CHANCE = re.compile(r"\b(probability|likelihood|chance|win rate|confidence)\b", re.I)
@@ -1749,7 +1754,7 @@ def by_its_chance(files, meta: dict, goal: str, variables: dict[str, dict], slot
     about = [n for n in as_list(slots.get("outcome" if goal == "groups" else "vars")) if n in variables]
     said = lambda n: str(variables[n].get("label") or n)
     if len(about) != 1 or not (v := variables[about[0]])["type"] == "number" or v.get("measure") != "scale" or not _WORTH.search(said(about[0])) or not re.search("[£$€]", said(about[0])) \
-            or any(re.search(r"\b(expected|weighted) (value|amount|income)|allowing for", said(n), re.I) for n in variables):
+            or any(w["type"] == "number" and re.match(r"\W*(expected|weighted)\b", said(x), re.I) for x, w in variables.items()):
         return None
     n = about[0]
     chances = [c for c, w in variables.items() if c != n and w["type"] == "number" and not w.get("values") and _CHANCE.search(said(c).replace("_", " ")) and not re.search(r"\b(level|interval)\b", said(c), re.I)]
@@ -1762,11 +1767,10 @@ def by_its_chance(files, meta: dict, goal: str, variables: dict[str, dict], slot
         return None
     label = said(n)
     bare, money = as_said(label, lambda y: fmt_num(y, 0))
-    unit = m[0] if (m := re.search(r" \([^()]{1,12}\)$", label)) else ""
     into = free_name(f"{n[:50]}_expected", list(variables))
     return {"kind": "by_its_chance", "variable": n, "becomes": into,
             "text": f"All of them come to {money(float(d[n].sum()))}, though not all of them will happen. Each taken by its {re.sub(r' ?[(]%[)]$', '', said(c))}, half of an amount that is 50% likely, they come to {money(float((d[n] * d[c]).sum() / top))}.",
-            "fix": {"op": "compute", "target": into, "expr": f"{n} * {c} / 100" if top == 100 else f"{n} * {c}", "label": f"{label.removesuffix(unit)}, allowing for how likely it is{unit}"}, "fix_label": "Take each by how likely it is"}
+            "fix": {"op": "compute", "target": into, "expr": f"{n} * {c} / 100" if top == 100 else f"{n} * {c}", "label": f"Expected {_within(label)}"}, "fix_label": "Take each by how likely it is"}
 
 
 def by_its_weight(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
@@ -1797,7 +1801,7 @@ def by_its_weight(files, meta: dict, goal: str, variables: dict[str, dict], slot
     most, least = counts.idxmax(), counts.idxmin()
     return {"kind": "by_its_weight", "variable": n, "becomes": into,
             "text": f"{said(w)} says how much each {said(of)} counts: {fmt_num(100 * counts[most] / total, 0)}% for “{most}” and {fmt_num(100 * counts[least] / total, 0)}% for “{least}”. As they stand the scores all count the same. Tally can work out a weighted score, whose average is the weighted average.",
-            "fix": {"op": "compute", "target": into, "expr": f"{n} * {w} / {even:.10g}", "label": f"{variables[n].get('label') or n}, weighted"}, "fix_label": "Count each by its weight"}
+            "fix": {"op": "compute", "target": into, "expr": f"{n} * {w} / {even:.10g}", "label": f"Weighted {_within(variables[n].get('label') or n)}"}, "fix_label": "Count each by its weight"}
 
 
 def against_its_limit(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:

@@ -37,7 +37,7 @@ def test_what_is_overdue_today(files, goal, slots, then):
     s, d = Study(files, tasks()), tasks()
     k = int(((d["Due date"] < TODAY) & ~d["Status"].isin(["Complete", "Cancelled"])).sum())
     c = told(s, goal, slots, "overdue")
-    assert c["text"].startswith(f"{k} of these 60 are past Due date, and under Status do not say “") and c["fills"] == then and c["fix"]["finished"] == ["Complete", "Cancelled"]
+    assert c["text"].startswith(f"{k} of these 60 have a day before today under Due date, and do not say “Complete” or “Cancelled” under Status.") and c["fills"] == then and c["fix"]["finished"] == ["Complete", "Cancelled"]
     out = transforms.apply(files, s.meta["id"], c["fix"]["op"], c["fix"])
     assert files.read_frame(out["meta"])["overdue"].sum() == k and out["say"].startswith(f"overdue made: {k} of 60 cases were due before ")
     made = next(v for v in out["meta"]["variables"] if v["name"] == "overdue")
@@ -72,7 +72,7 @@ def test_a_sale_that_may_not_come_is_not_all_counted(files):
     s.meta = transforms.apply(files, s.meta["id"], c["fix"]["op"], c["fix"])["meta"]
     out, name = files.read_frame(s.meta), c["becomes"]
     assert out[name].sum() == pytest.approx((held["Value"] * held["Probability"]).sum() / 100)
-    assert f"£{out[name].sum():,.0f}" in c["text"]
+    assert f"£{out[name].sum():,.0f}" in c["text"] and next(v for v in s.meta["variables"] if v["name"] == name)["label"] == "Expected value (£)"
     first = chooser.suggest_tried(files, s.meta, "describe", {"vars": [name], "by": ["Owner"]})[0]
     assert first["procedure"] == "means" and "adds up to" in first["why"]
     assert not told(s, "describe", {"vars": [name]}, "by_its_chance") and not told(s, "describe", {"vars": ["Value"]}, "by_its_chance"), "made already"

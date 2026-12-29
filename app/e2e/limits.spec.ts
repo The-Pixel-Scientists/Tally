@@ -56,7 +56,7 @@ test('which tasks are overdue today, by who has them', async ({ page }) => {
   await add(page, 0, /Due date/);
   await add(page, 1, /Owner/);
   await page.getByRole('button', { name: /^Look at/ }).click();
-  await expect(page.getByText(/of these 60 are past Due date, and under Status do not say “Complete” or “Cancelled”/)).toBeVisible();
+  await expect(page.getByText(/of these 60 have a day before today under Due date, and do not say “Complete” or “Cancelled” under Status/)).toBeVisible();
   await page.getByRole('button', { name: 'See which are overdue' }).click();
   await page.getByRole('button', { name: 'Find the right test' }).click();
   await page.getByRole('button', { name: 'Run Crosstabs' }).click();
