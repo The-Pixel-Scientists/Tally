@@ -726,6 +726,9 @@ def all_that_add_up(variables: dict[str, dict], names: list[str], by: dict | Non
     if any(_PAID_SO_FAR.fullmatch(x) for x in bare.values()) and any(_IT_COST.fullmatch(x) for x in bare.values()) and not any(v["type"] == "date" for v in variables.values()):
         plainly |= {n for n in names if variables[n]["type"] == "number" and variables[n].get("measure") == "scale" and _STILL_TO_PAY.fullmatch(bare[n]) and unit(n) in ("£", "$", "€")}
     units = {unit(n) for n in plainly}
+    # Actual picked by itself, in a file that has the Budget in the same money
+    budgets = {unit(n) for n, v in variables.items() if v["type"] == "number" and re.search(r"\bbudget(ed)?\b", said(n), re.I) and adds_up(v)} & {"£", "$", "€"}
+    plainly |= {n for n in names if variables[n]["type"] == "number" and variables[n].get("measure") == "scale" and unit(n) in budgets and re.fullmatch(r"\W*(actuals?|outturn|forecast)( (spend|spent|cost|costs|expenditure))?( to date)?\W*", bare[n], re.I)}
     return [n for n in names if n in plainly or variables[n].get("measure") == "scale" and unit(n) in units and "%" not in said(n) and _BESIDE_AN_AMOUNT.search(said(n))]
 
 

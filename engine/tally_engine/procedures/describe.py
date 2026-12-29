@@ -516,6 +516,14 @@ def on_one_scale(labels: list[str], rows: list[dict]) -> bool:
 _NOT_BESIDE = re.compile(r"\b(age|year|height|weight|bmi|temperature|pulse|income|salary|price|distance|duration|minutes|hours|days)\b", re.I)
 
 
+def _both_together(a: dict, b: dict) -> str:
+    """What the budget and the actual each come to, where they are asked about side by side."""
+    if a.get("sum") is None or b.get("sum") is None:
+        return ""
+    each = [as_said(r["variable"], lambda x: fmt_num(x, 0 if float(x).is_integer() else 2)) for r in (a, b)]
+    return f" Added together, {each[0][0]} comes to {each[0][1](a['sum'])} and {each[1][0]} to {each[1][1](b['sum'])}."
+
+
 def _came_and_went(ctx, name: str, say) -> str:
     df = ctx.frame([name], numeric=[name])
     return in_and_out(ctx.short(name), df[name].astype("float64") * (ctx.w(df) if ctx.weighted else 1.0), say)
@@ -602,6 +610,7 @@ def descriptives(ctx, slots, o):
         told_as = f"{r['mean']:.0f}" if like_a_year(r["mean"]) and r["sd"] and r["sd"] >= 1 else say(r["mean"])          # in 2013, and not 2013.38
         res.plain(f"On average, {what} was {told_as}, over {fmt_n(r['n'])} cases with an answer.{_pulled(r, say)}"
                   + (f" {as_said(others[0]['variable'])[0]} was {as_said(others[0]['variable'], fig(others[0]))[1](others[0]['mean'])}{_not_the_same_cases(ctx, slots['vars'], r, others[0])}" if len(others) == 1 else f" The table {'has' if parts else 'and chart have'} the other {len(others)} too." if others else "")
+                  + (_both_together(r, others[0]) if "sum" in chosen and len(others) == 1 else "")
                   + (f" Added together, that is {(whole_of := as_said(r['variable'], lambda x: fmt_num(x, 0 if float(x).is_integer() else 2))[1])(r['sum'])}{_came_and_went(ctx, slots['vars'][0], whole_of)}." if "sum" in chosen and not others and r.get("sum") is not None else ""))
         res.sentence(f"{r['variable']} had a mean of {fig(r)(r['mean'])} (SD = {fig(r)(r['sd'])}, N = {fmt_n(r['n'])})" + (f". The table also covers {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''}." if len(rows) > 1 else "."))
     shown = [r for r in rows if r.get("ci_lo") is not None and math.isfinite(r["ci_lo"])]
