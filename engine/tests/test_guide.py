@@ -1023,13 +1023,13 @@ def test_a_meter_only_goes_up(files):
     rng = np.random.default_rng(3)
     used = rng.integers(60, 120, 24)
     f = pd.DataFrame({"Reading date": pd.date_range("2024-01-01", periods=24, freq="MS"), "Gas (m3)": 10_000 + used.cumsum(), "Temp": rng.normal(10, 4, 24).round(1)})
-    for rows, back in ((f, ""), (f[::-1].reset_index(drop=True), ", -1")):
+    for rows in (f, f[::-1].reset_index(drop=True), f.sample(frac=1, random_state=1).reset_index(drop=True)):
         s = Study(files, rows)
         gas, when = s.meta["variables"][1]["name"], s.meta["variables"][0]["name"]
         (said,) = chooser.cautions(s.files, s.meta, "series", {"series": [gas], "time": [when]})
-        assert said["kind"] == "only_climbs" and "fills" not in said and said["fix"]["expr"] == f"{gas} - lag({gas}{back})"
+        assert said["kind"] == "only_climbs" and "fills" not in said and said["fix"] == {"op": "since_last", "var": gas, "time": when, "into": f"{gas}_since_last"}
         assert not [c for c in chooser.cautions(s.files, s.meta, "series", {"series": ["Temp"], "time": [when]}) if c["kind"] == "only_climbs"]
-        s.meta = transforms.apply(s.files, s.meta["id"], "compute", said["fix"])["meta"]
+        s.meta = transforms.apply(s.files, s.meta["id"], "since_last", said["fix"])["meta"]
         assert sorted(s.files.read_frame(s.meta)[said["becomes"]].dropna()) == sorted(used[1:])
         assert "refused" not in chooser.suggest_tried(s.files, s.meta, "series", {"series": [said["becomes"]], "time": [when]})[0]
     assert chooser.cautions(s.files, s.meta, "series", {"series": [gas]})[-1]["fills"] == {"time": [when]}

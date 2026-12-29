@@ -19,7 +19,7 @@ import secrets
 import numpy as np
 import pandas as pd
 
-from . import amounts, beginnings, cells, counted, dated, duck, first_row, later, one_choice, opentext, personal, published, register, repeats, same_words, studies, survey, syntax, textfiles, ticks, waves, worked_out
+from . import amounts, beginnings, cells, counted, dated, duck, first_row, later, meters, one_choice, opentext, personal, published, register, repeats, same_words, studies, survey, syntax, textfiles, ticks, waves, worked_out
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -2346,6 +2346,32 @@ def _how_long_ago(meta, df, o):
     return {"df": out, "known": {name: {"label": label, "measure": "scale", "decimals": 0 if unit == "days" else 2}}, "say": say, "settled": {"until": upto.date().isoformat()}}
 
 
+def since_last(meta, df, o):
+    """What was used between one reading of a meter and the next: how far
+    each is above the one before it in time, of the same meter."""
+    info = _vars(meta)
+    n, at = _one(meta, o.get("var"), "Choose the reading."), _one(meta, o.get("time"), "Choose the date each was read on.")
+    of = _one(meta, o["by"]) if o.get("by") else None
+    if info[n]["type"] != "number":
+        raise Problem(f"{n} is {'text' if info[n]['type'] == 'text' else 'a date'}, and a reading is a number.")
+    if info[at]["type"] not in ("date", "number"):
+        raise Problem(f"{at} is text, so it cannot say which reading came first. Choose a date.")
+    if len({n, at, of}) < 3:
+        raise Problem("Choose a different variable for each.")
+    went, back = meters.since_last(df[n], df[at], df[of] if of else None)
+    if not went.notna().any():
+        raise Problem(f"No reading of {n} has one before it" + (f" of the same {of}." if of else "."))
+    out, into = df.copy(), _name(o["into"], set(df.columns) | set(info)) if o.get("into") else free_name(f"{n[:50]}_since_last", [*df.columns, *info])
+    out[into] = went
+    label = info[n].get("label") or n
+    known = {into: {"label": clean_name(meters.named_since(label), 400), "measure": "scale", **({"decimals": info[n]["decimals"]} if info[n].get("decimals") is not None else {})}}
+    without = int((df[n].notna() & went.isna()).sum()) - back
+    say = f"{into} made: how far each {label} is above the one before" + (f" for the same {info[of].get('label') or of}." if of else ".") + f" {_plural(without, 'reading')} with none before {'has' if without == 1 else 'have'} no figure."
+    if back:
+        say += f" {_plural(back, 'reading')} {'is' if back == 1 else 'are'} lower than the one before, as when a meter is changed, and {'has' if back == 1 else 'have'} none either."
+    return {"df": out, "known": known, "say": say}
+
+
 def time_between(meta, df, o):
     """How long from one date to another for each case, and whether the
     second has come at all: what a question such as "how long until a case
@@ -2676,7 +2702,7 @@ OPS = {
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure, "fill_periods": fill_periods,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "first_row_names": first_row.first_row_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "clock_hours": clock_hours, "first_part": first_part, "codes_for_people": codes_for_people, "study_effects": study_effects, "date_groups": date_groups, "time_between": time_between, "age": age,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "first_row_names": first_row.first_row_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "clock_hours": clock_hours, "first_part": first_part, "codes_for_people": codes_for_people, "study_effects": study_effects, "date_groups": date_groups, "time_between": time_between, "since_last": since_last, "age": age,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "one_choice": one_choice.one_choice,

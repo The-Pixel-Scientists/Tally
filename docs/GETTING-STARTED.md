@@ -148,6 +148,13 @@ Where an outcome is Attended, Did not attend or Cancelled, and the question is w
 did not attend, choose the outcome as it is. Before the test Tally offers a button
 for each answer, and one press makes that answer a yes or a no to compare.
 
+### Meter readings and mileage
+
+A meter only goes up, so its readings are not for adding together. Choose the reading,
+and Tally offers to work out what was used between each one and the next, for each
+building or meter by itself. A journey's mileage at the start and the end works the
+same way: one press gives the distance driven.
+
 ### Totals by two things at once
 
 For sales by month and product, or hours by team and month, choose the amount
