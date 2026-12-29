@@ -38,6 +38,8 @@ export interface Toast {
   onClose?: () => void;
   /** The file whose data it tells of a change to. The message goes once that change is taken back. */
   change?: string;
+  /** The file a change to which would not do, as this says. It goes once another has. */
+  refused?: string;
   /** When it was said. */
   at?: number;
 }
@@ -330,7 +332,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [setShown],
   );
   const say = useCallback(
-    (text: string, tone: Toast['tone'] = 'neutral', extra: Pick<Toast, 'action' | 'onClose' | 'change'> = {}) => {
+    (text: string, tone: Toast['tone'] = 'neutral', extra: Pick<Toast, 'action' | 'onClose' | 'change' | 'refused'> = {}) => {
       const id = ++toastId;
       const now = Date.now();
       // A message with nothing to press gives way once there has been time to read most of it: whoever does the next thing has moved on.
@@ -1319,6 +1321,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         }
         const change = ++lastChange.current;
         const id = file.id;
+        // What would not do has been put right, or left: the message about it goes.
+        setShown(shown.current.filter((toast) => toast.refused !== id));
         setKept((all) => ({ ...all, [id]: [...(all[id] ?? []), { id: `session-${change}`, op: String(body['op'] ?? ''), say: words, at: new Date().toISOString() }] }));
         showChanged(next);
         carryOn(id);
@@ -1340,11 +1344,11 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         });
         return true;
       } catch (error) {
-        fail(error);
+        say(error instanceof Error ? error.message : String(error), 'danger', { refused: file.id });
         return false;
       }
     },
-    [offerDuckdb, engine, file, fail, say, undoChange, openFile, showFiles, showChanged, setShown],
+    [offerDuckdb, engine, file, say, undoChange, openFile, showFiles, showChanged, setShown],
   );
 
   const mendAll = useCallback(

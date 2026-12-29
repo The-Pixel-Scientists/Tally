@@ -19,7 +19,7 @@ import secrets
 import numpy as np
 import pandas as pd
 
-from . import amounts, beginnings, cells, counted, dated, duck, later, one_choice, opentext, personal, published, register, repeats, same_words, studies, survey, syntax, textfiles, ticks, waves, worked_out
+from . import amounts, beginnings, cells, counted, dated, duck, first_row, later, one_choice, opentext, personal, published, register, repeats, same_words, studies, survey, syntax, textfiles, ticks, waves, worked_out
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -1253,9 +1253,12 @@ def set_cells(meta, df, o):
     at: {"row", "column"}, both 0-based, with a value to type there or text,
     a block copied from a spreadsheet: what is past the last case or
     variable is added (cells.py). Or heading: {"column", "name"}, a name
-    typed over a column, which may be one still to be made."""
+    typed over a column, which may be one still to be made. words: the
+    variables typed into hold words from now on, their numbers with them."""
     if isinstance(o.get("heading"), dict):
         return _head(meta, df, o["heading"])
+    if o.get("words"):
+        return _in_words(meta, df, o)
     if isinstance(o.get("at"), dict):
         pasted = isinstance(o.get("text"), str)
         return cells.put(meta, df, o["at"], cells.cells_of(o["text"]) if pasted else [[str(o.get("value") or "")]], pasted)
@@ -1270,6 +1273,19 @@ def set_cells(meta, df, o):
             raise Problem("That cell is not in this file.")
         out.iloc[row, out.columns.get_loc(n)] = cells.read_value(info[n], e.get("value"))
     return {"df": out, "say": f"{len(edits)} value{'s' if len(edits) != 1 else ''} changed."}
+
+
+def _in_words(meta, df, o):
+    """A word typed where there were numbers, once the person has said that it belongs there."""
+    at, here = o.get("at"), list(df.columns)
+    typed = [here[at["column"]]] if isinstance(at, dict) and isinstance(at.get("column"), int) and 0 <= at["column"] < len(here) else [e.get("var") for e in o.get("cells") or [] if isinstance(e, dict)]
+    info, known = _vars(meta), {}
+    for n in dict.fromkeys(typed):
+        if n in info and info[n]["type"] == "number":
+            res = edit_variable(meta, df, {"name": n, "type": "text"})
+            df, known = res["df"], known | res["known"]
+    res = set_cells(meta, df, {k: v for k, v in o.items() if k != "words"})
+    return {**res, "known": known | (res.get("known") or {}), "say": f"{res['say']} {_listed(list(known), 'and')} now {'holds' if len(known) == 1 else 'hold'} words." if known else res["say"]}
 
 
 def delete_cases(meta, df, o):
@@ -2638,7 +2654,7 @@ OPS = {
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure, "fill_periods": fill_periods,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "clock_hours": clock_hours, "first_part": first_part, "codes_for_people": codes_for_people, "study_effects": study_effects, "date_groups": date_groups, "time_between": time_between, "age": age,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "first_row_names": first_row.first_row_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "clock_hours": clock_hours, "first_part": first_part, "codes_for_people": codes_for_people, "study_effects": study_effects, "date_groups": date_groups, "time_between": time_between, "age": age,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "one_choice": one_choice.one_choice,

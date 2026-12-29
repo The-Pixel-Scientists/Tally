@@ -112,6 +112,27 @@ Copy a table from a spreadsheet, a web page, a report or an assistant's answer, 
 press `Ctrl+V` (`⌘V` on a Mac) in Tally. It makes a file of it. The first row is the
 headings. A table drawn with `|` bars is read too.
 
+## Data typed in by hand
+
+**Start an empty file** gives a sheet to type in, as a spreadsheet does. `Tab` goes across
+and `Enter` goes down. Type the headings into the first row if that comes naturally: Tally
+sees them, and one press makes them the names. A `Total` at the foot is pointed out, as it
+would be counted as a case.
+
+| Typed in a column of | Goes in as |
+| --- | --- |
+| numbers: 1,204, £5, 12%, 12,5 | 1204, 5, 12, 12.5 |
+| numbers: 5 kg, where the heading says kg | 5 |
+| numbers: =12+8 | 20 |
+| numbers: n/a or a dash | nothing |
+| dates: 5 May or 5/5 | 5 May of the year nearest to the other dates |
+
+A word in a column of numbers stops there, and one press lets the column hold words.
+There are no formulas in the cells: `=SUM(A1:A9)` is a table under Analyse, and
+Change, Compute a variable works one variable out from others.
+
+Data check names the cases it is telling of, such as `Case 12`. Press one to go to it.
+
 ## A sheet set out to be read
 
 Titles, notes and totals round a table are left out, and two rows of headings are put

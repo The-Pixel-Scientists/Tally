@@ -1832,6 +1832,8 @@ def _with_the_year(s: pd.Series, month_first: bool, today: dt.date | None):
 
 
 _DAY_AND_MONTH = re.compile(rf"\s*(\d{{1,2}})(?:st|nd|rd|th)?[- ]{_MONTH}\s*", re.I)
+_MONTH_AND_DAY = re.compile(rf"\s*{_MONTH}[- ](\d{{1,2}})(?:st|nd|rd|th)?\s*", re.I)
+_SURELY_A_DAY = re.compile(r"(?<!\d)[1-9](?!\d)|\d(?:st|nd|rd|th)\b", re.I)         # 3 May and 21st May: a year would be 03, and is never 21st
 _DAY_SLASH_MONTH = re.compile(r"\s*(\d{1,2})[/.](\d{1,2})\s*")                 # 01/03, and only under a heading that says it is a date: marks are written so too
 _AND_THE_TIME = re.compile(r"^\s*(\S.*?),?\s+(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\s*$")
 _SAYS_WHEN_IT_WAS = re.compile(r"(?<![a-z])(?:date|day|when|on|visited|seen|dob)(?![a-z])", re.I)
@@ -1853,6 +1855,15 @@ def span_of(when: pd.Series) -> str:
     return f"{said(when.min())} to {said(when.max())}"
 
 
+def day_of_no_year(said: str) -> tuple[int, int] | None:
+    """The month and the day of 5 May, May 5 or 5/6, the day first in figures."""
+    for form in (_DAY_AND_MONTH, _MONTH_AND_DAY, _DAY_SLASH_MONTH):
+        if m := form.fullmatch(said):
+            month, day = m.groups() if form is _MONTH_AND_DAY else m.groups()[::-1]
+            return (int(month) if month.isdigit() else MONTHS.index(month.lower()) + 1), int(day)
+    return None
+
+
 def days_of_no_year(s: pd.Series, latest: int | None = None, today: dt.date | None = None, timed: bool = False) -> tuple[pd.Series, int] | None:
     """23-Apr, as Excel shows a date typed with no year: the dates, and the
     year of the last of them. Nothing says which it is, so it is the latest
@@ -1869,20 +1880,27 @@ def days_of_no_year(s: pd.Series, latest: int | None = None, today: dt.date | No
             return None
         made = {x: day + pd.Timedelta(hours=int(m[2]), minutes=int(m[3]), seconds=int(m[4] or 0)) for (x, m), day in zip(parts.items(), found[0])}
         return pd.to_datetime(s.astype("object").map(made)), found[1]
-    if len(have) < 3 or not (form := _DAY_AND_MONTH if _DAY_AND_MONTH.fullmatch(str(have.iloc[0])) else _DAY_SLASH_MONTH if _DAY_SLASH_MONTH.fullmatch(str(have.iloc[0])) and (_SAYS_WHEN_IT_WAS.search(str(s.name or "").replace("_", " ")) or _as_a_day(have.unique())) else None):
+    if len(have) < 3:
+        return None
+    first, called = str(have.iloc[0]), str(s.name or "").replace("_", " ")
+    form = next((x for x in (_DAY_AND_MONTH, _MONTH_AND_DAY) if x.fullmatch(first)), None)
+    if form is None and _DAY_SLASH_MONTH.fullmatch(first) and (_SAYS_WHEN_IT_WAS.search(called) or _as_a_day(have.unique())):
+        form = _DAY_SLASH_MONTH
+    if form is None:
         return None
     read, turned = {}, form is _DAY_SLASH_MONTH and any((m := form.fullmatch(str(x))) and int(m[2]) > 12 for x in have.unique())          # 01/13 has its month first
     for said in have.unique():
         got = form.fullmatch(str(said))
-        if got and form is _DAY_SLASH_MONTH:
-            month, day = (int(got[1]), got[2]) if turned else (int(got[2]), got[1])
-            got = (None, day) if 1 <= month <= 12 else None
-        else:
-            month = MONTHS.index(got[2].lower()) + 1 if got else 0
-        if not got or not 1 <= int(got[1]) <= (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[month - 1]:
+        if not got:
             return None
-        read[said] = (month, int(got[1]))
-    if not timed and (len({d for _, d in read.values()}) < 5 or not any(d < 13 for _, d in read.values())):           # 23-Apr, 24-Apr and 25-May may be months of 2023 to 2025
+        month, day = got.groups() if form is _MONTH_AND_DAY or turned else got.groups()[::-1]
+        month, day = int(month) if month.isdigit() else MONTHS.index(month.lower()) + 1, int(day)
+        if not 1 <= month <= 12 or not 1 <= day <= (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[month - 1]:
+            return None
+        read[said] = (month, day)
+    days = {d for _, d in read.values()}
+    sure = form is not _DAY_SLASH_MONTH and len(days) > 1 and any(_SURELY_A_DAY.search(str(x)) for x in read)
+    if not timed and not sure and (len(days) < 5 or not any(d < 13 for d in days)):           # 23-Apr, 24-Apr and 25-May may be months of 2023 to 2025
         return None
     at = sorted({(dt.date(2000, *x) - dt.date(2000, 1, 1)).days for x in read.values()})
     gap, start = max(((b - a) % 366 or 366, b) for a, b in zip(at, [*at[1:], at[0]]))

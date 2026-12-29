@@ -259,8 +259,11 @@ export interface Finding {
   level: 'fix' | 'look' | 'note';
   title: string;
   detail: string;
-  vars: { name: string; note: string }[];
+  /** cases: the first few that hold what the note tells of, counted from 0. */
+  vars: { name: string; note: string; cases?: number[] }[];
   more: number;
+  /** The first few cases it tells of as a whole, counted from 0. */
+  at?: number[];
   fix?: { label: string; op: string; args: Record<string, unknown> };
   /** Where only the person can say which is right, such as whether the day or the year comes first: one of these. */
   ways?: { label: string; op: string; args: Record<string, unknown> }[];

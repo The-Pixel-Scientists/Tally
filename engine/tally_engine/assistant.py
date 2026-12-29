@@ -102,6 +102,7 @@ CHANGES = {
     "fill_down": ("Blanks take the last value above them, where a group is named on its first row only", {"vars": ["region"]}),
     "mark_answers": ("Marks a quiz whose right answers are a row of the file (KEY): 1 or 0 for each question, and the number right", {}),
     "section_names": ("Rows that only name the part of the table under them (Staff, then its items), taken out of the cases and made a variable, Section", {"var": "item"}),
+    "first_row_names": ("Headings typed into the first row of a file started empty, taken out of the cases and made the names of the variables", {}),
     "split_pair": ("Two numbers or two dates in one answer (blood pressure as 120/80, or Jan 24 - Feb 24), each in a variable of its own", {"vars": ["pressure"]}),
     "one_date": ("A date from the year in one variable, the month in another and, if there is one, the day in a third; or a year and a quarter, as {year, quarter}; or a date and the time of day beside it, as {date, time}", {"year": "year", "month": "month"}),
     "clock_hours": ("Times of day (23:30, 5.30 pm) as hours after midnight in a new variable, to be averaged; times that run through the night go on past 24. Or, with unit, how long something was: 3:45 is 3.75 minutes or 3.75 hours", {"vars": ["bedtime"], "unit": "optional: minutes or hours"}),
