@@ -111,7 +111,7 @@ def _clock(answers: list[str]):
         hours = [v / 3600 for v in three.values()]
         return None if max(hours) <= 24 and (statistics.median(hours) >= 6 or max(hours) >= 12) else _best({**three, **two})
     if any("." in a for a in two):
-        return _best({**two, **{a: float(a) for a in answers if re.fullmatch(r"[1-5]?\d\.\d{1,3}", a)}})
+        return _best({**two, **{a: float(a) for a in answers if re.fullmatch(r"[1-5]?\d\.\d{1,3}|60\.\d\d", a)}})
     return _best(two) if two and max(two.values()) > 24 * 60 else None           # 24:00 is how some loggers write midnight
 
 

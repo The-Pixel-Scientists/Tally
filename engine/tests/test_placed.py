@@ -94,6 +94,12 @@ def test_things_described_by_group_are_each_set_against_the_groups_alone(files):
     assert "all of these" not in " ".join(said.values()) and "both Fun and Again" in said["few_cases"]
 
 
+def test_a_minute_dead_is_a_time_too(files):
+    meta = opened(files, PB=["59.74", "1:05.52", "58.36", "60.00", "1:10.36", "1:01.10", "NT", "57.36"] * 3)
+    [found] = [f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "amounts_as_text"]
+    assert "60.00" not in found["vars"][0]["note"] and "“NT” missing" in found["vars"][0]["note"]
+
+
 def test_a_bare_number_that_may_be_in_something_else_is_named(files):
     meta = opened(files, Weight=["70 kg", "65 kg", "80 kg", "55 kg", "90 kg", "154", "72 kg", "61 kg", "66 kg", "75 kg"])
     [found] = [f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "amounts_as_text"]
