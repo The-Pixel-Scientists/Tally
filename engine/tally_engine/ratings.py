@@ -419,6 +419,12 @@ def _marks(said: dict[str, str]) -> dict[str, float] | None:
     return None
 
 
+def in_steps_of_a_grade(words) -> bool:
+    """5-, 5= and 5+, as schools split a grade, and 2- and 2+ of a soil index."""
+    said = [_STEPPED.match(text_key(str(w))) for w in words]
+    return len(said) > 2 and all(said) and any(m[2] for m in said)
+
+
 def _awards(said: dict[str, str]) -> dict[str, float] | None:
     """Distinction, Merit and Pass by their letters: D*, D, M, P and U, or
     D*D* to PP for a course worth two. DDP and DMM add up to the same, and

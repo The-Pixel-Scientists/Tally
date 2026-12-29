@@ -36,7 +36,7 @@ from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem, a_questions_mark, code_key
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
 from .occasions import a_score_each, one_time_only
-from .ratings import WOULD_RECOMMEND, as_asked, ends_in_words, grades, in_bands, in_order
+from .ratings import WOULD_RECOMMEND, as_asked, ends_in_words, grades, in_bands, in_order, in_steps_of_a_grade
 from .ratings import months as ratings_months
 from .ratings import one_question as said_of_one_question
 from .worded import names_for, number_and_word, yes_and_how_many
@@ -3509,7 +3509,7 @@ def order_unused(files, meta: dict, goal: str, variables: dict, slots: dict) -> 
     so many brands: a table of percentages takes no notice of their order, and
     can miss what a test that does would find."""
     given = [variables[n] for r in ("outcome", "vars", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables]
-    words = [v for v in given if v["type"] == "text" and 3 <= groups_in(v) <= 12]
+    words = [v for v in given if v["type"] == "text" and (3 <= groups_in(v) <= 12 or groups_in(v) <= 40 and in_steps_of_a_grade(files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique()))]
     if not words or goal == "relate" and any(v["type"] == "text" and v not in words for v in given):
         return []
     found = ratings_in_words(files, meta, words, False)
@@ -3539,7 +3539,9 @@ def grades_and_bands(files, meta: dict, these: list[dict]) -> list[tuple[str, tu
     for v in these:
         asked = f"{v.get('label') or ''} {v['name']}"
         said = tuple(str(a) for a in files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique())
-        if order := grades(said, asked):
+        if in_steps_of_a_grade(said) and (order := in_order(said)):
+            found.append((v["name"], order.steps, "grades"))
+        elif order := grades(said, asked):
             found.append((v["name"], as_asked(order, asked).steps, "grades" if order.best_first else "bands"))
         elif in_bands(said) and (order := in_order(said)):
             found.append((v["name"], order.steps, "bands"))

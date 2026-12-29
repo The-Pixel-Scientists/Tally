@@ -1346,7 +1346,8 @@ def look_at_text(text: str, laid_out: bool = True) -> Table:
 
 # ---------------------------------------------------------------- dates
 
-_TIME = r"(?:(?:,?\s+(?:at\s+)?|T|:)(\d{1,2})[:.](\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}:?\d{2})?)?"
+# 01/06/26 0600 and 01/06/26 06:00 hrs too, as nurses, police and factories write the time
+_TIME = r"(?:(?:,?\s+(?:at\s+)?|T|:)(\d{1,2})(?:[:.]|(?<=[\sT](?:[01]\d|2[0-3]))(?=[0-5]\d\s?(?:h|hrs|hours|Z)?\s*$))(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:h|hrs|hours|Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}:?\d{2})?)?"
 # Sun 05 Jul 2026 and w/c 06/01/2025: the day of the week in front adds nothing, and neither does what the date is of
 _WEEKDAY = r"^\s*(?:(?:w/?[cebs]|wk|week)\.?(?: ?(?:commencing|beginning|starting|start|ending|end|com|comm|beg|of))?\.?:?\s+)?(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\.?,?\s+)?"
 _YEAR_FIRST = rf"{_WEEKDAY}(\d{{4}})(?=[-/]|\.\d\d\.\d\d(?!\d))([-/.])(\d{{1,2}})\2(\d{{1,2}}){_TIME}\s*$"

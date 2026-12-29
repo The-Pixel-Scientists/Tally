@@ -296,6 +296,8 @@ def words_for_nought(answers, about: str = "") -> set[str]:
         out |= {a for a in said if text_key(a) in ("e", "even", "level", "par", "ev", "sts", "same", "the same", "stayed the same", "no change", "unchanged", "maintained", "=")}
     if (a_count(about) or a_count(about[: len(about) // 2].strip())) and not re.search(r"\b(sold|sales|booked|attend\w*)\b", about, re.I):          # sold out is none left, and not none sold
         out |= {a for a in said if text_key(a) in ("oos", "out of stock", "sold out")}
+    if any(re.match(r"\s*[-\u2212]\s?\d", a) for a in figures):
+        out |= {a for a in said if text_key(a) == "plano"}                   # a lens of no power, beside -0.25 and +1.50
     if _BEDROOMS.search(about):
         out |= {a for a in said if text_key(a) in _NO_BEDROOM}
     if _COLONIES.search(about) or any(_TOO_MANY.fullmatch(a.strip()) for a in said):           # no growth on a plate, beside others too numerous to count

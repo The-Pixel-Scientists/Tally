@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 from conftest import Study
 
-from tally_engine import chooser, dated, quality, textfiles
+from tally_engine import amounts, chooser, dated, quality, textfiles, transforms
 from tally_engine.procedures import series
 from tally_engine.ratings import in_order
 from tally_engine.results import as_said
@@ -99,3 +99,36 @@ def test_long_numbers_that_count_time_are_written_out():
 def test_a_percent_sign_at_the_end_of_a_heading_goes_with_its_figures():
     name, say = as_said("Attendance %")
     assert (name, say(91.3)) == ("Attendance %", "91.30%") and as_said("Would you pay 5%")[1](2) == "2.00"
+
+
+def test_grades_split_in_three_are_numbered_in_their_order(files):
+    s = Study(files, pd.DataFrame({"Predicted": [f"{g}{x}" for g in range(3, 9) for x in "-=+"] * 5, "Target": [g for g in range(3, 9) for _ in range(3)] * 5}))
+    (c,) = chooser.cautions(files, s.meta, "relate", {"vars": ["Predicted", "Target"]})
+    assert c["kind"] == "order_unused" and "from the lowest, 3-, to the highest, 8+" in c["text"]
+    made = transforms.apply(files, s.meta["id"], c["fix"].pop("op"), c["fix"])["meta"]
+    assert files.read_frame(made)["Predicted"].tolist() == list(range(1, 19)) * 5
+    assert "order_unused" not in {c["kind"] for c in chooser.cautions(files, made, "relate", {"vars": ["Predicted", "Target"]})}
+
+
+def test_a_lens_of_no_power_is_nought(files):
+    one = finding(files, pd.DataFrame({"Eye": ["R", "L"] * 30, "Sphere": ["plano", "-0.25", "-0.50", "-1.75", "+0.50", "plano"] * 10}), "numbers_as_text")
+    assert "“plano” read as 0" in one["vars"][0]["note"]
+
+
+def test_minutes_and_seconds_are_no_height():
+    assert amounts.read(["20'31\"", "8'05\"", "12'44\"", "15'10\""], "Op time") == ({"20'31\"": pytest.approx(20.517, abs=1e-3), "8'05\"": pytest.approx(8.083, abs=1e-3), "12'44\"": pytest.approx(12.733, abs=1e-3), "15'10\"": pytest.approx(15.167, abs=1e-3)}, "minutes")
+    assert amounts.read(["5'11\"", "6'2\"", "5'4\""], "Height at the time") == ({"5'11\"": 71.0, "6'2\"": 74.0, "5'4\"": 64.0}, "inches")
+
+
+@pytest.mark.parametrize("said, first", [(["01/06/26 0600", "13/06/26 2359", "14/06/26 0617"], "2026-06-01 06:00"), (["01/06/2026 06:00hrs", "13/06/2026 14:00 hrs"], "2026-06-01 06:00"), (["3 Jan 2026 0730", "4 Jan 2026 1730"], "2026-01-03 07:30")])
+def test_a_time_of_four_figures_after_the_date(said, first):
+    when, _, lost = textfiles.dates(pd.Series(said))
+    assert when.iloc[0] == pd.Timestamp(first) and not lost and when.notna().all()
+
+
+def test_four_figures_that_are_no_time_after_a_date():
+    assert textfiles.dates(pd.Series(["01/06/26 2460", "13/06/26 0777", "14/06/26 9999"]))[0] is None
+
+
+def test_more_units_are_told_with_their_figures():
+    assert as_said("Yield 2025 (t/ha)")[1](5.1) == "5.10\u00a0t/ha" and as_said("Surface Ra (µm)")[0] == "Surface Ra" and as_said("Attitude (A)")[0] == "Attitude (A)"

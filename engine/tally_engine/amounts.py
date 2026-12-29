@@ -39,6 +39,7 @@ _EVERY = {"a year": r"p\.?a\.?|per annum|(?:per|a|1|/) ?(?:year|yr)|annually", "
           "a day": r"p/?d|(?:per|a|1|/) ?day", "a night": r"p/?n|(?:per|a|1|/) ?night", "a person": r"p/?p|(?:per|a|1|/) ?(?:person|head)", "a person a night": r"pppn", "each": r"each|ea\.?"}
 _WITH_A_SIGN = {"a day", "a night", "a person", "a person a night", "each"}          # 1,200 pp is a book's pages, and 5 a day is how often
 _MONEY = re.compile(rf"^(-?)([£$€]?)\s*{_N}\s*(k|m|mn|b|bn|thousand|million|billion)?(?:\s*({'|'.join(_EVERY.values())}))?$", re.I)
+_PRIME = re.compile(r"(\d{1,3})\s?['’′]\s?([0-5]?\d)\s?(?:[\"”″]|''|’’)")
 _HANDS = re.compile(r"(\d{1,2})(?:\.([0-3]))? ?(?:hh|hands?(?: high)?)", re.I)          # a horse of 15.2hh is 15 hands and 2 of the 4 inches in the next
 _FEET = re.compile(r"^(\d+)\s*(?:'|’|′|ft\.?|feet|foot)(?:,|\s+and\b)?\s*(?:(\d+(?:\.\d+)?)\s*(?:\"|”|″|''|’’|ins?\.?|inch(?:es)?)?)?$", re.I)
 _AND_A_PART = re.compile(r"^(?:(\d{1,3})[ -])?(\d{1,2})/(2|3|4|5|6|8|16|32)((?: ?[a-z\"”″].*)?)$", re.I)
@@ -1686,6 +1687,9 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         return hands, "hands"
     if re.search(r"\b(min(ute)?s?|(dive|bottom|run|playing|cooking)[ -]?time|duration)\b", label, re.I):                    # 88' under Mins, as a match report has it
         held = {a: re.sub(r"(?<=\d)['’′]$", " min", t) for a, t in held.items()}
+    ticks = {a: m for a, t in held.items() if (m := _PRIME.fullmatch(t))}
+    if ticks and (any(int(m[2]) >= 12 for m in ticks.values()) or re.search(r"\b(time|mins?|minutes?|duration|pace|splits?)\b", label, re.I) and not re.search(r"\b(height|tall|length|size|jump|distance)\b", label, re.I)):          # 20'31" is no height
+        held = {a: f"{m[1]} min {int(m[2])} sec" if (m := ticks.get(a)) else t for a, t in held.items()}
     if any((m := _AND_A_PART.match(t)) and m[1] and int(m[2]) < int(m[3]) for t in held.values()) or any(p in str(a) for a in answers for p in _PARTS):          # 1 1/2 says that 3/4 is no date and no mark
         held = {a: f"{int(m[1] or 0) + int(m[2]) / int(m[3]):.4g}{m[4]}" if (m := _AND_A_PART.match(t)) and int(m[2]) < int(m[3]) else t for a, t in held.items()}
         plain = {a: float(t) for a, t in held.items() if re.fullmatch(r"\d+(?:\.\d+)?", t)}
