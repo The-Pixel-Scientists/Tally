@@ -39,6 +39,7 @@ import unicodedata
 import secrets
 import tempfile
 import traceback
+import zipfile
 from dataclasses import dataclass, field
 from typing import Callable
 from pathlib import Path
@@ -1318,7 +1319,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
     were all there is."""
     ext = file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
     if ext not in FILE_TYPES:
-        raise Problem(OPENS)
+        raise Problem(readers.not_opened(ext) or OPENS)
     known: dict[str, dict] = {}
     details: dict = {"format": FILE_TYPES[ext]}
     sep = ""                                 # what parts its columns, in a text file
@@ -1412,6 +1413,8 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
         raise
     except readers.ReadError as e:
         raise Problem(str(e))
+    except zipfile.BadZipFile:
+        raise Problem(f"That {'workbook' if named in readers.BOOKS else 'file'} is damaged, or only part of it was copied or downloaded. Fetch it again. If it opens in the program it was made in, save a copy there and open that.")
     except Exception as e:  # a damaged or mislabelled file
         raise Problem(f"That file could not be read as {FILE_TYPES[named]}: {str(e)[:200]}")
     if df.shape[1] == 0:

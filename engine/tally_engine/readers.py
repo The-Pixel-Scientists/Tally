@@ -38,6 +38,31 @@ ReadError = textfiles.ReadError         # a file that cannot be read as what it 
 
 # What Python raises for a zip whose bytes were changed: its checksum, its
 # packing, or a field that now asks for a password or an unknown method.
+_COPY_IT = "Copy the table out of it, then press Ctrl+V here (⌘V on a Mac), and Tally makes a file of it."
+_SAVED_AS = "In {program}, choose {how}, and open the file that makes."
+# What to do with a file that people have and Tally does not open, by the end of its name.
+_NOT_OPENED = {
+    "numbers": "That is an Apple Numbers file. " + _SAVED_AS.format(program="Numbers", how="File, Export To, Excel"),
+    "gsheet": "That is only a link to a Google Sheet, with no data in it. " + _SAVED_AS.format(program="Google Sheets", how="File, Download, Microsoft Excel (.xlsx)"),
+    "pdf": "A PDF is made to be read, and does not say what its rows and columns are. Ask whoever made it for the spreadsheet. Excel on Windows can also take the tables out of one: Data, Get Data, From File, From PDF.",
+    **dict.fromkeys(("doc", "docx", "odt", "rtf", "pages"), f"That is a document. {_COPY_IT}"),
+    **dict.fromkeys(("ppt", "pptx", "key", "odp"), f"Those are slides. {_COPY_IT}"),
+    **dict.fromkeys(("html", "htm", "mht", "mhtml"), f"That is a web page. {_COPY_IT}"),
+    **dict.fromkeys(("png", "jpg", "jpeg", "gif", "heic", "webp", "tif", "tiff", "bmp", "svg"), "That is a picture, so there are no figures in it to read. Open the file it was made from."),
+    "spv": "That is SPSS output: results, and not the data they came from. Open the data they were worked out from, which ends in .sav.",
+    "sps": "That is SPSS syntax, which goes with a data file. Open the data first, then choose Change, Use SPSS syntax.",
+    "jasp": "That is a JASP file. " + _SAVED_AS.format(program="JASP", how="Export Data"),
+    **dict.fromkeys(("pzfx", "pzf", "prism"), "That is a GraphPad Prism file. " + _SAVED_AS.format(program="Prism", how="File, Export, and CSV")),
+    **dict.fromkeys(("mtw", "mwx", "mpx", "mpj"), "That is a Minitab file. " + _SAVED_AS.format(program="Minitab", how="File, Save Worksheet As, and Excel or CSV")),
+    **dict.fromkeys(("accdb", "mdb"), "That is an Access database. " + _SAVED_AS.format(program="Access", how="a table, then External Data, Export, Excel")),
+}
+
+
+def not_opened(ext: str) -> str | None:
+    """What to do with a file of a kind that Tally does not open, where there is something."""
+    return _NOT_OPENED.get(ext)
+
+
 UNREADABLE = (zipfile.BadZipFile, zlib.error, struct.error, EOFError, NotImplementedError, RuntimeError, ValueError, OSError)
 
 
@@ -526,6 +551,16 @@ def read_json(path: str, lines: bool):
 
 # ---------------------------------------------------------------- pasted from the clipboard
 
+def _without_bars(text: str) -> str:
+    """A table as an assistant or a wiki writes it, | Name | Age | over
+    |---|---|, as tab-separated text. Any other text as it is."""
+    lines = [line.strip() for line in text.split("\n") if line.strip()]
+    if len(lines) < 3 or not all("|" in line for line in lines) or not re.fullmatch(r"\|?(?:\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?", lines[1]):
+        return text
+    cells = lambda line: [re.sub(r"\*\*(.+?)\*\*", r"\1", c.strip()).replace("\\|", "|").replace("\t", " ") for c in re.split(r"(?<!\\)\|", line.removeprefix("|").removesuffix("|"))]
+    return "\n".join("\t".join(cells(line)) for i, line in enumerate(lines) if i != 1)
+
+
 def read_pasted(text: str) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
     """A table copied from a spreadsheet arrives as tab-separated text, one
     row to a line; from elsewhere it may be commas. The first row names the
@@ -533,7 +568,7 @@ def read_pasted(text: str) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
     text = text.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
     if not text.strip():
         raise ReadError("There is nothing on the clipboard to make a table from.")
-    table = textfiles.look_at_text(text)
+    table = textfiles.look_at_text(_without_bars(text))
     df = table.read()
     if df.shape[1] == 1 and df.shape[0] == 0:
         raise ReadError("That text has only one line: copy the column names and at least one row.")

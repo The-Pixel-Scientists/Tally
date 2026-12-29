@@ -106,6 +106,12 @@ or 123. Tally reads what they show: the £ goes in the label, the percentage is 
 code keeps its noughts. Where only some cells of a column are shown as percentages, the
 numbers are left as they are.
 
+## A table you have copied
+
+Copy a table from a spreadsheet, a web page, a report or an assistant's answer, and
+press `Ctrl+V` (`⌘V` on a Mac) in Tally. It makes a file of it. The first row is the
+headings. A table drawn with `|` bars is read too.
+
 ## A sheet set out to be read
 
 Titles, notes and totals round a table are left out, and two rows of headings are put
