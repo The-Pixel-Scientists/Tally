@@ -240,7 +240,7 @@ def _crossed(ctx, res: Result, df: pd.DataFrame, name: str, by: list[str], rows:
             res.plain(f"{same}{tops[-1]} came to {say(now)}, which is {apart} the {say(then)} of {tops[-2]}.")         # what this table is for comes first
             headline = f"{tops[-1]} came to {apart} {tops[-2]}{f', over the same {things}' if same else ''}"
         else:
-            headline = f"{ctx.short(name)} by {ctx.short(down)} was most for “{most[down][0]}”, and by {ctx.short(over)} for “{most[over][0]}”"
+            headline = f"{ctx.short(name)}: “{most[down][0]}” and “{most[over][0]}” add up to the most"
     else:
         (a, b), top = max(((k, v) for k, v in cell.items() if v is not None), key=lambda x: x[1])
         high = {g: max(ends[g].items(), key=lambda x: x[1]) for g in by}

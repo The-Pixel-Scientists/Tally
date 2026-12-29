@@ -810,7 +810,13 @@ def column_widths(lines: list[list[str]], room: float, size: float, face: str = 
         return [room * x / sum(least) for x in least]
     wanted, spare = [max(w - x, 0.0) for w, x in zip(whole, least)], room - sum(least)
     if sum(wanted) > spare:
-        return [x + spare * more / sum(wanted) for x, more in zip(least, wanted)]
+        # A heading over two lines takes one line more, and a name in each row over two makes the table twice as long: the rows come first.
+        said = [max((str(line[j]) for line in lines[1:] if j < len(line)), key=len, default="") for j in range(n)]
+        rows = [min(more, max(margins + size * word_width(text[:48], face) - x, 0.0)) for x, more, text in zip(least, wanted, said)]
+        if sum(rows) >= spare:
+            return [x + spare * more / sum(rows) for x, more in zip(least, rows)]
+        left, heads = spare - sum(rows), [more - r for more, r in zip(wanted, rows)]
+        return [x + r + left * h / sum(heads) for x, r, h in zip(least, rows, heads)]
     over = room - sum(whole)                    # all of it fits: the rest is shared evenly, so the table still fills the page
     return [x + more + over / n for x, more in zip(least, wanted)]
 
