@@ -17,16 +17,19 @@ import { markKept, MOST, unkept } from '../report/writing.ts';
 import type { ReportTheme } from '../report/theme.ts';
 import { isPluginFile, usePlugins } from '../plugins/usePlugins.ts';
 import { followRenames, markUndone } from '../data/sortDrafts.ts';
+import { byNamesNow } from '../report/byNamesNow.ts';
 import type { PluginStore } from '../plugins/usePlugins.ts';
 import type { Engine } from '../engine/index.ts';
 import type { EngineState, NotSaved, SnapshotTable, TablePick } from '../engine/client.ts';
 import { isResult } from '../engine/types.ts';
-import type { Catalogue, DataFile, FileSummary, OptionValue, OutputItem, OwnItem, Removed, Result, RunRequest, Step } from '../engine/types.ts';
+import type { Catalogue, DataFile, FileSummary, OptionValue, OutputItem, OwnItem, Removed, Result, RunRequest, Step, Variable } from '../engine/types.ts';
 import type { ChartEdits } from '@tally/charts';
 import sampleUrl from '../samples/sample-survey.sav?url';
 import { plural, t, tr } from '../i18n/index.ts';
 
 export type Workspace = 'data' | 'analyse' | 'report';
+
+const NO_VARIABLES: Variable[] = [];
 
 export interface Toast {
   id: number;
@@ -270,7 +273,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
   const [files, setFiles] = useState<FileSummary[]>([]);
   const [file, setFile] = useState<DataFile | null>(null);
-  const [output, setResults] = useState<OutputItem[]>([]);
+  const [asRun, setResults] = useState<OutputItem[]>([]);
+  const output = useMemo(() => byNamesNow(asRun, file?.variables ?? NO_VARIABLES), [asRun, file?.variables]);
   // The file on show, for what comes back after a wait: by then the person
   // may have gone to another file, whose data and Report stay as they are.
   const shownFile = useRef<string | null>(null);

@@ -67,4 +67,17 @@ test('a filter turned on is said beside each result, and both are run again and 
   await page.keyboard.press('Control+z');
   await expect(page.getByText('Put back the results from before they were run again.')).toBeVisible();
   await expect(counts.getByRole('cell', { name: '600' }).first()).toBeVisible();
+
+  // A variable with another name is still the one a result is about.
+  await page.getByRole('button', { name: 'Run all again' }).click();
+  await expect(page.getByText(/ (is|are) out of date,/)).toBeHidden();
+  await engine('POST', `/files/${file.id}/transform`, { op: 'variable', name: 'gender', rename: 'sex' });
+  await engine('POST', `/files/${file.id}/transform`, { op: 'variable', name: 'score1', rename: 'wellbeing' });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('The file has changed since this was run: score1 is now called wellbeing.')).toBeVisible();
+  await expect(page.getByText(/^1 result is out of date/)).toBeVisible();
+  await page.getByRole('button', { name: /^Run (it )?again/ }).first().click();
+  await expect(page.getByText('Ran 1 analysis again.')).toBeVisible();
+  await expect(page.getByText(/ (is|are) out of date,/)).toBeHidden();
+  await expect(page.getByRole('article', { name: /means/i }).getByText('wellbeing').first()).toBeVisible();
 });

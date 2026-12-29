@@ -95,10 +95,12 @@ def test_an_answer_nobody_gave_before_comes_with_the_later_download(shelf):
     more.loc[75, "Age"] = "Under 18"
     first, second = opened("a", people(60)), opened("b", more)
     change(files, first, *WORK[:3])
-    codes = var(files, first, "Age_n")["values"]
+    assert list(var(files, first, "Age_n")["values"].values())[0] == "18-24"
     said = apply(files, first, "later", {"other": second})["say"]
     got, now = frame(files, first), var(files, first, "Age_n")["values"]
-    assert {c: now[c] for c in codes} == codes and now["5"] == "Under 18" and got["Age_n"].iloc[75] == 5
+    assert now == {"1": "Under 18", "2": "18-24", "3": "25-44", "4": "45-64", "5": "65+"} and got["Age_n"].iloc[75] == 1          # in its place, and the rest a place up
+    assert (got["Age_n"].map({float(c): w for c, w in now.items()}) == got["Age"]).all()
+    assert "Nobody had said “Under 18” in Age_n before, so the answers there are numbered again, in order." in said and "have another answer" not in said
     assert got["Used_Scooter"].iloc[70:].eq(1).all() and got["Used_Scooter"].iloc[:60].dropna().eq(0).all()
     assert "Used_Scooter" in files.read_meta(first)["sets"][0]["vars"] and "Nobody here had given this answer before: “Scooter”." in said
 
@@ -355,3 +357,119 @@ def test_a_quiz_is_marked_again_when_late_papers_come_in(shelf):
     apply(files, first, "later", {"other": second})
     got = frame(files, first).set_index("Student")
     assert len(got) == 13 and "KEY" not in got.index and got.loc["Late", ["Q1_right", "Q3_right", "Number_right"]].tolist() == [1, 0, 2]
+
+
+def test_a_rating_nobody_had_given_takes_its_place_on_the_scale(shelf):
+    """The top answer of five is 5 whichever download it came with, and not 6 for coming late, with Did not attend on the 5."""
+    files, opened = shelf
+    steps = ["Not at all useful", "Not so useful", "Somewhat useful", "Very useful", "Extremely useful"]
+    d = people(80)
+    d["Talk"] = [[*steps[:2], *steps[3:4], "Did not attend"][i % 4] for i in range(60)] + [[*steps, "Did not attend"][i % 6] for i in range(20)]
+    for late, place in ((("sets", {"sets": []}), {w: i + 1.0 for i, w in enumerate(steps)}), (("recode", {"vars": ["Talk"], "into": ["Liked"], "rules": [{"from": 3, "to": 1}, {"from": "else", "to": 0}]}), None)):
+        first = opened("a", d.iloc[:60])
+        change(files, first, ("autorecode", {"vars": ["Talk"], "replace": True}), late)
+        assert var(files, first, "Talk")["values"]["4"] == "Did not attend"
+        said = apply(files, first, "later", {"other": opened("b", d)})["say"]
+        got, now = frame(files, first), var(files, first, "Talk")
+        assert (got["Talk"].map({float(c): w for c, w in now["values"].items()}) == d["Talk"]).all() and "have another answer" not in said
+        gone = next(float(c) for c, w in now["values"].items() if w == "Did not attend")
+        assert now["missing"] == [gone]
+        if place:
+            assert {w: float(c) for c, w in now["values"].items()} == {**place, "Did not attend": 6.0} and "numbered again, in order" in said
+        else:                       # 3 was Very useful when somebody made it Liked, and is still
+            assert now["values"]["3"] == "Very useful" and got["Liked"].iloc[:60].eq((d["Talk"].iloc[:60] == "Very useful").astype(float)).all() and "later changes go by the numbers" in said
+
+
+def test_one_spelling_stays_the_one_it_was(shelf):
+    files, opened = shelf
+    d = people(60)
+    d["Best"] = ["The speaker", "The speakers", "The speaker", "Lunch"] * 10 + ["The speakers"] * 20
+    first = opened("a", d.iloc[:40])
+    change(files, first, ("tidy_text", {"vars": ["Best"], "slips": True}))
+    assert set(frame(files, first)["Best"]) == {"The speaker", "Lunch"}
+    said = apply(files, first, "later", {"other": opened("b", d)})["say"]
+    assert set(frame(files, first)["Best"]) == {"The speaker", "Lunch"} and "another answer" not in said
+
+
+def test_a_question_worded_anew_is_the_one_it_was(shelf):
+    """The people in both gave it the same answers, so the new ones' go there too, in words or numbered here."""
+    files, opened = shelf
+    d = people(90)
+    steps = ["Poor", "Fair", "Good", "Very good"]
+    d["How was the food?"] = [steps[(i * 7) % 4] for i in range(90)]
+    d["Where did you hear of us?"] = [["Friend", "Poster", "Web"][(i * 5) % 3] for i in range(90)]
+    e = d.rename(columns={"How was the food?": "How was the food on the day?", "Where did you hear of us?": "Where did you hear about us?"})
+    e["Will you come again?"] = [None] * 60 + ["Yes", "No"] * 15
+    first = opened("a", d.iloc[:60])
+    food, where = (next(v["name"] for v in files.read_meta(first)["variables"] if v["name"].startswith(x)) for x in ("How", "Where"))
+    change(files, first, ("autorecode", {"vars": [food], "replace": True}))
+    said = apply(files, first, "later", {"other": opened("b", e)})["say"]
+    got, now = frame(files, first), var(files, first, food)
+    assert len(got) == 90 and got[where].tolist() == d["Where did you hear of us?"].tolist()
+    assert got[food].map({float(c): w for c, w in now["values"].items()}).tolist() == d["How was the food?"].tolist()
+    assert "How was the food on the day?" in said and "in other words" in said and "another answer" not in said
+    assert got.filter(like="Will_you").notna().sum().tolist() == [30]
+    assert not [n for n in got if "on_the_day" in n or "about_us" in n]
+
+
+def test_a_heading_with_no_word_in_common_goes_by_the_answers(shelf):
+    files, opened = shelf
+    d = people(90).assign(Area=[["North", "South"][(i * 7 // 3) % 2] for i in range(90)], Consent=["Yes"] * 90)
+    d.loc[4, "Consent"] = "No"
+    first = opened("a", d.iloc[:60])
+    said = apply(files, first, "later", {"other": opened("b", d.rename(columns={"Area": "Where do you live?", "Consent": "Happy to go on?"}))})["say"]
+    got = frame(files, first)
+    assert got["Area"].tolist() == d["Area"].tolist() and "“Where do you live?” has the answers of Area" in said
+    assert got["Consent"].notna().sum() == 60, "nearly everybody said Yes to both, which tells nothing"
+
+
+def test_another_question_is_not_taken_for_one_that_went(shelf):
+    """What was asked in its stead has other answers from the same people, or none."""
+    files, opened = shelf
+    d = people(90)
+    d["How was the food?"] = [["Poor", "Fair", "Good"][(i * 7) % 3] for i in range(90)]
+    e = d.rename(columns={"How was the food?": "How was the room?"})
+    for answers in ([["Poor", "Fair", "Good"][(i // 4) % 3] for i in range(90)], [None] * 60 + ["Good", "Poor"] * 15):
+        e["How was the room?"] = answers
+        first = opened("a", d.iloc[:60])
+        said = apply(files, first, "later", {"other": opened("b", e)})["say"]
+        got = frame(files, first)
+        assert "in other words" not in said and got.filter(like="food").notna().sum().tolist() == [60]
+        assert got.filter(like="room").notna().sum().tolist() == [pd.Series(answers).notna().sum()]
+
+
+def test_a_question_taken_out_stops_none_of_the_rest_from_being_read(shelf):
+    files, opened = shelf
+    steps = ["Poor", "Fair", "Good"]
+    d = people(90).assign(Food=[steps[(i * 7) % 3] for i in range(90)], Room=[steps[(i // 3) % 3] for i in range(90)])
+    first = opened("a", d.iloc[:60])
+    change(files, first, ("autorecode", {"vars": ["Food", "Room"], "replace": True}))
+    said = apply(files, first, "later", {"other": opened("b", d.drop(columns="Food"))})["say"]
+    got = frame(files, first)
+    names = {float(c): w for c, w in var(files, first, "Room")["values"].items()}
+    assert got["Room"].map(names).tolist() == d["Room"].tolist() and got["Food"].notna().sum() == 60 and "Food has nothing for the new cases" in said
+
+
+def test_a_result_run_again_is_about_the_same_answers_when_they_are_numbered_again(shelf):
+    """Ages under 18 came later and took the 1, so the two groups compared, and the population's shares, were each those of the group before."""
+    files, opened = shelf
+    ages = ["Under 18", "18-34", "35-54", "55 and over"]
+    d = people(120)
+    d["Ages"] = [ages[1 + i % 3] if i < 80 else ages[i % 4] for i in range(120)]
+    d["Score"] = [float(ages.index(a) * 10 + i % 7) for i, a in enumerate(d["Ages"])]
+    first = opened("a", d.iloc[:80])
+    change(files, first, ("autorecode", {"vars": ["Ages"], "replace": True}))
+    code = {w: c for c, w in var(files, first, "Ages")["values"].items()}
+    two = {"slots": {"vars": ["Score"], "by": ["Ages"]}, "options": {"group1": code["18-34"], "group2": code["55 and over"]}}
+    shares = {"slots": {"vars": ["Ages"]}, "options": {"targets": [{"vars": ["Ages"], "cells": [{"at": [code[a]], "share": s} for a, s in zip(ages[1:], (20, 30, 50))]}]}}
+    was = [run(p, s, files, files.read_meta(first)) for p, s in (("ttest_independent", two), ("rake", shares))]
+    apply(files, first, "later", {"other": opened("b", d)})
+    meta = files.read_meta(first)
+    now = {c: w for c, w in var(files, first, "Ages")["values"].items()}
+    assert now["1"] == "Under 18" and now[code["18-34"]] != "18-34"
+    again = later.with_new_answers(two, was[0]["reading"], meta, "ttest_independent")
+    assert [now[again["options"][g]] for g in ("group1", "group2")] == ["18-34", "55 and over"] and two["options"]["group1"] == code["18-34"]
+    assert "18-34" in str(run("ttest_independent", again, files, meta)["blocks"]) and "35-54" not in str(run("ttest_independent", again, files, meta)["blocks"])
+    cells = later.with_new_answers(shares, was[1]["reading"], meta, "rake")["options"]["targets"][0]["cells"]
+    assert [(now[c["at"][0]], c["share"]) for c in cells] == [("18-34", 20), ("35-54", 30), ("55 and over", 50)]
+    assert later.with_new_answers(again, run("ttest_independent", again, files, meta)["reading"], meta, "ttest_independent") is again, "nothing has moved since"

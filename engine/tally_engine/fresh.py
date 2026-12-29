@@ -14,16 +14,20 @@ from __future__ import annotations
 
 import hashlib
 import threading
+import tokenize
 from collections.abc import Iterator
 
 import numpy as np
 import pandas as pd
 
+from . import expressions
 from .datasets import Files, base_of_file
 
 SAID = 2                # what has changed, said in full; the rest are counted
 CELLS = 5_000_000       # values read at a time
 KEPT = 20_000           # marks held in memory: a few characters each
+
+OF_NAMES = {"reverse", "errors"}        # options typed as text that name variables
 
 _marks: dict[tuple, str] = {}
 _turn = threading.Lock()
@@ -111,6 +115,49 @@ def note(files: Files, meta: dict, result: dict) -> None:
         result["seen"] = {"rows": int(meta.get("rows") or 0), "marks": marks(files, meta, names), "cases": together}
 
 
+def names_now(meta: dict, names: set[str]) -> dict[str, str]:
+    """What the variables that a result was made with are called now, for
+    those that have another name. One that could be either of two is left."""
+    here = {v["name"] for v in meta["variables"]}
+    out = {}
+    for n in sorted(names - here):
+        whose = [v["name"] for v in meta["variables"] if n in (v.get("called") or [])]
+        if len(whose) == 1 and whose[0] not in names:
+            out[n] = whose[0]
+    return out
+
+
+def by_its_names_now(result: dict, meta: dict) -> dict:
+    """A result with its choices, and how it read the file, by the names that
+    its variables have now."""
+    reading, spec = result.get("reading"), result.get("spec")
+    if not isinstance(reading, dict) or not isinstance(spec, dict) or not isinstance(reading.get("variables"), dict):
+        return result
+    now = names_now(meta, set(reading["variables"]))
+    if not now:
+        return result
+
+    def moved(x):
+        if isinstance(x, str):
+            return now.get(x, x)
+        return [moved(y) for y in x] if isinstance(x, list) else {k: moved(y) for k, y in x.items()} if isinstance(x, dict) else x
+
+    def in_text(text: str) -> str:
+        for old, new in now.items():
+            try:
+                text = expressions.renamed(text, old, new)
+            except (SyntaxError, tokenize.TokenError):              # words that are no formula, such as Don't know
+                return text
+        return text
+
+    read = {**reading, "variables": {now.get(n, n): v for n, v in reading["variables"].items()}, "filter": in_text(reading["filter"]) if reading.get("filter") else None,
+            **{k: moved(reading[k]) for k in ("weight", "split", "design") if k in reading},
+            **({"sets": [{**s, "vars": moved(s["vars"])} for s in reading["sets"]]} if reading.get("sets") else {})}
+    # Of the options, those made of variables' names: which item is of which factor, the items to turn round. A label somebody typed stays.
+    options = {k: moved(v) if isinstance(v, list | dict) else in_text(v) if k in OF_NAMES and isinstance(v, str) else v for k, v in (spec.get("options") or {}).items()}
+    return {**result, "reading": read, "spec": {**spec, "slots": moved(spec.get("slots") or {}), "options": options}}
+
+
 def _called(meta: dict, name: str) -> str:
     v = next((v for v in meta["variables"] if v["name"] == name), {})
     return f"“{v.get('label') or name}”"
@@ -122,6 +169,8 @@ def changed(files: Files, meta: dict, result: dict, weights: str = "survey", spl
     weights, splits: what the analysis makes of the file's weight and split."""
     from .procedures import reading_of
 
+    named_then = result
+    result = by_its_names_now(result, meta)
     was = result.get("reading")
     if not isinstance(was, dict) or not isinstance(was.get("variables"), dict):
         return []
@@ -159,10 +208,12 @@ def changed(files: Files, meta: dict, result: dict, weights: str = "survey", spl
         if seen.get("rows") != rows:
             out.append(f"the file has {rows:,} case{'s' if rows != 1 else ''}, and had {seen.get('rows') or 0:,}")
         else:
-            every = sorted(seen["marks"])
+            now_called = names_now(meta, set(named_then["reading"]["variables"]))
+            held = {now_called.get(n, n): seen["marks"][n] for n in sorted(seen["marks"])}            # in the order they were marked in
+            every = list(held)
             if len(every) != len(here) or seen.get("cases") != cases(files, meta, every, _by_order(result)):
                 values = marks(files, meta, here)
-                other = [n for n in here if seen["marks"].get(n) != values[n]]
+                other = [n for n in here if held.get(n) != values[n]]
                 out += [f"{_called(meta, n)} has other values" for n in other]
                 if not other and len(every) == len(here):
                     out.append("the cases are in another order" if _by_order(result) else "the values are with other cases")
@@ -175,6 +226,8 @@ def changed(files: Files, meta: dict, result: dict, weights: str = "survey", spl
             out.append(f"{_called(meta, n)} has other labels")
         elif old.get("type") != new["type"] or old.get("measure") != new["measure"]:
             out.append(f"{_called(meta, n)} is read as another kind of variable")
+    if result is not named_then:            # where a result names a variable by its label, it says what it did
+        out += [f"{old} is now called {new}" for old, new in names_now(meta, set(named_then["reading"]["variables"])).items() if not was["variables"][new].get("label")]
     return out
 
 

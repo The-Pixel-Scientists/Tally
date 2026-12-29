@@ -1199,11 +1199,11 @@ def _stretch(names: list[str]) -> list[str]:
 
 def rename(meta: dict, names: dict[str, str]) -> None:
     """New names for variables everywhere the file's description has them."""
-    from .transforms import edit_variable
+    from .transforms import PASSING, edit_variable
 
     # One at a time through a name nothing else has, so that two can change places.
     none = pd.DataFrame(columns=[v["name"] for v in meta["variables"]])
-    for step in ({a: f"tally_moving_{i}" for i, a in enumerate(names)}, {f"tally_moving_{i}": b for i, b in enumerate(names.values())}):
+    for step in ({a: f"{PASSING}{i}" for i, a in enumerate(names)}, {f"{PASSING}{i}": b for i, b in enumerate(names.values())}):
         for a, b in step.items():
             if a != b:
                 none = edit_variable(meta, none, {"name": a, "rename": b})["df"]

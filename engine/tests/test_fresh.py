@@ -9,7 +9,8 @@ from test_bygroup import ran, report_on, tables
 from test_engine import client, upload  # noqa: F401  (client is a fixture)
 from test_sketch import RUNS, frame  # noqa: F401  (frame is a fixture)
 
-from tally_engine import datasets, fresh
+from tally_engine import datasets, fresh, transforms
+from tally_engine.procedures import run
 
 
 def told(client, url):
@@ -169,3 +170,48 @@ def test_a_wide_file_is_opened_a_few_times_and_not_once_for_each_variable(tmp_pa
     rows = next(b for b in result["blocks"] if b["type"] == "table")["rows"]
     assert [r["mean"] for r in rows] == pytest.approx(df.mean().tolist())
     assert len(result["seen"]["marks"]) == 300
+
+
+def test_a_result_follows_a_variable_to_its_new_name(files):
+    n = 90
+    df = pd.DataFrame({"Q1": [["18-34", "35-54", "55 and over"][i % 3] for i in range(n)], "Q2": [float(i % 11) for i in range(n)], "Q3": [float((i * 7) % 5) for i in range(n)],
+                       "Q4": [float((i * 3) % 5) for i in range(n)], "W": [1.0 + i % 3 for i in range(n)]})
+    meta = files.adopt("a", df, {"Q2": {"label": "How far you came"}}, {"kind": "upload"}, dates=True)
+    turn = lambda name, new: transforms.apply(files, meta["id"], "variable", {"name": name, "rename": new})["meta"]  # noqa: E731
+    transforms.apply(files, meta["id"], "weight", {"var": "W"})
+    meta = transforms.apply(files, meta["id"], "select", {"mode": "filter", "expr": "Q3 < 4"})["meta"]
+    specs = {"means": {"slots": {"vars": ["Q2"], "by": ["Q1"]}, "options": {}},
+             "reliability": {"slots": {"items": ["Q2", "Q3", "Q4"]}, "options": {"reverse": "Q3, Q4"}}}
+    made = []
+    for proc, spec in specs.items():
+        r = run(proc, spec, files, meta)
+        fresh.note(files, meta, r)
+        made.append({**r, "id": proc})
+    assert fresh.out_of_date(files, meta, made) == {}
+    meta = turn("Q2", "Km")
+    assert fresh.changed(files, meta, made[0]) == [], "it is named by its label"
+    for old, new in (("Q1", "Zone"), ("Zone", "Ages"), ("Q3", "Aa"), ("W", "Weight")):
+        meta = turn(old, new)
+    assert meta["filter"]["expr"] == "Aa < 4" and next(v for v in meta["variables"] if v["name"] == "Ages")["called"] == ["Zone", "Q1"]
+    assert fresh.changed(files, meta, made[0]) == ["Q1 is now called Ages", "Q3 is now called Aa", "W is now called Weight"]
+    for r in made:
+        now = fresh.by_its_names_now(r, meta)
+        again = run(r["procedure"], now["spec"], files, meta)
+        fresh.note(files, meta, again)
+        assert fresh.changed(files, meta, again) == []
+    assert now["spec"] == {"slots": {"items": ["Km", "Aa", "Q4"]}, "options": {**made[1]["spec"]["options"], "reverse": "Aa, Q4"}} and made[1]["spec"]["slots"]["items"][0] == "Q2"
+    # Another variable with the old name is the one a result means, as far as anybody can tell, and one that could be either is left alone.
+    assert fresh.names_now({"variables": [{"name": "Q1"}, {"name": "Ages", "called": ["Q1"]}]}, {"Q1"}) == {}
+    assert fresh.names_now({"variables": [{"name": "B", "called": ["Q1"]}, {"name": "Ages", "called": ["Q1"]}]}, {"Q1"}) == {}
+
+
+def test_a_filter_by_a_number_that_now_means_another_answer_is_said(files):
+    df = pd.DataFrame({"Age": [["18-34", "35-54", "55 and over"][i % 3] for i in range(60)], "Km": [float(i) for i in range(60)]})
+    meta = files.adopt("a", df, {}, {"kind": "upload"}, dates=True)
+    do = lambda op, **o: transforms.apply(files, meta["id"], op, o)["say"]  # noqa: E731
+    do("autorecode", vars=["Age"], replace=True)
+    do("select", mode="filter", expr="Age = 1")
+    assert "filter" not in do("compute", target="M", expr="Km / 1.6") and "filter" not in do("variable", name="Age", rename="Ages")
+    assert "filter" not in do("variable", name="Ages", values={"1": "Under 35", "2": "35-54", "3": "55 and over"})
+    said = do("recode", vars=["Ages"], replace=True, rules=[{"from": 1, "to": 3}, {"from": 3, "to": 1}, {"from": "else", "to": "copy"}])
+    assert "The filter is still Ages = 1, and 1 in Ages is now “55 and over” and was “Under 35”, so check that it keeps the cases you want." in said
