@@ -396,6 +396,15 @@ def _feet_and_inches(said: str) -> str | None:
     return f"{feet:.0f}\u00a0ft" + (f"\u00a0{left:.1f}".removesuffix(".0") + "\u00a0in" if round(left, 1) else "")
 
 
+def _years_and_months(said: str) -> str | None:
+    """A child's reading age: 103.25 months is 8 years 7 months. None below
+    five years, where an age is told in months."""
+    if not re.fullmatch(r"\d+(\.\d+)?", said) or float(said) < 60:
+        return None
+    years, months = divmod(round(float(said)), 12)
+    return f"{years}\u00a0years" + (f" {months}\u00a0month{'s' if months > 1 else ''}" if months else "")
+
+
 def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
     """A measure as an everyday sentence has it, and how its figures are
     said: "Takings (£)" and 865.49 are Takings and £865.49."""
@@ -411,6 +420,8 @@ def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
         return m[1], lambda x: _over_a_minute(fig(x)) or f"{fig(x)}\u00a0{unit}"
     if unit in ("inches", "in") and re.search(r"\b(height|tall)\b", m[1], re.I):
         return m[1], lambda x: _feet_and_inches(fig(x)) or f"{fig(x)}\u00a0{unit}"
+    if unit == "months" and re.search(r"\bage\b", m[1], re.I):
+        return m[1], lambda x: _years_and_months(fig(x)) or f"{fig(x)}\u00a0{unit}"
     if unit in _PACES:
         return m[1], lambda x: f"{_minutes_and_seconds(fig(x), x, True) or fig(x)}\u00a0{unit}"
     if unit in _AFTER_IT:

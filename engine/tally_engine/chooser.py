@@ -1579,7 +1579,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
 MOST_TO_ASK_OF = 6
 
 
-_DECIDED = re.compile(r"(approved|granted|refused|rejected|declined|awarded|accepted|successful|unsuccessful|upheld|dismissed|allowed|not (approved|granted|upheld|awarded|successful))\b", re.I)
+_DECIDED = re.compile(r"(approved|granted|refused|rejected|declined|awarded|accepted|won|lost|sold|successful|unsuccessful|upheld|dismissed|allowed|not (approved|granted|upheld|awarded|successful))\b", re.I)
+_WENT_WELL = re.compile(r"(approved|granted|awarded|accepted|won|sold|successful|upheld|allowed)", re.I)
 _NOT_DECIDED = re.compile(r"(still |currently )?(pending|undecided|under (review|consideration)|in progress|being considered|awaiting \w+( \w+)?|to be (decided|confirmed)|not (yet )?decided|(decision|outcome) (pending|awaited)|submitted|received|open)", re.I)
 
 
@@ -1623,6 +1624,7 @@ def one_answer(files, meta: dict, goal: str, variables: dict[str, dict], slots: 
     # A decision still to come is none, and Approved with conditions is approved.
     waits = [g for g in given if _NOT_DECIDED.fullmatch(called[g])] if any(_DECIDED.match(called[g]) for g in given) else []
     given = [g for g in given if g not in waits]
+    given = sorted(given, key=lambda g: _WENT_WELL.fullmatch(called[g]) is None)          # won before lost, however many were lost
     also = {g: [x for x in given if x != g and re.match(rf"{re.escape(called[g])}\s*(,|-|–|\(|\bwith\b|\bsubject to\b)", called[x], re.I)] for g in given}
     ways = []
     for g in given:

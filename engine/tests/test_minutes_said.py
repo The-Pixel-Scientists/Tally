@@ -29,6 +29,11 @@ from tally_engine import results
     ("Height (inches)", 67.32, "5 ft 7.3 in"),
     ("Height (inches)", 72.0, "6 ft"),
     ("Height (inches)", 3.2, "3.20 inches"),
+    ("Reading age (months)", 103.25, "8 years 7 months"),
+    ("Reading age (months)", 97.4, "8 years 1 month"),
+    ("Age (months)", 96.0, "8 years"),
+    ("Age (months)", 13.5, "13.50 months"),
+    ("Contract (months)", 72.0, "72.00 months"),
     ("Rainfall (inches)", 31.5, "31.50 inches"),
 ])
 def test_minutes_and_seconds(label, x, said):
