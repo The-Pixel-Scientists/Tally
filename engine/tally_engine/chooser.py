@@ -1299,7 +1299,10 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             or goal == "groups" and not any(c["kind"] == "several_each" for c in together) and (one := laid_in_blocks(files, meta, variables, slots))):
         together = [one, *(c for c in together if c["kind"] != "few_cases")]
     out = dates + bands + numbered + out_of + together
-    empty = [c for n in (as_list(slots.get("groups")) if goal == "groups" else ()) if n in variables and (c := gaps_beside(variables[n], int(meta.get("rows") or 0))) and told_in_the_gaps(files, meta, n, [x for x in as_list(slots.get("outcome")) if x in variables])]
+    split = as_list(slots.get("groups")) if goal == "groups" else []
+    told_of = as_list(slots.get("outcome")) if goal == "groups" else as_list(slots.get("vars")) if goal == "relate" else []
+    empty = [c for n in dict.fromkeys([*split, *(told_of if len(told_of) <= 2 else ())]) if n in variables and (c := gaps_beside(variables[n], int(meta.get("rows") or 0)))
+             and told_in_the_gaps(files, meta, n, [x for x in [*told_of, *split] if x in variables and x != n])]
     if any(c["kind"] not in ("few_cases", "few_periods") for c in out):
         return out + empty              # what is wrong has been said, and in plainer words than a refusal
     told: list[dict] = []

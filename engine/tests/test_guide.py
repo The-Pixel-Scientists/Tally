@@ -1339,3 +1339,13 @@ def test_a_gift_left_blank_for_those_who_gave_none_can_be_counted_as_nought(file
     assert made.notna().all() and made.groupby(d["Pack"]).mean()["B"] > made.groupby(d["Pack"]).mean()["A"]
     some = Study(files, d.assign(Gift=d["Gift"].where(np.arange(n) % 7 > 0)))          # blank for some who did respond as well
     assert not [c for c in chooser.cautions(files, some.meta, "groups", slots) if c["kind"] == "blank_where_no"]
+
+
+def test_an_answer_most_have_left_empty_is_told_beside_another_as_well(files):
+    """Appeal has Upheld and Rejected for a third of the tickets, and nothing where nobody appealed."""
+    d = pd.DataFrame({"Street": ["High St", "Mill Lane", "Station Rd"] * 40, "Appeal": [("Upheld", "Rejected", "Rejected")[i % 3] if i % 10 < 3 else None for i in range(120)], "VAT rate": [("20%", "20%", "0%", "20%", "Exempt")[i % 5] for i in range(120)]})
+    s = Study(files, d)
+    kinds_of = lambda goal, **slots: [c["kind"] for c in chooser.cautions(files, s.meta, goal, slots)]
+    assert "gaps_beside" in kinds_of("relate", vars=["Street", "Appeal"]) and "gaps_beside" in kinds_of("groups", outcome=["Appeal"], groups=["Street"])
+    assert "gaps_beside" not in kinds_of("relate", vars=["Street", "VAT_rate"])
+    assert not [v for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if (f.get("fix") or {}).get("op") == "as_numbers" for v in f["vars"]]          # 20%, 0% and Exempt are three groups
