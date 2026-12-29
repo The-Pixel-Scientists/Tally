@@ -1187,7 +1187,7 @@ def back_to_front(ctx: Ctx, res: Result, names: list[str]) -> None:
 
 # Where several lines of one question go in together, the box they go in. Each is then called by what it asks, and the question is told once.
 ONE_QUESTION = {"descriptives": ("vars",), "explore": ("vars",), "means": ("vars",), "correlations": ("vars",), "net_score": ("vars",), "reliability": ("items",), "factor": ("vars",), "friedman": ("measures",), "cochran_q": ("measures",),
-                "anova_repeated": ("measures",), "ttest_paired": ("first", "second"), "wilcoxon": ("first", "second"),
+                "anova_repeated": ("measures",), "ttest_paired": ("first", "second"), "paired_change": ("first", "second"), "wilcoxon": ("first", "second"),
                 **dict.fromkeys(("summary_table", "ttest_independent", "mann_whitney", "kruskal_wallis", "median_test", "anova_oneway"), ("vars",))}
 
 

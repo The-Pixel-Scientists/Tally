@@ -50,6 +50,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
   const [names, setNames] = useState<NonNullable<LineUp['names']>>([]);
   const [turned, setTurned] = useState(false); // to its variables, for more about the same cases
   const [ending, setEnding] = useState('');
+  const [apart, setApart] = useState<{ here: string; there: string } | null>(null); // what the answers of the same people here and there are called, such as before and after
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [look, setLook] = useState<{ of: string; found?: LineUp; problem?: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -63,7 +64,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
       ? { other, how, answers, ...(mark.trim() ? { mark: mark.trim(), here: here.trim(), there: there.trim() } : {}) }
       : how === 'later'
         ? { other, how }
-      : { other, how, keys, ...(keys.some((k) => named[k]) ? { named: Object.fromEntries(keys.flatMap((k) => (named[k] ? [[k, named[k]]] : []))) } : {}), ...(ending.trim() ? { ending: ending.trim() } : {}) };
+      : { other, how, keys, ...(keys.some((k) => named[k]) ? { named: Object.fromEntries(keys.flatMap((k) => (named[k] ? [[k, named[k]]] : []))) } : {}), ...(ending.trim() ? { ending: ending.trim(), ...(apart ? { called: apart } : {}) } : {}) };
   const sent = JSON.stringify(body);
   const enough = other !== '' && (how !== 'add_variables' || keys.length > 0);
   const current = look?.of === sent ? look : null;
@@ -125,7 +126,12 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
     setAnswers({});
     setOffered(false);
     if (how === 'later' || turned) setHow('add_cases');
-    if (turned) setKeys([]);
+    if (turned || apart) setKeys([]);
+    if (apart) {
+      setApart(null);
+      setEnding('');
+      setHow('add_cases');
+    }
     setTurned(false);
     setNamed({});
     setNames([]);
@@ -133,6 +139,17 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
     const [these, those] = namesApart(file.name, name);
     if (!said) setHere(these);
     setThere(those);
+  }
+
+  /** The same people asked again: each one's answers there go beside those here. */
+  function sideBySide({ key, there: called }: NonNullable<LineUp['twice']>) {
+    const [these, those] = namesApart(file.name, chosen?.name ?? '');
+    const short = those.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    setApart({ here: these, there: those });
+    setEnding(short && short.length <= 16 ? `_${short}` : '_2');
+    setKeys([key]);
+    setNamed({ [key]: called });
+    setHow('add_variables');
   }
 
   // Come from the file to add from, which says it is this one again.
@@ -251,6 +268,18 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
                   <input value={ending} onChange={(e) => setEnding(e.target.value)} spellCheck={false} className="min-h-control w-32 rounded-md border border-edge bg-surface px-2.5 text-sm font-normal" />
                 </Labelled>
               </>
+            )}
+            {how === 'add_cases' && current?.found?.twice && (
+              <div className="grid justify-items-start gap-2 rounded-md border border-info/25 bg-info-soft px-3 py-2 text-sm">
+                <p>
+                  {t('{n} of the {of} people there are in this file too, by “{name}”. To see how each of them changed, put their two sets of answers side by side. Below these, they would count as different people.', {
+                    n: current.found.twice.matched.toLocaleString(locale()),
+                    of: current.found.twice.of.toLocaleString(locale()),
+                    name: called(current.found.twice.key),
+                  })}
+                </p>
+                <Button onClick={() => current.found?.twice && sideBySide(current.found.twice)}>{t('Put their answers side by side')}</Button>
+              </div>
             )}
             {must.length > 0 && (
               <Asks title={t('The same code, another label')} about={t('Say what each of these is before the cases are added.')} asks={must} answers={answers} onAnswer={(name, to) => setAnswers((a) => ({ ...a, [name]: to }))} />

@@ -9,7 +9,7 @@ import re
 
 import pandas as pd
 
-from .ratings import text_key
+from .ratings import asked_twice, text_key
 
 _THING = r"(?:[ -]?(?:test|survey|course|intervention|programme|program|training|workshop|treatment|session|op|questionnaire|assessment))?"
 # How a time is written, and its place among the others.
@@ -70,6 +70,20 @@ def apart(variables: list[dict]) -> dict | None:
     return next((whole for _, _, found in _ways(variables) if (whole := _in_full([v["name"] for v in variables], found))), None)
 
 
+def twice(variables: list[dict]) -> tuple[list[tuple[str, str]], list[str], list[str]] | None:
+    """Questions that were each asked at the same two times: the names of
+    each pair, the earlier first, what each question is, and what the two
+    times are called."""
+    if (whole := apart(variables)) and len(whole["times"]) == 2:
+        return [tuple(pair) for pair in whole["of"].values()], [whole["called"][q] for q in whole["of"]], whole["times"]
+    names = [v["name"] for v in variables]
+    for words in ([_SAID[0](v) for v in variables], names):
+        if len(set(words)) == len(words) and (found := asked_twice(words)):
+            pairs, stems, times = found
+            return [(names[i], names[j]) for i, j in pairs], stems, times
+    return None
+
+
 def one_time_only(meta: dict, variables: dict, names: list[str]) -> dict | None:
     """For the guide: every question of the start and none of the end, where a
     change is what was asked."""
@@ -114,6 +128,8 @@ def a_score_each(files, meta: dict, goal: str, variables: dict, names: list[str]
         return None
     times, questions = found["times"], list(found["of"].values())
     several = f"{'twice' if len(times) == 2 else f'{len(times)} times'}: {in_a_line(times)}."
+    if goal == "repeated" and len(times) == 2 and not _one_set_of_answers(these):
+        return None                     # a line for each: Change for each person
     if goal == "repeated" and not _one_set_of_answers(these):                                    # height and weight, each taken twice
         called = [found["called"][q] for q in found["of"]]
         look = lambda i: {"goal": "repeated", "fills": {"measures": questions[i]}, "fix_label": f"Look at {called[i]} by itself"}
@@ -132,7 +148,10 @@ def a_score_each(files, meta: dict, goal: str, variables: dict, names: list[str]
         into = safe_var_name(f"{time} score", taken)
         taken.add(into.lower())
         each.append({"into": into, "label": f"{time} score", "vars": [q[t] for q in questions], **({"reverse": [questions[i][t] for i in against]} if against else {})})
-    return {"kind": "asked_each_time", "text": f"{asked} As they are, the test would take all {len(these)} for times of one thing. Averaging each person's answers gives one score for each time, and those can be compared."
+    return {"kind": "asked_each_time", "text": f"{asked} "
+            + ("Change for each person looks at each of them by itself. If they are all about one thing, there is one figure for it as well: averaging" if len(times) == 2
+               else f"As they are, the test would take all {len(these)} for times of one thing. Averaging")
+            + f" each person's answers gives one score for each time, and those can be compared."
             + (f" {in_a_line(called)} {'runs' if len(called) == 1 else 'run'} against the rest, and would be turned round for the score." if called else "")
             + " To compare one question by itself, choose just that one, at each time.",
             "fix": {"op": "scale", "vars": [n for e in each for n in e["vars"]], "each": each}, "fix_label": "Make a score for each time", "fills": {"measures": [e["into"] for e in each]}}

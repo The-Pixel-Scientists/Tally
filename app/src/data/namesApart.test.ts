@@ -11,6 +11,8 @@ test.each([
   ['Before the launch', 'After the launch', 'Before', 'After'],
   ['results-2026-10-29', 'results-2026-11-29', 'results-2026-10-29', 'results-2026-11-29'],
   ['Survey', 'Survey November', 'Survey', 'Survey November'],
+  ['Job club - before the course(1-34)', 'Job club - after the course(1-31)', 'before', 'after'],
+  ['Event feedback(1-64)', 'Event feedback(1-80)', 'feedback(1-64)', 'feedback(1-80)'],
   ['HR survey', 'IT survey', 'HR survey', 'IT survey'],
   ['1 Members', '2 Members', '1 Members', '2 Members'],
   ['Members', 'Visitors', 'Members', 'Visitors'],

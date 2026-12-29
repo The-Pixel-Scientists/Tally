@@ -514,11 +514,14 @@ def _say(plan: Plan, meta, other_meta, apart, recoded, lost, moved, emptied, unl
         say(f"This file is weighted by {weight}, which the added cases do not have. Weighted results will leave them out.{theirs}")
     same_id = _same_people(plan, meta, other_meta, read)
     if same_id:
-        say(f"Most values of {same_id} are in both files. If these are the same people asked again, tests between the files will treat them as different people. To compare each person with themselves, add the variables beside these instead.")
+        say(f"Most values of {same_id} {SAME_PEOPLE} If these are the same people asked again, tests between the files will treat them as different people. To compare each person with themselves, add the variables beside these instead.")
 
 
 def _label(meta: dict, name: str, code) -> str:
     return next(((v.get("values") or {}).get(code_key(code), "") for v in meta["variables"] if v["name"] == name), "")
+
+
+SAME_PEOPLE = "are in both files."
 
 
 def _same_people(plan: Plan, meta: dict, other_meta: dict, read) -> str | None:
@@ -627,7 +630,9 @@ def keyed(df: pd.DataFrame, names: list[str], loose: list[bool]) -> pd.DataFrame
 def beside(meta: dict, other_meta: dict, o: dict, read) -> dict:
     """What "add its variables" brings, from the descriptions: the keys, the
     variables added and what each is called here. Those both files have are
-    left as they are, or, given an ending, brought in under another name."""
+    left as they are, or, given an ending, brought in under another name.
+    called: what the answers here and there are, "before" and "after" the
+    course, for the labels of the questions that both files have."""
     info, theirs = {v["name"]: v for v in meta["variables"]}, {v["name"]: v for v in other_meta["variables"]}
     pairs, unnamed = key_pairs(meta, other_meta, o)
     if unnamed:
@@ -640,9 +645,13 @@ def beside(meta: dict, other_meta: dict, o: dict, read) -> dict:
         raise Problem("The ending holds only letters, numbers and underscores, such as _w2.")
     here = {n.lower() for n in info}
     taken = {*here, *(n.lower() for n in theirs)}
-    add, both = [], []
+    says = o.get("called") if ending and isinstance(o.get("called"), dict) else None
+    add, both, idle = [], [], []
     for n in theirs:
         if n in pairs.values():
+            continue
+        if says and n.lower() in here and (theirs[n].get("stats") or {}).get("distinct", 2) < 2:          # nothing in it, or the same for everybody
+            idle.append(n)
             continue
         if n.lower() not in here:
             add.append(Column(n, n))
@@ -653,11 +662,22 @@ def beside(meta: dict, other_meta: dict, o: dict, read) -> dict:
     names = {c.there: c.name for c in add}
     if not add:
         raise Problem("The other file has no variables this one lacks. To bring in the ones both have, give them an ending such as _2." if both else "The other file has no variables this one lacks.")
-    return {"keys": keys, "there": list(pairs.values()), "loose": loosely(meta, other_meta, pairs, read), "add": add, "both": both, "ending": ending, "known": {c.name: {**opentext.came_with(theirs[c.there], names, meta), "name": c.name} for c in add}}
+    known = {c.name: {**opentext.came_with(theirs[c.there], names, meta), "name": c.name} for c in add}
+    if ending:                              # the same question twice in a list, with nothing to say which is which
+        lower = {n.lower(): n for n in info}
+        this, that = (str((says or {}).get(k) or "").strip()[:60] for k in ("here", "there"))
+        for c in add:
+            mine = info.get(lower.get(c.there.lower(), "")) if c.name != c.there else None
+            if mine and (label := (mine.get("label") or "").strip()) and key(label) == key(known[c.name].get("label") or ""):
+                known[c.name]["label"] = f"{label} ({that or ending.strip('_') or ending})"
+                if this:
+                    known[mine["name"]] = {**mine, "label": f"{label} ({this})"}
+    return {"keys": keys, "there": list(pairs.values()), "loose": loosely(meta, other_meta, pairs, read), "add": add, "both": both, "idle": idle, "ending": ending, "known": known}
 
 
 WHO = {"id", "uid", "uuid", "guid", "no", "nr", "num", "number", "code", "key", "ref", "reference", "serial", "the", "your", "what", "is", "of"}
 PERSON = re.compile(r"\b(e ?mail|resp(ondent)?|respid|case|caseid|participant|person|people|student|pupil|patient|customer|client|member|employee|staff|user|subject|record|name|id|uuid)\b", re.I)
+OF_A_PERSON = {"email", "mail", "participant", "person", "student", "pupil", "learner", "patient", "customer", "client", "member", "employee", "staff", "user", "subject", "name", "surname", "respondent", "unique", "personal"}
 MOST_LOOKED = 300_000   # cases in the two files together, beyond which the dialog does not look for the key itself
 FEWEST_KEYS = 5
 
@@ -711,6 +731,31 @@ def more_about(files, meta: dict, other: dict, plan: Plan) -> dict | None:
     return best[1] if best else None
 
 
+def asked_twice(read, meta: dict, other: dict, plan: Plan) -> dict | None:
+    """The same people asked the same questions again, as before and after a
+    course: {"key": here, "there": what it is called there, "matched": how
+    many are in both, "of": cases there}. Below each other they would be
+    taken for different people. Told by a name, an email or a person's own
+    number, never by a number that may only count the answers of each file."""
+    rows = int(meta.get("rows") or 0), int(other.get("rows") or 0)
+    if not all(rows) or sum(rows) > MOST_LOOKED or len(plan.shared) < 2:
+        return None
+    here, there = ({v["name"]: v for v in m["variables"]} for m in (meta, other))
+    best = None
+    for c in plan.shared:
+        a, b = here[c.name], there[c.there]
+        if a["type"] != b["type"] or a["type"] not in ("number", "text") or not (_words(a) | _words(b)) & OF_A_PERSON or min((v.get("stats") or {}).get("distinct", 0) for v in (a, b)) < FEWEST_KEYS:
+            continue
+        mine, theirs = ([written(v) for v in read(m, [n])[n].dropna()] for m, n in ((meta, c.name), (other, c.there)))
+        one, two = set(mine), set(theirs)
+        if len(one) < 0.98 * len(mine) or len(two) < 0.98 * len(theirs) or min(len(mine) / rows[0], len(theirs) / rows[1]) < 0.5:
+            continue
+        both = len(one & two)
+        if both >= max(FEWEST_KEYS, 0.5 * min(len(one), len(two))) and (best is None or both > best["matched"]):
+            best = {"key": c.name, "there": c.there, "matched": both, "of": rows[1]}
+    return best
+
+
 def beside_said(plan: dict, other_name: str, cases: int, matched: int, rows: int) -> str:
     n = len(plan["add"])
     say = f"{n:,} variable{'' if n == 1 else 's'} added from {other_name}; {matched:,} of {cases:,} cases found a match."
@@ -720,6 +765,8 @@ def beside_said(plan: dict, other_name: str, cases: int, matched: int, rows: int
         say += f" {k} was matched however it was written" + (f", such as {mine} and {theirs}." if mine else ".")
     if plan["both"] and not plan["ending"]:
         say += f" In both files, and kept as they are here: {named(plan['both'])}."
+    if plan["idle"]:
+        say += f" Left out, as every answer there is the same or blank: {named(plan['idle'])}."
     return say
 
 
@@ -740,17 +787,24 @@ def look(files, meta: dict, o: dict) -> dict:
             meta, other = both.meta, both.other
         plan = line_up(meta, other, o, both.read if both else files.read_frame)
         rows = int(meta.get("rows") or 0) + int(other.get("rows") or 0)
+        twice = None if same else asked_twice(both.read if both else files.read_frame, meta, other, plan)
+        if twice:                       # said better, with a button for it
+            plan.notes = [n for n in plan.notes if SAME_PEOPLE not in n]
         if both:
-            return {"shared": len(plan.shared), "asks": plan.asks, "notes": [both.note, *plan.notes], "rows": rows}
+            return {"shared": len(plan.shared), "asks": plan.asks, "notes": [both.note, *plan.notes], "rows": rows, **({"twice": twice} if twice else {})}
         also = None if same else more_about(files, meta, other, plan)
-        return {"shared": len(plan.shared), "asks": plan.asks, "notes": plan.notes, "rows": rows, **({"later": same} if same else {}), **({"beside": also} if also else {})}
+        return {"shared": len(plan.shared), "asks": plan.asks, "notes": plan.notes, "rows": rows, **({"later": same} if same else {}), **({"beside": also} if also else {}), **({"twice": twice} if twice and not also else {})}
     names = [{"name": v["name"], "label": v.get("label") or ""} for v in other["variables"]]
     unnamed = key_pairs(meta, other, o)[1]
     if unnamed:                         # called something else there, or not in it: the person says which
         return {"shared": 0, "asks": [], "notes": [], "rows": int(meta.get("rows") or 0), "names": names, "unnamed": unnamed}
-    plan = beside(meta, other, o, files.read_frame)
+    both = later.with_this_work(files, meta, other) if isinstance(o.get("called"), dict) else None
+    if both:
+        meta, other = both.meta, both.other
+    read = both.read if both else files.read_frame
+    plan = beside(meta, other, o, read)
     keys, loose = plan["keys"], [k in plan["loose"] for k in plan["keys"]]
-    mine, theirs = keyed(files.read_frame(meta, keys), keys, loose), keyed(files.read_frame(other, plan["there"]), plan["there"], loose)
+    mine, theirs = keyed(read(meta, keys), keys, loose), keyed(read(other, plan["there"]), plan["there"], loose)
     on = list(mine)
     blank = int(mine.isna().any(axis=1).sum())
     mine, theirs = mine.dropna(), theirs.dropna()
@@ -765,4 +819,8 @@ def look(files, meta: dict, o: dict) -> dict:
         notes.append(f"{blank:,} case{' has' if blank == 1 else 's have'} no {named(keys)}, so nothing is matched to {'it' if blank == 1 else 'them'}.")
     if not found.notna().any():
         notes.append("No case found a match. Check that the key is written the same way in both files.")
+    elif alone := int((~theirs.assign(_=True).merge(mine.drop_duplicates(), on=on, how="left", indicator=True)["_merge"].eq("both")).sum()):
+        notes.append(f"{alone:,} case{' there has' if alone == 1 else 's there have'} no match here, so {'it is' if alone == 1 else 'they are'} left out.")
+    if both:
+        notes.append(both.beside_note)
     return {"shared": len(plan["both"]), "asks": [], "notes": notes, "rows": rows, "names": names}

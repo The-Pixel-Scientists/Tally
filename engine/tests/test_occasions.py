@@ -63,11 +63,20 @@ def test_a_scale_is_of_one_time(files):
     (["height_pre", "weight_pre", "height_post", "weight_post"], ["height_pre", "height_post"], ["weight_pre", "weight_post"]),
     (["BP_baseline_systolic", "BP_baseline_diastolic", "BP_week_4_systolic", "BP_week_4_diastolic"], ["BP_baseline_systolic", "BP_week_4_systolic"], ["BP_baseline_diastolic", "BP_week_4_diastolic"]),
 ])
-def test_two_measures_twice_each_are_looked_at_one_at_a_time(files, names, first, second):
+def test_two_measures_twice_each_have_a_line_each(files, names, first, second):
     rng = np.random.default_rng(1)
     meta = files.adopt("clinic", pd.DataFrame({n: rng.normal(170 if n in first else 80, 9, 40) for n in names}), {}, {"kind": "upload"})
+    got = chooser.suggest_tried(files, meta, "repeated", {"measures": names})
+    assert got[0]["procedure"] == "paired_change" and list(zip(got[0]["slots"]["first"], got[0]["slots"]["second"])) == [tuple(first), tuple(second)]
+    assert not chooser.cautions(files, meta, "repeated", {"measures": names})
+
+
+def test_two_measures_three_times_each_are_looked_at_one_at_a_time(files):
+    rng = np.random.default_rng(1)
+    names = [f"{m}_{t}" for m in ("height", "weight") for t in ("pre", "mid", "post")]
+    meta = files.adopt("clinic", pd.DataFrame({n: rng.normal(170 if n[0] == "h" else 80, 9, 40) for n in names}), {}, {"kind": "upload"})
     one = next(c for c in chooser.cautions(files, meta, "repeated", {"measures": names}) if c["kind"] == "asked_each_time")
-    assert "2 measures, each taken twice" in one["text"] and "fix" not in one and one["fills"] == {"measures": first} and one["or"]["fills"] == {"measures": second}
+    assert "2 measures, each taken 3 times" in one["text"] and "fix" not in one and one["fills"] == {"measures": names[:3]} and one["or"]["fills"] == {"measures": names[3:]}
 
 
 def test_every_question_from_the_start_alone_is_no_before_and_after(files):

@@ -16,7 +16,7 @@ Tally asks how you would like to choose your analyses:
 
 - **Basic** walks you from your question to the right test, a step at a time,
   and explains its choice.
-- **Expert** lists all 80 analyses, with every setting in view.
+- **Expert** lists all 81 analyses, with every setting in view.
 
 You can change this at any time in Preferences (Ctrl+,).
 
@@ -422,6 +422,13 @@ file**. The dialog says what will happen before it does.
   changed**. In Expert, choose **Change between waves**. Add a third wave to the same file and it joins the others.
   Where the names say when each wave was, such as October 2026, the earliest comes first whichever you opened first.
 
+- Where the two files hold mostly the same people, told by a name, an email or a
+  number of their own, Tally says so. **Put their answers side by side** then
+  brings each person's second answers in beside the first, and the labels say
+  which is which: “How sure are you? (before)” and “How sure are you? (after)”.
+  In Basic, Analyse then starts with **See how each person changed**. In Expert,
+  choose **Change for each person**.
+
 **Its variables, beside these** is for more about the same people. Where
 the other file has hardly a question in common with this one and mostly the same
 people, Tally turns to this by itself and finds what says who is who. Otherwise
@@ -458,6 +465,9 @@ Six that survey work often asks for:
   each with its base.
 - [Change between waves](guide/describe.md#change-between-waves) says what moved
   since the last wave, and by more than chance would easily give.
+- [Change for each person](guide/compare-groups.md#change-for-each-person) does
+  the same where the same people answered twice, as before and after a course,
+  and counts how many went up, stayed and went down.
 - [Equivalence tests](guide/compare-groups.md) say whether two averages are close
   enough to count as the same, which finding no difference does not show.
 

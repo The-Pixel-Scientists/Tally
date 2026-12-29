@@ -33,6 +33,7 @@ RUNS = {
     "rates": {"events": ["visits"], "base": ["age"], "by": ["region"]},
     "ttest_one": ({"vars": ["score1"]}, {"value": 60}),
     "ttest_independent": {"vars": ["score1"], "by": ["gender"]},
+    "paired_change": {"first": [*ITEMS[:2], "score1"], "second": [*ITEMS[2:4], "score2"]},
     "ttest_paired": {"first": ["score1"], "second": ["score2"]},
     "equivalence_independent": ({"vars": ["score1"], "by": ["gender"]}, {"margin": 0.5}),
     "equivalence_paired": ({"first": ["score1"], "second": ["score2"]}, {"margin": 0.5}),

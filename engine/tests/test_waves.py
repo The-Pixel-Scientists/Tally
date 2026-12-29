@@ -333,3 +333,49 @@ def test_an_earlier_wave_added_to_a_later_one_comes_first(files):
     made = transforms.apply(files, one["id"], "merge", {"other": three["id"], "how": "add_cases", "mark": "wave", "there": "September 2026"})["meta"]
     table = next(b for b in procedures.run("wave_change", {"slots": {"vars": ["use"], "by": ["wave"]}}, files, made)["blocks"] if b["type"] == "table")
     assert [c["label"] for c in table["columns"][2:5]] == ["September 2026", "October 2026", "November 2026"] and table["rows"][0]["change"] == 60
+
+
+FIVE = ["Not at all confident", "Slightly confident", "Moderately confident", "Very confident", "Extremely confident"]
+
+
+def twice_asked(files, **after):
+    """Forms of the same people before and after a course, who type their name as they please."""
+    r = np.random.default_rng(8)
+    who = [f"{a} {b}" for a in ("Ann", "Ben", "Cat", "Dev", "Eve", "Fay") for b in ("Lee", "Khan", "Roy", "Bell", "Shah")]
+    form = lambda names, best: pd.DataFrame({"ID": range(1, len(names) + 1), "Email": "anonymous", "Name": names, "How confident are you?": [FIVE[i] for i in r.integers(0, best, len(names))], "Hours": r.integers(0, 9, len(names)).astype(float)})
+    known = {"How confident are you?": {"label": "How confident are you?"}}
+    a = files.adopt("before", form(who[:28], 4), known, {"kind": "upload"})
+    b = files.adopt("after", form([n.lower() for n in who[4:]], 5).sample(frac=1, random_state=2).reset_index(drop=True), known, {"kind": "upload"})
+    return a, b
+
+
+def test_the_same_people_asked_twice_are_put_side_by_side(files):
+    a, b = twice_asked(files)
+    look = waves.look(files, a, {"other": b["id"], "how": "add_cases", "mark": "wave", "here": "before", "there": "after"})
+    assert look["twice"] == {"key": "Name", "there": "Name", "matched": 24, "of": 26} and not any("same people" in n for n in look["notes"])
+    how = {"other": b["id"], "how": "add_variables", "keys": ["Name"], "ending": "_after", "called": {"here": "before", "there": "after"}}
+    notes = " ".join(waves.look(files, a, how)["notes"])
+    assert "24 of 28 cases found a match" in notes and "2 cases there have no match here, so they are left out." in notes and "Left out, as every answer there is the same or blank: Email." in notes
+    made = transforms.apply(files, a["id"], "merge", how)["meta"]
+    asked = [v["name"] for v in made["variables"] if v["label"].startswith("How")]
+    assert [next(v["label"] for v in made["variables"] if v["name"] == n) for n in asked] == ["How confident are you? (before)", "How confident are you? (after)"]
+    there = files.read_frame(b).set_index("Name")[asked[0]]
+    got = files.read_frame(made)
+    assert [x if isinstance(x, str) else None for x in got[asked[1]]] == [there.get(n.lower()) for n in got["Name"]]
+
+
+def test_what_was_done_to_the_first_answers_is_done_to_the_second(files):
+    a, b = twice_asked(files)
+    asked = next(v["name"] for v in a["variables"] if v["label"].startswith("How"))
+    transforms.apply(files, a["id"], "autorecode", {"vars": [asked]})
+    made = transforms.apply(files, a["id"], "merge", {"other": b["id"], "how": "add_variables", "keys": ["Name"], "ending": "_after", "called": {"here": "before", "there": "after"}})
+    known = {v["name"]: v for v in made["meta"]["variables"]}
+    both = [n for n in known if known[n]["values"]]
+    assert len(both) == 2 and known[both[0]]["values"].items() <= known[both[1]]["values"].items() and "The change you made here is made to the added answers too." in made["say"]
+
+
+def test_numbers_that_only_count_the_answers_are_no_people(files):
+    """Microsoft Forms numbers the answers of every form from 1."""
+    a, b = twice_asked(files)
+    one, two = (files.adopt(n, files.read_frame(m).drop(columns="Name"), {}, {"kind": "upload"}) for n, m in (("June", a), ("July", b)))
+    assert "twice" not in waves.look(files, one, {"other": two["id"], "how": "add_cases"})

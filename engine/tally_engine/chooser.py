@@ -35,7 +35,7 @@ from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem, a_questions_mark, code_key
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
-from .occasions import a_score_each, one_time_only
+from .occasions import a_score_each, one_time_only, twice
 from .ratings import WOULD_RECOMMEND, as_asked, ends_in_words, grades, in_bands, in_order, in_steps_of_a_grade
 from .ratings import months as ratings_months
 from .ratings import one_question as said_of_one_question
@@ -427,6 +427,14 @@ def counts_in_use(files, meta: dict, names: list[str]) -> dict | None:
         return None
     said = {v["name"]: v["stats"].get("said") or v["stats"] for v in now["variables"] if v["name"] in names}
     return {"rows": now["rows"], "variables": {n: {"valid": s["valid"], "distinct": s["distinct"]} for n, s in said.items()}}
+
+
+def _asked_twice(variables: dict, names: list[str]) -> tuple[list[str], list[str]] | None:
+    """Questions that were each answered at the same two times, by what they are called: those of the first time and those of the second."""
+    found = None if len(names) % 2 else twice([variables[n] for n in names])
+    if not found or any(variables[a]["type"] != variables[b]["type"] for a, b in found[0]):
+        return None
+    return [a for a, _ in found[0]], [b for _, b in found[0]]
 
 
 def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
@@ -930,7 +938,11 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         binary = all(levels(n) == 2 for n in ms)
         scale = all(kind(n) == "scale" and variables[n]["type"] == "number" for n in ms)
         numeric = all(variables[n]["type"] == "number" for n in ms)
-        if binary:
+        both = _asked_twice(variables, ms) if len(ms) >= 4 else None
+        if both:                               # several questions, and not one at several times
+            add("paired_change", f"These look like {len(both[0])} questions, each answered twice. This has a line for each, with the change for the same people, how many went up and down, and whether it is more than chance would easily give."
+                + (f" It is for everybody together: for each group of {label(gs[0])} apart, split the file by it first." if gs else ""), {"first": both[0], "second": both[1]})
+        elif binary:
             if len(ms) == 2:
                 add("mcnemar", "Counts how many people changed from no to yes and from yes to no, and checks whether more changed one way than chance would give.", {"first": ms[:1], "second": ms[1:2]})
             else:
@@ -1179,6 +1191,16 @@ FEW_CASES = 30
 VERY_FEW = 10
 
 
+MOST_PAIRS = 8
+
+
+def _pairs_of(meta: dict, slots: dict) -> list[tuple[str, str]]:
+    variables = {v["name"]: v for v in meta["variables"]}
+    names = [n for n in dict.fromkeys(as_list(slots.get("measures"))) if n in variables]
+    both = _asked_twice(variables, names) if len(names) >= 4 and len(names) == len(as_list(slots.get("measures"))) else None
+    return list(zip(*both)) if both else []
+
+
 def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     """What a person should know of these variables, and for a series the
     variable that would put it in time order."""
@@ -1186,7 +1208,13 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     files, slots = as_used(files, meta), named_by(meta, goal, slots)
     if one := which_part_first(files, meta, slots):
         return [one]                    # until that is settled there is no order to say any more of
-    found = questions_quoted(judged(files, meta, goal, slots), meta)
+    pairs = _pairs_of(meta, slots) if goal == "repeated" and meta else []
+    if pairs:                           # several questions, each at two times: what matters is within each
+        told = [c for pair in pairs[:MOST_PAIRS] for c in judged(files, meta, goal, {"measures": list(pair)}) if c["kind"] != "ratings_as_words"]
+        one = a_score_each(files, meta, goal, {v["name"]: v for v in meta["variables"]}, [n for i in (0, 1) for n in (p[i] for p in pairs)])
+        found = questions_quoted([*list({c["text"]: c for c in told}.values())[:3], *([one] if one else [])], meta)
+    else:
+        found = questions_quoted(judged(files, meta, goal, slots), meta)
     when = time_order(files, meta, slots) if goal == "series" and meta and not any(c["kind"] == "how_many_each" for c in found) else None
     return [when, *found] if when else found
 
@@ -3866,7 +3894,7 @@ def case_number(v: dict, role_id: str, goal: str = "", beside: list[dict] = ()) 
 ONE_AT_A_TIME = {
     **dict.fromkeys(("descriptives", "explore", "means", "ttest_one", "ttest_independent", "equivalence_independent", "anova_oneway", "chisquare_gof", "binomial_test", "runs_test", "normality",
                      "mann_whitney", "kruskal_wallis", "median_test", "question_grid", "net_score", "wave_change", "bayes_ttest_one", "bayes_ttest_independent", "bayes_anova", "bayes_proportion"), ("vars",)),
-    "crosstabs": ("rows", "cols"), "bayes_crosstab": ("rows",), "roc": ("tests",),
+    "crosstabs": ("rows", "cols"), "paired_change": ("first", "second"), "bayes_crosstab": ("rows",), "roc": ("tests",),
 }
 IN_PAIRS = {"correlations": "vars", "bayes_correlation": "vars"}                                    # ... these two at a time ...
 KEEP_GAPS = {"careless", "latent_class", "frequencies", "summary_table", "tables", "multiple_response", "missing_analysis", "multiple_imputation", "rake"}      # ... and these keep a case that lacks some

@@ -11,9 +11,10 @@ from test_compare import KNOWN, close
 from test_design import DESIGN, R
 from test_grid import AGREE, agreed, chart
 
-from tally_engine import chooser
+from tally_engine import chooser, ratings
 from tally_engine.datasets import Problem
 from tally_engine.models import holm
+from tally_engine.procedures.change import share_moved
 
 ITEMS = ["q1", "q2", "q3", "q4"]
 WAVES = {"wave": {"measure": "ordinal", "values": {"1": "2024", "2": "2025", "3": "2026"}}}
@@ -241,3 +242,116 @@ def test_since_which_quarter(files):
     f = pd.DataFrame({"Quarter": [1, 2, 3, 4] * 20, "Score": np.random.default_rng(1).normal(50, 9, 80).round(1)})
     out = Study(files, f, known={"Quarter": {"measure": "ordinal"}}).run("wave_change", vars=["Score"], by=["Quarter"])
     assert "since quarter 3" in out.sentences()[0]
+
+
+# -- the same people twice
+
+def twice(n=120, seed=4):
+    r = np.random.default_rng(seed)
+    q = r.integers(1, 6, n).astype(float)
+    return pd.DataFrame({"q_before": q, "q_after": np.clip(q + r.integers(-1, 3, n), 1, 5), "use_before": r.integers(1, 3, n).astype(float), "use_after": r.integers(1, 3, n).astype(float),
+                         "h_before": (h := r.normal(5, 2, n)), "h_after": h + r.normal(0.3, 1, n)})
+
+
+RATED = {n: {"measure": "ordinal", "values": AGREE} for n in ("q_before", "q_after")} | {n: {"measure": "nominal", "values": {"1": "No", "2": "Yes"}} for n in ("use_before", "use_after")}
+FIRST, SECOND = ["q_before", "use_before", "h_before"], ["q_after", "use_after", "h_after"]
+
+
+def test_the_same_people_twice(study):
+    d = twice()
+    d.loc[:3, "q_after"] = np.nan
+    out = study(d, known=RATED).run("paired_change", {}, first=FIRST, second=SECOND)
+    shares, means = out.table("Shares at the two times"), out.table("Means at the two times")
+    assert [c["label"] for c in means["columns"][:3]] == ["Question", "Before", "After"] and [r["question"] for r in means["rows"]] == ["q", "h"] and [r["answer"] for r in shares["rows"]] == ["Yes"]
+    whole = d.dropna()
+    use = d.use_after - d.use_before
+    up, down = int((use > 0).sum()), int((use < 0).sum())
+    paired = [stats.ttest_rel(x[b], x[a]) for x, a, b in ((whole, "q_before", "q_after"), (d, "h_before", "h_after"))]
+    mcnemar = stats.chi2.sf((abs(up - down) - 1) ** 2 / (up + down), 1) if up + down >= 25 else stats.binomtest(up, up + down).pvalue
+    for row, p in zip([*shares["rows"], *means["rows"]], holm([mcnemar, *(t.pvalue for t in paired)])):
+        close(row["p"], p)
+    for row, t in zip(means["rows"], paired):
+        close(row["lo"], t.confidence_interval().low); close(row["hi"], t.confidence_interval().high)
+    row, moved = means["rows"][0], whole.q_after - whole.q_before
+    assert [row[k] for k in ("up", "same", "down", "n")] == [(moved > 0).sum(), (moved == 0).sum(), (moved < 0).sum(), 116]
+    close(shares["rows"][0]["change"], 100 * use.mean())
+
+
+def test_bonett_and_prices_interval():
+    """1 up and 7 down of 21 (their formula by hand)."""
+    lo, hi, p = share_moved(1, 7, 21)
+    a, b = 2 / 23, 8 / 23
+    half = stats.norm.ppf(0.975) * ((a + b - (a - b) ** 2) / 23) ** 0.5
+    close(lo, a - b - half); close(hi, a - b + half); close(p, stats.binomtest(1, 8).pvalue)
+    assert np.isnan(share_moved(0, 0, 21)[2]) and share_moved(0, 0, 21)[1] > 0
+
+
+def test_questions_are_paired_by_what_they_are_called(study):
+    """The boxes were filled in another order, and the later time first."""
+    s = study(twice(), known=RATED)
+    right = s.run("paired_change", {}, first=FIRST, second=SECOND).table("Means")["rows"]
+    assert s.run("paired_change", {}, first=FIRST, second=SECOND[::-1]).table("Means")["rows"] == right
+    back = s.run("paired_change", {}, first=SECOND, second=FIRST).table("Means")
+    assert [c["label"] for c in back["columns"][1:3]] == ["After", "Before"] and back["rows"][0]["change"] == -right[0]["change"], "the times are as the person chose them"
+
+
+@pytest.mark.parametrize("follow", ["mean", "share", "each"])
+def test_words_give_what_their_numbers_give(study, follow):
+    d = twice()
+    words = d.assign(**{n: d[n].map({float(c): w for c, w in AGREE.items()}) for n in ("q_before", "q_after")})
+    words.loc[5, "q_after"] = "Don't know"
+    d.loc[5, "q_after"] = np.nan
+    if follow == "each":
+        words, d = words.drop(index=5), d.drop(index=5)
+    a, b = (study(x, known={k: v for k, v in RATED.items() if x is d or k[0] != "q"}).run("paired_change", {"follow": follow}, first=FIRST[:1], second=SECOND[:1]) for x in (words, d))
+    kind = "Means" if follow == "mean" else "Shares"
+    assert a.table(kind)["rows"] == b.table(kind)["rows"]
+    assert ("counted by their place, from 1 (“Strongly disagree”) to 5 (“Strongly agree”)" in said(a)) == (follow == "mean") and ("Counted as no answer" in said(a)) == (follow != "each")
+
+
+def test_what_cannot_be_compared_is_said(study):
+    d = twice(20)
+    s = study(d.assign(words="Yes", gone=np.nan), known={**RATED, "q_after": {"measure": "ordinal", "values": {k: AGREE[str(6 - int(k))] for k in AGREE}}})
+    with pytest.raises(Problem, match="do not share the same answers"):
+        s.run("paired_change", {}, first=["q_before"], second=["q_after"])
+    with pytest.raises(Problem, match="Choose the same questions for both"):
+        s.run("paired_change", {}, first=FIRST, second=SECOND[:1])
+    with pytest.raises(Problem, match="under both times"):
+        s.run("paired_change", {}, first=["h_before"], second=["h_before"])
+    with pytest.raises(Problem, match="cannot be compared"):
+        s.run("paired_change", {}, first=["h_before"], second=["words"])
+    out = s.run("paired_change", {}, first=["h_before"], second=["h_after"])
+    assert "Only 20 people answered both times" in said(out)
+
+
+def test_the_guide_offers_it_for_several_questions_asked_twice(files):
+    from tally_engine import chooser as guide
+    meta = files.adopt("twice", twice(), RATED, {"kind": "upload"})
+    ask = lambda names, **more: guide.suggest_tried(files, meta, "repeated", {"measures": names, **more})
+    got = ask(FIRST + SECOND)
+    assert [g["procedure"] for g in got] == ["paired_change"] and got[0]["slots"] == {"first": FIRST, "second": SECOND}
+    assert ask([FIRST[2], SECOND[2]])[0]["procedure"] == "ttest_paired"
+
+
+@pytest.mark.parametrize("words, stems, times", [
+    (["Sure? (before)", "Hours (before)", "Sure? (after)", "Hours (after)"], ["Sure?", "Hours"], ["Before", "After"]), (["post_mood", "post_sleep", "pre_mood", "pre_sleep"], ["mood", "sleep"], ["Pre", "Post"]),
+    (["mood", "mood_after", "sleep_after", "sleep"], ["mood", "sleep"], ["", "After"]), (["T1 mood", "T2 mood", "T1 sleep", "T2 sleep"], ["mood", "sleep"], ["T1", "T2"]),
+    (["mood_2026", "mood_2025", "sleep_2026", "sleep_2025"], ["mood", "sleep"], ["2025", "2026"]), (["Mood baseline", "Mood follow-up", "Sleep baseline", "Sleep follow-up"], ["Mood", "Sleep"], ["Baseline", "Follow-up"]),
+    (["Before the talk, how sure were you?", "After the talk, how sure are you?"], ["How sure are you?"], ["Before the talk", "After the talk"]),
+    (["q1", "q2", "q3", "q4"], None, None), (["Height men", "Height women", "Weight men", "Weight women"], None, None), (["mood_t1", "mood_t2", "mood_t3", "sleep_t1", "sleep_t2", "sleep_t3"], None, None),
+])
+def test_questions_asked_twice(words, stems, times):
+    found = ratings.asked_twice(words)
+    assert (found and (found[1], found[2])) == (stems and (stems, times))
+
+
+def test_one_number_twice_is_the_paired_t_test(study):
+    row = study(data("study"), known=KNOWN).run("paired_change", {"follow": "mean"}, first=["score1"], second=["score2"]).table("Means")["rows"][0]
+    same = study(data("study"), known=KNOWN).run("ttest_paired", {}, first=["score2"], second=["score1"]).table("Paired differences")["rows"][0]
+    close(row["change"], same["mean"]); close(row["p"], same["p"]); close(row["lo"], same["ci_lo"]); close(row["hi"], same["ci_hi"])
+
+
+def test_the_guide_warns_of_each_question_and_not_of_all_as_one(files):
+    from tally_engine import chooser as guide
+    meta = files.adopt("twice", twice(), RATED, {"kind": "upload"})
+    assert guide.cautions(files, meta, "repeated", {"measures": FIRST + SECOND}) == []

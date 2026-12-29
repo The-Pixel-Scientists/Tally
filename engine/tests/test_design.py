@@ -345,6 +345,7 @@ def test_every_weighted_analysis_runs_with_a_design_and_none_loses_it(sd):
         "ttest_one": ({"value": 60}, {"vars": ["score1", "score2"]}),
         "ttest_independent": ({}, {"vars": ["score1", "score2"], "by": ["gender"]}),
         "ttest_paired": ({}, {"first": ["score1"], "second": ["score2"]}),
+        "paired_change": ({}, {"first": ["q1", "score1"], "second": ["q2", "score2"]}),
         "equivalence_independent": ({"margin": 0.5}, {"vars": ["score1", "score2"], "by": ["gender"]}),
         "equivalence_paired": ({"margin": 0.5}, {"first": ["score1"], "second": ["score2"]}),
         "anova_oneway": ({"posthoc": "bonferroni"}, {"vars": ["score1"], "by": ["worry"]}),

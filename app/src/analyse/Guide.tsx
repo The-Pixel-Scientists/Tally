@@ -27,6 +27,7 @@ import { counted } from '../data/missing.ts';
 import { VariableEditor } from '../data/VariableEditor.tsx';
 import { OptionField } from './OptionField.tsx';
 import { defaults, missing, RECORDED, undecided } from './spec.ts';
+import { twiceOf } from './twiceOf.ts';
 import { waveOf } from './waveOf.ts';
 import { saysTheSame, SlotPicker } from './SlotPicker.tsx';
 import { ENGINE_LANGUAGE, fromEngine, locale, msg, t, tr } from '../i18n/index.ts';
@@ -142,6 +143,7 @@ function Goals() {
   return (
     <div className="flex max-w-5xl flex-col gap-6">
       <WaveCard />
+      <TwiceCard />
       {ASKED.map((part, i) => (
         <section key={part.label} aria-labelledby={`${id}-${i}`} className="flex flex-col gap-2">
           <h2 id={`${id}-${i}`} className="text-sm font-semibold text-muted">
@@ -184,6 +186,25 @@ function WaveCard() {
         about={t('Each question side by side, and whether the change is more than chance would easily give.')}
         on={chosen}
         choose={() => setGuide({ step: 'variables', goal: 'describe', slots: chosen ? guide.slots : { by: [by] } })}
+      />
+    </div>
+  );
+}
+
+/** The same people's answers from two times stand side by side, to be compared person by person. */
+function TwiceCard() {
+  const { file, guide, setGuide } = useStore();
+  const twice = file && twiceOf(file.variables);
+  if (!twice) return null;
+  const { first, last, names } = twice;
+  const chosen = guide.goal === 'repeated' && names.every((n) => guide.slots['measures']?.includes(n));
+  return (
+    <div className="max-w-xl">
+      <Card
+        label={t('See how each person changed, from {first} to {last}', { first, last })}
+        about={t('How many went up, stayed and went down on each question, and whether that is more than chance would easily give.')}
+        on={chosen}
+        choose={() => setGuide({ step: 'variables', goal: 'repeated', slots: chosen ? guide.slots : { measures: names } })}
       />
     </div>
   );
