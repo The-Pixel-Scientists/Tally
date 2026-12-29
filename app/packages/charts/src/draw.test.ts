@@ -751,3 +751,29 @@ it('writes the name of each point over it where the chart asks for names', () =>
   expect(texts(chart)).toEqual(expect.arrayContaining(['Q1', 'Q2', 'Q3']));
   expect(texts({ ...chart, named: false })).not.toContain('Q1');
 });
+
+it('starts a line at its foot where only that is given, with the highest figure at the top', () => {
+  const c: Chart = { kind: 'line', title: 'Sales', x_label: '', y_label: '', x: ['a', 'b'], x_type: 'category', suffix: '', decimals: 0, series: [{ name: 's', values: [1200, 5742] }] };
+  const ticks = (chart: Chart) => [...build(chart, palette, 600).plot!.querySelectorAll('g[aria-label="y-axis tick label"] text')].map((t) => t.textContent);
+  expect(ticks(c)[0]).not.toBe('0');
+  expect(ticks({ ...c, y_min: 0 })[0]).toBe('0');
+  expect(ticks({ ...c, y_min: 0 }).at(-1)).toMatch(/^[5-6],\d00$/);
+});
+
+describe('bars piled up', () => {
+  const c: Chart = { kind: 'bar', title: 'Sales', x_label: '', y_label: 'Total', categories: ['Mugs', 'Cards'], series: [{ name: 'Shop', values: [10, 5] }, { name: 'Fair', values: [30, null] }], stacked: true, horizontal: false, suffix: '', decimals: 0 };
+  const heights = (chart: Chart) => [...build(chart, palette, 600).plot!.querySelectorAll('g[aria-label=bar] rect')].map((r) => Math.round(Number(r.getAttribute('height'))));
+
+  it('sets the parts of each whole on top of each other, with what it comes to', () => {
+    const drawn = build(c, palette, 600);
+    const bars = [...drawn.plot!.querySelectorAll('g[aria-label=bar] rect')];
+    expect(bars).toHaveLength(3); // nothing from the fair for cards is no bar
+    expect(new Set(bars.map((b) => b.getAttribute('x'))).size).toBe(2);
+    expect([...drawn.plot!.querySelectorAll('text')].map((t) => t.textContent)).toEqual(expect.arrayContaining(['40', '5']));
+    expect(drawn.legend!.map((l) => l.name)).toEqual(['Shop', 'Fair']);
+  });
+
+  it('keeps bars side by side for what goes below 0', () => {
+    expect(heights({ ...c, series: [{ name: 'Shop', values: [10, -5] }, { name: 'Fair', values: [30, 2] }] })).toHaveLength(4);
+  });
+});

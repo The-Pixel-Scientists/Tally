@@ -13,7 +13,7 @@ from scipy import stats
 from .. import survey
 from ..counted import got_through
 from ..datasets import Problem
-from ..ratings import calendar, in_order, of_one_thing, side_by_side
+from ..ratings import MONTHS, calendar, in_order, of_one_thing, side_by_side
 from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
 from ..results import Result, all_said, as_named, as_said, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, higher_or_lower, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
@@ -177,6 +177,90 @@ def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
     return True
 
 
+def _to(places: int) -> str:
+    """The format of a column of figures added up: £446.50 under £378.00, and not 378."""
+    return f"num{places}" if places else "int"
+
+
+def _share_of(percent: float) -> str:
+    return "under 1%" if 0 < percent < 0.5 else f"{fmt_num(percent, 0)}%"
+
+
+RANKED, TOP = 12, 20            # from how many groups their running share is worth a column, and how many of a long list are drawn
+ACROSS = 12         # the most groups that go across a table and still fit a page
+
+
+def _crossed(ctx, res: Result, df: pd.DataFrame, name: str, by: list[str], rows: list[dict], whole: dict, o: dict) -> tuple[bool, str]:
+    """One grouping down the side and the other across the top, with what
+    each comes to at the ends, and the chart of it. Gives back whether
+    it could, as neither may have few enough groups to go across, and a
+    sentence on each grouping by itself."""
+    levels = {b: list(ctx.levels(b, df[b])) for b in by}
+    months = lambda b: len(levels[b]) > 3 and bool(calendar([ctx.vlabel(b, v) for v in levels[b]]))
+    # Months go down the side, and so does the longer of the two where a chart has no room for it across.
+    turned = len(levels[by[1]]) > ACROSS or len(levels[by[0]]) <= 8 and (len(levels[by[1]]) > 8 or months(by[1]) and not months(by[0]))
+    down, over = by[::-1] if turned else by
+    if len(levels[over]) > ACROSS or min(len(levels[b]) for b in by) < 2:
+        return False, ""
+    one = all(r["n"] == 1 for r in rows)            # a table that was counted already: figures, not averages
+    key, last = ("sum", "Total") if o["total"] else ("mean", "Average" if one else "All")
+    cell = {(r[f"g{by.index(down)}"], r[f"g{by.index(over)}"]): r[key] for r in rows}
+    ends = {b: {ctx.vlabel(b, k[0] if isinstance(k, tuple) else k): describe_numbers(part[name].to_numpy(dtype="float64"), ctx.w(part) if ctx.weighted else None)[key]
+                for k, part in ctx.parts(df, [b])} for b in by}
+    sides, tops = ([ctx.vlabel(b, v) for v in levels[b] if ctx.vlabel(b, v) in ends[b]] for b in (down, over))
+    if o["order"] in ("mean", "total") and not calendar(sides):
+        sides.sort(key=lambda s: -ends[down][s])
+    table = [{"g0": s, **{f"v{i}": cell.get((s, t)) for i, t in enumerate(tops)}, "all": ends[down][s]} for s in sides]
+    foot = {"g0": last, **{f"v{i}": ends[over][t] for i, t in enumerate(tops)}, "all": whole[key], "_total": True}
+    # This year beside last: how far apart they are, over the months that both have.
+    since = o["total"] and len(tops) > 1 and all(re.fullmatch(r"(19|20)\d\d", t) for t in tops[-2:]) and int(tops[-1]) == int(tops[-2]) + 1 and [r for r in table if r[f"v{len(tops) - 2}"] is not None and r[f"v{len(tops) - 1}"] is not None]
+    if since:
+        was, this = (f"v{len(tops) - k}" for k in (2, 1))
+        for r in since:
+            r["gap"] = r[this] - r[was]
+        then, now = (math.fsum(r[k] for r in since) for k in (was, this))
+        foot["gap"] = now - then
+    places = _decimals([v for v in (*cell.values(), whole[key]) if v is not None], ctx.label(name)) if o["total"] or one else 2
+    fmt = _to(places)
+    what = f"{ctx.short(name)} by {ctx.short(down)} and {ctx.short(over)}"
+    res.table(f"{what}, {'added together' if o['total'] else 'one figure each' if one else 'averages'}", [col("g0", ctx.short(down), "text"), *(col(f"v{i}", t, fmt) for i, t in enumerate(tops)), col("all", last, "num2" if one and not o["total"] else fmt), *([col("gap", f"{tops[-1]} less {tops[-2]}", fmt)] if since else [])], [*table, foot],
+              ["A gap is where no case is in both groups." if any(r[f"v{i}"] is None for r in table for i in range(len(tops))) else None,
+               f"The last column is over what {tops[-2]} and {tops[-1]} both have, its total too. Where either had only begun, or ended early, it is counted as far as it goes." if since else None])
+    _, say = as_said(ctx.short(name), lambda v: fmt_num(v, places))
+    if o["total"]:
+        most = {b: max(ends[b].items(), key=lambda x: x[1]) for b in by}
+        share = lambda v: f", {_share_of(100 * v / whole[key])}" if whole[key] > 0 and all(v >= 0 for v in cell.values()) else ""
+        of = lambda b: f"“{most[b][0]}” ({say(most[b][1])}{share(most[b][1])})"
+        said = f"Taking each by itself, the most by {ctx.short(down)} is from {of(down)}, and by {ctx.short(over)} from {of(over)}."
+        if since and then > 0:
+            gap = now - then
+            apart = f"{say(abs(gap))} ({fmt_num(abs(100 * gap / then), 1 if abs(gap) < 0.1 * then else 0)}%) {'more' if gap > 0 else 'less'} than" if gap else "the same as"
+            things = "months" if all(re.fullmatch("|".join(MONTHS), s.lower()) for s in sides) else f"groups of {ctx.short(down)}"
+            same = f"Over the {len(since)} {things} that both years have, " if len(since) < len(table) else ""
+            res.plain(f"{same}{tops[-1]} came to {say(now)}, which is {apart} the {say(then)} of {tops[-2]}.")         # what this table is for comes first
+            headline = f"{tops[-1]} came to {apart} {tops[-2]}{f', over the same {things}' if same else ''}"
+        else:
+            headline = f"{ctx.short(name)}: “{most[down][0]}” and “{most[over][0]}” add up to the most"
+    else:
+        (a, b), top = max(((k, v) for k, v in cell.items() if v is not None), key=lambda x: x[1])
+        high = {g: max(ends[g].items(), key=lambda x: x[1]) for g in by}
+        said = f"Taking each by itself, the highest average by {ctx.short(down)} is for “{high[down][0]}” ({say(high[down][1])}), and by {ctx.short(over)} for “{high[over][0]}” ({say(high[over][1])})."
+        headline = f"{ctx.short(name)} was highest{'' if one else ' on average'} for “{a}” and “{b}”"
+        if any(say(high[g][1]) == say(min(ends[g].values())) for g in by):         # nothing between them to speak of
+            level = [ctx.short(g) for g in by if say(high[g][1]) == say(min(ends[g].values()))]
+            said = f"Taking each by itself, the average is the same for every group of {' and of '.join(level)}."
+    if o["chart"] and len(sides) <= 60 and len(tops) <= 8:
+        along = len(sides) > 3 and calendar(sides)              # a month after a month is a line
+        lines = [{"name": t, "values": [r[f"v{i}"] for r in table]} for i, t in enumerate(tops)]
+        stacked = o["total"] and all(v >= 0 for v in cell.values())
+        if along or stacked or len(sides) * len(tops) <= 48:
+            res.chart(told(line_chart(what, sides, lines, x_label=ctx.short(down), y_label=ctx.short(name, 40), decimals=places, y_min=0 if stacked else None) if along else
+                           bar_chart(what, sides, lines, x_label="", y_label=ctx.short(name, 40), stacked=stacked, horizontal=len(sides) > 8 or max(map(len, sides)) > 18, decimals=places),
+                           headline=headline, description=f"{'A line' if along else 'Bars stacked' if stacked else 'Bars side by side'} for {'each group' if along else 'the groups'} of {ctx.short(over)}, over the {len(sides)} groups of {ctx.short(down)}.",
+                           n=len(df)))
+    return True, said
+
+
 def _added_up(ctx, res: Result, rows: list[dict], names: list[str], by: str, short: list[str], series: list[str], unit: str, o: dict) -> None:
     """Budget beside actual, or this year beside last, for each thing: what
     each comes to, and of two, how far the second is from the first."""
@@ -184,7 +268,7 @@ def _added_up(ctx, res: Result, rows: list[dict], names: list[str], by: str, sho
     sums = [math.fsum(r[k] for r in rows if r[k] is not None) for k in keys]
     places = _decimals([r[k] for r in rows for k in keys if r[k] is not None], short[0])
     total = {"g0": "Total", **dict(zip(keys, sums)), "_total": True}
-    cols = [col("g0", ctx.short(by), "text")] + [col(k, s, "auto") for k, s in zip(keys, short)]
+    cols = [col("g0", ctx.short(by), "text")] + [col(k, s, _to(places)) for k, s in zip(keys, short)]
     pair = len(names) == 2
     both = [r for r in rows if pair and r["v0"] is not None and r["v1"] is not None]
     if pair:
@@ -192,7 +276,7 @@ def _added_up(ctx, res: Result, rows: list[dict], names: list[str], by: str, sho
         for r in (*both, total):
             r["gap"] = r["v1"] - r["v0"]
             r["of"] = 100 * r["v1"] / r["v0"] if of and r["v0"] > 0 else None
-        cols += [col("gap", "Difference", "auto")] + ([col("of", f"{series[1]} as a share of {series[0]}", "pct")] if of else [])
+        cols += [col("gap", "Difference", _to(places))] + ([col("of", f"{series[1]} as a share of {series[0]}", "pct")] if of else [])
     say = lambda x: fmt_num(x, places)
     res.table(f"{in_a_line(series) if len(series) < 4 else f'{len(series)} figures'} by {ctx.short(by)}", cols, [*rows, total], [])
     if not pair:
@@ -215,11 +299,11 @@ def _added_up(ctx, res: Result, rows: list[dict], names: list[str], by: str, sho
 
 @procedure(
     "means", "compare", "Means", "What is the average of a measure in each group?",
-    slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups", measures=CAT, types=("number", "text"), max=2, hint="A second one nests inside the first")],
+    slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups", measures=CAT, types=("number", "text"), max=2, hint="A second one goes across the top of the table")],
     options=[Opt("order", "Order of the groups", "select", "coded", (("coded", "As they are coded"), ("mean", "By their mean, highest first"), ("total", "By what they add up to, highest first"))),
              Opt("total", "What each group adds up to, and its share of the whole", "check", False, hint="For what can be added together, such as money, hours or numbers of things. The chart then shows the totals"),
              Opt("anova", "ANOVA table and eta squared (first grouping variable)", "check", False), Opt("chart", "Bar chart of means", "check", True)],
-    about="A table of means, counts and standard deviations by group.",
+    about="A table of means, counts and standard deviations by group. With two groupings, such as month and product, one goes down the side and the other across the top, with the totals or the averages of each at the ends, as in a pivot table.",
 )
 def means(ctx, slots, o):
     res = Result("Totals and means" if o["total"] else "Means")
@@ -255,6 +339,12 @@ def means(ctx, slots, o):
         if shares:
             for r in (*rows, tot):
                 r["share"] = 100 * (r.get("sum") or 0) / whole
+        ranked = shares and o["order"] == "total" and len(by) == 1 and len(rows) >= RANKED
+        if ranked:                              # who brings the most in, and how much of it the first few are
+            run = 0.0
+            for r in rows:
+                run += r["share"]
+                r["running"] = min(run, 100.0)
         if o["total"]:                          # money with no name beside it is money all the same
             every = ctx.frame([name])
             nameless = every[~every.index.isin(df.index)]
@@ -262,14 +352,15 @@ def means(ctx, slots, o):
                 add = float((nameless[name].astype("float64") * (ctx.w(nameless) if ctx.weighted else 1.0)).sum())
                 res.notice(f"{fmt_n(len(nameless))} more case{'' if len(nameless) == 1 else 's'} {'has' if len(nameless) == 1 else 'have'} a value for {ctx.short(name)} and none for {' or '.join(ctx.short(b) for b in by)}. "
                            f"{'It adds' if len(nameless) == 1 else 'They add'} up to {fmt_num(add, 0 if add.is_integer() else 2)}, which is not in the table.")
+        crossed, each_alone = _crossed(ctx, res, df, name, by, rows, tot, o) if len(by) == 2 else (False, "")
         rows.append({"g0": "Total", **tot, "_total": True})
         cols = ([col(f"g{i}", ctx.short(b), "text", merge=(i == 0 and len(by) > 1)) for i, b in enumerate(by)] + [col("n", "N", "int")] + ([col("eff", "Effective n", "int")] if ctx.weighted else [])
-                + ([col("sum", "Adds up to", "auto")] if o["total"] else []) + ([col("share", "Share of the whole", "pct")] if shares else []) + [col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error"), col("median", "Median"), col("min", "Minimum", "auto"), col("max", "Maximum", "auto")])
+                + ([col("sum", "Adds up to", _to(_decimals([r["sum"] for r in rows if r.get("sum") is not None], ctx.label(name))))] if o["total"] else []) + ([col("share", "Share of the whole", "pct")] if shares else []) + ([col("running", "Running share", "pct")] if ranked else []) + [col("mean", "Mean"), col("sd", "Std. deviation"), *([] if ranked else [col("se", "Std. error")]), col("median", "Median"), col("min", "Minimum", "auto"), col("max", "Maximum", "auto")])
         if single and not o["total"]:           # one figure each, and their average at the foot
             cols, rows[-1]["g0"] = [c for c in cols if c["key"].startswith("g")] + [col("mean", "Value", "auto")], "Their average"
         if steps:                               # an average of the steps would mean nothing
             cols, rows = [*cols, col("kept", "Of the step before", "pct"), col("of_first", "Of the first", "pct")], rows[:-1]
-        res.table(f"{ctx.label(name)} by {' and '.join(ctx.short(b) for b in by)}", cols, rows, [weights_note(ctx, len(df), ctx.w(df) if ctx.weighted else None)])
+        res.table(f"{ctx.label(name)} by {' and '.join(ctx.short(b) for b in by)}{', in full' if crossed else ''}", cols, rows, [weights_note(ctx, len(df), ctx.w(df) if ctx.weighted else None)])
         if steps:
             rows.append({"g0": "Total", **tot, "_total": True})
         if len(by) == 1 and not o["total"] and not single and (said := as_sound(ctx, name, [(str(ctx.vlabel(by[0], k[0] if isinstance(k, tuple) else k)), g[name].to_numpy(dtype="float64")) for k, g in ctx.parts(df, by)])):
@@ -308,8 +399,12 @@ def means(ctx, slots, o):
             most, least = max(shown, key=lambda r: r["sum"]), min(shown, key=lambda r: r["sum"])
             places = _decimals([r["sum"] for r in shown], ctx.label(name))
             what, say = as_said(ctx.short(name), lambda x: fmt_num(x, places))
-            of = lambda r: f"{say(r['sum'])}{', ' + fmt_num(r['share'], 0) + '%' if shares else ''}"
+            of = lambda r: f"{say(r['sum'])}{', ' + _share_of(r['share']) if shares else ''}"
             res.plain(f"Added together, {what} comes to {say(whole)} over {fmt_n(tot['n'])} cases." + (f" The most is from {whose(most)} ({of(most)}) and the least from {whose(least)} ({of(least)})." if most["sum"] > least["sum"] else ""))
+        head = min(10, len(shown) // 3)
+        if ranked and most["sum"] > least["sum"]:
+            half = next(i for i, r in enumerate(shown, 1) if r["running"] >= 50 - 1e-9)
+            res.plain(f"The {head} highest of the {len(shown)} come to {_share_of(shown[head - 1]['running'])} of it. " + (f"Half of it comes from the first {half}." if half > 1 else f"More than half of it comes from “{shown[0]['g0']}” alone."))
         if steps:
             worst = min(range(1, len(shown)), key=lambda i: shown[i]["kept"] if shown[i]["kept"] is not None else 101)
             through = f"{fmt_num(shown[-1]['of_first'], 1 if shown[-1]['of_first'] < 10 else 0)}%"
@@ -317,14 +412,23 @@ def means(ctx, slots, o):
                       f"The most were lost between {whose(shown[worst - 1])} and {whose(shown[worst])}, where {fmt_num(100 - shown[worst]['kept'], 0)}% went no further.")
         elif len(shown) > 1 and not (o["total"] and all(r["n"] == 1 for r in shown)):            # the average of one is itself
             what, say = as_said(ctx.short(name), fig)
-            res.plain(f"Each group is a single case, so there is nothing to average or test. {what} runs from {say(low['mean'])} for {whose(low)} to {say(top['mean'])} for {whose(top)}." if all(r["n"] == 1 for r in shown) else
+            sound = [r for r in shown if r["n"] >= 5]                       # the highest average of 130 donors is that of whoever gave once, and gave a lot
+            few_left = o["total"] and len(shown) >= RANKED and 2 <= len(sound) < len(shown)
+            if few_left:
+                top, low = max(sound, key=lambda r: r["mean"]), min(sound, key=lambda r: r["mean"])
+            res.plain(f"Among the {len(sound)} with 5 cases or more, the average was highest for {whose(top)} ({say(top['mean'])}) and lowest for {whose(low)} ({say(low['mean'])})." if few_left and fig(top["mean"]) != fig(low["mean"]) else
+                      f"Each group is a single case, so there is nothing to average or test. {what} runs from {say(low['mean'])} for {whose(low)} to {say(top['mean'])} for {whose(top)}." if all(r["n"] == 1 for r in shown) else
                       f"On average, {what} was {say(top['mean'])} in every group." if fig(top["mean"]) == fig(low["mean"]) else
                       f"On average, {what} was highest for {whose(top)} ({say(top['mean'])}) and lowest for {whose(low)} ({say(low['mean'])}).{(' ' + chance(p, slight=bool(varies and a['eta2'] < ETA_CUTS[0]))).rstrip() if len(by) == 1 else ''}")
-        if o["chart"] and o["total"] and len(by) == 1 and len(rows) <= 61 and shown:
-            res.chart(told(bar_chart(f"{ctx.short(name)} by {ctx.short(by[0])}, added together", [r["g0"] for r in rows[:-1]], [{"name": "Adds up to", "values": [r["sum"] for r in rows[:-1]]}],
-                                     y_label=ctx.short(name, 40), decimals=places),
-                           headline=f"{ctx.short(name)} adds up to {fmt_num(whole, places)}" + (f", with “{most['g0']}” highest" if most["sum"] > least["sum"] else ""),
-                           description=f"A bar chart of what {ctx.short(name)} adds up to for each group of {ctx.short(by[0])}: "
+        if crossed:
+            res.plain(each_alone)
+        if o["chart"] and o["total"] and len(by) == 1 and (len(rows) <= 61 or ranked) and shown:
+            drawn = shown[:TOP] if ranked and len(shown) > 30 else rows[:-1]            # a bar for each of 170 donors is no picture
+            only = f", the {TOP} highest of {len(shown)}" if len(drawn) < len(shown) else ""
+            res.chart(told(bar_chart(f"{ctx.short(name)} by {ctx.short(by[0])}, added together{only}", [r["g0"] for r in drawn], [{"name": "Adds up to", "values": [r["sum"] for r in drawn]}],
+                                     y_label=ctx.short(name, 40), decimals=places, horizontal=ranked and not calendar([r["g0"] for r in drawn])),
+                           headline=f"{head} of the {len(shown)} make up {_share_of(shown[head - 1]['running'])} of {ctx.short(name)}" if only else f"{ctx.short(name)} adds up to {fmt_num(whole, places)}" + (f", with “{most['g0']}” highest" if most["sum"] > least["sum"] else ""),
+                           description=f"A bar chart of what {ctx.short(name)} adds up to for {f'the {TOP} highest groups' if only else 'each group'} of {ctx.short(by[0])}: "
                                        + listed(sorted(((r["g0"], r["sum"]) for r in shown), key=lambda x: -x[1]), suffix="", decimals=places) + ".",
                            n=sum(r.get("n") or 0 for r in rows[:-1])))
         elif o["chart"] and not o["total"] and len(by) == 1 and len(rows) <= 31:
@@ -343,6 +447,7 @@ def means(ctx, slots, o):
                                        + listed(sorted(((r["g0"], r["mean"]) for r in shown), key=lambda x: -x[1]), suffix="", fig=fig) + ".",
                            n=sum(r.get("n") or 0 for r in rows[:-1])))
     res.code = ctx.code_intro(slots["vars"] + by) + f"print(df.groupby({by!r})[{slots['vars']!r}].agg(['count', {"'sum', " if o['total'] else ''}'mean', 'std']))\n" + (
+        f"print(df.pivot_table(index={by[0]!r}, columns={by[1]!r}, values={slots['vars']!r}, aggfunc={'sum' if o['total'] else 'mean'!r}, margins=True))\n" if len(by) == 2 else "") + (
         f"from scipy import stats\nprint(stats.f_oneway(*[g[{slots['vars'][0]!r}].dropna() for _, g in df.groupby({by[0]!r})]))\n" if o["anova"] else "")
     return res
 

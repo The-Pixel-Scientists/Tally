@@ -314,8 +314,63 @@ function drawnTo<T extends { lo: number; hi: number }>(rows: readonly T[], reach
   };
 }
 
+/** The parts of each whole, one on top of the other: what each month came to, and what it is made of. */
+function pile(c: BarChart, p: ChartTheme, width: number): Built {
+  const series = c.series.slice(0, MAX_SERIES);
+  const rows = series.flatMap((s) => c.categories.map((category, i) => ({ category, series: s.name, value: s.values[i] ?? 0 }))).filter((r) => r.value > 0);
+  const colour = Object.fromEntries(series.map((s, i) => [s.name, p.series[i]!]));
+  const whole = c.categories.map((category, i) => ({ category, sum: series.reduce((n, s) => n + (s.values[i] ?? 0), 0) }));
+  const fmt = (v: number) => `${figure(v, c.decimals)}${c.suffix}`;
+  const lit = (category: string) => !c.highlight?.length || c.highlight.includes(category);
+  const common = {
+    fill: (d: (typeof rows)[number]) => (lit(d.category) ? colour[d.series] : p.grid),
+    stroke: p.surface, // a line between two parts, for eyes that do not tell the colours apart
+    strokeWidth: 1,
+    channels: { Category: calledBy('category', c.x_label), Series: called('series', ''), Figure: calledBy('value', c.y_label || 'Value') },
+    tip: { lineWidth: TIP, format: { fill: false, x: false, y: false, Category: true, Series: true, Figure: fmt } },
+  } as const;
+  const hundred = c.suffix === '%' && whole.every((r) => Math.abs(r.sum - 100) < 1.5); // no need to say 100% over each
+  const over = !hundred && whole.length <= (c.horizontal ? 30 : 12) ? whole.filter((r) => r.sum > 0) : [];
+  const noted = (c.notes ?? []).map((n) => ({ ...n, sum: whole.find((r) => r.category === n.at)?.sum ?? 0 }));
+  const words = { fill: p.ink, fontSize: 11 } as const;
+  const longest = Math.max(0, ...c.categories.map((n) => n.length));
+  const wide = c.horizontal ? width : Math.min(width, 140 + whole.length * Math.min(180, Math.max(80, (longest / 2 + 4) * LETTER)));
+  const below = under(c.categories, (wide - 72) / (c.categories.length + 0.3));
+  const left = beside(c.categories);
+  const marks: Plot.Markish[] = c.horizontal
+    ? [
+        Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
+        Plot.barX(rows, Plot.stackX({ ...common, y: 'category', x: 'value' })),
+        Plot.ruleX([0, ...(c.bounds ?? [])], { stroke: p.muted }),
+        Plot.text(over, { ...words, y: 'category', x: 'sum', text: (d) => fmt(d.sum), dx: 6, textAnchor: 'start' }),
+        Plot.text(noted, { ...words, y: 'at', x: 'sum', text: 'text', dx: 60, textAnchor: 'start', fontStyle: 'italic' }),
+      ]
+    : [
+        Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }),
+        Plot.barY(rows, Plot.stackY({ ...common, x: 'category', y: 'value' })),
+        Plot.ruleY([0, ...(c.bounds ?? [])], { stroke: p.muted }),
+        Plot.text(over, { ...words, x: 'category', y: 'sum', text: (d) => fmt(d.sum), dy: -9 }),
+        Plot.text(noted, { ...words, x: 'at', y: 'sum', text: 'text', dy: -24, fontStyle: 'italic', lineWidth: 12 }),
+      ];
+  const plot = render({
+    width: wide,
+    height: c.horizontal ? Math.max(180, whole.length * 30 + 60) : 300 + below.room,
+    marginLeft: c.horizontal ? Math.max(120, left.margin) : 52,
+    marginTop: c.horizontal ? undefined : noted.length ? 50 : over.length ? 34 : undefined,
+    marginRight: c.horizontal && (over.length || noted.length) ? (noted.length ? 190 : 64) : undefined,
+    marginBottom: 40 + (c.horizontal ? 0 : below.room),
+    style: { color: p.muted, background: 'transparent' },
+    x: c.horizontal ? { label: axisLabel(c.y_label), tickFormat: (v: number) => onAxis(v, c.suffix) } : { label: axisLabel(c.x_label), domain: c.categories, padding: 0.3, tickFormat: below.tickFormat, tickRotate: below.tickRotate },
+    y: c.horizontal ? { label: null, domain: c.categories, padding: 0.3, tickFormat: left.label } : { label: axisLabel(c.y_label), tickFormat: (v: number) => onAxis(v, c.suffix), nice: true, grid: false },
+    marks,
+  });
+  return { plot, legend: series.map((s) => ({ name: s.name, colour: colour[s.name]! })) };
+}
+
 function bar(c: BarChart, p: ChartTheme, width: number): Built {
   const many = c.series.length > 1;
+  // What goes below 0, or has an interval, has no place in a pile.
+  if (c.stacked && many && !c.errors && c.series.every((s) => s.values.every((v) => v === null || v >= 0))) return pile(c, p, width);
   const series = c.series.slice(0, MAX_SERIES);
   const both = series.flatMap((_, si) => (c.errors?.[si] ?? []).filter((e) => e && typeof e[0] === 'number' && typeof e[1] === 'number'));
   const reach = reachOf([0, ...series.flatMap((s) => s.values.filter((v) => v !== null))], both);
@@ -649,6 +704,8 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
     Plot.tip(rows, Plot.pointer({ x: 'x', y: 'y', lineWidth: TIP, channels: { Is: calledBy('y', c.y_label || 'Value'), At: calledBy('x', c.x_label), ...(c.series.length > 1 ? { Group: called('series', '') } : {}) }, format: { x: false, y: false, At: days ? longDay : true, ...(c.series.length > 1 ? { Group: true } : {}), Is: (v: number) => `${figure(v, tipDecimals(c))}${c.suffix}` } })),
   );
+  // Where only the foot of the scale is given, such as 0 for what was added up, the top is the highest there is.
+  const tallest = Math.max(...rows.flatMap((r) => [r.y, r.hi, r.hi2]).filter((v) => v !== null), ...(c.points ?? []).map((m) => m.y));
   const plot = render({
     width,
     height: 300 + room,
@@ -656,7 +713,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     marginBottom: 40 + room,
     style: { color: p.muted, background: 'transparent' },
     x: category ? { type: 'point', label: axisLabel(c.x_label), domain: c.x.map(String), padding: spaced ? 0.3 : 0.1, ...named, ...(every > 1 || days ? { ...(every > 1 ? { ticks } : {}), tickFormat: (x: string) => ('tickFormat' in named ? named.tickFormat(written(x)) : written(x)) } : {}) } : { label: axisLabel(c.x_label) },
-    y: { label: axisLabel(c.y_label), domain: c.y_min !== undefined && c.y_max !== undefined ? [c.y_min, c.y_max] : undefined, nice: c.y_min === undefined && series.some((s) => s.lo), tickFormat: (v: number) => onAxis(v, c.suffix) },
+    y: { label: axisLabel(c.y_label), domain: c.y_min === undefined ? undefined : [c.y_min, c.y_max ?? tallest], nice: c.y_min === undefined ? series.some((s) => s.lo) : c.y_max === undefined, tickFormat: (v: number) => onAxis(v, c.suffix) },
     marks,
   });
   const legend: LegendEntry[] = series.length > 1 ? series.map((s) => ({ name: s.name, colour: colour[s.name]!, line: s.dashed ? ('dashed' as const) : ('solid' as const) })) : [];

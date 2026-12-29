@@ -430,3 +430,125 @@ def test_a_group_told_by_a_long_decimal_has_a_short_name(study):
     close = [1.00000000011] * 6 + [1.00000000022] * 6
     said = json.dumps(study(pd.DataFrame({"cpi": close, "price": price})).run("ttest_independent", vars=["price"], by=["cpi"]).result["blocks"])
     assert "1.00000000011" in said and "1.00000000022" in said, "two groups, two names"
+
+
+SALES = pd.DataFrame({
+    "month": pd.Categorical(["Jan 2026", "Jan 2026", "Feb 2026", "Feb 2026", "Mar 2026", "Apr 2026", "Apr 2026"]).astype(str),
+    "product": ["Mugs", "Cards", "Mugs", "Mugs", "Cards", "Mugs", "Cards"], "Total (£)": [9.5, 2.75, 19.0, 9.5, 5.5, 28.5, 0.1]})
+
+
+def test_two_groupings_make_a_table_with_totals_at_its_ends(study):
+    s = study(SALES)
+    amount = s.meta["variables"][2]["name"]
+    for by in (["month", "product"], ["product", "month"]):             # months go down the side whichever was chosen first
+        out = s.run("means", {"total": True, "order": "total"}, vars=[amount], by=by)
+        table = out.table("added together")
+        assert [c["label"] for c in table["columns"]] == ["month", "Cards", "Mugs", "Total"]
+        assert [(r["g0"], r["v0"], r["v1"], r["all"]) for r in table["rows"]] == [
+            ("Jan 2026", 2.75, 9.5, 12.25), ("Feb 2026", None, 28.5, 28.5), ("Mar 2026", 5.5, None, 5.5), ("Apr 2026", 0.1, 28.5, pytest.approx(28.6)), ("Total", pytest.approx(8.35), 66.5, pytest.approx(74.85))]
+        assert {c["format"] for c in table["columns"][1:]} == {"num2"}                                                                # £28.50 under £2.75, and not 28.5
+        assert next(c["kind"] for c in out.charts()) == "line" and "A gap is where no case is in both groups." in table["footnotes"]
+        assert "Taking each by itself, the most by month is from “Apr 2026” (£28.60, 38%), and by product from “Mugs” (£66.50, 89%)." in out.plain()
+
+
+def test_an_average_at_the_end_is_of_the_cases_and_not_of_the_averages(study):
+    df = pd.DataFrame({"town": ["A", "A", "A", "B", "B"], "sex": ["f", "f", "m", "f", "m"], "score": [1.0, 3.0, 8.0, 5.0, 9.0]})
+    out = study(df).run("means", vars=["score"], by=["town", "sex"])
+    table = out.table("averages")
+    assert [(r["g0"], r["v0"], r["v1"], r["all"]) for r in table["rows"]] == [("A", 2.0, 8.0, 4.0), ("B", 5.0, 9.0, 7.0), ("All", 3.0, 8.5, pytest.approx(5.2))]
+    assert out.charts()[0]["kind"] == "bar" and not out.charts()[0]["stacked"]
+
+
+def test_the_longer_grouping_goes_down_and_two_long_ones_stay_a_list(study):
+    df = pd.DataFrame({"a": [f"a{i % 3}" for i in range(400)], "b": [f"b{i % 20:02d}" for i in range(400)], "c": [f"c{i % 14:02d}" for i in range(400)], "y": np.arange(400.0)})
+    s = study(df, known={k: {"measure": "nominal"} for k in "abc"})
+    assert len(s.run("means", vars=["y"], by=["a", "b"]).table("averages")["rows"]) == 21
+    assert not any("averages" in t["title"] for t in s.run("means", vars=["y"], by=["c", "b"]).tables())
+
+
+def test_the_guide_puts_one_grouping_across(study):
+    from tally_engine import chooser
+
+    s = study(SALES)
+    amount = s.meta["variables"][2]["name"]
+    first = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": [amount], "by": ["month", "product"]})[0]
+    assert first["procedure"] == "means" and first["slots"]["by"] == ["month", "product"] and first["options"]["total"]
+    assert chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["product"], "by": ["month", "product"]}) is not None
+
+
+def two_years(until="2026-11-30"):
+    """Two sales a day: £9 and £11 in 2025, and £11 and £13 in 2026."""
+    days = pd.date_range("2025-01-01", until, freq="D").repeat(2)
+    return pd.DataFrame({"Date": days, "Sales (£)": np.where(days.year == 2026, 12.0, 10.0) + np.tile([-1, 1], len(days) // 2), "Till": 1.0 + np.arange(len(days)) % 3})
+
+
+def test_this_year_is_set_beside_last_over_the_months_both_have(files):
+    from tally_engine import chooser, procedures, transforms
+
+    meta = files.adopt("Orders", two_years(), {}, {"kind": "upload"}, dates=True)
+    day, sales, _ = (v["name"] for v in meta["variables"])
+    said = chooser.cautions(files, meta, "describe", {"vars": [sales], "by": [day]})[0]
+    assert said["or"]["fix_label"] == "Set 2025 beside 2026" and said["text"].endswith("Or set 2025 beside 2026, a month at a time.")
+    meta = transforms.apply(files, meta["id"], said["or"]["fix"]["op"], {k: v for k, v in said["or"]["fix"].items() if k != "op"})["meta"]
+    first = chooser.suggest_tried(files, meta, "describe", {"vars": [sales], **said["or"]["fills"]})[0]
+    result = procedures.run("means", {"slots": first["slots"], "options": first["options"]}, files, meta)
+    sentences = [b["text"] for b in result["blocks"] if b["type"] == "sentence"]
+    assert sentences[0] == "Over the 11 months that both years have, 2026 came to £8,016, which is £1,336 (20%) more than the £6,680 of 2025."
+    table = next(b for b in result["blocks"] if b["type"] == "table")
+    assert [c["label"] for c in table["columns"]][1:] == ["2025", "2026", "Total", "2026 less 2025"]
+    assert table["rows"][-2]["g0"] == "December" and "gap" not in table["rows"][-2] and table["rows"][-1]["gap"] == 1336
+
+
+def test_a_date_within_one_year_or_with_nothing_to_add_up_is_not_set_beside_itself(files):
+    from tally_engine import chooser
+
+    meta = files.adopt("Orders", two_years("2025-12-20"), {}, {"kind": "upload"}, dates=True)
+    day, sales, _ = (v["name"] for v in meta["variables"])
+    assert "or" not in chooser.cautions(files, meta, "describe", {"vars": [sales], "by": [day]})[0]
+    meta = files.adopt("Orders", two_years(), {}, {"kind": "upload"}, dates=True)
+    assert "or" not in chooser.cautions(files, meta, "describe", {"vars": [day]})[0]
+
+
+def test_one_figure_a_day_is_a_line_and_can_be_set_beside_last_year(files):
+    from tally_engine import chooser
+
+    days = pd.date_range("2025-01-01", "2026-11-30", freq="D")
+    meta = files.adopt("Takings", pd.DataFrame({"Date": days, "Takings (£)": 10.0 + np.arange(len(days)) % 7 * 3.5}), {}, {"kind": "upload"}, dates=True)
+    day, takings = (v["name"] for v in meta["variables"])
+    said = chooser.cautions(files, meta, "describe", {"vars": [takings], "by": [day]})
+    assert [c["kind"] for c in said] == ["years_beside"] and len(said[0]["fills"]["by"]) == 2
+    assert chooser.suggest_tried(files, meta, "describe", {"vars": [takings], "by": [day]})[0]["procedure"] == "chart"
+
+
+def donors(study, n=60):
+    """Donor 0 gives most and most often: 60 gifts, then 59, down to 1, of £2 to £13 in turn."""
+    who = np.repeat(np.arange(n), np.arange(n, 0, -1))
+    return study(pd.DataFrame({"donor": [f"Donor {i:02d}" for i in who], "Amount (£)": 2.0 + np.arange(len(who)) % 12}))
+
+
+def test_a_long_list_says_how_much_the_first_few_bring_in(study):
+    from tally_engine import chooser
+
+    s = donors(study)
+    first = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": [s.meta["variables"][1]["name"]], "by": ["donor"]})[0]
+    out = s.run(first["procedure"], first["options"], **first["slots"])
+    rows = out.tables()[0]["rows"][:-1]
+    assert [r["running"] for r in rows] == pytest.approx(np.cumsum([r["share"] for r in rows]).tolist()) and rows[-1]["running"] == pytest.approx(100)
+    first_ten, half = 100 * sum(r["sum"] for r in rows[:10]) / sum(r["sum"] for r in rows), next(i for i, r in enumerate(rows, 1) if r["running"] >= 50)
+    assert f"The 10 highest of the 60 come to {first_ten:.0f}% of it. Half of it comes from the first {half}." in out.plain()
+    assert any(p.startswith("Among the 56 with 5 cases or more, the average was highest for ") for p in out.plain())
+    drawn = out.charts()[0]
+    assert len(drawn["categories"]) == 20 and drawn["title"].endswith("the 20 highest of 60") and drawn["horizontal"]
+    few = study(pd.DataFrame({"g": list("aabbcc"), "y": [1.0, 2, 3, 4, 5, 6]})).run("means", {"total": True, "order": "total"}, vars=["y"], by=["g"])
+    assert "Running share" not in [c["label"] for c in few.tables()[0]["columns"]]
+
+
+def test_a_long_list_of_names_is_counted_from_the_most_common(study):
+    from tally_engine import chooser
+
+    s = donors(study)
+    first = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["donor"]})[0]
+    assert (first["procedure"], first["options"]["order"]) == ("frequencies", "count")
+    out = s.run("frequencies", first["options"], vars=["donor"])
+    assert out.charts()[0]["categories"][:2] == ["Donor 00", "Donor 01"] and len(out.charts()[0]["categories"]) == 20
+    assert not s.run("frequencies", vars=["donor"]).charts()            # in the order of the alphabet there is no twenty to pick

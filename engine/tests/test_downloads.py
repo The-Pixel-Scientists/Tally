@@ -335,3 +335,11 @@ def test_the_figures_behind_a_chart_are_set_as_the_other_tables_are():
     export.no_uprights(doc, "Light List Accent 1")
     (band,) = [p for p in table.style._element.iter(qn("w:tblStylePr")) if p.get(qn("w:type")) == "band1Horz"]
     assert {side.tag for side in band.find(".//" + qn("w:tcBorders"))} == {qn("w:top"), qn("w:bottom")}
+
+
+def test_the_names_in_the_rows_have_room_before_the_headings_do():
+    from tally_engine.export import column_widths, word_width
+
+    heads = ["Donor", "N", "Adds up to", "Share of the whole", "Running share", "Mean", "Std. deviation", "Median", "Minimum", "Maximum"]
+    wide = column_widths([heads, *[["Carla Nolan", "20", "550", "3.7%", "27.1%", "27.50", "27.60", "20.00", "5", "100"]] * 3], 468, 9)
+    assert sum(wide) == pytest.approx(468) and wide[0] >= 9 * word_width("Carla Nolan")

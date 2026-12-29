@@ -17,6 +17,8 @@ The rest of this guide is in the [index](README.md).
 - Several questions asked before and after a course are not several times of one thing. Where the headings say which is which, such as "Start: I feel useful" and "End: I feel useful", or q1_pre and q1_post, Basic offers one score for each time: the average of each person's answers, with a question worded the other way round turned round first.
 - Colonies on plates that were diluted differently cannot be compared as they are. Where one column says how each sample was diluted (10^-3, 1:1000 or 0.001) and another holds the colonies, Tally offers colonies per ml: each count times its dilution, divided by the volume plated. Only plates with 30 to 300 colonies are used, unless fewer than three have that many.
 - School grades held as text (A* to U, D*D* to PP, 2:1) are shown from the best down. Basic offers to number them from the lowest, so that a test can go by their order. Letters by themselves, A to E, are taken for grades only where the heading says that they are.
+- With two groupings, Means has a table with one down the side and the other across the top, as a pivot table has. The figures at the ends are worked out from the cases, so an average there is of everybody in the group and not an average of averages. Months go down the side. A grouping of more than 12 groups does not go across, and with two of those there is only the long table.
+- Added up from the most to the least, twelve groups or more have their running share: how much of the whole the first few bring in. The chart of a long list has its 20 highest. Averages are then compared only among groups with 5 cases or more, since the highest average of 130 donors belongs to whoever gave once and gave a lot.
 - Compare rates adds up the rows of each group, then divides. For time or a population the intervals are the exact ones of a Poisson count (Garwood), two groups have the exact test and more have chi-square, and the rate ratios are what a Poisson regression gives. For people or things that count once at most, such as visitors who bought, the intervals are Wilson's and the test is Fisher's or chi-square.
 - Where the rows of a group differ by more than chance would have them, those intervals would be too narrow. The rates are then judged against how far the rows differ (Pearson's dispersion, as in a quasi-Poisson regression), and the result says so. It needs a count of one or more to be expected in most rows, and is left out below that.
 - With something in "On the same mix of", such as age band, each group's rate is also given as it would be if every group were made up as all of them are together: direct standardisation, with Fay and Feuer's intervals. The ratios and the test then go by those rates. To hold more than one thing steady, use a Poisson model under Predict, with the population or time as its exposure.
@@ -51,12 +53,12 @@ With a weight on, it gives weighted figures, with standard errors that follow th
 
 *What is the average of a measure in each group?*
 
-A table of means, counts and standard deviations by group.
+A table of means, counts and standard deviations by group. With two groupings, such as month and product, one goes down the side and the other across the top, with the totals or the averages of each at the ends, as in a pivot table.
 
 What goes in its boxes:
 
 - **What you measured** (one or more): ordinal or scale measures, numbers only.
-- **Groups** (one or two): nominal or ordinal measures, numbers or text. A second one nests inside the first.
+- **Groups** (one or two): nominal or ordinal measures, numbers or text. A second one goes across the top of the table.
 
 Its options:
 

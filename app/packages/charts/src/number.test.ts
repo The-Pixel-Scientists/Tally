@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from 'vitest';
-import { tipDecimals } from '../../packages/charts/src/number';
+import { tipDecimals } from './number.ts';
 
 it('gives counts on a line with no decimals, and averages at least one', () => {
   expect(tipDecimals({ decimals: 0, series: [{ values: [3, null, 12] }] })).toBe(0);

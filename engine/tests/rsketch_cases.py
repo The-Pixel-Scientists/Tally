@@ -62,6 +62,7 @@ CASES = {
     "weighted frequencies": ("frequencies", {"vars": ["region"]}, {"ci": True}, {"weight": "wt"}),
     "weighted descriptives": ("descriptives", {"vars": ["score1", "income"]}, {"ci": True}, WEIGHTED),
     "weighted crosstabs": ("crosstabs", {"rows": ["transport"], "cols": ["gender"]}, {}, WEIGHTED),
+    "weighted means, two ways": ("means", {"vars": ["score1"], "by": ["region", "gender"]}, {}, WEIGHTED),
     "weighted means": ("means", {"vars": ["score1"], "by": ["gender"]}, {}, WEIGHTED),
     "weighted t-test": ("ttest_independent", {"vars": ["score1"], "by": ["gender"]}, {}, WEIGHTED),
     "weighted paired": ("ttest_paired", {"first": ["score1"], "second": ["score2"]}, {}, WEIGHTED),

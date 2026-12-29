@@ -56,7 +56,7 @@ def role(id, label, min=1, max=None, hint="", unless=""):
 
 GOALS = [
     {"id": "describe", "label": "Describe my data", "about": "Counts, averages, spread and charts.",
-     "roles": [role("vars", "Variables to describe"), role("by", "Separately for each group of", 0, 1)]},
+     "roles": [role("vars", "Variables to describe"), role("by", "Separately for each group of", 0, 2)]},
     {"id": "groups", "label": "Compare groups", "about": "Do men and women, or regions, differ on something?",
      "roles": [role("outcome", "What you measured"), role("groups", "The groups", 1, 3), role("allow", "Allowing for", 0, None, "What to hold steady, such as age or region")]},
     {"id": "repeated", "label": "Compare the same people at different times", "about": "Before and after, or several occasions or conditions.",
@@ -789,7 +789,20 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
     def few(n):                        # few enough answers to read as shares in a table
         return 2 <= levels(n) <= 7
 
-    if goal == "describe":
+    if goal == "describe" and len(got["by"]) == 2:             # one down the side and one across the top, which few analyses take
+        vs, by = got["vars"], got["by"]
+        num = [n for n in vs if kind(n) == "scale" and variables[n]["type"] == "number"]
+        sums = [] if weighted else [n for n in num if adds_up(variables[n]) or time_spent(variables[n], variables[by[0]])]
+        both = f"{label(by[0])} and {label(by[1])}"
+        if sums:
+            add("means", f"What {in_a_line([label(n) for n in sums])} {'adds' if len(sums) == 1 else 'add'} up to by {both}, with one down the side of the table, the other across the top, and the totals of each.",
+                {"vars": sums, "by": by}, {"total": True, "order": "total" if variables[by[0]]["type"] == "text" else "coded"})
+            out[-1]["title"] = "Totals and means"
+        if rest := [n for n in num if n not in sums]:
+            add("means", f"The average of {in_a_line([label(n) for n in rest])} by {both}, with one down the side of the table and the other across the top.", {"vars": rest, "by": by})
+        if cat := [n for n in vs if kind(n) != "scale"]:
+            add("crosstabs", f"A table of each answer by {label(by[0])} and another by {label(by[1])}, with percentages and a chi-square test.", {"rows": cat, "cols": by})
+    elif goal == "describe":
         vs, by = got["vars"], got["by"]
         cat = [n for n in vs if kind(n) != "scale"]
         num = [n for n in vs if kind(n) == "scale" and variables[n]["type"] == "number"]
@@ -849,7 +862,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                     add("means", "A compact table of means and standard deviations by group.", {"vars": num, "by": by})
         else:
             if cat:
-                add("frequencies", "These are groups, so counts and percentages describe them best.", {"vars": cat})
+                add("frequencies", "These are groups, so counts and percentages describe them best.", {"vars": cat},
+                    {"order": "count"} if any(variables[n]["type"] == "text" and kind(n) == "nominal" and levels(n) > 20 for n in cat) else None)
             if num:
                 sums = [] if weighted else [n for n in num if adds_up(variables[n])]
                 add("descriptives", "These are numbers, so the mean, spread and range describe them best." + (f" {label(sums[0])} can be added up too, so its sum is there." if sums else ""), {"vars": num},
@@ -1309,6 +1323,9 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]                    # whatever else is true of it, the answer is known before it is asked
     if goal in ("relate", "predict") and (one := the_order_of_it(files, meta, variables, slots)):
         return [one]
+    if goal == "describe" and one_a_time(meta, slots) and adds_up(variables[as_list(slots["vars"])[0]]) and (when := ungrouped(variables, as_list(slots["by"])[0])) and (years := year_beside_year(variables, as_list(slots["vars"]), when)):
+        way = years["or"]
+        return [{"kind": "years_beside", "variable": when["variable"], "text": f"There is one figure for each date, so this is a line over time. To {way['fix_label'][0].lower()}{way['fix_label'][1:]}, a month at a time, Tally can take the month and the year apart.", **way}]
     if goal == "describe" and one_a_time(meta, slots):
         return []
     if goal == "describe" and not numbered and (one := row_for_each(meta, variables, names, slots)):
@@ -1328,6 +1345,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if names and goal not in ("missing", "population", "structure") and (one := two_currencies(files, meta, variables, names)):
         return [one]
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
+    if goal == "describe" and len(dates) == 1 and as_list(slots.get("by")) == [dates[0]["variable"]] and (years := year_beside_year(variables, as_list(slots.get("vars")), dates[0])):
+        dates = [{**dates[0], **years}]
     if goal == "relate" and dates and (one := along_its_dates(variables, as_list(slots.get("vars")), dates[0])):
         return [one]
     if goal in ("groups", "predict") and (one := readings_of_one_thing(files, meta, variables, slots)):
@@ -2116,6 +2135,23 @@ DATED = ("vars", "groups", "by", "predictors", "cluster")          # places wher
 
 def as_list(given) -> list[str]:
     return [given] if isinstance(given, str) else [n for n in given or [] if isinstance(n, str)]
+
+
+def year_beside_year(variables: dict[str, dict], given: list[str], said: dict) -> dict | None:
+    """Sales over two years or more are asked about as this January beside
+    last January, which takes the month and the year apart."""
+    if said["fix"].get("op") != "date_groups" or not any(variables[n]["type"] == "number" and variables[n].get("measure") == "scale" for n in given if n in variables):
+        return None
+    name = said["variable"]
+    v = variables[name]
+    first, last = (dt.date.fromisoformat(v["stats"][k][:10]) for k in ("min", "max"))
+    if not 1 <= last.year - first.year <= 5 or (last - first).days < 366:
+        return None
+    taken = {n.lower() for n in variables}
+    month, year = (next(x for x in (f"{name[:50]}_{end}", *(f"{name[:50]}_{end}{i}" for i in range(2, 10_000))) if x.lower() not in taken) for end in ("month_of_year", "year"))
+    span = f"{first.year} beside {last.year}" if last.year - first.year == 1 else f"the years {first.year} to {last.year} side by side"
+    return {"text": f"{said['text']} Or set {span}, a month at a time.",
+            "or": {"fix": {"op": "date_groups", "var": name, "into": month, "by": "month_of_year", "year_into": year}, "fix_label": f"Set {span}", "fills": {"by": [month, year]}}}
 
 
 def ungrouped(variables: dict[str, dict], name: str, few: bool = False) -> dict | None:
