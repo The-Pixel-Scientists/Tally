@@ -941,7 +941,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         both = _asked_twice(variables, ms) if len(ms) >= 4 else None
         if both:                               # several questions, and not one at several times
             add("paired_change", f"These look like {len(both[0])} questions, each answered twice. This has a line for each, with the change for the same people, how many went up and down, and whether it is more than chance would easily give."
-                + (f" It is for everybody together: for each group of {label(gs[0])} apart, split the file by it first." if gs else ""), {"first": both[0], "second": both[1]})
+                + (f" The change is compared between the groups of {label(gs[0])}." if gs else ""), {"first": both[0], "second": both[1], "by": gs})
         elif binary:
             if len(ms) == 2:
                 add("mcnemar", "Counts how many people changed from no to yes and from yes to no, and checks whether more changed one way than chance would give.", {"first": ms[:1], "second": ms[1:2]})

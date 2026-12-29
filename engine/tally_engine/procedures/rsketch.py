@@ -979,14 +979,28 @@ def wave_change(c: Lines):
 
 @maker("paired_change", survey=True)
 def paired_change(c: Lines):
+    import pandas as pd
+
     from .change import both_times, in_places, two_times
 
     pairs, _, _ = two_times(c.ctx, c.slots["first"], c.slots["second"])
-    held = {(a, b): both_times(c.ctx, a, b) for a, b in pairs}
+    by = c.slots["by"][0] if c.slots.get("by") else None
+    held = {(a, b): both_times(c.ctx, a, b, by) for a, b in pairs}
     if any(got["respelt"] for got in held.values()):
         return False
     in_places(c.ctx, held, c.o["follow"])
-    if c.weighted:
+    groups = c.ctx.levels(by, pd.concat([got["df"][by] for got in held.values()])) if by else []
+    if by:
+        c.groups(by)
+        if c.weighted:
+            c.design()
+        two = len(groups) == 2
+        c.add("follow <- function(before, after, group) {", "  known <- !is.na(before) & !is.na(after) & !is.na(group)",
+              *(["  b <- before[known]; a <- after[known]; g <- droplevels(group[known])", "  d <- update(subset(design, known), before = b, after = a, change = a - b, group = g)", "  print(svyby(~before + after + change, ~group, d, svymean), digits = 7)",
+                 *(["  test <- svyttest(change ~ group, d); print(-c(test$estimate, rev(test$conf.int)), digits = 7); test$p.value"] if two else ["  regTermTest(svyglm(change ~ group, d), ~group)$p[1, 1]"])] if c.weighted
+                else ["  change <- (after - before)[known]; group <- droplevels(group[known])", "  print(cbind(before = tapply(before[known], group, mean), after = tapply(after[known], group, mean), change = tapply(change, group, mean)), digits = 7)",
+                      *(["  test <- t.test(change ~ group); print(c(-diff(test$estimate), test$conf.int), digits = 7); test$p.value"] if two else ["  oneway.test(change ~ group)$p.value  # Welch's analysis of variance"])]), "}")
+    elif c.weighted:
         c.design()
         c.add("follow <- function(before, after) {", "  known <- !is.na(before) & !is.na(after)", "  d <- update(subset(design, known), before = before[known], after = after[known])",
               "  print(svymean(~before + after, d), digits = 7); test <- svyttest(I(after - before) ~ 0, d); print(test); test$p.value", "}")
@@ -1002,7 +1016,10 @@ def paired_change(c: Lines):
         if len(got["df"]) < 2:
             continue
         for words, codes in got["answers"] or [("the mean", None)]:
-            if codes is None and (got["df"][b] - got["df"][a]).nunique() < 2:
+            if by:
+                if (got["df"].assign(d=[y - x for x, y in zip(*((got["df"][v].isin(codes) if codes else got["df"][v]).astype(float) for v in (a, b)))]).groupby(by)["d"].agg(["count", "nunique"]).reindex(groups).fillna(0).min() < 2).any():
+                    return False
+            elif codes is None and (got["df"][b] - got["df"][a]).nunique() < 2:
                 return False
             tests += 1
 
@@ -1013,9 +1030,10 @@ def paired_change(c: Lines):
                     return name(v)
                 none = f" | {name(v)} %in% {vector(got['beside'])}" if got["beside"] else ""  # noqa: B023
                 return f"ifelse(is.na({name(v)}){none}, NA, 100 * ({name(v)} {f'== {value(codes[0])}' if len(codes) == 1 else f'%in% {vector(codes)}'}))"  # noqa: B023
-            c.add((f"p <- c(p, with(df, follow({made(a)}, {made(b)})))" if c.weighted else f"p <- c(p, with(df, follow({made(a)}, {made(b)}, share = {'FALSE' if codes is None else 'TRUE'})))")
+            c.add((f"p <- c(p, with(df, follow({made(a)}, {made(b)}, {name(by)})))" if by else f"p <- c(p, with(df, follow({made(a)}, {made(b)})))" if c.weighted else f"p <- c(p, with(df, follow({made(a)}, {made(b)}, share = {'FALSE' if codes is None else 'TRUE'})))")
                   + f"  # {' '.join(f'{c.ctx.short(a)}: {words}'.split())}")
     c.add("print(p.adjust(p, \"holm\"), digits = 6)")
+    c.unsaid.extend(["the intervals in each group"] if by else [])
     c.unsaid.append("how many went up, stayed and went down")
     return None if tests else False
 
