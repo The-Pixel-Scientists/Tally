@@ -111,3 +111,15 @@ def test_parcels_and_goals_are_counts(files):
 def test_most_of_them_nothing_is_said_as_that(files):
     s = Study(files, pd.DataFrame({"Travel claimed (£)": [0.0] * 40 + [2.5, 3, 4, 8, 12, 15, 20, 22, 25, 30]}))
     assert "At least half the cases were £0.00, and a few high values pull the average up." in s.run("descriptives", vars=["Travel_claimed"]).plain()[0]
+
+
+@pytest.mark.parametrize("took, target, is_it", [("Days taken", "Target days", True), ("Response time (mins)", "Target time (mins)", True), ("Hours to fix", "SLA hours", True), ("Turnaround days", "Days allowed", True),
+                                                 ("Days taken", "Target hours", False), ("Days off", "Target days", False), ("Target days", "Days taken", False), ("Days taken", "Target", False)])
+def test_how_long_it_took_beside_how_long_it_may(took, target, is_it):
+    assert bool(limits.is_a_limit(target) and limits.of_this(took, target)) is is_it
+
+
+def test_the_repairs_that_took_longer_than_their_target(files):
+    s = Study(files, pd.DataFrame({"Priority": ["Urgent", "Routine"] * 20, "Days taken": [(i * 7) % 40 for i in range(40)], "Target days": [5, 28] * 20}))
+    (said,) = [c for c in chooser.cautions(files, s.meta, "groups", {"outcome": ["Days_taken"], "groups": ["Priority"]}) if c["kind"] == "against_its_limit"]
+    assert said["fix_label"] == "See which are above it" and "Days taken has Target days beside it" in said["text"]

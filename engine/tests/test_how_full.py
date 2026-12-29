@@ -50,7 +50,7 @@ def test_bills_add_up(study):
 
 
 @pytest.mark.parametrize("count, of, is_it", [
-    ("Sessions absent", "Possible sessions", True), ("Ponds with newts", "Ponds surveyed", True), ("Seeds germinated", "Number of seeds sown", True), ("Infected plants", "Plants inspected", True), ("eggs_hatched", "eggs_laid", True),
+    ("Sessions absent", "Possible sessions", True), ("Ponds with newts", "Ponds surveyed", True), ("Seeds germinated", "Number of seeds sown", True), ("Infected plants", "Plants inspected", True), ("eggs_hatched", "eggs_laid", True), ("Hatched", "Eggs laid", True), ("Species", "Eggs laid", False),
     ("Ponds with newts", "Fields surveyed", False), ("Ponds surveyed", "Ponds visited", False), ("Newts", "Ponds surveyed", False), ("Total sales", "All sales", False), ("Score", "Possible score", False)])
 def test_some_of_the_things_that_were_looked_at(count, of, is_it):
     from tally_engine.procedures.rate import some_of_those

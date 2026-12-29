@@ -44,6 +44,8 @@ def some_of_those(count: str, of: str) -> bool:
     if not (m := _LOOKED_AT.match(of.replace("_", " "))):
         return False
     bare, things = " ".join(count.replace("_", " ").split()), re.escape(m["things"] or m["these"])
+    if re.fullmatch(r"(?:hatched|fledged|germinated|survived|infected|positive|occupied|damaged|diseased|flowered|failed|answered|returned|completed|passed)", bare, re.I):          # Hatched, beside Eggs laid
+        return True
     return bool(re.match(rf"(?:(?:number|no\.?) (?:of )?)?{things} \w+|(?:(?:number|no\.?) (?:of )?)?\w+ {things}$", bare, re.I)) and not _LOOKED_AT.match(bare)
 
 
