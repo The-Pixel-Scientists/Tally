@@ -1389,3 +1389,12 @@ def test_the_takings_come_of_the_tickets_sold(files):
     meta = files.adopt("Shows", pd.DataFrame({"Sold": r.integers(100, 420, 50), "Box office": r.normal(5000, 900, 50).round()}), {}, {"kind": "upload"})
     (line,) = [s for s in chooser.suggest(meta, "relate", {"vars": ["Sold", "Box_office"]}) if s["procedure"] == "regression_linear"]
     assert line["slots"]["dependent"] == ["Box_office"]
+
+
+@pytest.mark.parametrize("beside, kind", [("Warranty", "long_since"), ("Postcode", "dates_apart")])
+def test_how_old_a_laptop_is_and_not_the_day_it_was_bought(files, beside, kind):
+    r = np.random.default_rng(5)
+    bought = pd.Timestamp("2018-01-01") + pd.to_timedelta(r.integers(0, 2500, 80), unit="D")
+    meta = files.adopt("Laptops", pd.DataFrame({"Purchased": bought, beside: ["a", "b"] * 40, "Speed": r.normal(83, 9, 80).round()}), {}, {"kind": "upload"})
+    (c,) = [c for c in chooser.cautions(files, meta, "relate", {"vars": ["Purchased", "Speed"]}) if c["variable"] == "Purchased"]
+    assert c["kind"] == kind and (kind != "long_since" or "how old a machine is" in c["text"] and c["fix"]["op"] == "time_between")

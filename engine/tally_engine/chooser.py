@@ -1993,6 +1993,10 @@ def ungrouped(variables: dict[str, dict], name: str, few: bool = False) -> dict 
 _STARTED = re.compile(r"\b(start(ed)?|joined|joining|join|hired?|appointed|appointment|employed|commenced|commencement|enrol(l)?ed|(member|customer|client|with us) since)\b(?! time)", re.I)
 _LEFT = re.compile(r"\b(left|leaving|leaver|leave|end(ed)?|finish(ed)?|terminat\w+|exit(ed)?|resigned|departed|departure)\b", re.I)
 
+_GOT = re.compile(r"\b(purchased?|bought|acquired|acquisition|installed|installation|commissioned|manufactured|manufacture|built|planted|in service)\b(?! (?:time|by|from|price|cost))", re.I)
+_A_THING = re.compile(r"\b(assets?|serial|warranty|guarantee|condition|battery|mileage|odometer|equipment|make|model|life stage|service due|last (?:serviced?|inspected|inspection|checked|tested))\b", re.I)          # and not an order in a shop
+_GONE = re.compile(r"\b(disposed|disposal|scrapped|retired|decommissioned|written off|removed|replaced|felled)\b", re.I)
+
 
 def long_since(variables: dict[str, dict], v: dict) -> dict | None:
     """The day each person started, over some years: how long they have been
@@ -2003,9 +2007,10 @@ def long_since(variables: dict[str, dict], v: dict) -> dict | None:
     except (KeyError, TypeError, ValueError):
         return None
     today = dt.date.today()
-    if not _STARTED.search(said(v)) or last > today or (last - first).days < 3 * 366 or v["stats"].get("distinct", 0) < 8:
+    things = bool(_GOT.search(said(v))) and any(_A_THING.search(said(x)) for x in variables.values())
+    if not (things or _STARTED.search(said(v))) or last > today or (last - first).days < 3 * 366 or v["stats"].get("distinct", 0) < 8:
         return None
-    left = [x for x in variables.values() if x["type"] == "date" and x["name"] != v["name"] and _LEFT.search(said(x))]
+    left = [x for x in variables.values() if x["type"] == "date" and x["name"] != v["name"] and (_GONE if things else _LEFT).search(said(x))]
     if len(left) > 1:
         return None
     label, held = v.get("label") or v["name"], {n.lower() for n in variables}
@@ -2013,7 +2018,7 @@ def long_since(variables: dict[str, dict], v: dict) -> dict | None:
     by_year = next(x for x in (f"{v['name'][:50]}_year", *(f"{v['name'][:50]}_year{i}" for i in range(2, 10_000))) if x.lower() not in held)
     end = {"end": left[0]["name"], "open": "so_far"} if left else {}
     return {"kind": "long_since", "variable": v["name"], "becomes": into,
-            "text": f"{label} is a date, with {v['stats']['distinct']:,} different days in it. How many years ago each was, such as a length of service, can be averaged and compared"
+            "text": f"{label} is a date, with {v['stats']['distinct']:,} different days in it. How many years ago each was, such as {'how old a machine is' if things else 'a length of service'}, can be averaged and compared"
                     + (f". It is counted to {left[0].get('label') or left[0]['name']} where there is one, and to today for the rest." if left else ", or the dates can be grouped by year."),
             "fix": {"op": "time_between", "start": v["name"], **end, "unit": "years", "until": today.isoformat(), "into": into}, "fix_label": f"Work out the years since {label}",
             "or": {"fix": {"op": "date_groups", "var": v["name"], "into": by_year, "by": "year"}, "fix_label": f"Group {label} by year", "becomes": by_year}}
