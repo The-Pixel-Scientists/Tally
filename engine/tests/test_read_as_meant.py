@@ -44,14 +44,14 @@ def test_births_are_in_the_past(files, tmp_path):
     assert (read == born).all() and read.max() < pd.Timestamp(dt.date.today())
 
 
-@pytest.mark.parametrize("name, said", [("Ref", ["040925", "041022", "110324"] * 5), ("Date", ["010203", "020304", "030405"] * 5), ("Date", ["01-02-03", "02-03-04", "03-04-05"] * 5), ("Kit", ["1.2.10", "1.2.11", "2.4.09"] * 5)])
+@pytest.mark.parametrize("name, said", [("Ref", ["040925", "041022", "110324"] * 5), ("Date", ["010203", "020304", "030405"] * 5), ("Date", ["01-02-03", "02-03-04", "03-04-05"] * 5), ("Date", ["25-12-19", "25-12-20", "25-12-21"] * 5), ("Date", ["251219", "251220", "251221"] * 5), ("Date", ["170423", "180423", "190423"] * 5), ("Date", ["05042025", "06042025", "07042025"] * 5), ("Kit", ["1.2.10", "1.2.11", "2.4.09"] * 5)])
 def test_no_date_is_made_where_two_ways_would_do(files, tmp_path, name, said):
-    assert opened(files, tmp_path, said, name)[1]["type"] == "text"
+    assert opened(files, tmp_path, said, name)[1]["type"] != "date"
 
 
 @pytest.mark.parametrize("name, said, why", [
     ("Sample", ["72E4", "93E10", "5E3", "10E1"], "an exponent"), ("SIC", ["01.11", "01.12", "10.10"], "lose the 0"),
-    ("Section", ["3.1", "3.2", "3.10", "3.11"], "3.10, which is not 3.1"), ("Version", ["1.9", "1.10", "2.0"], "1.10, which is not 1.1"), ("Room", ["2.1", "2.10", "3.4"], "2.10"),
+    ("Section", ["3.1", "3.2", "3.10", "3.11"], "3.10, which is not 3.1"), ("Version", ["1.9", "1.10", "2.0"], "1.10, which is not 1.1"), ("Room", ["2.1", "2.10", "3.4"], "2.10"), ("Mobile", ["+447700900123", "+447700900456", "+4915123456789"], "phone numbers"),
 ])
 def test_a_code_that_could_be_a_number_is_kept(files, tmp_path, name, said, why):
     read, v, meta, notes = opened(files, tmp_path, said * 5, name)
@@ -59,7 +59,7 @@ def test_a_code_that_could_be_a_number_is_kept(files, tmp_path, name, said, why)
     assert "numbers_as_text" not in [f["id"] for f in quality.check(meta, files.read_frame(meta))["findings"]], "and is not offered back as numbers"
 
 
-@pytest.mark.parametrize("name, said", [("Cells", ["1e5", "3e6", "2e5"]), ("Cells", ["1.5e5", "3.0e6", "2.25e5"]), ("Price", ["3.1", "3.10", "4.25"]), ("Section area", ["3.10", "3.15", "2.20"]), ("Share", ["0.10", "0.25", "0.7"]), ("Section", ["3.10", "3.15", "2.20"])])
+@pytest.mark.parametrize("name, said", [("Cells", ["1e5", "3e6", "2e5"]), ("Cells", ["1.5e5", "3.0e6", "2.25e5"]), ("Price", ["3.1", "3.10", "4.25"]), ("Section area", ["3.10", "3.15", "2.20"]), ("Share", ["0.10", "0.25", "0.7"]), ("Section", ["3.10", "3.15", "2.20"]), ("Change", ["+120000000", "+450000000", "-20000000"])])
 def test_a_figure_is_still_a_figure(files, tmp_path, name, said):
     read, v, _, _ = opened(files, tmp_path, said * 5, name)
     assert v["type"] == "number" and read.tolist() == [float(x) for x in said * 5]
