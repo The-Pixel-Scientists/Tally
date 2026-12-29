@@ -205,6 +205,7 @@ function Roles({ goal }: { goal: Goal }) {
           variables={file.variables}
           sets={file.sets}
           elsewhere={Object.entries(guide.slots).flatMap(([id, names]) => (id === role.id ? [] : names))}
+          counting={goal.id === 'describe'}
           chosen={guide.slots[role.id] ?? []}
           onChange={(names) => setGuide({ ...guide, slots: { ...guide.slots, [role.id]: names } })}
         />
@@ -464,7 +465,7 @@ function useCautions(goal: Goal): Caution[] {
 }
 
 // The finding of the data check that says the same as a caution of the guide's own.
-const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', two_readings: 'two_readings', number_and_word: 'number_and_word', on_a_plate: 'on_a_plate', a_row_each: 'a_row_each', a_register: 'a_register', one_choice: 'one_choice', in_pairs: 'in_pairs', groups_in_columns: 'groups_in_columns', for_everybody: 'for_everybody', period_dates: 'period_dates', years_typed: 'years_typed', no_answer_codes: 'no_answer_codes', order_unused: 'ratings_as_words', studies: 'studies' };
+const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', order_in_a_cell: 'order_in_a_cell', two_readings: 'two_readings', number_and_word: 'number_and_word', on_a_plate: 'on_a_plate', a_row_each: 'a_row_each', a_register: 'a_register', one_choice: 'one_choice', in_pairs: 'in_pairs', groups_in_columns: 'groups_in_columns', for_everybody: 'for_everybody', period_dates: 'period_dates', years_typed: 'years_typed', no_answer_codes: 'no_answer_codes', order_unused: 'ratings_as_words', studies: 'studies' };
 
 const CAUTION_TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
@@ -528,6 +529,7 @@ const CAUTION_TITLES: Record<string, string> = {
   years_typed: msg('Dates typed in different ways'),
   several_in_a_cell: msg('Several answers in one cell'),
   counted_in_words: msg('How many of each, in one cell'),
+  order_in_a_cell: msg('An order of things, in one cell'),
   several_a_period: msg('More than one row for a period'),
   answers_over_time: msg('Answers in words, and not a number for each period'),
   diluted_counts: msg('Samples diluted by different amounts'),
@@ -584,7 +586,7 @@ function Cautions({ goal, saidBelow = [], fits = true }: { goal: Goal; saidBelow
           tone={['time_order', 'studies', 'row_for_each', 'how_many_each'].includes(c.kind) ? 'info' : 'warning'}
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'answers_over_time', 'how_many_each', 'nothing_to_count', 'time_order', 'studies', 'row_for_each'].includes(c.kind) && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'order_in_a_cell', 'several_a_period', 'answers_over_time', 'how_many_each', 'nothing_to_count', 'time_order', 'studies', 'row_for_each'].includes(c.kind) && t('You can still go on.')}
           {/* Beside the words, a button with a long name leaves them a strip an inch wide. */}
           {ways(c) && <div className="mt-2.5">{ways(c)}</div>}
         </Notice>

@@ -17,6 +17,7 @@ import { useSteady } from '../ui/useSteady.ts';
 import { inFolders } from '../data/folders.ts';
 import type { Folder } from '../data/folders.ts';
 import { fits, slotLimit } from './spec.ts';
+import { worthCounting } from './worthCounting.ts';
 import { msg, plural, t, tr } from '../i18n/index.ts';
 
 const TYPE_WORDS = { number: msg('Number'), text: msg('Text'), date: msg('Date') } as const;
@@ -73,7 +74,7 @@ const NO_SETS: ResponseSet[] = [];
 const TAKES_ALL = new Set(['vars']);
 const MOST_AT_ONCE = 60;
 
-export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], chosen, onChange }: { slot: Slot; variables: Variable[]; /** The file's questions with a variable for each answer. */ sets?: ResponseSet[]; /** What the other slots hold. A question or folder that is all in use there is listed last. */ elsewhere?: string[]; chosen: string[]; onChange: (names: string[]) => void }) {
+export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], counting = false, chosen, onChange }: { slot: Slot; variables: Variable[]; /** The file's questions with a variable for each answer. */ sets?: ResponseSet[]; /** What the other slots hold. A question or folder that is all in use there is listed last. */ elsewhere?: string[]; /** Whether the answers are to be counted or averaged: then adding every variable leaves out what holds nothing to count. */ counting?: boolean; chosen: string[]; onChange: (names: string[]) => void }) {
   const measureWords = useMeasureWords();
   const basic = useMode() === 'basic';
   const [open, setOpen] = useState(false);
@@ -103,9 +104,12 @@ export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], ch
   const grouped = inFolders(offered, sets);
   // All that a search finds is added at once, as in "reading" for a mark a term. With nothing typed only where every
   // variable of a file is a sensible answer, and never where one folder or question says the same.
+  const all = counting && !q ? offered.filter(worthCounting) : offered;
+  const passed = all.length > 1 ? offered.filter((v) => !all.includes(v)) : [];
+  const every = passed.length > 0 ? all : offered;
   const together =
-    offered.length > 1 && offered.length <= room && (q || (TAKES_ALL.has(slot.id) && offered.length <= MOST_AT_ONCE)) && !grouped.some((f) => f.name !== null && f.variables.length === offered.length)
-      ? places.push(offered.map((v) => v.name)) - 1
+    every.length > 1 && every.length <= room && (q || (TAKES_ALL.has(slot.id) && every.length <= MOST_AT_ONCE)) && !grouped.some((f) => f.name !== null && f.variables.length === offered.length)
+      ? places.push(every.map((v) => v.name)) - 1
       : null;
   const folders = [...grouped.filter((f) => !inUse(f)), ...grouped.filter(inUse)].map((f) => {
     const names = f.variables.map((v) => v.name);
@@ -316,8 +320,18 @@ export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], ch
                     onClick={() => add(...places[together]!)}
                     className={cx('flex cursor-pointer items-baseline justify-between gap-2.5 rounded-md px-2.5 py-2 text-xs', together === active && 'bg-accent-soft')}
                   >
-                    <span className="min-w-0 truncate font-semibold">{q ? t('All with “{query}”', { query: query.trim() }) : t('Every variable here')}</span>{' '}
-                    <span className="shrink-0 font-medium text-accent">{t('Add all {n}', { n: offered.length })}</span>
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate font-semibold">{q ? t('All with “{query}”', { query: query.trim() }) : t('Every variable here')}</span>
+                      {passed.length > 0 && ' '}
+                      {passed.length > 0 && (
+                        <span className="line-clamp-2 text-muted">
+                          {passed.length > 2
+                            ? t('without {name} and {n} others: nothing there to count', { name: passed[0]!.label || passed[0]!.name, n: passed.length - 1 })
+                            : t('without {names}: nothing there to count', { names: passed.map((v) => v.label || v.name).join(', ') })}
+                        </span>
+                      )}
+                    </span>{' '}
+                    <span className="shrink-0 font-medium text-accent">{t('Add all {n}', { n: every.length })}</span>
                   </li>
                 )}
                 {folders.map((f) =>

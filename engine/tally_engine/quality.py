@@ -29,7 +29,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import amounts, counted, dated, one_choice, personal, published, responses, same_words, studies, worked_out
+from . import amounts, counted, dated, one_choice, personal, placed, published, responses, same_words, studies, worked_out
 from .asked import only_where
 from .datasets import TICK_BOX, apply_missing, best_spelling, clean_name, code_key, json_value, one_answer, text_key
 from .expressions import FormulaError, names_used
@@ -907,6 +907,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     which_first: list[dict] = []
     any_way: list[dict] = []
     tall: list[dict] = []
+    in_order_of: list[dict] = []                # things put in order, with all of the order in a cell
     unnamed: list[dict] = []                    # codes with nothing to say what each means
     whose: list[dict] = []                      # what says who people are
     letters: set[str] = set()                   # the answers of the ratings cut to their first letters, SA and SD
@@ -1060,6 +1061,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     and not ((made := amounts.read([spell[i] for i in real_at], about)) and len(made[0]) >= len(years) and all(1000 <= x <= 2100 for x in made[0].values())):
                 left = [spell[i] for i in real_at if spell[i] not in years]
                 any_way.append({"name": name, "note": f"such as {_list([_show(x) for x in list(years)[:3]])}, from {min(years.values()):.0f} to {max(years.values()):.0f}" + (f", with {_list([_show(x) for x in left[:3]])} missing" if left else "")})
+            elif len(real_at) > 2 and placed.in_an_order([spell[i] for i in real_at], [cases[i] for i in real_at]):
+                if not placed.made_already(name, v, variables):
+                    in_order_of.append({"name": name, "note": f"such as {_show(' '.join(spell[real_at[0]].split())[:80])}"})
             elif len(real_at) > 2 and (many := so_many([spell[i] for i in real_at])):
                 if not any(n.startswith(f"{name[:32]}_") and n.endswith("_in_all") for n in by_name):
                     like = max(many[0], key=lambda a: (len(many[0][a]) in (2, 3), cases[spell.index(a)]))
@@ -1174,6 +1178,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "no_answer_codes", "fix", "Codes for “no answer” counted as real answers",
             f"{_n(len(codes), 'variable')} {'holds' if len(codes) == 1 else 'hold'} a number that looks like a code for “don’t know”, “refused” or “not applicable”, and it is not marked as missing. Left as it is, it goes into every average and percentage as if it were an answer.",
             codes, fix={"label": "Mark these codes as missing", "op": "missing_codes", "args": {"items": code_fix}} if code_fix else None))
+    if in_order_of:
+        one = len(in_order_of) == 1
+        out.append(_finding(
+            "order_in_a_cell", "fix", "An order of things, in one cell",
+            f"{_n(len(in_order_of), 'question')} asked people to put things in order, and {'holds' if one else 'hold'} the whole order in one cell, as Microsoft Forms writes it. Every order counts as an answer of its own. "
+            "With a variable for each thing that holds the place it was given, 1 for first, Tally can say what came first and how far people agree.",
+            in_order_of, fix={"label": "Give each thing its place", "op": "split_answers", "args": {"vars": [i["name"] for i in in_order_of]}}))
     if so_many_of:
         one = len(so_many_of) == 1
         out.append(_finding(

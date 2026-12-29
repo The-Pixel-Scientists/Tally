@@ -24,6 +24,7 @@ import re
 
 import pandas as pd
 
+from . import placed
 from .amounts import _FEET, _STONES, TOLD_IN_YEARS, a_unit, multiplied
 from .datasets import Problem, clean_name, code_key, missing_mask, plain_letters, safe_var_name, text_key
 
@@ -402,6 +403,9 @@ def split_answers(meta: dict, df: pd.DataFrame, o: dict) -> dict:
             text = text.where(text != "")
             counts = text.value_counts()
             cells, times = list(counts.index), [int(n) for n in counts]
+            if o.get("sep") in (None, "auto") and (order := placed.in_an_order(cells, times)):
+                said.append(placed.place_each(cell, v, text, order, _short, taken, out, known))
+                continue
             if o.get("sep") in (None, "auto") and len(cells) <= ENOUGH and (found := so_many(cells)):
                 said.append(_count_each(cell, v, text, found, taken, out, known))
                 continue

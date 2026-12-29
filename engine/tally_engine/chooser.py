@@ -808,8 +808,6 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             if all(would_recommend(variables[n]) for n in vs):
                 out.insert(0, out.pop())
         maybe = [n for n in vs if from_nought_to_ten(variables[n]) or maybe_nought_to_ten(variables[n])]
-        if len(rated) >= 6 and not by:
-            add("careless", "Before you rely on the answers: did anyone give the same one all the way down, or leave most of them blank?", {"vars": rated, "time": []})
         if by and waves(variables[by[0]]) and levels(by[0]) < int((meta or {}).get("rows") or 0):
             add("wave_change", f"{label(by[0])} looks like the waves of a survey, so this sets them side by side and tests what changed since the one before.", {"vars": vs, "by": by})
         alone = bool(by and num) and not weighted and 3 <= levels(by[0]) <= 60 and levels(by[0]) in (int((meta or {}).get("rows") or 0), max((variables[n].get("stats") or {}).get("valid") or 0 for n in num))
@@ -843,6 +841,10 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 add("explore", "A fuller look: medians, percentiles, box plots, histograms and a test of normality.", {"vars": num})
             if len(cat) >= 2 and not one:
                 add("multiple_response", "If these are the tick-boxes of one “tick all that apply” question, this counts them together.", {"vars": cat})
+            # Things put in order, and how likely to recommend, are not in a run of questions to tick straight down.
+            straight = [n for n in rated if not _PUT_IN_ORDER.search(variables[n].get("label") or "") and not would_recommend(variables[n])]
+            if len(straight) >= 6:
+                add("careless", "Before you rely on the answers: did anyone give the same one all the way down, or leave most of them blank?", {"vars": straight, "time": []})
         if maybe and len(maybe) == len(vs) and len(likely) < len(vs):
             add("net_score", "If people were asked for a number from 0 to 10, this gives it as a Net Promoter Score: the percentage who said 9 or 10 less the percentage who said 6 or below. It assumes the scale began at 0, which the answers do not show. From 1 to 10 is a different question, and has no such score.",
                 {"vars": maybe, "by": by}, {"count": "promoters"})
@@ -2897,6 +2899,9 @@ def as_one_grid(files, meta: dict, variables: dict, slots: dict) -> list[dict]:
     return [{**found[0], "text": f"These {len(names)} questions share one set of answers, held as words, so each has a table and a chart of its own. Numbered from the lowest up, with the words kept as their labels, one table and one chart can hold them all, with an average for each."}]
 
 
+_PUT_IN_ORDER = re.compile(r"\brank(ed|ing|s)?\b|\bin order of\b|\bput .{0,40}\bin order\b|\border of (preference|importance|priority)\b", re.I)
+
+
 def put_in_order(found: list[dict], files, meta: dict, slots: dict, role: str) -> None:
     """Things that people ranked: in nearly every case the answers are 1, 2, 3
     and so on, each of them once. An average of a place says something, and
@@ -3389,7 +3394,7 @@ def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str,
     """A question where people could tick several, kept as "R, SPSS" in one
     cell as a form's download has it: one press gives each answer a variable
     of its own, and the guide goes on with those."""
-    from . import ticks
+    from . import placed, ticks
 
     for r in roles:
         given = list(dict.fromkeys(as_list(slots.get(r["id"]))))
@@ -3401,6 +3406,15 @@ def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str,
                 frame = files.read_frame(meta, [n])
                 cells = frame[n].dropna().astype(str).str.strip().value_counts()
                 cells = cells[cells.index != ""]
+                if placed.in_an_order(list(cells.index), [int(x) for x in cells]):
+                    if r["id"] in GROUP_ROLES:
+                        continue
+                    made = placed.made_already(n, v, list(variables.values())) or list(ticks.split_answers(copy.deepcopy(meta), frame, {"vars": [n]})["known"])
+                    many, there = r.get("max") is None, made[0] in variables
+                    return {"kind": "order_in_a_cell", "variable": n,
+                            "text": f"{f'“{v['label']}”' if v.get('label') else n} holds the order each person put things in, all in one cell, so every order counts as an answer of its own. With the place that each thing was given, Tally can say what came first and how far people agree.",
+                            **({} if there else {"fix": {"op": "split_answers", "vars": [n]}}), "fix_label": "Use the places made from it" if there else "Give each thing its place",
+                            "fills": {r["id"]: [x for g in given for x in (made if g == n else [g])] if many else [made[0] if g == n else g for g in given]}}
                 if held := ticks.so_many(list(cells.index)):
                     if r["id"] in GROUP_ROLES:
                         continue                        # 2 adults, 1 child is a kind of household to go by
