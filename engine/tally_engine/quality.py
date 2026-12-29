@@ -42,7 +42,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 48
+RULES = 49
 LEVELS = ("fix", "look", "note")
 SHOWN = 5            # cases named for one variable, to be gone to
 LISTED = 12          # variables named in one finding; the rest are counted
@@ -412,6 +412,9 @@ def _finding(kind: str, level: str, title: str, detail: str, items: list[dict] |
 
 # What is as good as never a number of itself: 1 and 2 under Gender stand for words. A site, a school or a ward may well be called 3.
 _A_CODE = re.compile(r"\b(gender|sex|ethnic(ity)?|ethnic group|race|treatment|treat|trt|arm|condition|group|region|country|marital( status)?|status|education|qualification|employment|occupation|smok(er|ing)|tenure|religion|department|dept|category|type|role)$", re.I)
+# Typeform and many a database write No and Yes as 0 and 1. "Do you prefer tea or coffee?" may have either as its 1.
+_YES_OR_NO = re.compile(r"^\W*(?:q?\d+\w?\W+)?(?:do|does|did|have|has|had|are|is|was|were|will|would|can|could|should|may)\b\s+\w", re.I)
+_ONE_OR_THE_OTHER = re.compile(r"\bor\b|\bwhich\b|/", re.I)
 _IN_A_RUN = re.compile(r"__\d+$")
 
 # What a thing or a person is called. "Job title" is not here: people word their own, and sorting them is worth doing.
@@ -916,6 +919,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     any_way: list[dict] = []
     tall: list[dict] = []
     in_order_of: list[dict] = []                # things put in order, with all of the order in a cell
+    yes_or_no: list[dict] = []                  # 0 and 1 to Do you want to hear more?
     unnamed: list[dict] = []                    # codes with nothing to say what each means
     whose: list[dict] = []                      # what says who people are
     letters: set[str] = set()                   # the answers of the ratings cut to their first letters, SA and SD
@@ -959,6 +963,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             told = personal.kind(personal.said(v), [str(x) if kind == "text" else f"{float(x):.0f}" for x in some], have)
             if told:
                 whose.append({"name": name, "note": told[0], "_alone": told[1]})
+        elif kind == "number" and distinct >= 10 and (told := personal.place(personal.said(v))):
+            whose.append({"name": name, "note": told[0], "_alone": told[1]})
         elif kind == "date" and personal.born(personal.said(v)):
             whose.append({"name": name, "note": "dates of birth", "_alone": False})
         if distinct == 1 and n > 1 and 3 <= have < n and not (v.get("missing") or v.get("missing_range")) and (kind == "text" and (text_key(s.iloc[0]) in TICKS or text_key(s.iloc[0]) in (text_key(name), text_key(v.get("label") or name))) or kind == "number" and s.iloc[0] == 1 and (v.get("values") or TICK_BOX) == TICK_BOX):
@@ -987,7 +993,10 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 if not centred:
                     code_fix.append({"name": name, "codes": found})
             labels = v.get("values") or {}
-            if not labels and 2 <= distinct <= 12 and have >= 3 * distinct and _A_CODE.search(name.replace("_", " ")) and not _IN_A_RUN.search(name):
+            if not labels and distinct in (2, 3) and _YES_OR_NO.search((v.get("label") or name).replace("_", " ")) and not _ONE_OR_THE_OTHER.search((v.get("label") or name).replace("_", " ")) \
+                    and {float(x) for x in s.unique()} - set(found) == {0, 1}:
+                yes_or_no.append({"name": name, "note": f"0 and 1, with {int((s == 1).sum()):,} of {have:,} saying 1"})
+            elif not labels and 2 <= distinct <= 12 and have >= 3 * distinct and _A_CODE.search(name.replace("_", " ")) and not _IN_A_RUN.search(name):
                 means = sorted(float(x) for x in s.unique() if x not in found)
                 if len(means) >= 2 and means[0] in (0, 1) and all(x.is_integer() for x in means) and means[-1] <= 12:
                     unnamed.append({"name": name, "note": _list([_show(x) for x in means]) if len(means) <= 4 else f"{_show(means[0])} to {_show(means[-1])}"})
@@ -1352,6 +1361,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "unlabelled_values", "look", "Values that have no label",
             f"{_n(len(unlabelled), 'variable')} {'has' if len(unlabelled) == 1 else 'have'} labels for most of {'its' if len(unlabelled) == 1 else 'their'} values and a value with none: a typing slip, or a code the labels have not caught up with.",
             unlabelled))
+    if yes_or_no:
+        one = len(yes_or_no) == 1
+        out.append(_finding(
+            "yes_or_no_codes", "look", "Yes and no, held as 1 and 0",
+            f"{_n(len(yes_or_no), 'variable')} {'asks something that is answered yes or no, and holds' if one else 'ask something that is answered yes or no, and hold'} 1 and 0. Tables and charts show the numbers until they are given names.",
+            yes_or_no, fix={"label": "Call them Yes and No", "op": "variables", "args": {"vars": [i["name"] for i in yes_or_no], "values": {"0": "No", "1": "Yes"}, "measure": "nominal"}}))
     if unnamed:
         one = len(unnamed) == 1
         out.append(_finding(

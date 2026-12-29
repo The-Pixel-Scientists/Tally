@@ -5,7 +5,7 @@ the same ones, and all of it to R by its R lines (test_rsketch.py)."""
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import data
+from conftest import Study, data
 from scipy import stats
 from test_compare import KNOWN, close
 from test_design import DESIGN
@@ -144,3 +144,19 @@ def test_describe_my_data_offers_it_first_for_a_mix(study):
     assert suggest(meta, "describe", {"vars": ["age", "gender"]})[0]["procedure"] == "summary_table"
     assert suggest(meta, "describe", {"vars": ["age", "satisfied"], "by": ["region"]})[0]["procedure"] == "summary_table"
     assert "summary_table" not in {x["procedure"] for x in suggest(meta, "describe", {"vars": ["age", "income"]})}
+
+
+def test_a_question_with_several_answers_has_a_line_for_each_and_not_two(files):
+    from tally_engine import transforms
+
+    n = 60
+    d = pd.DataFrame({"well": [1.0, 0.0, 0.0] * 20, "age": [20.0 + i % 40 for i in range(n)], "river": [1.0, 1.0, 0.0] * 20, "tap": [0.0] * n, "plan": ["a", "b"] * 30})
+    d.loc[:2, ["well", "river", "tap"]] = np.nan
+    s = Study(files, d)
+    s.meta = transforms.apply(files, s.meta["id"], "sets", {"sets": [{"name": "Water", "label": "Where is water from?", "kind": "dichotomy", "vars": ["well", "river", "tap"], "counted": 1}]})["meta"]
+    out = s.run("summary_table", vars=["well", "age", "river", "tap"], by=["plan"])
+    rows = table(out)["rows"]
+    assert [(r["name"], r["what"]) for r in rows] == [("Where is water from?", w) for w in ("well", "river", "tap", "Missing")] + [("age", "Mean (SD)")]
+    assert [r["all"] for r in rows[:4]] == ["19 (33.3%)", "38 (66.7%)", "0 (0.0%)", "3"]
+    assert "p" in rows[1] and "more than 100" in str(table(out)["footnotes"])
+    assert "iver was chosen most for “Where is water from?” (67%)" in str(s.run("summary_table", vars=["well", "age", "river"], by=[]).result)

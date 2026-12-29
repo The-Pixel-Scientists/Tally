@@ -118,3 +118,27 @@ def test_likely_to_recommend_is_told_as_a_net_promoter_score_though_nobody_said_
     ask, plan = (v["name"] for v in meta["variables"])
     for slots in ({"vars": [ask]}, {"vars": [ask], "by": [plan]}):
         assert chooser.suggest_tried(files, meta, "describe", slots)[0]["procedure"] == "net_score"
+
+
+def test_what_typeform_and_kobo_write(files):
+    """0 and 1 to a question answered yes or no are given their names, and where an interview was held is somebody's door."""
+    n = 40
+    meta = opened(files, **{"Do you want to hear more?": [0, 1] * 20, "Do you prefer tea or coffee?": [1, 0] * 20, "How many cats?": [0, 1] * 20, "is_member": [1, 1, 0, 0] * 10,
+                            "_gps_latitude": [-1.2 + i / 1000 for i in range(n)], "_gps_altitude": [1700.0 + i for i in range(n)]})
+    names = [v["name"] for v in meta["variables"]]
+    found = {f["id"]: f for f in quality.check(meta, files.read_frame(meta))["findings"]}
+    assert [x["name"] for x in found["yes_or_no_codes"]["vars"]] == [names[0], names[3]]
+    assert [x["name"] for x in found["who_people_are"]["vars"]] == [names[4]]
+    done = transforms.apply(files, meta["id"], found["yes_or_no_codes"]["fix"]["op"], found["yes_or_no_codes"]["fix"]["args"])["meta"]
+    assert [v["values"] for v in done["variables"][:2]] == [{"0": "No", "1": "Yes"}, {}]
+    assert "yes_or_no_codes" not in [f["id"] for f in quality.check(done, files.read_frame(done))["findings"]]
+
+
+def test_kobo_headings_are_made_fit_to_read():
+    from tally_engine.datasets import names_and_labels
+
+    heads = ["start", "household/size", "household/water_source", "household/water_source/well", "group_ab1cd23/age", "_uuid", "_submission_time"]
+    got = dict(names_and_labels(heads, set()))
+    assert got["household_size"] == "Household size" and got["household_water_source"] == "Household water source"
+    assert got["household_water_source_well"] == "Household water source [well]" and "Age" in got.values() and got["start"] == ""
+    assert ("household_size", "household/size") in names_and_labels(heads[:5], set())           # only where the file is Kobo's

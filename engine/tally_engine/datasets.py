@@ -1581,6 +1581,20 @@ _CODE_THEN_WORDS = re.compile(r"([A-Za-z]\w*(?:\[\w+\])*)\.\s+(\S.*)", re.S)
 _ITS_OWN = {"id", "submitdate", "lastpage", "startlanguage", "seed", "startdate", "datestamp", "ipaddr", "token"}
 
 
+# As KoboToolbox heads one by the groups it is in: household/water_source/well, where water_source is a question and well an answer to it.
+_IN_GROUPS = re.compile(r"[\w.-]+(?:/[\w.-]+)*")
+_NO_NAME_OF_ITS_OWN = re.compile(r"group_[a-z0-9]{7}", re.I)
+
+
+def _in_words(path: str, every: set[str]) -> str:
+    """The label of a KoboToolbox heading: Household water source [well], as LimeSurvey has it."""
+    *parts, last = path.split("/")
+    above = "/".join(parts)
+    said = lambda parts: " ".join(p.replace("_", " ").strip() for p in parts if not _NO_NAME_OF_ITS_OWN.fullmatch(p))
+    words = f"{said(parts)} [{said([last])}]" if above in every else said([*parts, last])
+    return words[:1].upper() + words[1:]
+
+
 def names_and_labels(columns, taken: set[str]) -> list[tuple[str, str]]:
     """name_and_label of each column in turn. The codes are the names, and the
     questions the labels, in a survey program's file that heads it by both."""
@@ -1588,6 +1602,9 @@ def names_and_labels(columns, taken: set[str]) -> list[tuple[str, str]]:
     both = [_CODE_THEN_WORDS.fullmatch(str(c).strip()) for c in columns]
     if all(both) and len({m[1] for m in both} & _ITS_OWN) >= 2:
         return [(safe_var_name(m[1], taken), " ".join(m[2].split())) for m in both]
+    every = {str(c).strip() for c in columns}
+    if {"_uuid", "_submission_time"} <= every and any("/" in c for c in every) and all(map(_IN_GROUPS.fullmatch, every)):
+        return [(safe_var_name(c, taken), _in_words(str(c).strip(), every) if "/" in str(c) else name_and_label(c, set())[1]) for c in columns]
     return [name_and_label(c, taken) for c in columns]
 
 
