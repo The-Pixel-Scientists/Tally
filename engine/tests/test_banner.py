@@ -187,7 +187,8 @@ def test_a_wide_banner_takes_its_heading_with_it_to_a_page_on_its_side(study):
     rng = np.random.default_rng(2)
     d = pd.DataFrame({k: rng.integers(1, 7, 300).astype(float) for k in "abcd"} | {"y": rng.integers(1, 3, 300).astype(float)})
     out = study(d, known={k: NOMINAL for k in d}).run("tables", rows=["y"], cols=list("abcd"))
-    doc = Document(io.BytesIO(export.to_docx([{**out.result, "id": "w"}], META, {}, {})))
+    first = {"id": "f", "title": "Before it", "blocks": [{"type": "sentence", "text": "Something was found."}]}
+    doc = Document(io.BytesIO(export.to_docx([first, {**out.result, "id": "w"}], META, {}, {})))
     assert [s.orientation == WD_ORIENT.LANDSCAPE for s in doc.sections] == [False, True]
     turned = next(i for i, p in enumerate(doc.paragraphs) if p._p.find(f"{qn('w:pPr')}/{qn('w:sectPr')}") is not None)
     assert "Tables" in [p.text for p in doc.paragraphs[turned + 1:]] and "Tables" not in [p.text for p in doc.paragraphs[:turned + 1]]

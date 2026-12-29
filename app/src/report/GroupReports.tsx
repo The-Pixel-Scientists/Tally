@@ -19,8 +19,7 @@ import { inDesktop } from '../shell/desktop.ts';
 import { msg, plural, t, tr } from '../i18n/index.ts';
 import { useRefused } from '../ui/Refused.tsx';
 import { makeReport } from './makeReport.ts';
-import { download, fileName, pickNewFolder } from './saveFile.ts';
-import { fileSafe } from './slidePictures.ts';
+import { download, fileName, fileSafe, pickNewFolder } from './saveFile.ts';
 import { exportLook, themesFor, useThemes } from './theme.ts';
 import { makeZip, type ZipEntry } from './zip.ts';
 

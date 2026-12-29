@@ -75,15 +75,44 @@ async function savePicked(path: string, blob: Blob): Promise<string | undefined>
  * the place the save dialog chose, in a browser as a download. Resolves with
  * what to tell the person, or null when they cancelled.
  */
-export async function saveMade(blob: Blob, name: string, kind: FileKind): Promise<string | null> {
+export async function saveMade(blob: Blob, name: string, kind: FileKind, say: Say): Promise<Told | null> {
   const path = await pickSavePath(name, kind);
   if (path === null) return null;
   if (path) {
     const saved = await savePicked(path, blob);
-    if (saved) return t('Saved {name}.', { name: fileName(saved) });
+    if (saved) return saidSaved(saved, say);
   }
   download(blob, name);
-  return t('Downloaded {name}.', { name });
+  return { text: t('Downloaded {name}.', { name }) };
 }
+
+type Say = (text: string, tone?: 'danger') => unknown;
+interface Told {
+  text: string;
+  extra?: { action: { label: string; run: () => void } };
+}
+
+/** What the shell opens in its own program: papers and pictures, and never a script (files.rs). */
+const OPENS = /\.(docx|pptx|xlsx|pdf|csv|html|svg|png|zip)$/i;
+
+/** Says that a file was saved, and offers to open it: in Word it is a click away, and in File Explorer a hunt (#509). */
+export function saidSaved(path: string, say: Say): Told {
+  const name = fileName(path);
+  const text = t('Saved {name}.', { name });
+  if (!inDesktop() || !OPENS.test(path)) return { text };
+  const run = async () => {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('open_saved', { path });
+    } catch {
+      say(t('{name} could not be opened from here. It is where you saved it.', { name }), 'danger');
+    }
+  };
+  return { text, extra: { action: { label: t('Open'), run: () => void run() } } };
+}
+
+/** Words as part of a file's name: letters of every language and signs such as £ stay, and what some system refuses does not. */
+export const fileSafe = (s: string, none = 'chart') =>
+  s.replace(/["'“”‘’]/g, '').replace(/[^\p{L}\p{M}\p{N}\p{Sc} ._()%&+,-]+/gu, '_').replace(/\s+/g, ' ').trim().slice(0, 80) || none;
 
 export const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path;

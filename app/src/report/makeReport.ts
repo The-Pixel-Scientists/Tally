@@ -29,7 +29,7 @@ export async function makeReport(engine: Engine, fileId: string, results: Result
   if (format === 'figures') return { file: await engine.exportOutput(fileId, { format, ...chartDrawings(results, look), ...(path ? { path } : {}) }), notes: [] };
   // A web page takes the charts as SVG in both colour schemes (#95); Word takes PNG pictures.
   const pictures = format === 'html' ? chartSvgs(results, look) : undefined;
-  const images = CHARTS.includes(format) && !pictures ? await chartImages(results, look.light, look.lightPaper) : undefined;
+  const images = CHARTS.includes(format) && !pictures ? await chartImages(results, look.light, look.lightPaper, format === 'pptx') : undefined;
   // Fairfold is said outright, as null, so a theme the engine holds is not used.
   const theme = format === 'html' || format === 'docx' || format === 'pptx' ? (look.theme ? await engineTheme(look.theme) : null) : undefined;
   // Every document export carries each chart's description and data, picture or not.

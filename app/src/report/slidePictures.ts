@@ -11,9 +11,7 @@ import type { Result } from '../engine/types.ts';
 import { chartPicture, dataUrlBytes, lightTheme, shownChart, svgToPng } from './exportImages.ts';
 import { makeZip, type ZipEntry } from './zip.ts';
 import { t } from '../i18n/index.ts';
-
-/** Words as part of a file's name. */
-export const fileSafe = (s: string) => s.replace(/["'“”‘’]/g, '').replace(/[^\p{L}\p{N} ._()-]+/gu, '_').replace(/\s+/g, ' ').trim().slice(0, 60) || 'chart';
+import { fileSafe } from './saveFile.ts';
 
 export interface SlidePictures {
   zip: Uint8Array;

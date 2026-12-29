@@ -126,6 +126,7 @@ pub fn run() {
             files::pick_save_path,
             files::pick_new_folder,
             files::save_picked_file,
+            files::open_saved,
             picture::svg_to_png,
             report::export_pdf,
             report::check_fonts,

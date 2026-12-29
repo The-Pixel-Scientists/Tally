@@ -71,6 +71,8 @@ pub struct Files {
     /// Paths the save dialog returned, each usable once by
     /// `save_picked_file` within [`PICK_LIFETIME`].
     picked: Mutex<Vec<(PathBuf, Instant)>>,
+    /// Every path the save dialog returned in this run, for `open_saved`.
+    saved: Mutex<Vec<PathBuf>>,
     /// Folders `pick_new_folder` made in this run, for a set of files.
     made_folders: Mutex<Vec<PathBuf>>,
     /// The folder of the last file chosen in a file dialog this run.
@@ -80,6 +82,11 @@ pub struct Files {
 /// How long a path from the save dialog stays writable.
 pub const PICK_LIFETIME: Duration = Duration::from_secs(5 * 60);
 
+/// The kinds of file `open_saved` opens, as saveFile.ts offers them.
+const OPENS: [&str; 9] = [
+    "docx", "pptx", "xlsx", "pdf", "csv", "html", "svg", "png", "zip",
+];
+
 /// Largest file the page may save through the shell.
 const MAX_SAVE: usize = 256 * 1024 * 1024;
 
@@ -87,7 +94,29 @@ impl Files {
     fn remember_pick(&self, path: PathBuf) {
         let mut picked = self.picked.lock().unwrap_or_else(|p| p.into_inner());
         picked.retain(|(_, at)| at.elapsed() < PICK_LIFETIME);
-        picked.push((path, Instant::now()));
+        picked.push((path.clone(), Instant::now()));
+        self.saved
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(path);
+    }
+
+    /// Whether `path` may be handed to the system to open: the person chose
+    /// it in the save dialog in this run, it is there, and it is a paper or
+    /// a picture. A script is never opened, as some systems would run it.
+    fn may_open(&self, path: &Path) -> bool {
+        let kind = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase);
+        kind.is_some_and(|k| OPENS.contains(&k.as_str()))
+            && self
+                .saved
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .iter()
+                .any(|p| p == path)
+            && path.is_file()
     }
 
     /// Takes `path` off the list if the dialog returned it recently.
@@ -192,6 +221,7 @@ impl Files {
             recent: Mutex::new(recent),
             pending: Mutex::default(),
             picked: Mutex::default(),
+            saved: Mutex::default(),
             made_folders: Mutex::default(),
             last_folder: Mutex::default(),
         }
@@ -463,6 +493,16 @@ pub async fn save_picked_file<R: Runtime>(
     Ok(path)
 }
 
+/// Opens a file that was just saved in the program the system keeps for its
+/// kind, Word for a report. Refuses any path the save dialog did not return.
+#[tauri::command]
+pub fn open_saved(files: tauri::State<'_, Files>, path: PathBuf) -> Result<(), String> {
+    if !files.may_open(&path) {
+        return Err("Tally only opens a file you just saved from it.".into());
+    }
+    crate::log::open_with_system(&path).map_err(|e| e.to_string())
+}
+
 /// Adds `ext` when the path has no extension.
 pub fn with_extension(mut path: PathBuf, ext: Option<&str>) -> PathBuf {
     if path.extension().is_none() {
@@ -543,6 +583,24 @@ mod tests {
             fs::metadata(&file).unwrap().permissions().mode() & 0o777,
             0o640
         );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_a_paper_just_saved_is_opened() {
+        let dir = std::env::temp_dir().join(format!("tally-open-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let files = Files::default();
+        for name in ["report.docx", "again.py", "other.docx"] {
+            fs::write(dir.join(name), b"x").unwrap();
+        }
+        files.remember_pick(dir.join("report.docx"));
+        files.remember_pick(dir.join("again.py"));
+        files.remember_pick(dir.join("gone.docx"));
+        assert!(files.may_open(&dir.join("report.docx")));
+        assert!(!files.may_open(&dir.join("again.py"))); // a script would run
+        assert!(!files.may_open(&dir.join("gone.docx"))); // not there
+        assert!(!files.may_open(&dir.join("other.docx"))); // never chosen
         fs::remove_dir_all(&dir).unwrap();
     }
 

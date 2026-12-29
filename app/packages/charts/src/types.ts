@@ -69,6 +69,8 @@ export interface HeatChart {
   marks?: 'cells' | 'circles';
   /** Sequential: one hue, light to dark, for amounts such as the share of a row (a confusion matrix). Diverging otherwise. */
   scale?: 'diverging' | 'sequential';
+  /** A part of a longer chart: its rows stay as flat as that one's. */
+  flat?: boolean;
   /** What the columns and rows are, such as Predicted and Actual. */
   x_label?: string;
   y_label?: string;

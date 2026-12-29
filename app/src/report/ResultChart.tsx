@@ -15,7 +15,7 @@ import { Icon } from '../ui/icons.tsx';
 import { ChartEditor } from './ChartEditor.tsx';
 import { chartPicture, dataUrlBytes, svgToPng, wholePicture } from './exportImages.ts';
 import { chartReport, savePdf } from './exportPdf.ts';
-import { fileName, pickSavePath, saveMade } from './saveFile.ts';
+import { fileSafe, pickSavePath, saidSaved, saveMade } from './saveFile.ts';
 import { inDesktop } from '../shell/desktop.ts';
 
 import { usePalette } from './palette.ts';
@@ -248,8 +248,6 @@ function Behind({ chart }: { chart: Chart }) {
 /** Written plain: 1920, not 1,920. */
 const pixels = (size: ChartSize) => ({ width: String(SIZES[size].frame?.width), height: String(SIZES[size].frame?.height) });
 
-const fileSafe = (s: string) => s.replace(/[^A-Za-z0-9 ._()-]+/g, '_').trim().slice(0, 80) || 'chart';
-
 /** The chart as a PNG, in the light colours with its legend, twice the size it is seen at or in the frame chosen for it. */
 async function chartPng(chart: Chart, size?: ChartEdits['size']): Promise<Blob> {
   const made = SIZES[size ?? 'report'];
@@ -292,7 +290,8 @@ function SaveChart({ chart, size }: { chart: Chart; size?: ChartEdits['size'] })
         // Laid out by the desktop app's Typst, tagged, with the description the screen reader reads (#25).
         const path = await pickSavePath(`${fileSafe(chart.headline ?? chart.title)}.pdf`, { name: t('PDF document'), extensions: ['pdf'] });
         if (!path) return;
-        say(t('Saved {name}.', { name: fileName(await savePdf(chartReport(chart, picture.svg), path)) }), 'success');
+        const saved = saidSaved(await savePdf(chartReport(chart, picture.svg), path), say);
+        say(saved.text, 'success', saved.extra);
         return;
       }
       const blob =
@@ -300,8 +299,8 @@ function SaveChart({ chart, size }: { chart: Chart; size?: ChartEdits['size'] })
           ? new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${picture.svg}`], { type: 'image/svg+xml' })
           : await chartPng(chart, size);
       const name = `${fileSafe(chart.headline ?? chart.title)}.${format}`;
-      const told = await saveMade(blob, name, format === 'svg' ? { name: t('SVG picture'), extensions: ['svg'] } : { name: t('PNG picture'), extensions: ['png'] });
-      if (told) say(told, 'success');
+      const told = await saveMade(blob, name, format === 'svg' ? { name: t('SVG picture'), extensions: ['svg'] } : { name: t('PNG picture'), extensions: ['png'] }, say);
+      if (told) say(told.text, 'success', told.extra);
     } catch (error) {
       say(error instanceof Error ? error.message : t('The picture was not saved.'), 'danger');
     } finally {

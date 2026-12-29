@@ -163,16 +163,34 @@ pub fn open_folder<R: Runtime>(app: &AppHandle<R>) {
         return;
     };
     let _ = fs::create_dir_all(&dir);
-    let program = if cfg!(windows) {
-        "explorer"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    if let Err(e) = Command::new(program).arg(&dir).spawn() {
+    if let Err(e) = open_with_system(&dir) {
         shell(format!("could not open {}: {e}", dir.display()));
     }
+}
+
+/// Hands a folder or a file to the system, which opens it in the program it
+/// keeps for that kind.
+pub(crate) fn open_with_system(path: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    let mut command = {
+        use std::os::windows::process::CommandExt;
+        let mut c = Command::new("explorer");
+        // In quotes whatever it is called: Explorer takes a bare comma for the end of the path.
+        c.raw_arg(format!("\"{}\"", path.display()));
+        c
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let program = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        let mut c = Command::new(program);
+        c.arg(path);
+        c
+    };
+    command.spawn().map(|_| ())
 }
 
 /// Opens the log folder, for the interface's bug report form.

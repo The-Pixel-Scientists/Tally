@@ -12,6 +12,7 @@ import datetime as dt
 import functools
 import html
 import io
+import itertools
 import math
 import re
 
@@ -558,21 +559,39 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     doc.add_paragraph(about_words(meta, items))
     look = "Light List Accent 1" if "Light List Accent 1" in [s.name for s in doc.styles] else "Table Grid"
     no_uprights(doc, look)
+    readings = {n: in_reading_order(r) for n, r in enumerate(items) if own(r) is None}
+
+    def begins_wide(n: int) -> int | None:
+        """Where the wide table is that a result all but starts with, if it does: what
+        leads up to a table on a page on its side goes there with it."""
+        reading = readings.get(n) or []
+        first = next((at for at, (_, b) in enumerate(reading) if b.get("type") not in ("sentence", "text", "notice")), None)
+        return first if first is not None and first <= 3 and reading[first][1].get("type") == "table" and lines_docx(reading[first][1], face)[-1] else None
+
+    def opens_wide(n: int) -> bool:
+        """Whether the item, or for the person's own words the result they lead up to, is on a page on its side."""
+        while n < len(items) and own(items[n]):
+            n += 1
+        return begins_wide(n) is not None
+    if opens_wide(0):           # the title goes on the first result's page, not on one of its own (#509)
+        lay_docx(doc.sections[0], True)
+    leads = True                # whether the person's own words now lead up to what comes next, and are not about what came before
     under = 0                   # results go a level down under a heading of the person's own
-    for result in items:
+    for n, result in enumerate(items):
         if own(result) == "heading":
             under = 1
-            turn_docx(doc, False)
+            leads = True
+            turn_docx(doc, opens_wide(n))
             doc.add_heading(result["text"], level=1)
             continue
         if own(result) == "note":
-            turn_docx(doc, False)
+            if not leads:          # under a heading it stays on the heading's page
+                turn_docx(doc, False)
             note_docx(doc, result["text"], figure)
             continue
-        reading = in_reading_order(result)
-        first = next((n for n, (_, b) in enumerate(reading) if b.get("type") not in ("sentence", "text")), None)
-        wide = first is not None and first <= 3 and reading[first][1].get("type") == "table" and lines_docx(reading[first][1], face)[-1]
-        turn_docx(doc, wide)            # what leads up to a table on a page on its side goes there with it
+        reading, first, leads = readings[n], begins_wide(n), False
+        wide = first is not None
+        turn_docx(doc, wide)
         doc.add_heading(result.get("title") or "Result", level=1 + under)
         note = describe_context(result)
         stamp = when_words(result)
@@ -625,7 +644,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                 name_sections(table, [r_i + top + 1 for r_i in sections])
                 if over:
                     over_docx(table, over, size)
-                keep_rows(table, noted=bool(block.get("footnotes")))
+                keep_rows(table, noted=bool(block.get("footnotes")), groups=[(a + 1 + top, b + 1 + top) for a, b in rows_together(lines[1:], sections)])
                 for f in block.get("footnotes") or []:
                     run = doc.add_paragraph().add_run(f)
                     run.italic = True
@@ -867,6 +886,15 @@ def cells_docx(size: float):
     return write
 
 
+def lay_docx(section, sideways: bool) -> None:
+    """Lay a section's pages on their side, or upright, whichever way they were."""
+    from docx.enum.section import WD_ORIENT
+
+    short, long = sorted((section.page_width, section.page_height))
+    section.orientation = WD_ORIENT.LANDSCAPE if sideways else WD_ORIENT.PORTRAIT
+    section.page_width, section.page_height = (long, short) if sideways else (short, long)
+
+
 def turn_docx(doc, sideways: bool) -> None:
     """Carry on, on a page on its side or an upright one. The break goes on
     the paragraph before it: one of its own would be an empty paragraph,
@@ -877,10 +905,7 @@ def turn_docx(doc, sideways: bool) -> None:
     page = last_page(doc)
     if (page.orientation == WD_ORIENT.LANDSCAPE) == sideways:
         return
-    across, down = page.page_height, page.page_width
-    new = doc.add_section()
-    new.orientation = WD_ORIENT.LANDSCAPE if sideways else WD_ORIENT.PORTRAIT
-    new.page_width, new.page_height = across, down
+    lay_docx(doc.add_section(), sideways)
     mark = doc.element.body.findall(qn("w:p"))[-1]
     before = mark.getprevious()
     if before is not None and before.tag == qn("w:p") and before.find(f"{qn('w:pPr')}/{qn('w:sectPr')}") is None:
@@ -950,17 +975,31 @@ def name_sections(table, rows: list[int]) -> None:
                 para.paragraph_format.keep_with_next = True
 
 
-def keep_rows(table, noted: bool = False) -> None:
+def rows_together(rows: list[list[str]], sections=()) -> list[tuple[int, int]]:
+    """The first and the end of each run of rows that go by one name: under a
+    row that is a name alone, or named on the first of them and blank below."""
+    if sections:
+        starts = sorted(sections)
+    else:
+        starts = [i for i, row in enumerate(rows) if row[:1] != [""]]
+        if len(starts) == len(rows) or not starts:
+            return []
+    return [(a, b) for a, b in zip(starts, [*starts[1:], len(rows)]) if b - a > 1]
+
+
+def keep_rows(table, noted: bool = False, groups=()) -> None:
     """A short table moves to the next page whole; a longer one keeps its
-    header with its first rows (#350). No row is cut in two, and the last
-    stays with the note under it, if noted."""
+    header with its first rows (#350), and the rows of one question stay
+    together, as their name is on the first of them alone (#509). No row is
+    cut in two, and the last stays with the note under it, if noted."""
     from docx.oxml import OxmlElement
 
     rows = list(table.rows)
     for row in rows:
         row._tr.get_or_add_trPr().insert(0, OxmlElement("w:cantSplit"))
     short = len(rows) <= SHORT_TABLE + 1
-    for row in [*(rows[:-1] if short else rows[:3]), *(rows[-1:] if noted else [])]:
+    held = [] if short else [row for a, b in groups if b - a <= SHORT_TABLE for row in rows[a: b - 1]]
+    for row in [*(rows[:-1] if short else rows[:3]), *held, *(rows[-1:] if noted else [])]:
         for cell in row._tr.tc_lst:
             for para in cell.p_lst:
                 para.get_or_add_pPr().keepNext_val = True
@@ -1013,6 +1052,7 @@ def chart_table_docx(doc, table: dict, Pt, face: str = "Calibri", look: str = "T
 
 SLIDE_W, SLIDE_H = 12_192_000, 6_858_000      # 16:9, in EMU (33.867 cm by 19.05 cm)
 SLIDE_ROWS = 12                                # table rows on one slide before it carries on
+SLIDE_CHART_SLIDES = 4                         # and a tall chart over at most this many
 SLIDE_TABLE_SLIDES = 3                         # a table carries on over at most this many slides
 SLIDE_ROW = 370_000                            # a table row's height
 SLIDE_CHARS = 900                              # words on one slide before they carry on
@@ -1224,8 +1264,17 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
             fits.append(w)
         return " ".join(fits), ""
 
-    def chart_slide(b: dict, heading: str, foot: list[str]) -> None:
-        s = slide(b["caption"] or heading)
+    def chart_slides(b: dict, heading: str, foot: list[str]) -> None:
+        """A chart on its slide; or over a few, when the page sent it in parts because one of it all could not be read (#509)."""
+        keys = [b["key"], *itertools.takewhile(images.__contains__, (f"{b['key']}#{n}" for n in itertools.count(2)))]
+        shown = keys[:SLIDE_CHART_SLIDES]
+        if len(shown) < len(keys):
+            foot = [f"The first {len(shown)} of {len(keys)} parts of this chart: the whole of it is in the Word download.", *foot]
+        for n, key in enumerate(shown):
+            chart_slide({**b, "key": key}, heading, foot if n == len(shown) - 1 else [], n)
+
+    def chart_slide(b: dict, heading: str, foot: list[str], nth: int) -> None:
+        s = slide((b["caption"] or heading) + (" (continued)" if nth else ""))
         under, rest = foot_of([x for x in (b["source"], *foot) if x])
         low = bottom - SLIDE_LINE * max(foot_lines(under), 1)
         png, drawn = images.get(b["key"]), None
@@ -1245,7 +1294,7 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
             text_box(s, [(f"[Chart: {b['caption'] or heading}]", 18, True)] + ([(b["description"], 16, False)] if b["description"] else []), top, low - top)
         if under:
             text_box(s, [(under, 12, False)], low, bottom - low)
-        notes(s, b["description"], *b["say"], rest)
+        notes(s, *([] if nth else [b["description"], *b["say"]]), rest)
 
     def draw_table(s, b: dict, rows: list, y, size: float, widths: list[float], heights: list[float]) -> None:
         columns, over = b["columns"], b.get("over")
@@ -1320,6 +1369,11 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
         for n, part in enumerate(pages):
             last = n == len(pages) - 1
             s = slide(b["caption"] + (" (continued)" if n else "") if b["caption"] else heading)
+            for a, z in rows_together(b["rows"], b.get("sections") or ()):
+                if a < at - heads < z and b.get("sections"):          # cut within one question's rows: say again whose they are
+                    s.shapes.title.text_frame.paragraphs[0].runs[0].text += f": {b['rows'][a][0]}"
+                elif a < at - heads < z:
+                    part = [[f"{b['rows'][a][0]} (continued)", *part[0][1:]], *part[1:]]
             low = bottom - (SLIDE_LINE * foot_lines(under) if last else 0)
             tall = spread_out([*heights[:heads], *heights[at: at + len(part)]], low - top)
             at += len(part)
@@ -1352,7 +1406,7 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
         while seen:
             b = seen.pop(0)
             if b["kind"] == "chart":
-                chart_slide(b, name, [] if seen else p["foot"])
+                chart_slides(b, name, [] if seen else p["foot"])
                 continue
             together = [b]
             while seen and seen[0]["kind"] == "table" and seen[0]["caption"] and share_a_slide([*together, seen[0]], p["foot"]):

@@ -17,7 +17,7 @@ import { Icon } from '../ui/icons.tsx';
 import { inDesktop } from '../shell/desktop.ts';
 import { GroupReports } from './GroupReports.tsx';
 import { makeReport } from './makeReport.ts';
-import { download, fileName, pickSavePath, saveMade } from './saveFile.ts';
+import { download, fileSafe, pickSavePath, saidSaved, saveMade } from './saveFile.ts';
 import { slidePictures } from './slidePictures.ts';
 import { exportLook, themesFor, useThemes } from './theme.ts';
 import { msg, plural, t, tr } from '../i18n/index.ts';
@@ -51,12 +51,12 @@ export function ExportMenu() {
     try {
       // A note half written goes in as it stands (#392).
       if (!(await keepWriting())) return;
-      const base = file.name.replace(/[^A-Za-z0-9 ._()-]+/g, '_').trim() || 'output';
+      const base = fileSafe(file.name, 'output');
       if (choice.format === 'pictures') {
         // The page makes these itself, so the shell saves the bytes it is given.
         const made = await slidePictures(results, exportLook(chosen));
-        const told = await saveMade(new Blob([made.zip as BlobPart], { type: 'application/zip' }), `${base} slide pictures.zip`, { name: tr(choice.kind), extensions: ['zip'] });
-        if (told) say(made.missed.length ? `${told} ${plural(made.missed.length, 'One chart could not be drawn: {names}.', '{n} charts could not be drawn: {names}.', { names: made.missed.join(', ') })}` : told, made.missed.length ? 'neutral' : 'success');
+        const told = await saveMade(new Blob([made.zip as BlobPart], { type: 'application/zip' }), `${base} slide pictures.zip`, { name: tr(choice.kind), extensions: ['zip'] }, say);
+        if (told) say(made.missed.length ? `${told.text} ${plural(made.missed.length, 'One chart could not be drawn: {names}.', '{n} charts could not be drawn: {names}.', { names: made.missed.join(', ') })}` : told.text, made.missed.length ? 'neutral' : 'success', told.extra);
         return;
       }
       const name = `${base} ${choice.format === 'figures' ? 'figures' : 'output'}.${choice.ext}`;
@@ -68,8 +68,10 @@ export function ExportMenu() {
         if (!path) throw new Error(t('PDFs are made in the desktop app.'));
       }
       const made = await makeReport(engine, file.id, results, choice.format, look, path);
-      if (typeof made.file === 'string') say([t('Saved {name}.', { name: fileName(made.file) }), ...made.notes].join(' '), made.notes.length ? 'neutral' : 'success');
-      else {
+      if (typeof made.file === 'string') {
+        const saved = saidSaved(made.file, say);
+        say([saved.text, ...made.notes].join(' '), made.notes.length ? 'neutral' : 'success', saved.extra);
+      } else {
         download(made.file, name);
         say(t('Downloaded {name}.', { name }), 'success');
       }

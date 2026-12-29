@@ -572,7 +572,7 @@ function heat(c: HeatChart, p: ChartTheme, width: number): Built {
   const margin = Math.max(110, left.margin);
   const size = Math.min(64, Math.max(36, (width - margin - 10) / c.cols.length));
   // A long list, such as every answer to every question, takes flatter rows so that it can be read in one look.
-  const tall = c.rows.length > 12 && c.rows.length > c.cols.length ? Math.min(size, 28) : size;
+  const tall = c.flat || (c.rows.length > 12 && c.rows.length > c.cols.length) ? Math.min(size, 28) : size;
   const sequential = c.scale === 'sequential';
   // Long column names lean, and need the room above and to the right that leaning takes.
   const longest = Math.max(...c.cols.map((x) => x.length));
@@ -631,7 +631,9 @@ function spread(x: string[], width: number): { every: number; ticks: string[]; s
   return { ...pick(Math.max(110, Math.min(longest, 24) * LETTER + 20)), say: (label) => label };
 }
 
-function line(c: LineChart, p: ChartTheme, width: number): Built {
+function line(sent: LineChart, p: ChartTheme, width: number): Built {
+  // Places that are numbers, such as 1 to 6 classes, are names on this axis: a point at 1 is not at "1", and nothing at all was drawn.
+  const c = sent.x_type === 'category' ? { ...sent, x: sent.x.map(String), points: sent.points?.map((m) => ({ ...m, x: String(m.x) })) } : sent;
   const series = c.series.slice(0, MAX_SERIES);
   // A dashed series is a reference (chance, a fitted curve): it stays muted
   // and out of the colour order, so it never repaints the real ones.

@@ -121,7 +121,7 @@ def test_no_word_of_a_word_table_is_cut_in_two(results):
     places = {"type": "table", "title": "Where", "columns": [{"key": "q", "label": "Question", "format": "text"}, *({"key": f"c{i}", "label": f"Constituency {i}", "format": "pct"} for i in range(9))],
               "rows": [{"q": "Parking", **{f"c{i}": 20.9 for i in range(9)}}], "footnotes": ["Of the cases with an answer."]}
     wide = {**grid, "blocks": [grid["blocks"][1], places, *grid["blocks"]]}
-    made = word([wide], theme=THEME)
+    made = word([results["crosstab"], wide], theme=THEME)
     turned = [s.orientation == WD_ORIENT.LANDSCAPE for s in made.sections]
     assert turned == [False, True, False], "the wide table has a page on its side, and what follows an upright one"
     assert made.sections[1].page_width > made.sections[1].page_height and made.sections[2].page_width < made.sections[2].page_height
@@ -152,6 +152,60 @@ def test_a_tall_chart_leaves_room_for_its_heading_and_its_description(results):
     assert made.paragraphs[at - 1].paragraph_format.keep_with_next
     assert word([tab], {key: picture(1440, 760)}, said).inline_shapes[0].width.cm == pytest.approx(15, abs=0.01), "an ordinary one is as it was"
     assert (round(made.sections[0].page_width.cm, 1), round(made.sections[0].page_height.cm, 1)) == (21.0, 29.7)
+
+
+def test_a_wide_first_result_shares_its_page_with_the_title(results):
+    """Page 1 held only the title and "2 results, made with Tally." (#509)."""
+    wide = {"id": "w", "title": "Places", "blocks": [{"type": "notice", "level": "warn", "text": "Few cases."}, {"type": "table", "title": "Where", "rows": [{"q": "Parking", **{f"c{i}": 20.9 for i in range(16)}}],
+            "columns": [{"key": "q", "label": "Question", "format": "text"}, *({"key": f"c{i}", "label": f"Constituency {i}", "format": "pct"} for i in range(16))]}]}
+    mine = [{"kind": "heading", "id": "h", "text": "By place"}, {"kind": "note", "id": "n", "text": "As it stood in May."}]
+    for items, turned in (([wide], [True]), ([wide, results["crosstab"]], [True, False]), ([*mine, wide], [True]), ([results["crosstab"], *mine, wide], [False, True]), ([*mine, results["crosstab"]], [False])):
+        made = word(items)
+        assert [s.orientation == WD_ORIENT.LANDSCAPE for s in made.sections] == turned
+        assert all((s.page_width > s.page_height) == on for s, on in zip(made.sections, turned))
+
+
+def test_a_themes_logo_does_not_touch_the_first_line(results):
+    page = word([results["crosstab"]], theme={**THEME, "logo": {"png": picture(300, 100), "alt": "The centre"}}).sections[0]
+    assert page.top_margin.cm - page.header_distance.cm >= 1.2 + 0.5
+    assert word([results["crosstab"]], theme=THEME).sections[0].top_margin.cm == pytest.approx(2, abs=0.01)
+
+
+def many_questions(each: int, questions: int) -> dict:
+    rows = [{"q": f"Question {q}" if a == 0 else "", "a": f"Answer {a}", "n": a} for q in range(questions) for a in range(each)]
+    return {"id": "m", "title": "Answers", "blocks": [{"type": "table", "title": "Answers", "rows": rows, "columns": [
+        {"key": "q", "label": "Question", "format": "text"}, {"key": "a", "label": "Answer", "format": "text"}, {"key": "n", "label": "Count", "format": "int"}]}]}
+
+
+def test_the_rows_of_one_question_stay_on_one_page(results):
+    """A table that ran on in the middle of a question did not say on the new page which it was (#509)."""
+    table = word([many_questions(5, 8)]).tables[0]
+    keeps = [all(p.paragraph_format.keep_with_next for p in row.cells[0].paragraphs) for row in table.rows]
+    assert keeps[1:] == [True, True, True, True, False] * 8 and keeps[0]
+    assert export.rows_together([["Total", "1"], ["a", "2"], ["", "3"], ["b", "4"]]) == [(1, 3)]
+    assert export.rows_together([["Q1", "", ""], ["x", "1", "2"], ["y", "1", "2"], ["Q2", "", ""], ["x", "1", "2"]], [0, 3]) == [(0, 3), (3, 5)]
+
+
+def test_a_slide_that_starts_within_a_question_says_which(results):
+    deck = Presentation(io.BytesIO(export.to_pptx([many_questions(16, 2)], META, {}, {})))
+    grids = [s.table for slide in deck.slides for s in slide.shapes if s.has_table]
+    assert [grids[0].cell(1, 0).text, grids[1].cell(1, 0).text] == ["Question 0", "Question 0 (continued)"]
+
+
+def test_a_chart_sent_in_parts_has_a_slide_for_each(results):
+    """Thirty rows of a heat map on one slide could not be read (#509)."""
+    tab = results["crosstab"]
+    key, block = chart_at(tab)
+    said = {key: {"description": "A grid of thirty rows.", "table": None}}
+
+    def slides(parts: int):
+        deck = Presentation(io.BytesIO(export.to_pptx([tab], META, {key: picture(720, 480), **{f"{key}#{n}": picture(720, 480) for n in range(2, parts + 1)}}, said)))
+        return [s for s in deck.slides if any(x.name == "Chart" for x in s.shapes)]
+    three = slides(3)
+    assert [s.shapes.title.text.endswith("(continued)") for s in three] == [False, True, True]
+    assert "thirty rows" in three[0].notes_slide.notes_text_frame.text
+    many = slides(9)
+    assert len(many) == export.SLIDE_CHART_SLIDES and any("The first 4 of 9 parts of this chart" in x.text_frame.text for x in many[-1].shapes if x.has_text_frame)
 
 
 def test_word_takes_the_themes_heading_font(results):

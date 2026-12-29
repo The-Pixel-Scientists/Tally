@@ -14,7 +14,7 @@ import type { Engine } from '../engine/client.ts';
 import type { DataFile } from '../engine/types.ts';
 import { buttonClassName } from '../fairfold/Button.tsx';
 import { themedPdf } from '../report/exportPdf.ts';
-import { download, fileName, pickSavePath } from '../report/saveFile.ts';
+import { download, fileSafe, pickSavePath, saidSaved } from '../report/saveFile.ts';
 import { engineTheme, themesFor, useThemes } from '../report/theme.ts';
 import type { ReportTheme } from '../report/theme.ts';
 import { inDesktop } from '../shell/desktop.ts';
@@ -72,7 +72,7 @@ export function DownloadMenu({ file }: { file: DataFile }) {
     if (!engine || busy) return;
     setBusy(true);
     try {
-      const base = file.name.replace(/[^A-Za-z0-9 ._()-]+/g, '_').trim() || 'data';
+      const base = fileSafe(file.name, 'data');
       const name = `${base}${codebook ? ' codebook' : choice.labels ? ' with labels' : ''}.${choice.ext}`;
       const path = await pickSavePath(name, { name: tr(choice.kind), extensions: [choice.ext] });
       if (path === null) return;
@@ -80,8 +80,8 @@ export function DownloadMenu({ file }: { file: DataFile }) {
         ? await makeCodebook(engine, file.id, choice.ext, chosen, path)
         : await engine.downloadData(file.id, { format: choice.ext as 'sav' | 'xlsx' | 'csv' | 'parquet', labels: choice.labels ?? false, ...(path ? { path } : {}) });
       if (typeof made.file !== 'string') download(made.file, name);
-      const done = typeof made.file === 'string' ? t('Saved {name}.', { name: fileName(made.file) }) : t('Downloaded {name}.', { name });
-      say([done, ...made.notes].join(' '), made.notes.length ? 'neutral' : 'success');
+      const done = typeof made.file === 'string' ? saidSaved(made.file, say) : { text: t('Downloaded {name}.', { name }), extra: undefined };
+      say([done.text, ...made.notes].join(' '), made.notes.length ? 'neutral' : 'success', done.extra);
     } catch (error) {
       say(error instanceof Error ? error.message : t('The file was not made.'), 'danger');
     } finally {
