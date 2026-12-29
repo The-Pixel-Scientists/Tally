@@ -414,6 +414,21 @@ def _added_up(ctx, res: Result, rows: list[dict], names: list[str], by: str, sho
                        headline=headline, description=f"Bars side by side for {in_a_line(series)}, over the {len(rows)} {'groups' if several else 'cases'} of {ctx.short(by)}.", n=several or len(rows)))
 
 
+def _who_led(shown: list[dict], what: str, say) -> str:
+    """A league table in words, where each has one figure: the first three
+    places with whoever shares them, and the last. Empty where that would be a list."""
+    if len(shown) < 5 or any(r["n"] != 1 for r in shown):
+        return ""
+    places: dict[str, list[str]] = {}
+    for r in sorted(shown, key=lambda r: -r["mean"]):
+        places.setdefault(say(r), []).append(f"“{r['g0']}”")
+    said = [f"{in_a_line(who)} ({figure})" for figure, who in places.items()]
+    if len(places) < 4 or len(next(iter(places.values()))) > 3:
+        return ""
+    first = next((i for i, who in enumerate(places.values()) if i > 2 or len(who) > 3), 3)
+    return f"{what} is highest for {', then '.join(said[:first])}, and lowest for {said[-1]}." if len(list(places.values())[-1]) <= 3 else f"{what} is highest for {', then '.join(said[:first])}."
+
+
 @procedure(
     "means", "compare", "Means", "What is the average of a measure in each group?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups", measures=CAT, types=("number", "text"), max=2, hint="A second one goes across the top of the table")],
@@ -538,6 +553,7 @@ def means(ctx, slots, o):
             if few_left:
                 top, low = max(sound, key=lambda r: r["mean"]), min(sound, key=lambda r: r["mean"])
             res.plain(f"Among the {len(sound)} with 5 cases or more, the average was highest for {whose(top)} ({say(top['mean'])}) and lowest for {whose(low)} ({say(low['mean'])})." if few_left and fig(top["mean"]) != fig(low["mean"]) else
+                      league if o.get("order") == "mean" and len(by) == 1 and (league := _who_led(shown, what, lambda r: say(r["mean"]))) else
                       f"Each group is a single case, so there is nothing to average or test. {what} runs from {say(low['mean'])} for {whose(low)} to {say(top['mean'])} for {whose(top)}." if all(r["n"] == 1 for r in shown) else
                       f"On average, {what} was {say(top['mean'])} in every group." if fig(top["mean"]) == fig(low["mean"]) else
                       f"On average, {what} was highest for {whose(top)} ({say(top['mean'])}) and lowest for {whose(low)} ({say(low['mean'])}).{(' ' + chance(p, slight=bool(varies and a['eta2'] < ETA_CUTS[0]))).rstrip() if len(by) == 1 else ''}")

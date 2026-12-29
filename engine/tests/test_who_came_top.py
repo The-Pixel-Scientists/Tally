@@ -53,3 +53,13 @@ def test_weeks_stay_in_their_order(study):
 def test_fines_add_up(study):
     s = study(pd.DataFrame({"Fine": [0.0, 1.5, 0.45, 3.0] * 6, "Fine_rate": [0.1, 0.2, 0.3, 0.4] * 6}), known={"Fine": {"label": "Fine (£)"}})
     assert chooser.all_that_add_up({v["name"]: v for v in s.meta["variables"]}, ["Fine", "Fine_rate"]) == ["Fine"]
+
+
+def test_a_league_table_in_words():
+    from tally_engine.procedures.compare import _who_led
+
+    say = lambda r: f"{r['mean']:.1f}"  # noqa: E731
+    rows = lambda *means: [{"g0": x, "n": 1, "mean": m} for x, m in zip("ABCDEFGH", means)]  # noqa: E731
+    assert _who_led(rows(7, 9, 8, 8, 5, 6), "Mark", say) == "Mark is highest for “B” (9.0), then “C” and “D” (8.0), then “A” (7.0), and lowest for “E” (5.0)."
+    assert _who_led(rows(9, 8, 8, 8, 8, 7, 6, 5), "Mark", say) == "Mark is highest for “A” (9.0), and lowest for “H” (5.0)."
+    assert _who_led(rows(9, 9, 9, 9, 8, 7, 6), "Mark", say) == "" == _who_led(rows(3, 2, 1), "Mark", say)

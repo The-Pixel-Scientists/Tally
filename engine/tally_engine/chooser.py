@@ -1937,7 +1937,7 @@ def who_came_top(files, meta: dict, goal: str, variables: dict[str, dict], slots
     into, each = free_name("average_mark", list(variables)), _within(said(entry))
     return {"kind": "who_came_top", "variable": names[0], "goal": "describe", "fills": {"vars": [into], "by": [entry]},
             "text": f"{in_a_line([said(n) for n in names])} are marks for the same things, so on their own they say how each judge marked. Tally can work out the average mark that each {each} was given, and list them with the highest first.",
-            "fix": {"op": "scale", "vars": names, "into": into, "label": f"Average of the {len(names)} marks", "score": "mean"}, "fix_label": f"Work out the average for each {each}" if len(each) <= 30 else "Work out the averages"}
+            "fix": {"op": "scale", "vars": names, "into": into, "label": f"Average of the {len(names)} marks", "score": "mean", "as_given": True}, "fix_label": f"Work out the average for each {each}" if len(each) <= 30 else "Work out the averages"}
 
 
 def against_its_limit(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:

@@ -810,7 +810,7 @@ def scale(meta, df, o):
     if short:
         say.append(f"{_cases(short)} answered fewer than {need} and {'has' if short == 1 else 'have'} no score.")
     seen = {(float(X[n].min()), float(X[n].max())) for n in names}
-    if how != "percent" and _differ(seen):
+    if how != "percent" and _differ(seen) and not o.get("as_given"):          # the marks of several judges are each out of the same
         say.append("The questions do not all have the same range of answers, so those with the most count for more. A score from 0 to 100 gives each the same say.")
     if against:
         say.append(f"{_listed(against, 'and')} {'runs' if len(against) == 1 else 'run'} against the rest. {'Is it' if len(against) == 1 else 'Are they'} worded the other way round" + (", or turned round by mistake?" if set(against) & set(turned) else "?"))
