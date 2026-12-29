@@ -605,6 +605,7 @@ const CAUTION_TITLES: Record<string, string> = {
   first_part: msg('A code that is different for everybody'),
   parts_of_a_table: msg('Headings among the cases'),
   only_climbs: msg('A reading that only goes up'),
+  counted_though_off: msg('Amounts that came to nothing'),
   between_two: msg('The readings at the two ends'),
   period_dates: msg('Two dates in one answer'),
   years_typed: msg('Dates typed in different ways'),

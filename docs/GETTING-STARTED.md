@@ -155,6 +155,12 @@ and Tally offers to work out what was used between each one and the next, for ea
 building or meter by itself. A journey's mileage at the start and the end works the
 same way: one press gives the distance driven.
 
+### Cancelled bookings and refunded sales
+
+The money of a booking that was cancelled is often still on its row. Where amounts are
+added up and another column says Cancelled, Refunded or Declined, Tally says how much
+of the total is theirs and offers to leave those rows out. They stay in the file.
+
 ### Totals by two things at once
 
 For sales by month and product, or hours by team and month, choose the amount

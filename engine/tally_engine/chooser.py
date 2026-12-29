@@ -40,7 +40,7 @@ from .ratings import WOULD_RECOMMEND, as_asked, ends_in_words, grades, in_bands,
 from .ratings import months as ratings_months
 from .ratings import one_question as said_of_one_question
 from .worded import names_for, number_and_word, yes_and_how_many
-from .results import as_said, in_a_line, in_step
+from .results import as_said, fmt_num, in_a_line, in_step
 
 
 def _from_to(unit: str, first: str, last: str) -> str:
@@ -1363,6 +1363,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]                    # as it is, every mix of answers is an answer of its own
     if names and goal not in ("missing", "population", "structure") and (one := two_currencies(files, meta, variables, names)):
         return [one]
+    if goal in ("describe", "groups", "series") and not numbered and (one := counted_though_off(files, meta, goal, variables, slots)):
+        numbered.append(one)
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
     if goal == "describe" and len(dates) == 1 and as_list(slots.get("by")) == [dates[0]["variable"]] and (years := year_beside_year(variables, as_list(slots.get("vars")), dates[0])):
         dates = [{**dates[0], **years}]
@@ -1540,6 +1542,45 @@ def one_answer(files, meta: dict, goal: str, variables: dict[str, dict], slots: 
                      "fix": {"op": "recode", "vars": [n], "into": [name], "labels": [f"{what}: {called[g]}"],
                              "rules": [*({"from": code(x), "to": "missing"} for x in none), {"from": code(g), "to": "Yes"}, {"from": "missing", "to": "missing"}, {"from": "else", "to": "No"}]}})
     return {"kind": "one_answer", "variable": n, "text": f"{what} has {len(given)} answers. If your question is about one of them, Tally can make it a yes or a no, and compare that.", **ways[0], "ways": ways[1:]}
+
+
+# A booking cancelled, a sale refunded, a claim turned down: its amount is still on the row.
+_IT_CAME_TO_NOTHING = re.compile(r"(?!.*\b(part(ly|ial(ly)?)?|not|never|un\w+|awaiting|pending)\b)(cancel\w*|void(ed)?|refund(ed)?|declined|rejected|refused|failed|withdrawn|no[- ]?show|returned|abandoned|lost|duplicated?|deleted|unsuccessful|turned down|written off|chargeback)\b.{0,25}", re.I)
+
+
+def counted_though_off(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Takings with the cancelled bookings among them: the money of a
+    booking that never happened is no takings. Only where amounts are added
+    up, and only where those rows have an amount like the rest."""
+    from .datasets import code_key
+
+    amounts_ = [n for n in as_list(slots.get({"describe": "vars", "groups": "outcome"}.get(goal, "series"))) if n in variables and variables[n]["type"] == "number"]
+    asked = {n for r in slots.values() for n in as_list(r)}
+    sums = all_that_add_up(variables, amounts_) if amounts_ else []
+    if not sums or meta.get("filter"):
+        return None
+    for v in variables.values():
+        distinct = (v.get("stats") or {}).get("distinct", 0)
+        if v["name"] in asked or v["type"] not in ("text", "number") or v.get("measure") == "scale" or not 2 <= distinct <= 15 or v["type"] == "number" and not v.get("values"):
+            continue
+        df = files.read_frame(meta, [v["name"], *sums])
+        said = {a: str((v.get("values") or {}).get(code_key(a), a)).strip() for a in df[v["name"]].dropna().unique()}
+        off = [a for a, words in said.items() if _IT_CAME_TO_NOTHING.fullmatch(words)]
+        here = df[v["name"]].isin(off)
+        n = sums[0]
+        x = df[n]
+        if not off or not 0 < here.mean() < 0.6 or not (x[here] > 0).mean() >= 0.5:         # as 0, or taken away again on a row of its own, it is in no total
+            continue
+        label, what, many = variables[n].get("label") or n, v.get("label") or v["name"], int(here.sum())
+        quoted = in_a_line([f"“{w}”" for w in dict.fromkeys(said[a] for a in off)], 3)
+        each = lambda a: f'{v["name"]} <> "{str(a).replace(chr(34), chr(34) * 2)}"' if v["type"] == "text" else f"{v['name']} <> {code_key(a)}"
+        expr = " and ".join(each(a) for a in off)
+        if df[v["name"]].isna().any():              # nothing said of a row is no word that it came to nothing
+            expr = f"({expr}) or missing({v['name']})"
+        money = as_said(label, lambda y: fmt_num(y, 0 if float(y).is_integer() else 2))[1](float(x[here].sum()))
+        return {"kind": "counted_though_off", "variable": v["name"], "fix": {"op": "select", "expr": expr}, "fix_label": f"Leave out the {many:,} that {'is' if many == 1 else 'are'} {quoted}" if len(quoted) <= 40 else "Leave them out",
+                "text": f"{many:,} of the {len(df):,} rows {'is' if many == 1 else 'are'} {quoted} under {what}, and {'its' if many == 1 else 'their'} {label if ' (' not in label else label[:label.rindex(' (')]} ({money} in all) would be counted with the rest. The rows left out stay in the file, and Select cases brings them back."}
+    return None
 
 
 def not_a_group(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
