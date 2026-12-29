@@ -233,7 +233,7 @@ def _sorting(files, meta: dict, o: dict) -> dict | None:
 
 
 LOOKED_AT = 2_000             # cases gone by to see whether two questions are one
-ONE_BY_ONE = {"autorecode", "as_numbers", "as_dates", "tidy_text", "recode", "missing_codes", "codes_for_people", "split_answers", "variables", "delete_variables"}         # changes to several variables, each by itself
+ONE_BY_ONE = {"autorecode", "as_numbers", "as_dates", "tidy_text", "recode", "missing_codes", "codes_for_people", "split_answers", "in_date", "variables", "delete_variables"}         # changes to several variables, each by itself
 
 
 def _of_those_there(o: dict, there: pd.Index) -> dict:

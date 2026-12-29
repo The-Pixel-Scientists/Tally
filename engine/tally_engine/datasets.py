@@ -600,6 +600,17 @@ def _as_the_rest_of_them(variables: list[dict]) -> None:
         for v in them:
             if len(them) >= 3 and v["measure"] == "ordinal" and (sure > len(them) / 2 or sure >= len(them) / 4 and (v["stats"].get("max") or 0) > 10):
                 v["measure"] = "scale"
+    # Inherent score from 1 to 25, and Residual score of which there are but eight different ones: one is no more a set of groups than the other
+    plain = [v for v in variables if v["type"] == "number" and not v["values"]]
+    for v in plain:
+        if v["measure"] == "ordinal" and (v["stats"].get("max") or 0) > 5 and any(w["measure"] == "scale" and but_one_word(v, w) for w in plain):
+            v["measure"] = "scale"
+
+
+def but_one_word(a: dict, b: dict) -> bool:
+    """Whether two names are alike but for one word: Inherent score and Residual score, Score before and Score after."""
+    one, other = (re.findall(r"\w+", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", v.get("label") or v["name"]).replace("_", " ").lower()) for v in (a, b))
+    return len(one) == len(other) >= 2 and sum(x != y for x, y in zip(one, other)) == 1
 
 
 def _named_by_its_number(variables: list[dict], asked: list[dict], df: pd.DataFrame) -> None:

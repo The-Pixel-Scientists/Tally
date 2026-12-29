@@ -15,6 +15,7 @@ import re
 from itertools import chain
 
 from . import ratings
+from .datasets import but_one_word
 from .quality import ID_NAME
 from .results import in_a_line
 
@@ -440,7 +441,8 @@ def caution(files, meta: dict, goal: str, variables: dict[str, dict], slots: dic
         sure = when is not None
         if not sure:            # groups and an amount: two times would both be amounts
             amounts = [n for n in measures if variables[n]["type"] == "number" and variables[n].get("measure") == "scale"]
-            when = next((n for n in measures if amounts and n not in amounts and variables[n]["type"] != "date" and 2 <= groups_in(variables[n]) <= MOST_TIMES), None)
+            when = next((n for n in measures if amounts and n not in amounts and variables[n]["type"] != "date" and 2 <= groups_in(variables[n]) <= MOST_TIMES
+                         and not (variables[n]["type"] == "number" and not variables[n].get("values") and any(but_one_word(variables[n], variables[a]) for a in amounts))), None)
         others = [n for n in measures if n != when]
         if when is None or not others:
             return None

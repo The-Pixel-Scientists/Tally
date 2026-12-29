@@ -1374,6 +1374,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered.append(one)
     if goal in ("describe", "groups", "series") and not numbered and (one := on_every_row(files, meta, goal, variables, slots)):
         numbered.append(one)
+    if goal in ("describe", "groups") and not numbered and (one := still_in_date(files, meta, goal, variables, slots)):
+        return [one]
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
     if goal == "describe" and len(dates) == 1 and as_list(slots.get("by")) == [dates[0]["variable"]] and (years := year_beside_year(variables, as_list(slots.get("vars")), dates[0])):
         dates = [{**dates[0], **years}]
@@ -1620,6 +1622,43 @@ def on_every_row(files, meta: dict, goal: str, variables: dict[str, dict], slots
         into = free_name(f"{n[:50]}_once", list(variables))
         return {"kind": "on_every_row", "variable": n, "becomes": into, "text": text, "fix": {"op": "once_for_each", "var": n, "by": of, "into": into}, "fix_label": f"Count it once for each {whose}" if len(whose) <= 30 else "Count it once for each"}
     return None
+
+
+def still_in_date(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """A training matrix, with the day each certificate runs out: who is in
+    date is a yes or a no, and what is wanted (expiry.py)."""
+    from . import expiry
+    from .transforms import free_name
+
+    about = as_list(slots.get("outcome" if goal == "groups" else "vars"))
+    said = lambda n: variables[n].get("label") or n
+    names = [n for r in slots.values() for n in as_list(r) if n in variables]
+    if not about or any(variables[n]["type"] == "date" and not expiry.runs_out(variables[n]) for n in names):
+        return None
+    ends = [n for n in dict.fromkeys(names) if expiry.runs_out(variables[n])]
+    if not ends:
+        return None
+    now = dt.date.today()
+    d = files.read_frame(meta, ends)
+    days = [d[n].dropna() for n in ends]
+    if not all(len(x) for x in days) or not any((x.dt.date < now).any() for x in days) or not any((x.dt.date >= now).any() for x in days):           # all to come, or an old file with all of them gone
+        return None
+    new: list[str] = []
+    for n in ends:
+        new.append(free_name(f"{n[:50]}_in_date", [*variables, *new]))
+    swap = dict(zip(ends, new))
+    fills = {r: [swap.get(n, n) for n in as_list(given)] for r, given in slots.items() if any(n in swap for n in as_list(given))}
+    blank, one = int(sum(d[n].isna().sum() for n in ends)), len(ends) == 1
+    fix = {"op": "in_date", "vars": ends, "into": new, "on": now.isoformat()}
+    text = (f"{said(ends[0])} is the day something runs out. Tally can work out whether each is still in date today, a yes or a no that can be counted and compared." if one else
+            f"{in_a_line([said(n) for n in ends], 3)} are the days things run out. Tally can work out whether each is still in date today, a yes or a no for each that can be counted and compared.")
+    if blank:
+        text += f" {blank:,} {'has' if blank == 1 else 'have'} no date: that may mean never done, or not needed, and only you know which."
+    or_ = ungrouped(variables, ends[0]) if one else None
+    label = "Work out which are in date"
+    return {"kind": "in_date", "variable": ends[0], "text": text, "fills": fills, "fix": fix, "fix_label": f"{label}, leaving out those with no date" if blank else label,
+            **({"ways": [{"fix": {**fix, "blank": "no"}, "fix_label": f"{label}, with no date as a no"}]} if blank else {}),
+            **({"or": {k: or_[k] for k in ("fix", "fix_label", "becomes")}} if or_ and "fix" in or_ and or_.get("becomes") else {})}
 
 
 def not_a_group(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
