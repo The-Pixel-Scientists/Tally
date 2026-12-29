@@ -33,7 +33,7 @@ from .expressions import FormulaError
 KEPT = 64_000               # characters of a step's settings that are kept with it
 LOOKED = 400_000            # cases past which a file is not looked at for this unasked
 # Changes that are not made again: they say nothing of what a case holds, or belong to cases the download does not have.
-SET_ASIDE = {"sort", "sets", "base", "split", "add_case", "delete_cases", "merge", "later", "save_from_analysis", "aggregate", "restructure", "fill_periods", "count_table"}
+SET_ASIDE = {"sort", "same_work", "sets", "base", "split", "add_case", "delete_cases", "merge", "later", "save_from_analysis", "aggregate", "restructure", "fill_periods", "count_table"}
 WHOLE = {"standardise", "rank", "split_answers"}        # what these make for one case depends on all the others
 MAY_FAIL = {"tidy_text", "fill_down", "section_names", "first_row_names", "missing_codes", "clean_cases"}   # refused when there is nothing left to put right, which is no loss
 ROW = "row__in__the__download"
@@ -78,6 +78,7 @@ class Again:
     rows: np.ndarray | None = None                  # each case's place in the download
     moved: dict = field(default_factory=dict)       # variables numbered again in order, as an answer nobody had given belongs among the rest: the new number for each old one
     astray: set = field(default_factory=set)        # those that could not be, as later changes go by the numbers
+    left: list = field(default_factory=list)        # what was not done again, in the words of its step
 
     def rename(self, names: dict[str, str]) -> None:
         for a, b in names.items():
@@ -220,6 +221,16 @@ def _of_those_there(o: dict, there: pd.Index) -> dict:
     return {k: [x[i] for i in left] if k in ("vars", "into", "labels") and isinstance(x, list) and len(x) == len(names) else x for k, x in o.items()}
 
 
+HERE_ALONE = {"add_case", "delete_cases", "merge", "save_from_analysis", "restructure", "fill_periods"}          # of those set aside, what leaves the file with other cases or variables
+
+
+def steps_of(meta: dict) -> list[dict]:
+    """The changes made to a file, with those done as they were on another
+    file one by one (same_work)."""
+    return [s for step in [*(meta.get("earlier") or []), *(meta.get("steps") or [])]
+            for s in ((step.get("o") or {}).get("steps") or [step] if step.get("op") == "same_work" else [step])]
+
+
 def again(files, meta: dict, other: dict, old: set | None = None, look: bool = False, called: dict | None = None) -> Again:
     """This file's changes, made one after another to the other. old: the
     places in the download of the cases that were here at first, once known.
@@ -235,27 +246,35 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
         work["variables"] = [{**v, "name": called[v["name"]], "label": labels[called[v["name"]]]} if v["name"] in called else v for v in work["variables"]]
     out = Again(df.assign(**{ROW: np.arange(len(df), dtype="float64")}), work, raw={v["name"] for v in work["variables"]})
     here = {v["name"]: v for v in meta["variables"]}
-    steps = [*(meta.get("earlier") or []), *(meta.get("steps") or [])]
+    steps = steps_of(meta)
     in_use = True                   # the filter and the weight are as they were here, for changes that go by them
     for at, step in enumerate(steps):
         op, o = step.get("op"), step.get("o")
         out.deleted = out.deleted or op == "delete_cases"
+        leave = lambda: out.left.append(str(step.get("say") or op))  # noqa: B023, E731
         if op in SET_ASIDE:
+            if op in HERE_ALONE:
+                leave()
             continue
         if not isinstance(o, dict) or op not in OPS and op != "cells":
             out.sure = False        # made before Tally kept a step's settings
+            leave()
             continue
         if op == "cells":
             names = {a: b for a, b in (o.get("renamed") or {}).items() if a in out.df.columns}
             out.df = out.df.rename(columns=names)
             work["variables"] = [{**v, "name": names.get(v["name"], v["name"])} for v in work["variables"]]
             out.rename(names)
+            if typed := {names.get(n, n): k for n, k in (o.get("vars") or {}).items()}:
+                k = sum(typed.values())
+                out.left.append(f"{k:,} {'value' if k == 1 else 'values'} typed into {_names(list(typed))}")
             for n, cases in (o.get("vars") or {}).items():
                 out.typed[names.get(n, n)] = out.typed.get(names.get(n, n), 0) + cases
                 out.own.add(names.get(n, n))
             continue
         if op == "codes_for_people" and not o.get("key"):       # a project does not hold what the codes were made with, so nobody can be told by them
             out.sure = False
+            leave()
             continue
         after = steps[at + 1:]
         if op in ONE_BY_ONE:
@@ -265,18 +284,22 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
         by_own = any(CHANCE.search(s) for s in said) or any(_mentions(said, n) for n in out.own) or op in WHOLE and any(_mentions([str(work.get("weight")), (work.get("filter") or {}).get("expr") or ""], n) for n in out.own)
         deletes = op == "select" and o.get("mode") == "delete"
         if op in WHOLE and op != "split_answers" and not in_use:
+            leave()
             continue
         if deletes and by_own:          # the same cases would not go again
             out.deleted = True
+            leave()
             continue
         if look and (op == "clean_cases" or deletes):
             continue
         if op == "select" and o.get("mode") == "sample":        # a sample drawn once is not drawn again
             in_use = False
+            leave()
             continue
         said_how = True
         try:
             if op == "sort_answers" and (o := _sorting(files, meta, o)) is None:
+                leave()
                 continue
             if op == "clean_cases":         # which compares whole cases
                 res = OPS[op](work, plain := out.df.drop(columns=ROW), o)
@@ -305,6 +328,8 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
                 out.deleted = out.deleted or deletes
             elif op not in MAY_FAIL:
                 out.sure = False
+            if op not in MAY_FAIL:
+                leave()
             continue
         if "df" not in res:
             continue
@@ -475,7 +500,7 @@ def plan(files, meta: dict, other: dict, called: dict | None = None) -> Later | 
     mine = files.read_frame(meta).reset_index(drop=True)
     now = again(files, meta, other, called=called)
     if now.unsaid:                  # the cases here already have to be found, to go by them
-        steps = [*(meta.get("earlier") or []), *(meta.get("steps") or [])]
+        steps = steps_of(meta)
         found = _found(meta, mine, now := again(files, meta, other, look=True, called=called))
         if found is None:
             return None
@@ -700,3 +725,72 @@ def of(files, other: dict) -> dict | None:
         if found and found["new"]:
             return {"id": meta["id"], "name": meta["name"], "here": found["here"], "new": found["new"]}
     return None
+
+
+# ---------------------------------------------------------------- the same work on another file
+
+
+ALIKE = 0.8                 # of the variables a file was opened with that the other has too
+
+
+def _opened_with(meta: dict) -> set[str]:
+    """What a file's variables are called, and were."""
+    return {n.lower() for v in meta["variables"] for n in (v["name"], *(v.get("called") or []))}
+
+
+def worked_on(files, other: dict) -> dict | None:
+    """The open file with the same questions as this one that somebody has
+    worked on, as last month's when this month's is opened: its name, how
+    many changes were made to it and how many results its Report has."""
+    if other.get("steps") or other.get("earlier") or (other.get("source") or {}).get("kind") in ("blank", "made"):
+        return None
+    asked = {v["name"].lower() for v in other["variables"]}
+    best = None
+    for one in files.list():
+        if one["id"] == other["id"]:
+            continue
+        meta = files.read_meta(one["id"])
+        shared = len(asked & _opened_with(meta))
+        if shared < max(2, ALIKE * len(asked)) or best and shared <= best[0]:
+            continue
+        changes = sum(1 for s in steps_of(meta) if s.get("op") not in {"later", "merge", "sort"})
+        results = sum(1 for r in files.read_output(one["id"]) if r.get("procedure"))
+        if changes or results:
+            best = shared, {"id": meta["id"], "name": meta["name"], "changes": changes, "results": results}
+    return best[1] if best else None
+
+
+def same_work(files, meta: dict, source: dict) -> dict:
+    """The changes made to one file made to this one too ("same_work" in
+    transforms.py): scores, codes, ticks, bands, labels, the filter and the
+    weight. Each goes as it went there, so 4 is the same answer in both."""
+    steps = [s for s in steps_of(source) if s.get("op") not in {"later", "merge", "sort"}]
+    if source["id"] == meta["id"] or not steps:
+        raise Problem(f"Nothing has been changed in {source['name']}, so there is nothing to do again here.")
+    if meta.get("steps") or meta.get("earlier"):
+        raise Problem("This file has changes of its own. Open the file afresh, or undo them, and then make the changes of the other one.")
+    now = again(files, source, meta)
+    there = {v["name"]: v for v in now.meta["variables"]}
+    for key in ("weight", "filter", "design"):
+        meta[key] = now.meta.get(key)
+    meta["split"] = [n for n in source.get("split") or [] if n in there]
+    if source.get("base"):
+        meta["base"] = source["base"]
+    sets = {s["name"]: s for s in now.meta.get("sets") or []}
+    for s in source.get("sets") or []:
+        if s["name"] not in sets and all(n in there for n in s["vars"]):
+            sets[s["name"]] = copy.deepcopy(s)
+    if len(now.left) == len(steps):
+        raise Problem(f"None of the changes made to {source['name']} can be made here. The first was: {now.left[0]}")
+    done = len(steps) - len(now.left)
+    notes = [f"{'The change' if done == 1 else f'{done:,} changes'} made to {source['name']} {'is' if done == 1 else 'are'} made here too."]
+    if now.left:
+        one = len(now.left) == 1
+        notes.append(f"{'One could' if one else f'{len(now.left):,} could'} not be: {_names([f'“{s.rstrip('.')}”' for s in now.left])}. Do {'it' if one else 'them'} by hand if you need {'it' if one else 'them'}.")
+    if source.get("weight") and not meta.get("weight"):
+        notes.append(f"{source['name']} is weighted by {source['weight']}, and this file is not weighted.")
+    new = [(w, n) for n in now.moved for c, w in there[n]["values"].items() if text_key(w) not in {text_key(x) for x in ((next((v for v in source["variables"] if v["name"] == n), {}).get("numbered")) or {}).values()}]
+    if new:
+        notes.append(f"Nobody had said {_names(list(dict.fromkeys(f'“{w}”' for w, _ in new)))} in {source['name']}, so the numbers of {_names(list(dict.fromkeys(n for _, n in new)))} are others here, in order.")
+    return {"df": now.df, "known": there, "sets": list(sets.values()), "say": " ".join(notes),
+            "o": {"steps": [{k: s[k] for k in ("op", "say", "o") if k in s} for s in steps]}}

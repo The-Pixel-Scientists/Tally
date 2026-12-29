@@ -902,9 +902,16 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
     @app.get("/files/{file_id}/later")
     async def later_of(file_id: str, request: Request):
-        """The open file this one is a later download of ({later: {id, name, here, new}}), or null."""
+        """The open file this one is a later download of ({later: {id, name, here, new}}), or null; and where it is
+        none, one with the same questions that has been worked on
+        ({same: {id, name, changes, results}}), or null."""
         files = files_for(request)
-        return await run_in_threadpool(lambda: {"later": later.of(files, files.read_meta(file_id))})
+
+        def work():
+            meta = files.read_meta(file_id)
+            found = later.of(files, meta)
+            return {"later": found, "same": None if found else later.worked_on(files, meta)}
+        return await run_in_threadpool(work)
 
     @app.post("/files/{file_id}/line-up")
     async def line_up(file_id: str, request: Request):
