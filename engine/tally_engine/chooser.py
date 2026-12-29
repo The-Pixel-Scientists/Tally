@@ -362,6 +362,35 @@ def cases_worked_on(files, meta: dict) -> float:
         return rows
 
 
+class AsUsed:
+    """The files, with the answers of one of them read as an analysis reads
+    them: 999 for "refused" is no figure where it is marked as missing, and
+    rows the filter leaves out are not there. Whatever the guide works out
+    for itself is worked out from these."""
+
+    def __init__(self, files):
+        self._files = files
+
+    def __getattr__(self, name):
+        return getattr(self._files, name)
+
+    def read_frame(self, meta: dict, columns: list[str] | None = None):
+        from . import repeats
+        from .datasets import apply_missing
+
+        names = [v["name"] for v in meta["variables"]] if columns is None else [n for n in columns]
+        try:
+            frame = repeats.in_use(self._files, meta, names)
+        except Problem:         # a filter that no longer works is said where the analysis runs
+            frame = self._files.read_frame(meta, names)
+        return apply_missing(frame[[n for n in names if n in frame.columns]], meta)
+
+
+def as_used(files, meta: dict):
+    plain = not ((meta or {}).get("filter") or {}).get("expr") and not any(v.get("missing") or v.get("missing_range") for v in (meta or {}).get("variables", []))
+    return files if plain or isinstance(files, AsUsed) else AsUsed(files)
+
+
 def as_in_use(files, meta: dict, slots: dict) -> dict:
     """The file's description, with what is said of the chosen variables
     counted on the cases in use. Once the rows for Persons are set aside, Sex
@@ -416,9 +445,10 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             return [dict(s) for s in _tried[key]]
         trial = _trials.get(key)
     if trial is None:
-        meta = as_in_use(files, meta, slots)
+        kept, meta = files, as_in_use(files, meta, slots)
         slots = named_by(meta, goal, slots)
         found = fitting(meta, goal, slots, counter(files, meta) if meta else None)
+        files = as_used(files, meta)
         if goal == "series":
             in_seasons(found, files, meta, slots)
             out_of_so_many(found, files, meta, slots)
@@ -450,7 +480,7 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         if not found or cases_worked_on(files, meta) > TRY_CASES:
             return ranked(found)
         enough = threading.Event()
-        trial = threading.Thread(target=_try_each, args=(key, found, files, meta, enough), name="tally-trial", daemon=True), found, enough
+        trial = threading.Thread(target=_try_each, args=(key, found, kept, meta, enough), name="tally-trial", daemon=True), found, enough
         with _trying:
             under_way = _trials.get(key)        # the guide's two questions can come at the same moment
             if under_way is None:
@@ -1143,7 +1173,7 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     """What a person should know of these variables, and for a series the
     variable that would put it in time order."""
     meta = as_in_use(files, meta, slots)
-    slots = named_by(meta, goal, slots)
+    files, slots = as_used(files, meta), named_by(meta, goal, slots)
     found = judged(files, meta, goal, slots)
     when = time_order(files, meta, slots) if goal == "series" and meta and not any(c["kind"] == "how_many_each" for c in found) else None
     return [when, *found] if when else found

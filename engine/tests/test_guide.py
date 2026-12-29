@@ -1406,3 +1406,17 @@ def test_not_known_marked_as_missing_is_no_third_group(files):
     first = lambda goal, **slots: chooser.suggest_tried(files, meta, goal, slots)[0]["procedure"]
     assert first("groups", outcome=["Weight"], groups=["Laminitis"]) == "ttest_independent"
     assert first("predict", outcome=["Laminitis"], predictors=["Weight"]) == "regression_logistic"
+
+
+@pytest.mark.parametrize("left_out", ["code", "filter"])
+def test_what_the_guide_works_out_is_from_the_answers_in_use(files, left_out):
+    """Waits of 0 to 40 are no long tail, whatever 9999 for "not recorded" or the rows left out would make of them."""
+    r = np.random.default_rng(9)
+    df = pd.DataFrame({"Wait": r.uniform(5, 40, 120).round(1), "Site": ["A", "B"] * 60, "Use": 1.0})
+    df.loc[::11, ["Wait", "Use"]] = [9999.0, 2.0]
+    meta = files.adopt("Waits", df, {"Wait": {"missing": [9999]}} if left_out == "code" else {}, {"kind": "upload"})
+    if left_out == "filter":
+        meta["filter"] = {"expr": "Use == 1"}
+    for goal, slots, first in (("groups", {"outcome": ["Wait"], "groups": ["Site"]}, "ttest_independent"), ("predict", {"outcome": ["Wait"], "predictors": ["Site"]}, "regression_linear")):
+        found = chooser.suggest_tried(files, meta, goal, slots)
+        assert found[0]["procedure"] == first and not any("9,999" in s["why"] or "average is" in s["why"] for s in found)
