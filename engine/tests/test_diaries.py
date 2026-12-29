@@ -94,6 +94,10 @@ def test_the_sample_a_taster_liked_best_is_one_of_the_samples(files):
     best = {"Sample 214": rng.integers(1, 10, 40), "Sample 507": rng.integers(1, 10, 40), "Preferred": rng.choice([214, 507], 40)}
     meta = files.adopt("Tasting", pd.DataFrame(best), {}, {"kind": "upload"})
     assert (meta["variables"][2]["measure"], meta["variables"][2]["values"]) == ("nominal", {"214": "Sample 214", "507": "Sample 507"})
+    # and so in a longer file, of which only a few columns are read at a time
+    notes = {f"Note {c}": rng.normal(0, 1, 40).round(3) for c in "abcdefg"}
+    meta = files.adopt("Tasting", pd.DataFrame({**notes, **best}), {}, {"kind": "upload"})
+    assert meta["variables"][-1]["values"] == {"214": "Sample 214", "507": "Sample 507"}
     # a year is a year, whatever the columns are headed
     meta = files.adopt("Years", pd.DataFrame({"Sales 2021": rng.integers(1, 90, 40), "Sales 2022": rng.integers(1, 90, 40), "Opened": rng.choice([2021, 2022], 40)}), {}, {"kind": "upload"})
     assert not meta["variables"][2]["values"]

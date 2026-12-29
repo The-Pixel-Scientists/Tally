@@ -1588,10 +1588,12 @@ def counted_though_off(files, meta: dict, goal: str, variables: dict[str, dict],
     sums = all_that_add_up(variables, amounts_) if amounts_ else []
     if not sums or meta.get("filter"):
         return None
-    for v in variables.values():
-        distinct = (v.get("stats") or {}).get("distinct", 0)
-        if v["name"] in asked or v["type"] not in ("text", "number") or v.get("measure") == "scale" or not 2 <= distinct <= 15 or v["type"] == "number" and not v.get("values"):
-            continue
+    may = [v for v in variables.values() if v["name"] not in asked and v["type"] in ("text", "number") and v.get("measure") != "scale" and 2 <= (v.get("stats") or {}).get("distinct", 0) <= 15
+           and (v["type"] == "text" or any(_IT_CAME_TO_NOTHING.fullmatch(str(x).strip()) for x in (v.get("values") or {}).values()))]
+    if len(may) > 3:                # which of five hundred questions says so: the first of the rows tell, in one look
+        first = files.read_window(meta, [v["name"] for v in may], 0, 5000)
+        may = [v for v in may if v["type"] == "number" or any(_IT_CAME_TO_NOTHING.fullmatch(str(a).strip()) for a in first[v["name"]].dropna().unique())]
+    for v in may:
         df = files.read_frame(meta, [v["name"], *sums])
         said = {a: str((v.get("values") or {}).get(code_key(a), a)).strip() for a in df[v["name"]].dropna().unique()}
         off = [a for a, words in said.items() if _IT_CAME_TO_NOTHING.fullmatch(words)]
