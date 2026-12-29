@@ -152,6 +152,13 @@ far as the last date in the file, and a second variable says that it is not over
 In Basic, choose the dates themselves under **Time until something happens**, and
 Tally offers to work it out.
 
+For time off, a hire or a stay, choose **The first and the last as well** under **Which
+days**, so that somebody off on Monday alone was off for one day. **Weekdays only** leaves
+out Saturdays and Sundays; it counts public holidays, as Tally does not know which they are
+where you are. The data check offers this for dates such as First day off and Last day
+off. In a log with a Volunteer or an Employee for each row, the time from Start to
+Finish is called hours volunteered or hours worked, and is added up for each of them.
+
 ### Ages from dates of birth
 
 Choose **Change**, **Variables**, **Age from a date of birth**. Ages are in whole

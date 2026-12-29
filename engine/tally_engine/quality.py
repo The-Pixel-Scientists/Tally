@@ -1611,6 +1611,13 @@ def _from_one_day_to_another(df: Columns, meta: dict, variables: list[dict]) -> 
         return out
     into, unit = _told_in(both[a], both[b], f"days_to_{b}"[:60])
     still = int((both[a].notna() & both[b].isna()).sum())
+    if how := dated.days_of_time_off(of[a], of[b], both[a], both[b]):
+        return out + [_finding("how_long_it_took", "note", "How many days off each was",
+                         f"{of[a]} and {of[b]} are dates, and nothing in the file says how many days there were. " + ("Hardly any begins or ends at a weekend, so Tally counts the weekdays, the first and the last with them." if how == "weekdays" else "Tally counts every day, the first and the last with them.")
+                         + " Days off can be added up for each group, or for each month."
+                         + (f" {_n(still, 'case')} with no {of[b]} yet {'is' if still == 1 else 'are'} left out of it." if still else ""),
+                         [{"name": n, "note": note} for n, note in ((a, "the first day"), (b, "the last day"))],
+                         fix={"label": "Count the days off", "op": "time_between", "args": {"start": a, "end": b, "unit": "days", "days": how, "open": "leave", "into": "days_off" if "days_off" not in of else into}})]
     return out + [_finding("how_long_it_took", "note", "How long it was from one date to another",
                      f"{of[a]} and {of[b]} are dates, and nothing in the file says how long it was from one to the other. The {unit} between them can be averaged, and compared between groups."
                      + (f" {_n(still, 'case')} with no {of[b]} yet {'is' if still == 1 else 'are'} left out of it." if still else ""),

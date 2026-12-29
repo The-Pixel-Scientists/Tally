@@ -390,6 +390,7 @@ _CODED = re.compile(r"(^|[^a-z])(ids?|codes?|no|nr|num|number|ref|year|yr|date|c
 
 _OUT_OF = re.compile(r"(?:(?<!\d)/|\bout of )\s*(?:[2-9]\d|\d{3})\s*[)\]]?\s*$", re.I)         # a mark: Pre-test /20, Score (out of 100)
 _A_QUESTIONS_MARK = re.compile(r"^\W*(?:q|qu|question|part|section|task|item|paper|test|quiz|homework|hw|assignment|exercise|essay)s?[ .]*\d.*(?:(?<!\d)/|\bout of )\s*\d+\s*[)\]]?\s*$", re.I | re.M)       # Q1a (out of 2)
+_SO_FAR = re.compile(r"\b(travel(led)?|trip|journey|driven|claimed)\b.*\b(miles|km|kilomet(re|er)s)\b|\b(miles|km|kilomet(re|er)s) (travel(led)?|driven|claimed)\b", re.I)
 _ADDED = re.compile(r"\b(grand |sub ?)?totals?\b|\b(sum|score)\b", re.I)
 _HOW_MANY_LIVE = re.compile(r"\bpopulation\b|\b(?:person|patient|bed)[- _]*(?:years?|days?)\b", re.I)          # however few places there are, and however round the figures
 
@@ -472,6 +473,8 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
         return "scale"                  # C. diff cases and near misses, a row for each quarter
     if whole and valid.max() > 20 and distinct >= 5 and not in_a_row and _ADDED.search(said.replace("_", " ")):
         return "scale"                  # the totals of fourteen teams in a quiz
+    if distinct >= 4 and not labelled and _SO_FAR.search(said.replace("_", " ")):
+        return "scale"                  # the miles of each trip, a few of them again and again
     if whole and distinct <= 10 and not textfiles.a_count(said) and (valid.max() <= 10 or not re.search("[£$€%]", said) and not textfiles.amounts_to_add(said)):
         return "ordinal"
     return "scale"

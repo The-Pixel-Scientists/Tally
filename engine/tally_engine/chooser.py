@@ -699,7 +699,8 @@ def time_spent(v: dict, by: dict) -> bool:
     """Whether these are lengths of time by what they were spent on, as a
     timesheet has them: added up they say more than their average does."""
     said = lambda x: f"{x['name']} {x.get('label') or ''}".replace("_", " ")
-    return v["type"] == "number" and v.get("measure") == "scale" and bool(re.search(r"\b(hours|hrs|minutes|mins)\b", said(v), re.I) and _SPENT.search(said(v)) and _SPENT_ON.search(said(by)))
+    return v["type"] == "number" and v.get("measure") == "scale" and bool(re.search(r"\b(hours|hrs|minutes|mins)\b", said(v), re.I) and _SPENT.search(said(v)) and _SPENT_ON.search(said(by))
+                                                                                    or re.fullmatch(r"\W*(total )?(hours|hrs)\W*", str(v.get("label") or v["name"]), re.I) and dated.who_worked([str(by.get("label") or by["name"])]))
 
 
 def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
@@ -1977,8 +1978,8 @@ def row_for_each_time(files, meta: dict, goal: str, variables: dict[str, dict], 
         return None
 
 
-_BEGAN = re.compile(r"(^|[^a-z])(created?|applied|application|arriv(ed|al)|open(ed)?|start(ed)?|beg[au]n|begins?|reported|received|raised|booked|ordered|admi(tted|ssion)|joined|hired|diagnos(ed|is)|submitted|logged|registered|sent|issued|referr(ed|al)|enrol(led|ment)?|entry|baseline|randomi[sz]ed|moved in|from)($|[^a-z])", re.I)
-_ENDED = re.compile(r"(^|[^a-z])(closed?|decided|decision|granted|depart(ed|ure)|withdrawn|end(ed)?|finish(ed)?|completed?|left|leaving|died|death|returned|resolved|delivered|dispatched|discharged?|paid|answered|fixed|cancelled|moved out|to)($|[^a-z])", re.I)
+_BEGAN = re.compile(r"(^|[^a-z])(created?|applied|application|arriv(ed|al)|open(ed)?|start(ed)?|beg[au]n|begins?|reported|received|raised|booked|ordered|admi(tted|ssion)|joined|hired|diagnos(ed|is)|submitted|logged|registered|sent|issued|referr(ed|al)|enrol(led|ment)?|entry|baseline|randomi[sz]ed|moved in|first day|from)($|[^a-z])", re.I)
+_ENDED = re.compile(r"(^|[^a-z])(closed?|decided|decision|granted|depart(ed|ure)|withdrawn|end(ed)?|finish(ed)?|completed?|left|leaving|died|death|returned|resolved|delivered|dispatched|discharged?|paid|answered|fixed|cancelled|moved out|last day|to)($|[^a-z])", re.I)
 _PLANNED = re.compile(r"(^|[^a-z])(due|deadline|target|planned|expected|estimated|scheduled|updated|modified|birth|dob|born)($|[^a-z])", re.I)
 
 
