@@ -2,6 +2,7 @@
 //
 // Two buildings' meter readings, one below the other, and a journey's mileage
 // at both ends: added together they mean nothing, and what is between them does.
+// Then a holiday let's bookings, some of them cancelled and all of them added up.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -11,7 +12,7 @@ async function lookAt(page: Page, name: string, lines: string[], adds: [number, 
   await page.goto('/');
   await expect(page.getByText('Engine ready')).toBeVisible();
   await page.locator('input[type=file]').first().setInputFiles({ name: `${name}.csv`, mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n')) });
-  await expect(page.getByRole('button', { name: new RegExp(`^${name}`) }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name }).first()).toBeVisible();
   await page.keyboard.press('Control+2');
   await page.getByRole('button', { name: /^Describe my data/ }).click();
   for (const [slot, option] of adds) {
@@ -46,4 +47,13 @@ test('the mileage at the start and the end becomes the distance driven', async (
   await expect(page.getByText('Start mileage', { exact: true })).toBeHidden();
   await run(page);
   await expect(page.getByText(/Distance driven comes to 876 over 24 cases\. The most is from “Bob” \(624, 71%\)/)).toBeVisible();
+});
+
+test('the cancelled bookings are left out of the takings at one press', async ({ page }) => {
+  const rows = Array.from({ length: 40 }, (_, i) => `${['Barn', 'Cottage'][i % 2]},£${200 + 10 * i}.00,${i % 5 === 4 ? 'Cancelled' : 'Confirmed'}`);
+  await lookAt(page, 'e2e bookings', ['Property,Total,Status', ...rows], [[0, /Total/], [1, /Property/]]);
+  await expect(page.getByText('8 of the 40 rows are “Cancelled” under Status, and their Total (£3,320 in all) would be counted with the rest.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Leave out the 8 that are “Cancelled”' }).click();
+  await run(page);
+  await expect(page.getByText(/Total comes to £12,480 over 32 cases/)).toBeVisible();
 });
