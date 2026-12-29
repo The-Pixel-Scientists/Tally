@@ -18,6 +18,7 @@ export const ALSO_CALLED: Record<string, string> = {
   question_grid: msg('matrix battery Likert stacked bars'),
   how_many_at_a_time: msg('headcount turnover churn retention caseload census occupancy membership open cases active stock running total joiners leavers'),
   means: msg('pivot table totals by month and product sums subtotals average by group'),
+  case_list: msg('which ones overdue due expired rows records line listing case summaries print filter names detail show data'),
   yes_share: msg('audit compliance standard target checklist inspection criteria pass rate percent yes proportion met'),
   net_score: msg('nps net promoter score recommend top box'),
   wave_change: msg('tracker trend over time'),

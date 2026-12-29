@@ -523,7 +523,8 @@ class Result:
         options and slots: the same analysis run again in its place, with
         these over the ones it was given. change and values: a change to the
         data, its dialog filled in. apply: a change to the data that needs
-        nothing more said."""
+        nothing more said. run: another analysis, set up, whose answer goes
+        beside this one."""
         self.next.append({"label": label, **step})
         return self
 

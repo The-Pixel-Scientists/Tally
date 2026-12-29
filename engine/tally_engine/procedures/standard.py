@@ -12,7 +12,7 @@ from .. import survey
 from ..datasets import Problem, text_key
 from ..happened import yes_of
 from ..models import holm
-from ..ratings import no_answer
+from ..ratings import none_among
 from ..results import Result, col, dot_chart, fmt_num, fmt_p, in_a_line, listed, significant, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 from .describe import CAT, SMALL_BASE, logit_ci, proportion_ci, small_base_notice, weights_note
@@ -31,7 +31,7 @@ _NOT_LOOKED_AT = re.compile(r"(not|un)[ -]?(assessed|inspected|observed|seen|tes
 def answers_and_none(words: set[str]) -> tuple[set[str], set[str]]:
     """The answers among these words (as text_key has them), and those that are
     none: not applicable, not known, or not looked at where a yes and a no stand beside it."""
-    given = {w for w in words if not no_answer(w)}
+    given = words - none_among(words)
     looked = {w for w in given if not _NOT_LOOKED_AT.fullmatch(w)}
     if len(looked) > 1:
         given = looked

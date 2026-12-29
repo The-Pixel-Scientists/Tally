@@ -340,6 +340,8 @@ export interface NextStep {
   change?: string;
   values?: Record<string, string | string[]>;
   apply?: Record<string, unknown>;
+  /** Another analysis, set up: its answer goes beside this one. */
+  run?: { procedure: string; slots: Record<string, string[]>; options: Record<string, OptionValue> };
 }
 
 export interface Result {

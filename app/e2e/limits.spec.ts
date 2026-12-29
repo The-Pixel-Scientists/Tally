@@ -33,6 +33,9 @@ test('which of the stock is at its reorder level', async ({ page }) => {
   await page.getByRole('button', { name: 'Find the right test' }).click();
   await page.getByRole('button', { name: 'Run Frequencies' }).click();
   await expect(page.getByText(/% of the 60 cases with an answer have “Yes” for In stock at or below Reorder level/)).toBeVisible();
+  // ... and then which ones, a line for each.
+  await page.getByRole('button', { name: 'List which ones they are' }).click();
+  await expect(page.getByText(/of the 60 cases \(.*%\) say “Yes” to In stock at or below Reorder level/)).toBeVisible();
 });
 
 test('what is owed, added up by how late it is', async ({ page }) => {

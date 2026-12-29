@@ -17,6 +17,7 @@ case or a variable the download does not have stays as it is.
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import difflib
 import json
 import re
@@ -36,6 +37,7 @@ LOOKED = 400_000            # cases past which a file is not looked at for this 
 SET_ASIDE = {"sort", "same_work", "sets", "base", "split", "add_case", "delete_cases", "merge", "later", "save_from_analysis", "aggregate", "restructure", "fill_periods", "count_table"}
 WHOLE = {"standardise", "rank", "since_last", "once_for_each", "split_answers"}        # what these make for one case depends on all the others
 MAY_FAIL = {"tidy_text", "fill_down", "section_names", "first_row_names", "missing_codes", "clean_cases"}   # refused when there is nothing left to put right, which is no loss
+AS_IT_STANDS = {"in_date", "ends_within", "on_time", "overdue"}           # these go by a day, mostly today
 ROW = "row__in__the__download"
 ENOUGH = 0.8                # of the cases here that a later download holds too
 
@@ -48,6 +50,8 @@ def told(op: str, o: dict, df: pd.DataFrame | None, res: dict) -> dict | None:
     if op in SET_ASIDE:
         return None
     o = {k: v for k, v in o.items() if k != "op"} | res.get("settled", {})
+    if op in AS_IT_STANDS and str(o.get("on") or "")[:10] == dt.date.today().isoformat():
+        o["today"] = True               # and next month's list goes by its own day (same_work)
     if op == "cells":                   # the variables typed into, and in how many cases
         out = res.get("df")
         if df is None or out is None:
@@ -261,14 +265,15 @@ def no_work(step: dict) -> bool:
     return step.get("op") in {"later", "sort"} or step.get("op") == "merge" and ((step.get("o") or {}).get("how") or "add_cases") == "add_cases"
 
 
-def again(files, meta: dict, other: dict, old: set | None = None, look: bool = False, called: dict | None = None, skip: frozenset = frozenset(), mine: pd.DataFrame | None = None) -> Again:
+def again(files, meta: dict, other: dict, old: set | None = None, look: bool = False, called: dict | None = None, skip: frozenset = frozenset(), mine: pd.DataFrame | None = None, today: bool = False) -> Again:
     """This file's changes, made one after another to the other. old: the
     places in the download of the cases that were here at first, once known.
     look: only to find those, so no case is taken out. called: what a
     question that is worded anew in the download is called here. skip: kinds
     of change to leave out, as those that could not be made are. mine: this
     file's cases, where the other's are other people: a spelling chosen here
-    is the one to go by there."""
+    is the one to go by there. today: what was overdue on the day it was
+    asked here is what is overdue now in the other, a list of its own."""
     from .transforms import OPS
 
     work = copy.deepcopy(other)
@@ -313,6 +318,8 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
             leave()
             continue
         after = steps[at + 1:]
+        if today and op in AS_IT_STANDS and o.get("today"):
+            o = {k: v for k, v in o.items() if k != "on"}
         if op in ONE_BY_ONE:
             o = _of_those_there(o, out.df.columns)
         first = lambda name, what: (here.get(_name_now(after, name)) or {}).get(what)  # noqa: B023 (used in this turn only)
@@ -842,7 +849,7 @@ def same_work(files, meta: dict, source: dict) -> dict:
         raise Problem(f"Nothing has been changed in {source['name']}, so there is nothing to do again here.")
     if meta.get("steps") or meta.get("earlier"):
         raise Problem("This file has changes of its own. Open the file afresh, or undo them, and then make the changes of the other one.")
-    now = again(files, source, meta, mine=files.read_frame(source))
+    now = again(files, source, meta, mine=files.read_frame(source), today=True)
     there = {v["name"]: v for v in now.meta["variables"]}
     for key in ("weight", "filter", "design"):
         meta[key] = now.meta.get(key)

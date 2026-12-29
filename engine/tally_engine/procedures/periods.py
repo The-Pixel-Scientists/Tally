@@ -49,20 +49,27 @@ def not_whole(ctx, name: str) -> str:
     source, by = found
     if by not in _FREQ:
         return ""
-    days = pd.to_datetime(ctx.frame([source])[source]).dt.normalize().drop_duplicates().sort_values()
+    return cut_short(ctx.frame([source])[source], by, lambda d: ctx.vlabel(name, float(_CODES[by](pd.Series([d])).iloc[0])))[0]
+
+
+def cut_short(when: pd.Series, by: str, called) -> tuple[str, bool, bool]:
+    """What is said of dates that begin or stop inside a period, and whether
+    it is the first that is no whole one, and the last. called: what the
+    period of a day goes by."""
+    days = pd.to_datetime(when).dt.normalize().drop_duplicates().sort_values()
     if len(days) < 3:
-        return ""
+        return "", False, False
     first, last, usual = days.iloc[0], days.iloc[-1], max(2, int(days.diff().dt.days.quantile(0.95, interpolation="lower")))
     whole = {end: at.to_period(_FREQ[by]) for end, at in (("first", first), ("last", last))}
     if whole["first"] == whole["last"]:
-        return ""
+        return "", False, False
     long = lambda p: (p.end_time.normalize() - p.start_time.normalize()).days + 1
     short = lambda gone, p: gone > usual and (gone >= 14 or gone >= 0.15 * long(p))
     day = lambda d: f"{d.day} {d:%b} {d.year}"
-    called = lambda d: ctx.vlabel(name, float(_CODES[by](pd.Series([d])).iloc[0]))
     said = []
-    if short((first - whole["first"].start_time).days, whole["first"]):
+    ends = short((first - whole["first"].start_time).days, whole["first"]), short((whole["last"].end_time.normalize() - last).days, whole["last"])
+    if ends[0]:
         said.append(f"begin on {day(first)}, so “{called(first)}” is only part of a {by}")
-    if short((whole["last"].end_time.normalize() - last).days, whole["last"]):
+    if ends[1]:
         said.append(f"{'end' if not said else 'they end'} on {day(last)}, so “{called(last)}” is only part of {'one too' if said else f'a {by}'}")
-    return f"The dates {', and '.join(said)}." if said else ""
+    return (f"The dates {', and '.join(said)}." if said else "", *ends)

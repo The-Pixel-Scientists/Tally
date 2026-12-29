@@ -453,6 +453,10 @@ def frequencies(ctx, slots, o):
     res.code = ctx.code_intro(slots["vars"], ctx.counted_codes(slots["vars"])) + "\n".join(
         (f"counts = df.groupby({n!r})[{ctx.weight!r}].sum()" if ctx.weighted else f"counts = df[{n!r}].value_counts().sort_index()") + f"\nprint(pd.DataFrame({{'count': counts, 'valid %': 100 * counts / counts.sum()}}))"
         for n in slots["vars"]) + "\n"
+    if len(slots["vars"]) == 1 and not o["hide"]:
+        from .listing import offer
+
+        offer(ctx, res, slots["vars"][0], [])
     return res
 
 
@@ -924,6 +928,10 @@ def crosstabs(ctx, slots, o):
         f"table = df.pivot_table(index={r0!r}, columns={c0!r}, values={ctx.weight!r}, aggfunc='sum', fill_value=0)\n{across}\n# The test is Rao and Scott's second-order correction (R: survey::svychisq).\n"
         if ctx.weighted else
         f"table = pd.crosstab(df[{r0!r}], df[{c0!r}])\nprint(table)\nchi2, p, dof, expected = stats.chi2_contingency(table, correction=False)\nprint(chi2, dof, p)\nprint('Cramér\\'s V', np.sqrt(chi2 / (table.values.sum() * (min(table.shape) - 1))))\n")
+    if len(pairs) == 1 and not layer and not o["hide"]:
+        from .listing import offer
+
+        offer(ctx, res, pairs[0][0], [pairs[0][1]])
     return res
 
 

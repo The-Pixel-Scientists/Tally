@@ -61,3 +61,19 @@ test('repairs done by their target date, a yes or a no', async ({ page }) => {
   await page.getByRole('button', { name: /^Run / }).first().click();
   await expect(page.getByText(/For Completed by Target date, .*100% among “Roofing”.* 50% among “Plumbing”/)).toBeVisible();
 });
+
+test('the contracts that end in the next three months, and which they are', async ({ page }) => {
+  const day = (away: number) => new Date(Date.now() + away * 86_400_000).toISOString().slice(0, 10);
+  const rows = Array.from({ length: 40 }, (_, i) => `C${100 + i},Firm ${'ABCDE'[i % 5]},${day(i * 15 - 295)},${1000 * (i + 1)}`);
+  await open(page, 'e2e contracts', ['Contract ref,Supplier,End date,Annual value (£)', ...rows]);
+  await page.getByRole('button', { name: /^Describe my data/ }).click();
+  await add(page, 0, /^(?!Every variable).*End date/);
+  await page.getByRole('button', { name: /^Look at/ }).click();
+  await expect(page.getByText(/End date is the day each comes to an end/)).toBeVisible();
+  await page.getByRole('button', { name: /^See the 6 that run out in the next 3 months/ }).click();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: 'Run Frequencies' }).click();
+  await page.getByRole('button', { name: 'List which ones they are' }).click();
+  await expect(page.getByText(/6 of the 40 cases \(15%\) say “Yes” to Ends from /)).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Supplier' })).toBeVisible();
+});

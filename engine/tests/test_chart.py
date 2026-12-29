@@ -151,3 +151,60 @@ def test_a_chart_says_what_it_shows(study):
     assert say(show=["mins"], along=["item"])[0].startswith("The average of mins was highest for “Bike” (")
     # an answer named and then left behind when the figure is changed to counts
     assert s.run("chart", {"figure": "count", "answer": "Fixed"}, show=["outcome"]).plain() == ["“Fixed” was the most common answer to outcome (38 cases), and then “Not” (22 cases)."]
+
+
+# ---------------------------------------------------------------- what it adds up to
+
+def gifts() -> pd.DataFrame:
+    days = [d for d in pd.date_range("2025-01-01", "2025-11-12") if d.month != 6]          # none in June, and November stops short
+    return pd.DataFrame({"Date": days, "Amount (£)": [5.0 + i % 40 for i in range(len(days))], "Ours": [["A", "B", "C"][i % 3] for i in range(len(days))], "Postage (£)": [1.5 + i % 3 for i in range(len(days))]})
+
+
+def test_what_is_given_each_month_and_a_month_with_nothing(files):
+    from conftest import Study
+
+    d = gifts()
+    r = Study(files, d).run("chart", {"figure": "total", "table": True}, show=["Amount"], along=["Date"])
+    want = d.groupby(d["Date"].dt.strftime("%Y-%m"))["Amount (£)"].sum()
+    c = r.charts()[0]
+    assert c["kind"] == "line" and c["y_min"] == 0 and c["title"] == "Total: Amount (£)" and c["x"][5] == "2025-06" and c["series"][0]["values"][5] == 0
+    assert dict(zip(c["x"], c["series"][0]["values"])) == pytest.approx({**want, "2025-06": 0})
+    assert r.plain()[0].startswith(f"The total of Amount rose from £{want['2025-01']:,.0f} in January 2025 to £{want['2025-10']:,.0f} in October 2025.") and "lowest in June 2025 (£0)" in r.plain()[0]
+    assert any("so “November 2025” is only part of a month. What it adds up to is less for that." in x for x in r.notices())
+    assert [x["label"] for x in r.tables()[0]["columns"]] == ["Date (month)", "Total", "Cases"]
+
+
+@pytest.mark.parametrize("slots", [{"show": ["Amount"], "along": ["Ours"]}, {"show": ["Amount"], "along": ["Date"], "colour": ["Ours"]}, {"show": ["Amount"]},
+                                   {"show": ["Amount", "Postage"], "along": ["Ours"]}, {"show": ["Amount", "Postage"], "along": ["Date"]}, {"show": ["Amount", "Postage"]}])
+@pytest.mark.parametrize("weight", [None, "Postage"])
+def test_totals_of_groups_and_of_several(files, slots, weight):
+    from conftest import Study
+
+    if weight and "Postage" in slots["show"]:
+        slots = {**slots, "show": ["Amount"]}
+    d = gifts().rename(columns={"Amount (£)": "Amount", "Postage (£)": "Postage"})
+    r = Study(files, d, weight=weight).run("chart", {"figure": "total"}, **slots)
+    c, w = r.charts()[0], d["Postage"] if weight else 1
+    got = [v for s in c["series"] for v in s["values"]]
+    assert sum(got) == pytest.approx(sum(float((d[n] * w).sum()) for n in slots["show"]))
+    assert "verage" not in f"{c['title']}{c['y_label']}{' '.join(r.plain())}"
+    said = np.ravel(run_shown(r.result["code"], d.copy())["figures"])
+    assert sorted(x for x in said if x) == pytest.approx(sorted(x for x in got if x))
+
+
+def test_one_figure_for_each_is_no_total(files):
+    from conftest import Study
+
+    d = gifts().iloc[:20]
+    r = Study(files, d).run("chart", {"figure": "total"}, show=["Amount"], along=["Date"])
+    assert r.charts()[0]["title"] == "Amount (£)" and "total" not in " ".join(r.plain())
+
+
+def test_the_guide_draws_gifts_by_what_they_add_up_to(files):
+    from conftest import Study
+
+    from tally_engine import chooser
+
+    s = Study(files, gifts())
+    first = chooser.suggest_tried(files, s.meta, "describe", {"vars": ["Amount"], "by": ["Date"]})[0]
+    assert first["procedure"] == "chart" and first["options"] == {"kind": "line", "figure": "total"} and first["why"].startswith("A line of what it added up to shows how Amount (£) went")

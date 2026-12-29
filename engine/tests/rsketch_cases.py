@@ -82,6 +82,8 @@ CASES = {
     "waves, a rating in words, weighted": ("wave_change", {"vars": ["agree"], "by": ["region"]}, {}, {"weight": "wt"}),
     "how many at a time, by the year": ("how_many_at_a_time", {"start": ["came"], "end": ["went"]}, {"every": "year"}, {}),
     "how many at a time, all still there": ("how_many_at_a_time", {"start": ["came"]}, {"every": "quarter"}, {}),
+    "the ones that say yes, highest first": ("case_list", {"vars": ["age", "region"], "only": ["satisfied"], "sort": ["score1"]}, {"order": "down", "most": 12}, {}),
+    "every case, by its words": ("case_list", {"vars": ["age", "score1"], "sort": ["region"]}, {}, {}),
     "the share of yes in groups": ("yes_share", {"vars": ["satisfied", "event"], "by": ["region"]}, {}, {}),
     "the share of yes in groups, weighted": ("yes_share", {"vars": ["satisfied", "event"], "by": ["gender"]}, {}, WEIGHTED),
     "the same people twice, by high answers": ("paired_change", {"first": [*ITEMS[:2], "score1"], "second": [*ITEMS[2:4], "score2"]}, {"follow": "share"}, {}),

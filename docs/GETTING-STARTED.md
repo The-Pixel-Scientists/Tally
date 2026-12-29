@@ -16,7 +16,7 @@ Tally asks how you would like to choose your analyses:
 
 - **Basic** walks you from your question to the right test, a step at a time,
   and explains its choice.
-- **Expert** lists all 83 analyses, with every setting in view.
+- **Expert** lists all 84 analyses, with every setting in view.
 
 You can change this at any time in Preferences (Ctrl+,).
 
@@ -161,12 +161,16 @@ dates to describe, by team if you like, and Tally offers to work out which are i
 today, for all of them at once. Where some have no date, you choose whether that is a no
 or is left out.
 
+With one date, such as when each MOT is due or each contract ends, it also offers to see
+which run out in the next three months. In a register of contracts, what they cost a year
+is added up with the ones that have ended left out, if you say so.
+
 ### Stock to order again, and anything else with a limit
 
 Where what is in stock stands beside its reorder level, or a speed beside the limit on
 that road, the averages of the two say little. Choose the stock, and Tally says how many
 are at or below their level and makes that a yes or a no for each, to count, to compare
-by supplier or to list on its own with a filter.
+by supplier or to list on their own.
 
 ### Money owed, by how late it is
 
@@ -179,6 +183,13 @@ how late it is**.
 A list of tasks, bills or loans has the day each is due and whether it is done. Choose
 the due date, and Tally offers to work out which are overdue today: past the day, and
 not marked complete, paid or returned.
+
+### Which ones they are
+
+After either of those, and wherever a variable is a yes or a no,
+[List of cases](guide/describe.md#list-of-cases) puts the ones that say yes in the Report,
+a line for each: the task, who has it and the day it was due, the most overdue first. It
+says so when the list names people. Think who will read it before you share it.
 
 ### Sales or grants that may not happen
 

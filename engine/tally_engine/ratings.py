@@ -34,6 +34,15 @@ def no_answer(word) -> bool:
     return bool(NO_ANSWER.search(text_key(word)))
 
 
+_ALLOWED = re.compile(r"^(approved|granted|permitted|accepted|allowed|consented|agreed)\b")
+
+
+def none_among(words) -> set:
+    """Those of these that are no answer. Refused is one beside Approved: it is what was decided, and nobody declined to say."""
+    decided = any(_ALLOWED.match(text_key(w)) for w in words)
+    return {w for w in words if no_answer(w) and not (decided and text_key(w).startswith("refused"))}
+
+
 NEUTRAL = re.compile(r"^(neither|neutral|undecided|mixed|in between|unchanged|(about |much |roughly )?(the )?same|(about |stayed )?(the )?same|no (change|difference)|medium|moderate|average|middling)\b")
 
 # "My child has not been bullied", beside Strongly agree and the rest: no answer to how much, though a question of its own might be asked of it.

@@ -4,6 +4,7 @@
 // again", "Make the score". The engine offers them with the answer; an
 // analysis runs again in its place, and a change to the data opens its
 // dialog filled in, or is made at once where nothing is left to say.
+// Another analysis that carries on from this one goes at the end of the Report.
 
 import { useState } from 'react';
 
@@ -15,7 +16,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { ENGINE_LANGUAGE, t } from '../i18n/index.ts';
 
 export function NextSteps({ result, steps }: { result: Result; steps: NextStep[] }) {
-  const { file, runAgain, transform } = useStore();
+  const { file, run, runAgain, transform } = useStore();
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<NextStep | null>(null);
   const change = asking && CHANGES.find((c) => c.op === asking.change);
@@ -25,7 +26,7 @@ export function NextSteps({ result, steps }: { result: Result; steps: NextStep[]
     if (step.change) return setAsking(step);
     setBusy(true);
     // The button pressed may go with the answer it stood under, so the keyboard moves to the new one.
-    const done = step.apply ? transform(step.apply) : runAgain([result.id], at).then(() => requestAnimationFrame(() => document.getElementById(`result-${result.id}`)?.focus({ preventScroll: true })));
+    const done = step.run ? run(step.run) : step.apply ? transform(step.apply) : runAgain([result.id], at).then(() => requestAnimationFrame(() => document.getElementById(`result-${result.id}`)?.focus({ preventScroll: true })));
     void done.finally(() => setBusy(false));
   };
 
