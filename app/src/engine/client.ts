@@ -181,7 +181,7 @@ export interface Engine {
   /** Retypes a heading or a note ({text}), or sets the note under a result ({note}; "" takes it away). */
   editOutputItem(id: string, itemId: string, change: { text: string } | { note: string } | { chart: number; edits: ChartEdits | null } | { left_out: boolean }): Promise<OutputItem>;
   /** Runs another file's Report on this file: its analyses, headings and notes. What cannot run here comes back in skipped. */
-  replayOutput(id: string, from: string, ids?: string[]): Promise<{ results: OutputItem[]; skipped: Skipped[] }>;
+  replayOutput(id: string, from: string, ids?: string[]): Promise<{ results: OutputItem[]; skipped: Skipped[]; /** What was done to this file first, where the results use what was made in the other. */ say?: string; file?: DataFile }>;
   /** The results the file has moved on from since they ran, by id, each with what has changed in one line (#399). */
   changedSince(id: string): Promise<Record<string, string>>;
   /** Runs these results again on the file as it is now, each in its place. 'undo' puts back the ones the last such run replaced. */

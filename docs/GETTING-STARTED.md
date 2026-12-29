@@ -378,6 +378,23 @@ Cases are matched by a time, an ID or anything else that differs for each
 person, or by their order. The same people asked again are not taken for a later
 download, because their answers differ.
 
+### The same again next month
+
+Open this month's file while last month's is in your list of files. Where the
+questions are the same, Tally says so over the cases, and **Do the same here**
+does the rest in one press:
+
+- The changes you made to last month's file are made to this one: ticks, codes,
+  bands, scores, labels, the filter and the weight. An answer has the same
+  number in both, unless one that nobody gave last month belongs among the rest.
+- The analyses in last month's Report run on this month's answers, with its
+  headings and notes. Read the notes again, as they are about last month.
+- Tally names what it could not do, such as a value you typed into a cell, or a
+  weight that an analysis worked out.
+
+**Undo** takes the changes back as one. To see what has moved between the two
+months, choose **Put them together** instead.
+
 ### Adding another file, such as a new wave
 
 Open both files, then choose **Change**, **Combine and reshape files**, **Add cases or variables from another
@@ -465,7 +482,7 @@ and charts.
   works it out again in its place, and **Run all again** does all of them. Undo
   puts the old results back.
 - **Layout**, **Repeat from another file** runs another file's report on this file: the same analyses,
-  headings and notes.
+  headings and notes. If you have changed nothing here and they use something you made there, that is made here first.
 - **Layout**, **Theme** puts your organisation's colours, type and logo on every download.
 - **Download** gives the report as a Word document, a PDF (in the desktop app),
   slides, an Excel workbook, a web page, or a Python script that works every

@@ -1434,8 +1434,9 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         the same variables and options, and keep them here with that file's
         headings and notes, one left out of its downloads still left out. Each is tried on its own: one this file cannot
         run (a variable it lacks, say) is listed in skipped with the reason,
-        and the rest still run. It never saves variables or makes files, so
-        the data stays as it is."""
+        and the rest still run. Where they use what was made in that file
+        and nothing has been changed in this one, the same changes are made
+        here first, as one that Undo takes back ({say, file})."""
         files = files_for(request)
         data = await body(request)
         source = str(data.get("from") or "")
@@ -1450,9 +1451,18 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             if wanted is not None:
                 theirs = [r for r in theirs if r.get("id") in set(wanted)]
             room_for(files.read_output(file_id), len(theirs))
+            said = None
+            here = {v["name"] for v in meta["variables"]}
+            needs = {n for r in theirs for names in ((r.get("spec") or {}).get("slots") or {}).values() for n in names if n not in here}
+            if needs and not meta.get("steps") and not meta.get("earlier"):         # they need what was made there
+                try:
+                    out = transforms.apply(files, file_id, "same_work", {"other": source})
+                    meta, said = out["meta"], out["say"]
+                except Problem:
+                    pass                            # each result says for itself what it lacks
             made, skipped = run_again(files, meta, theirs)
             add_results(files, file_id, made)
-            return {"results": made, "skipped": skipped}
+            return {"results": made, "skipped": skipped, **({"say": said, "file": describe(files, meta)} if said else {})}
         return await run_in_threadpool(work)
 
     @app.post("/files/{file_id}/groups")

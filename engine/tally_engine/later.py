@@ -738,6 +738,17 @@ def _opened_with(meta: dict) -> set[str]:
     return {n.lower() for v in meta["variables"] for n in (v["name"], *(v.get("called") or []))}
 
 
+def _done_already(files, meta: dict, other: dict) -> bool:
+    """Whether the other file is this one over again: the same cases, or one
+    that was saved from Tally with what was made here in it."""
+    asked = {v["name"].lower() for v in other["variables"]}
+    made = {n.lower() for s in steps_of(meta) for key in ("into", "target") for x in [(s.get("o") or {}).get(key)] for n in (x if isinstance(x, list) else [x]) if isinstance(n, str) and n}
+    if made and made <= asked:
+        return True
+    found = look(files, meta, other)
+    return bool(found) and not found["new"]
+
+
 def worked_on(files, other: dict) -> dict | None:
     """The open file with the same questions as this one that somebody has
     worked on, as last month's when this month's is opened: its name, how
@@ -756,8 +767,8 @@ def worked_on(files, other: dict) -> dict | None:
         changes = sum(1 for s in steps_of(meta) if s.get("op") not in {"later", "merge", "sort"})
         results = sum(1 for r in files.read_output(one["id"]) if r.get("procedure"))
         if changes or results:
-            best = shared, {"id": meta["id"], "name": meta["name"], "changes": changes, "results": results}
-    return best[1] if best else None
+            best = shared, meta, {"id": meta["id"], "name": meta["name"], "changes": changes, "results": results}
+    return best[2] if best and not _done_already(files, best[1], other) else None
 
 
 def same_work(files, meta: dict, source: dict) -> dict:

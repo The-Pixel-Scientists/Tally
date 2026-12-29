@@ -4,6 +4,7 @@ month's after last month's (engine/later.py, same_work)."""
 from __future__ import annotations
 
 import pytest
+from test_engine import client, upload  # noqa: F401  (client is a fixture)
 from test_later import WORK, change, frame, people, shelf, var  # noqa: F401  (shelf is a fixture)
 
 from tally_engine import fresh, later
@@ -73,3 +74,29 @@ def test_a_weight_that_an_analysis_made_is_told_of(shelf):  # noqa: F811
     assert "pop_weight" in {v["name"] for v in was["variables"]}
     said = apply(files, second, "same_work", {"other": first})["say"]
     assert "November is weighted by pop_weight, and this file is not weighted." in said and not files.read_meta(second)["weight"]
+
+
+def test_no_offer_where_it_is_the_same_file_over_again(shelf):  # noqa: F811
+    files, opened = shelf
+    d = month(80, 5)
+    first = opened("November", d)
+    change(files, first, ("autorecode", {"vars": ["Age"], "into": "Age_n"}), ("compute", {"target": "Miles", "expr": "Km / 1.609"}))
+    look = lambda i: later.worked_on(files, files.read_meta(i))  # noqa: E731
+    assert look(opened("November again", d)) is None
+    assert look(opened("Saved from Tally", frame(files, first).iloc[:50])) is None
+    assert look(opened("December", month(70, 6)))["changes"] == 2
+
+
+def test_a_report_repeated_makes_what_it_needs_first(client):  # noqa: F811
+    put = lambda name, d: upload(client, d, f"{name}.csv")["id"]  # noqa: E731
+    first, second, third = put("November", month(80, 5)), put("December", month(70, 6)), put("January", month(60, 7))
+    do = lambda i, **o: client.post(f"/files/{i}/transform", json=o)  # noqa: E731
+    assert do(first, op="compute", target="Miles", expr="Km / 1.609").status_code == 200
+    for spec in ({"slots": {"vars": ["Miles"]}, "options": {}}, {"slots": {"vars": ["Km"]}, "options": {}}):
+        assert client.post(f"/files/{first}/run", json={"procedure": "descriptives", "spec": spec}).status_code == 200
+    done = client.post(f"/files/{second}/output/replay", json={"from": first}).json()
+    assert len(done["results"]) == 2 and not done["skipped"] and done["say"] == "The change made to November is made here too." and done["file"]["can_undo"]
+    # A file with work of its own is left as it is, and what it lacks is said.
+    do(third, op="compute", target="Far", expr="Km > 10")
+    done = client.post(f"/files/{third}/output/replay", json={"from": first}).json()
+    assert len(done["results"]) == 1 and "Miles" in done["skipped"][0]["reason"] and "file" not in done

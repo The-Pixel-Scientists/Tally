@@ -183,7 +183,7 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
     addToOutput: (id, item) => call<{ item: OwnItem; results: OutputItem[] }>('POST', `${f(id)}/output`, item),
     reorderOutput: async (id, order) => (await call<{ results: OutputItem[] }>('PATCH', `${f(id)}/output`, { order })).results,
     editOutputItem: async (id, itemId, change) => (await call<{ item: OutputItem }>('PATCH', `${f(id)}/output/${itemId}`, change)).item,
-    replayOutput: (id, from, ids) => call<{ results: OutputItem[]; skipped: Skipped[] }>('POST', `${f(id)}/output/replay`, ids ? { from, ids } : { from }),
+    replayOutput: (id, from, ids) => call<{ results: OutputItem[]; skipped: Skipped[]; say?: string; file?: DataFile }>('POST', `${f(id)}/output/replay`, ids ? { from, ids } : { from }),
     changedSince: async (id) => (await get<{ changed: Record<string, string> }>(`${f(id)}/output/changed`)).changed,
     runAgain: (id, ids, step) => call<{ results: OutputItem[]; skipped: Skipped[]; ran?: number; file?: DataFile }>('POST', `${f(id)}/output/again`, ids === 'undo' ? { undo: true } : { ids, ...(step === undefined ? {} : { step }) }),
     groups: (id, variable) => call<{ title: string; groups: Group[] }>('POST', `${f(id)}/groups`, { var: variable }),
