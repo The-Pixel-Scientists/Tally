@@ -45,11 +45,11 @@ export function DropAndPaste() {
       if (e.defaultPrevented || typing(e.target) || document.querySelector('[role=dialog]')) return;
       const text = e.clipboardData?.getData('text/plain') ?? '';
       if (!text.trim()) return;
-      e.preventDefault();
       if (!looksLikeTable(text)) {
         say(t('What you pasted does not look like a table, so nothing was made of it. A table has a row of headings, and a row or more under it.'), 'danger');
         return;
       }
+      e.preventDefault();
       void pasteTable(text);
     };
     window.addEventListener('paste', onPaste);
