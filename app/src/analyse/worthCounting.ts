@@ -15,7 +15,9 @@ const ENOUGH = 20; // cases before "a different one in each" says anything
 export function takenApart(v: Variable, variables: Variable[], sets: ResponseSet[]): boolean {
   if (v.type !== 'text') return false;
   const asked = v.label || v.name;
-  return sets.some((s) => s.label === asked && !s.vars.includes(v.name)) || [': ', '/', ' ['].some((by) => variables.filter((x) => x.type === 'number' && x.label.startsWith(`${asked.replace(/[ :.]+$/, '')}${by}`)).length > 1);
+  // "Which did you use? [Slides]" said yes and no in words, and the ticks made of it are of "Which did you use?".
+  const whole = /^(.+?)\s*(?:\[[^[\]]+\]|\(choice=.+\)|\/[^/]+)$/.exec(asked)?.[1];
+  return sets.some((s) => (s.label === asked || s.label === whole) && !s.vars.includes(v.name)) || [': ', '/', ' ['].some((by) => variables.filter((x) => x.type === 'number' && x.label.startsWith(`${asked.replace(/[ :.]+$/, '')}${by}`)).length > 1);
 }
 
 export function worthCounting(v: Variable): boolean {

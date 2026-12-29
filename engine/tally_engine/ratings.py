@@ -883,6 +883,7 @@ def as_asked(order: Order, asked: str) -> Order:
     return order
 
 
+_NONE_OF_THEM = re.compile(r"^none of (these|those|the above|them)\b", re.IGNORECASE)
 _OTHER = re.compile(r"^other\b(?!.*\d)", re.IGNORECASE)
 
 
@@ -912,7 +913,12 @@ def sort_words(words: list) -> list:
     rest = [] if found is not None or not all(isinstance(w, str) for w in words) else [w for w in words if _OTHER.match(w.strip())]
     if rest:                                    # Bronze, Silver, Gold and Other
         found = in_order(tuple(w for w in words if w not in rest))
-    return sorted(words) if found is None else [*found.steps, *rest, *found.beside, *(w for w in words if not w.strip())]
+    if found is None:
+        # Finance, Library, then Other, None of these and Don't know: a reader looks for those at the end
+        codes = all(isinstance(w, str) and len(w.strip()) <= 3 for w in words)          # NA is Namibia among FR and GB
+        last = lambda w: 0 if not isinstance(w, str) or codes else 3 if NO_ANSWER.search(w.strip().casefold().replace("’", "'")) else 2 if _NONE_OF_THEM.match(w.strip()) else 1 if _OTHER.match(w.strip()) else 0
+        return sorted(words, key=lambda w: (last(w), w)) if any(last(w) == 0 for w in words) else sorted(words)
+    return [*found.steps, *rest, *found.beside, *(w for w in words if not w.strip())]
 
 
 _PERIOD = re.compile(rf"(?:(?:\d{{1,2}}[-/ ])?{_MONTH}(?:[-/ ]'?\d{{2,4}})?|(?:week|day|month|year|wave|round|quarter|q)\s?\d{{1,3}})", re.IGNORECASE)

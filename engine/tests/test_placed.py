@@ -142,3 +142,11 @@ def test_kobo_headings_are_made_fit_to_read():
     assert got["household_size"] == "Household size" and got["household_water_source"] == "Household water source"
     assert got["household_water_source_well"] == "Household water source [well]" and "Age" in got.values() and got["start"] == ""
     assert ("household_size", "household/size") in names_and_labels(heads[:5], set())           # only where the file is Kobo's
+
+
+def test_other_and_no_answer_come_after_the_rest():
+    from tally_engine.ratings import sort_words
+
+    assert sort_words(["Yes", "No", "Don't know"]) == ["No", "Yes", "Don't know"]
+    assert sort_words(["Prefer not to say", "Other", "Library", "None of these", "Estates", "Zoo"]) == ["Estates", "Library", "Zoo", "Other", "None of these", "Prefer not to say"]
+    assert sort_words(["NA", "GB", "FR"]) == ["FR", "GB", "NA"] and sort_words(["Mother", "Father", "Otherwise"]) == ["Father", "Mother", "Otherwise"]
