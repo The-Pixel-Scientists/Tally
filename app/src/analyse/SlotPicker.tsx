@@ -272,7 +272,7 @@ export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], co
                 if (button && !button.disabled) button.focus();
                 else [...(box.current?.querySelectorAll<HTMLButtonElement>('button[data-remove]') ?? [])].at(-1)?.focus();
               }}
-              className="z-70 flex w-80 animate-rise flex-col overflow-hidden rounded-lg border border-divider bg-surface shadow-(--shadow-overlay)"
+              className="z-70 flex w-80 animate-rise flex-col data-[state=closed]:animate-none overflow-hidden rounded-lg border border-divider bg-surface shadow-(--shadow-overlay)"
             >
               <div className="flex items-center gap-2 border-b border-divider px-3">
                 <Icon name="search" className="text-muted" />

@@ -52,3 +52,25 @@ test('a number beside how often it came up is counted in the guide, which says s
   await page.getByRole('button', { name: 'Run Descriptives' }).click();
   await expect(page.getByRole('article', { name: 'Descriptives' }).getByText('On average, Children was 1.47, over 78 cases with an answer.')).toBeVisible();
 });
+
+test('a list closed as soon as it is open is gone at once, and is no second list beside the next', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
+  await page.goto('/');
+  await expect(page.getByText('Engine ready')).toBeVisible();
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'e2e lists.csv', mimeType: 'text/csv', buffer: Buffer.from('Children,Town\n0,Leeds\n1,York\n2,Leeds\n3,York') });
+  await expect(page.getByRole('heading', { name: 'e2e lists', level: 1 })).toBeVisible();
+  await page.keyboard.press('Control+2');
+  await page.getByRole('button', { name: /^Describe my data/ }).click();
+  await expect(page.getByRole('button', { name: 'Add a variable to Variables to describe' })).toBeVisible();
+  // Within a frame of its opening, while it is still coming into view: no person is as quick, but a slow computer is as slow.
+  const lists = await page.evaluate(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    document.querySelector<HTMLButtonElement>('button[data-add-to]')!.click();
+    await frame();
+    const open = document.querySelectorAll('[role=listbox]').length;
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await frame();
+    return [open, document.querySelectorAll('[role=listbox]').length];
+  });
+  expect(lists).toEqual([1, 0]);
+});

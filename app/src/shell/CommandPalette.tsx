@@ -157,7 +157,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onRemoved, onSh
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 animate-fade bg-[rgb(10_11_13/0.35)]" />
+        <Dialog.Overlay className="fixed inset-0 z-50 animate-fade data-[state=closed]:animate-none bg-[rgb(10_11_13/0.35)]" />
         <Dialog.Content
           aria-describedby={undefined}
           onCloseAutoFocus={(event) => {
@@ -166,7 +166,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onRemoved, onSh
             event.preventDefault();
             opener.current.focus();
           }}
-          className="fixed top-[14vh] left-1/2 z-50 flex max-h-[68vh] w-[min(40rem,calc(100%-2rem))] -translate-x-1/2 animate-rise flex-col overflow-hidden rounded-lg border border-divider bg-surface shadow-(--shadow-overlay)">
+          className="fixed top-[14vh] left-1/2 z-50 flex max-h-[68vh] w-[min(40rem,calc(100%-2rem))] -translate-x-1/2 animate-rise flex-col data-[state=closed]:animate-none overflow-hidden rounded-lg border border-divider bg-surface shadow-(--shadow-overlay)">
           <Dialog.Title className="sr-only">{t('Find anything')}</Dialog.Title>
           <div className="flex items-center gap-3 border-b border-divider px-4">
             <Icon name="search" className="size-5 text-muted" />
