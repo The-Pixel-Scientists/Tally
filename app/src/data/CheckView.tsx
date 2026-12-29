@@ -151,7 +151,7 @@ export function CheckView({ check, error, onShow, onName }: { check: Check | nul
                             pressed.current = true;
                             onName(v.name);
                           }}
-                          aria-label={t('Say what the numbers in {variable} mean', { variable: v.name })}
+                          aria-label={t('Say what they mean: {variable}', { variable: v.name })}
                           className="ml-1.5 min-h-target text-accent underline underline-offset-2 hover:no-underline"
                         >
                           {t('Say what they mean')}

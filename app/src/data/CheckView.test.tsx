@@ -104,7 +104,7 @@ describe('a finding that names the cases', () => {
     const empty = { id: 'mostly_missing', level: 'look', title: 'Empty', detail: '', vars: [{ name: 'Fax', note: '90% missing' }], more: 0 };
     const onName = vi.fn();
     render(<CheckView check={{ cases: 90, variables: 2, counts: { fix: 0, look: 2, note: 0 }, findings: [codes, empty] } as unknown as Check} error={null} onName={onName} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Say what the numbers in Gender mean' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Say what they mean: Gender' }));
     expect(onName).toHaveBeenCalledWith('Gender');
     expect(screen.queryByRole('button', { name: /Fax/ })).toBeNull();
   });

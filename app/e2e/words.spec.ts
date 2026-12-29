@@ -15,7 +15,7 @@ test('codes are given their words from the data check', async ({ page }) => {
   await page.getByRole('tab', { name: /^Data check/ }).click();
   await expect(page.getByRole('heading', { name: 'Numbers that stand for something' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Say what the numbers in Gender mean' }).click();
+  await page.getByRole('button', { name: 'Say what they mean: Gender' }).click();
   await expect(page.getByLabel('Label for value 1')).toBeFocused();
   await page.keyboard.type('Man');
   await page.keyboard.press('Enter');
@@ -25,8 +25,8 @@ test('codes are given their words from the data check', async ({ page }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // Region is still to be named, and Gender is not.
-  await expect(page.getByRole('button', { name: 'Say what the numbers in Gender mean' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Say what the numbers in Region mean' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Say what they mean: Gender' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Say what they mean: Region' })).toBeVisible();
   // The button went with its finding, and the keyboard's place moved to the line that says what is left.
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY');
   await page.getByRole('tab', { name: 'Cases' }).click();
@@ -43,7 +43,7 @@ test('codes are given their words from the data check', async ({ page }) => {
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Look at these variables' }).click();
   await expect(page.getByText('Nothing here says what 1, 2, 3 and 4 mean, so the result can only show the numbers.')).toBeVisible();
-  await page.getByRole('button', { name: 'Say what the numbers in Region mean' }).click();
+  await page.getByRole('button', { name: 'Say what they mean: Region' }).click();
   await expect(page.getByLabel('Label for value 1')).toBeFocused();
   await page.keyboard.type('North');
   for (const name of ['South', 'East', 'West']) {

@@ -356,7 +356,7 @@ function Look({ goal }: { goal: Goal }) {
                     <p>{t('Nothing here says what {codes} mean, so the result can only show the numbers.', { codes: f.vars.find((x) => x.name === v.name)!.note })}</p>
                   ) : <p lang={ENGINE_LANGUAGE}>{(!['own_words', 'ratings_as_words'].includes(f.id) && f.vars.find((x) => x.name === v.name)?.note) || f.detail}</p>}
                   {TO_NAME.has(f.id) && (
-                    <Button className="mt-2" onClick={() => setNaming(v.name)} aria-label={t('Say what the numbers in {variable} mean', { variable: v.name })}>
+                    <Button className="mt-2" onClick={() => setNaming(v.name)} aria-label={t('Say what they mean: {variable}', { variable: v.name })}>
                       {t('Say what they mean')}
                     </Button>
                   )}
