@@ -414,6 +414,19 @@ def _added_up(ctx, res: Result, rows: list[dict], names: list[str], by: str, sho
                        headline=headline, description=f"Bars side by side for {in_a_line(series)}, over the {len(rows)} {'groups' if several else 'cases'} of {ctx.short(by)}.", n=several or len(rows)))
 
 
+def _most_and_least(shown: list[dict], whose, of, say) -> str:
+    """Who had the most of what was added up and who the least, with whoever
+    is level with them: two who scored 12 are both named, and seven who
+    scored none are counted."""
+    ends = [[r for r in shown if r["sum"] == f(x["sum"] for x in shown)] for f in (max, min)]
+    if ends[0][0]["sum"] == ends[1][0]["sum"]:
+        return ""
+    most, least = (f"is from {whose(e[0])} ({of(e[0])})" if len(e) == 1 else f"is from {in_a_line([whose(r) for r in e])} ({say(e[0]['sum'])} each)" if len(e) <= 3 else "" for e in ends)
+    if not most:
+        return f" {len(ends[0])} are level on the most, {say(ends[0][0]['sum'])} each{f', and the least {least}' if least else ''}."
+    return f" The most {most}" + (f" and the least {least[3:]}." if least else f", and {len(ends[1])} are level on the least, {say(ends[1][0]['sum'])} each.")
+
+
 def _who_led(shown: list[dict], what: str, say) -> str:
     """A league table in words, where each has one figure: the first three
     places with whoever shares them, and the last. Empty where that would be a list."""
@@ -536,7 +549,7 @@ def means(ctx, slots, o):
             places = _decimals([r["sum"] for r in shown], ctx.label(name))
             what, say = as_said(ctx.short(name), lambda x: fmt_num(x, places))
             of = lambda r: f"{say(r['sum'])}{', ' + _share_of(r['share']) if shares else ''}"
-            res.plain(f"Added together, {what} comes to {say(whole)} over {fmt_n(tot['n'])} cases{in_and_out(ctx.short(name), df[name].astype('float64') * (ctx.w(df) if ctx.weighted else 1.0), say)}." + (f" The most is from {whose(most)} ({of(most)}) and the least from {whose(least)} ({of(least)})." if most["sum"] > least["sum"] and sum(r["sum"] == most["sum"] for r in shown) == 1 else ""))
+            res.plain(f"Added together, {what} comes to {say(whole)} over {fmt_n(tot['n'])} cases{in_and_out(ctx.short(name), df[name].astype('float64') * (ctx.w(df) if ctx.weighted else 1.0), say)}." + _most_and_least(shown, whose, of, say))
         head = min(10, len(shown) // 3)
         if ranked and most["sum"] > least["sum"]:
             half = next(i for i, r in enumerate(shown, 1) if r["running"] >= 50 - 1e-9)
@@ -564,7 +577,7 @@ def means(ctx, slots, o):
             only = f", the {TOP} highest of {len(shown)}" if len(drawn) < len(shown) else ""
             res.chart(told(bar_chart(f"{ctx.short(name)} by {ctx.short(by[0])}, added together{only}", [r["g0"] for r in drawn], [{"name": "Adds up to", "values": [r["sum"] for r in drawn]}],
                                      y_label=ctx.short(name, 40), decimals=places, horizontal=ranked and not calendar([r["g0"] for r in drawn])),
-                           headline=f"{head} of the {len(shown)} make up {_share_of(shown[head - 1]['running'])} of {ctx.short(name)}" if only else f"{ctx.short(name)} adds up to {fmt_num(whole, places)}" + (f", with “{most['g0']}” highest" if most["sum"] > least["sum"] else ""),
+                           headline=f"{head} of the {len(shown)} make up {_share_of(shown[head - 1]['running'])} of {ctx.short(name)}" if only else f"{ctx.short(name)} adds up to {fmt_num(whole, places)}" + (f", with “{most['g0']}” highest" if most["sum"] > least["sum"] and sum(r["sum"] == most["sum"] for r in shown) == 1 else ""),
                            description=f"A bar chart of what {ctx.short(name)} adds up to for {f'the {TOP} highest groups' if only else 'each group'} of {ctx.short(by[0])}: "
                                        + listed(sorted(((r["g0"], r["sum"]) for r in shown), key=lambda x: -x[1]), suffix="", decimals=places) + ".",
                            n=sum(r.get("n") or 0 for r in rows[:-1])))

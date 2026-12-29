@@ -151,7 +151,7 @@ test('answers put together by ticking them, and the new variable is in sight', a
   await fits(page);
   await dialog.getByRole('button', { name: 'Put them together' }).click();
   await expect(page.getByText('Town_grouped made: “Yorkshire inland” is 2 answers together.').first()).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: /Town_grouped/ })).toBeInViewport({ ratio: 0.9 });
+  await expect(page.getByRole('columnheader', { name: /Town \(grouped\)/ })).toBeInViewport({ ratio: 0.9 });
   await expect(page.getByRole('gridcell', { name: 'Yorkshire inland' }).first()).toBeInViewport();
 });
 
@@ -188,7 +188,7 @@ test('answers are ticked to count them and to mark them as missing, and bands ar
   await dialog.getByLabel('New variable').fill('Times said yes');
   await fits(page);
   await dialog.getByRole('button', { name: 'Count', exact: true }).click();
-  await expect(page.getByRole('columnheader', { name: /Times_said_yes/ })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: /Times said yes/ })).toBeVisible();
 
   dialog = await change(/^Values/, 'Cut into bands');
   await choose('Age');

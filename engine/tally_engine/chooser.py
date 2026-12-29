@@ -726,6 +726,9 @@ def all_that_add_up(variables: dict[str, dict], names: list[str], by: dict | Non
     if any(_PAID_SO_FAR.fullmatch(x) for x in bare.values()) and any(_IT_COST.fullmatch(x) for x in bare.values()) and not any(v["type"] == "date" for v in variables.values()):
         plainly |= {n for n in names if variables[n]["type"] == "number" and variables[n].get("measure") == "scale" and _STILL_TO_PAY.fullmatch(bare[n]) and unit(n) in ("£", "$", "€")}
     units = {unit(n) for n in plainly}
+    # Actual picked by itself, in a file that has the Budget in the same money
+    budgets = {unit(n) for n, v in variables.items() if v["type"] == "number" and re.search(r"\bbudget(ed)?\b", said(n), re.I) and adds_up(v)} & {"£", "$", "€"}
+    plainly |= {n for n in names if variables[n]["type"] == "number" and variables[n].get("measure") == "scale" and unit(n) in budgets and re.fullmatch(r"\W*(actuals?|outturn|forecast)( (spend|spent|cost|costs|expenditure))?( to date)?\W*", bare[n], re.I)}
     return [n for n in names if n in plainly or variables[n].get("measure") == "scale" and unit(n) in units and "%" not in said(n) and _BESIDE_AN_AMOUNT.search(said(n))]
 
 
@@ -1395,6 +1398,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append(of_a_name)
             elif r["id"] in GROUP_ROLES and _HAS_AN_AREA.search(f"{n} {variables[n].get('label') or ''}".replace("_", " ")) and (area := begins_with(files, meta, variables[n], r["id"])):
                 numbered.append(area)
+    numbered = in_one_press(variables, numbered)
     if goal not in ("missing", "population") and (one := a_row_for_each_pair(files, meta, variables)):
         return [one]
     if goal in ("groups", "repeated", "relate") and (one := a_column_for_each_group(files, meta, variables)):
@@ -3169,6 +3173,19 @@ def told_in_the_gaps(files, meta: dict, group: str, outcome: list[str]) -> bool:
 
 A_FEW_OF_THEM = 3000
 _BY_THE_HOUR = re.compile(r"(?<![a-z])(?:block|flight|flying|airborne|journey|travel(?:ling)?|driving) (?:time|duration)(?![a-z])", re.I)          # 1:24 of these is an hour and 24 minutes
+
+
+def in_one_press(variables: dict, found: list[dict]) -> list[dict]:
+    """Columns of numbers held as text, asked about together, are read with
+    one press and not one each: marks in ten subjects are ten columns."""
+    plain = [c for c in found if c["kind"] == "numbers_as_text" and c["fix"] == {"op": "as_numbers", "vars": [c["variable"]]} and "one currency" not in c["text"]]
+    if len(plain) < 2:
+        return found
+    names = [c["variable"] for c in plain]
+    said = [variables[n].get("label") or n for n in names]
+    one = {**plain[0], "text": f"{in_a_line(said)} are stored as text, though their values are numbers. As they are, each different number is a group of its own, and there is no average.",
+           "fix": {"op": "as_numbers", "vars": names}, "fix_label": "Read both as numbers" if len(names) == 2 else f"Read all {len(names)} as numbers"}
+    return [one if c is plain[0] else c for c in found if c is plain[0] or not any(c is x for x in plain)]
 
 
 def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | None:

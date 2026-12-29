@@ -377,6 +377,19 @@ def _minutes_and_seconds(said: str, x, pace: bool = False) -> str | None:
     return m[1] + "\u00a0".join([*([f"{whole:,}\u00a0min"] if whole else []), *([f"{left}\u00a0s"] if left or not whole else [])])
 
 
+# How long one thing took, and not the hours of a contract or a month
+_ONE_STRETCH = re.compile(r"\b(sleep|slept|asleep|duration|took|taken|journey|travel|commute|drive|flight|shift|wait(ed|ing)?|screen time|length of stay|operation|surgery|labour|marathon|race)\b", re.I)
+
+
+def _hours_and_minutes(said: str) -> str | None:
+    """Seven hours and four minutes asleep, and not 7.07 hours. None for a whole number of hours, and for more than two days."""
+    m = re.fullmatch(r"([-+\u2212]?)(\d+\.\d+)", said)
+    if not m or not 0 < (much := float(m[2])) <= 48:
+        return None
+    whole, left = divmod(round(much * 60), 60)
+    return m[1] + "\u00a0".join([*([f"{whole}\u00a0h"] if whole else []), *([f"{left}\u00a0min"] if left or not whole else [])])
+
+
 def _over_a_minute(said: str) -> str | None:
     """71.77 seconds is 1 min 11.77 s, to as many places as it was said with. None for a minute or less."""
     m = re.fullmatch(r"([-+\u2212]?)(\d[\d,]*)(\.\d+)?", said)
@@ -418,6 +431,8 @@ def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
         return m[1], lambda x: _minutes_and_seconds(fig(x), x) or f"{fig(x)}\u00a0{unit}"
     if unit in ("seconds", "secs", "sec"):
         return m[1], lambda x: _over_a_minute(fig(x)) or f"{fig(x)}\u00a0{unit}"
+    if unit in ("hours", "hrs") and _ONE_STRETCH.search(m[1]):
+        return m[1], lambda x: _hours_and_minutes(fig(x)) or f"{fig(x)}\u00a0{unit}"
     if unit in ("inches", "in") and re.search(r"\b(height|tall)\b", m[1], re.I):
         return m[1], lambda x: _feet_and_inches(fig(x)) or f"{fig(x)}\u00a0{unit}"
     if unit == "months" and re.search(r"\bage\b", m[1], re.I):

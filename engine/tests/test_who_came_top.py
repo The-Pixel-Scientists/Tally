@@ -2,6 +2,8 @@
 
 import numpy as np
 import pandas as pd
+import pytest
+from conftest import Study
 
 from tally_engine import chooser, transforms
 
@@ -63,3 +65,15 @@ def test_a_league_table_in_words():
     assert _who_led(rows(7, 9, 8, 8, 5, 6), "Mark", say) == "Mark is highest for “B” (9.0), then “C” and “D” (8.0), then “A” (7.0), and lowest for “E” (5.0)."
     assert _who_led(rows(9, 8, 8, 8, 8, 7, 6, 5), "Mark", say) == "Mark is highest for “A” (9.0), and lowest for “H” (5.0)."
     assert _who_led(rows(9, 9, 9, 9, 8, 7, 6), "Mark", say) == "" == _who_led(rows(3, 2, 1), "Mark", say)
+
+
+@pytest.mark.parametrize("goals, says", [
+    ([12, 12, 5, 4, 0, 0, 0, 0], "The most is from “A” and “B” (12 each), and 4 are level on the least, 0 each."),
+    ([12, 7, 5, 4, 2, 0, 0, 0], "The most is from “A” (12, 40%) and the least from “F”, “G” and “H” (0 each)."),
+    ([9, 9, 9, 9, 5, 4, 3, 1], "4 are level on the most, 9 each, and the least is from “H” (1, 2%)."),
+    ([3, 3, 3, 3, 3, 3, 3, 3], ""),
+])
+def test_everybody_level_on_the_most_goals_is_named(files, goals, says):
+    s = Study(files, pd.DataFrame({"Player": list("ABCDEFGH"), "Goals": goals}))
+    told = next(b["text"] for b in s.run("means", {"total": True, "order": "total"}, vars=["Goals"], by=["Player"]).result["blocks"] if b.get("plain"))
+    assert told == f"Added together, Goals comes to {sum(goals)} over 8 cases.{' ' + says if says else ''}"
