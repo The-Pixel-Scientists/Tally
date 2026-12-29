@@ -109,13 +109,16 @@ def compute(meta, df, o):
             value = value.where(cond, old)
     except FormulaError as e:
         raise Problem(str(e))
+    yes_no = pd.api.types.is_bool_dtype(value) or chosen.is_condition(o.get("expr"))
     if pd.api.types.is_bool_dtype(value):
         value = value.astype("float64")
     df = df.copy()
     df[target] = value.to_numpy() if hasattr(value, "to_numpy") else value
     known = {}
     if new or o.get("label"):
-        known[target] = {"label": clean_name(o.get("label") or "", 400) or (f"{o.get('expr')}"[:200] if new else _vars(meta).get(target, {}).get("label", ""))}
+        known[target] = {"label": clean_name(o.get("label") or "", 400) or (((yes_no and chosen.in_words(o.get("expr"), meta["variables"])) or f"{o.get('expr')}")[:200] if new else _vars(meta).get(target, {}).get("label", ""))}
+        if new and yes_no and not o.get("if"):               # "Aged 50 or more is Yes", and not is 1
+            known[target] |= {"values": {"1": "Yes", "0": "No"}, "measure": "nominal"}
         if not new:
             known[target] = {**_vars(meta)[target], **known[target]}
     return {"df": df, "known": known, "say": f"{target} {'made' if new else 'changed'}." + _compute_said(meta, o, target, value, None if new or not o.get("if") else cond)}

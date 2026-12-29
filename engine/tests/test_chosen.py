@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """The cases in use, said in words, and that the words are of the same cases."""
 
+import pandas as pd
 import pytest
 
-from conftest import data
+from conftest import Study, data
 from test_compare import KNOWN
 
-from tally_engine import chosen
+from tally_engine import chosen, transforms
 
 VARS = [
     {"name": "End_date", "label": "End date", "type": "date"}, {"name": "age", "label": "Age", "type": "number"}, {"name": "pay", "label": "Pay (£)", "type": "number"},
@@ -186,3 +187,16 @@ def test_the_bands_a_number_would_be_cut_into(files):
     assert "_the_bands" not in s.files.read_frame(s.meta) and len(chosen.look(files, s.meta, {"bands": {"var": "Age", "method": "quantiles", "n": 2}})["answers"]) == 2
     with pytest.raises(Problem, match="not a number"):
         chosen.look(files, s.meta, {"bands": {"var": "Age", "method": "cutpoints", "cuts": ["old"]}})
+
+
+@pytest.mark.parametrize("expr, answers, label", [
+    ("pay > 25000", {"1": "Yes", "0": "No"}, "Pay (£) is over 25,000"),
+    ("if(pay > 25000, 1, 0)", {"1": "Yes", "0": "No"}, "if(pay > 25000, 1, 0)"),
+    ("pay * 2", {}, "pay * 2"),
+    ("if(pay > 25000, 2, 0)", {}, "if(pay > 25000, 2, 0)"),
+])
+def test_a_condition_makes_a_yes_or_a_no(files, expr, answers, label):
+    s = Study(files, pd.DataFrame({"pay": [20000.0, 30000, None, 26000]}), known={"pay": {"label": "Pay (£)"}})
+    new = transforms.apply(files, s.meta["id"], "compute", {"target": "x", "expr": expr})["meta"]["variables"][-1]
+    assert (new.get("values") or {}, new["label"]) == (answers, label)
+    assert transforms.apply(files, s.meta["id"], "compute", {"target": "pay", "expr": "pay > 25000"})["meta"]["variables"][0].get("values") in (None, {}), "a variable that was there keeps what is said of it"
