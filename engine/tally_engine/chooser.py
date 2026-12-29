@@ -1370,7 +1370,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]
     if goal in ("series", "groups", "relate", "predict", "describe") and (one := over_time(files, meta, goal, names)):
         return [one]
-    if names and goal not in ("missing", "population", "plan") and not set_against(files, meta, goal, slots) and (one := counted_up(files, meta)):
+    if names and goal not in ("missing", "population", "plan") and not set_against(files, meta, goal, slots) and (one := counted_up(files, meta)) \
+            and not (goal in ("describe", "series", "groups") and (one.get("fix") or {}).get("var") in as_list(slots.get({"series": "series", "groups": "outcome"}.get(goal, "vars")))):          # the votes themselves are what is added up
         return [one]                    # what is said of a handful of rows would be wrong of the many they stand for
     if names and goal in ("describe", "groups", "relate", "predict", "series") and (one := for_everybody(files, meta, goal, names, [n for r in GROUP_ROLES for n in as_list(slots.get(r))])):
         return [one]                    # everybody twice over is no more cases

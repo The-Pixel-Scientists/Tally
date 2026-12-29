@@ -449,6 +449,8 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
     apart = distinct == len(valid) == 2 and not labelled and (valid.abs().max() > 10 or not whole) and not (whole and valid.max() - valid.min() == 1) and not (whole and valid.min() >= 1900 and valid.max() <= 2100)
     if distinct == 2 and not labelled and not whole and valid.min() >= 1 and _WAS_PAID.search(said.replace("_", " ")):
         return "scale"                  # 27.50 for the morning and 55.00 for the day, which are to be added up
+    if 1 <= distinct <= 2 and not labelled and whole and valid.min() > 1 and valid.max() >= 10 and valid.max() - valid.min() != 1 and textfiles.amounts_to_add(said) and not _CODED.search(said.replace("_", " ")):
+        return "scale"                  # parking fines of 50 and 70, and a wage of 2,100 every month
     if distinct <= 2 and not (apart and not _CODED.search(said.replace("_", " "))):               # the visitors of version A and of version B are numbers
         return "nominal"
     if whole and (valid.min() > 0 or valid.min() == 0 and re.search(r"[ _]type\s*$", said, re.I | re.M)) and any(_WHICH_ONE.fullmatch(line.strip()) or valid.max() > 25 and _OR_HOW_MANY.fullmatch(line.strip()) for line in said.replace("_", " ").splitlines()) \
