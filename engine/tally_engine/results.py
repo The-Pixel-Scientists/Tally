@@ -377,6 +377,25 @@ def _minutes_and_seconds(said: str, x, pace: bool = False) -> str | None:
     return m[1] + "\u00a0".join([*([f"{whole:,}\u00a0min"] if whole else []), *([f"{left}\u00a0s"] if left or not whole else [])])
 
 
+def _over_a_minute(said: str) -> str | None:
+    """71.77 seconds is 1 min 11.77 s, to as many places as it was said with. None for a minute or less."""
+    m = re.fullmatch(r"([-+\u2212]?)(\d[\d,]*)(\.\d+)?", said)
+    if not m or (much := float((m[2] + (m[3] or "")).replace(",", ""))) <= 60:
+        return None
+    places = len(m[3] or ".") - 1
+    whole, left = divmod(round(much, places), 60)
+    return f"{m[1]}{whole:,.0f}\u00a0min" + (f"\u00a0{left:.{places}f}\u00a0s" if round(left, places) else "")
+
+
+def _feet_and_inches(said: str) -> str | None:
+    """How tall somebody is: 67.3 inches is 5 ft 7.3 in. None for a difference, which is under two feet."""
+    m = re.fullmatch(r"(\d+)(?:\.(\d+))?", said)
+    if not m or (much := float(said)) < 24:
+        return None
+    feet, left = divmod(round(much, 1), 12)
+    return f"{feet:.0f}\u00a0ft" + (f"\u00a0{left:.1f}".removesuffix(".0") + "\u00a0in" if round(left, 1) else "")
+
+
 def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
     """A measure as an everyday sentence has it, and how its figures are
     said: "Takings (£)" and 865.49 are Takings and £865.49."""
@@ -388,6 +407,10 @@ def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
         return m[1], lambda x: f"{fig(x)}{unit}"
     if unit in _MINUTES:
         return m[1], lambda x: _minutes_and_seconds(fig(x), x) or f"{fig(x)}\u00a0{unit}"
+    if unit in ("seconds", "secs", "sec"):
+        return m[1], lambda x: _over_a_minute(fig(x)) or f"{fig(x)}\u00a0{unit}"
+    if unit in ("inches", "in") and re.search(r"\b(height|tall)\b", m[1], re.I):
+        return m[1], lambda x: _feet_and_inches(fig(x)) or f"{fig(x)}\u00a0{unit}"
     if unit in _PACES:
         return m[1], lambda x: f"{_minutes_and_seconds(fig(x), x, True) or fig(x)}\u00a0{unit}"
     if unit in _AFTER_IT:
