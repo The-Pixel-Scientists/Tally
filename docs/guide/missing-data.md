@@ -7,7 +7,7 @@ The rest of this guide is in the [index](README.md).
 ## Method notes
 
 - Missing value analysis lists the patterns of gaps. It estimates means and covariances by maximum likelihood on all the data observed and runs Little's test of whether the gaps are missing completely at random. These are checked against the likelihood maximised directly in R.
-- Multiple imputation fills each gap by chained regressions, drawing each value from what the other variables predict, with its uncertainty (scikit-learn's `IterativeImputer` with posterior sampling, seeded). It pools the results by Rubin's rules, with degrees of freedom by Barnard and Rubin, checked against `mice::pool.scalar`.
+- Multiple imputation fills each gap by chained regressions, drawing each value from what the other variables predict. The coefficients and the spread of each regression are drawn first, as in Rubin's normal model, so that the filled sets differ by as much as is not known. It pools the results by Rubin's rules, with degrees of freedom by Barnard and Rubin, checked against `mice::pool.scalar`.
 - With a weight on, these run unweighted and say so.
 
 ## The analyses

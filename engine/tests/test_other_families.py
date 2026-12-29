@@ -1,6 +1,9 @@
 """Non-parametric tests, scales, classification, survival, time series,
 missing data, power, meta-analysis and matching, checked against R."""
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -10,7 +13,9 @@ from conftest import Study, data, ref
 from test_compare import KNOWN, close
 
 from tally_engine.datasets import Problem
+from tally_engine.models import fit_ols
 from tally_engine.procedures import run as run_procedure
+from tally_engine.procedures.missing import filled_in, rubin
 
 
 @pytest.fixture()
@@ -478,6 +483,27 @@ def test_rubins_rules():
     r = ref("missing")
     got = rubin([10.1, 10.4, 9.8, 10.6, 10.0], [0.25, 0.27, 0.24, 0.26, 0.25], 99)
     close(got["est"], r["pool_est"]); close(got["t"], r["pool_t"]); close(got["df"], r["pool_df"]); close(got["b"], r["pool_b"]); close(got["fmi"], r["pool_fmi"])
+
+
+def test_filled_gaps_are_as_uncertain_as_they_should_be():
+    """A value drawn for each case by itself, about one line for them all,
+    leaves out that the line is not known, and gives intervals that are too narrow."""
+    theirs_all = json.loads((Path(__file__).parent / "reference" / "missing_reference.json").read_text())
+    d = data("gaps").loc[:149, ["score1", "score2", "income"]].astype("float64")
+    d.loc[(np.arange(150) % 5 != 4) & (d["score1"] > 60), "score2"] = np.nan
+    d.loc[np.arange(150) % 4 == 0, "income"] = np.nan
+    assert d.isna().sum().tolist() == theirs_all["gaps"]
+    # the same twice over, in thousands and exactly: it adds nothing, and must not upset anything
+    for extra in ({}, {"again": d["score1"] / 1000}):
+        filled = np.array(filled_in(d.assign(**extra).to_numpy(), 500, 1))
+        q = rubin(filled[:, :, 1].mean(axis=1), filled[:, :, 1].var(axis=1, ddof=1) / 150, 149)
+        got = [(q, theirs_all["mean"])]
+        fits = [fit_ols(c[:, 1], np.column_stack([np.ones(150), c[:, [0, 2]]])) for c in filled]
+        got += [(rubin([f.beta[t] for f in fits], [f.cov[t, t] for f in fits], 147), {k: v[t] for k, v in theirs_all["slopes"].items()}) for t in range(3)]
+        for ours, theirs in got:
+            assert abs(ours["est"] - theirs["est"]) < 0.15 * theirs["se"]
+            assert ours["se"] == pytest.approx(theirs["se"], rel=0.05) and ours["fmi"] == pytest.approx(theirs["fmi"], abs=0.06)
+        assert all(np.array_equal(c[:, :3][d.notna().to_numpy()], d.to_numpy()[d.notna().to_numpy()]) for c in filled[:3])         # and what was answered stays as it was
 
 
 def test_multiple_imputation(study):
