@@ -220,6 +220,26 @@ def xlsx_hidden(path: str, sheet: str) -> list[tuple[int, int]]:
         return []
 
 
+def ods_shown(tables: list[ET.Element], sheet: str) -> dict:
+    """What the numbers in each column of an OpenDocument sheet show beyond
+    their figures, as xlsx_shown gives an Excel sheet's."""
+    from . import shown
+
+    def cells():
+        table = next((t for i, t in enumerate(tables) if _ods_name(t, i) == sheet), ())
+        for row in table.iter(f"{{{T}}}table-row") if len(table) else ():
+            j, again = 0, int(row.get(f"{{{T}}}number-rows-repeated") or 1)
+            for cell in row:
+                wide = int(cell.get(f"{{{T}}}number-columns-repeated") or 1)
+                if (kind := cell.get(f"{{{O}}}value-type")) in ("float", "percentage", "currency"):
+                    text = " ".join("".join(p.itertext()) for p in cell)
+                    for k in range(j, j + wide):
+                        yield k, kind, text, again
+                j += wide
+
+    return shown.in_words(cells())
+
+
 def ods_looks(tables: list[ET.Element]) -> dict[str, tuple[list[tuple[int, int, int, int]], list[tuple[int, int]]]]:
     """The cells merged over more than one row in each sheet, and its hidden
     rows, as layout.looks_in_sheet gives an Excel sheet's. A sheet of more

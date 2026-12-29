@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import zipfile
 
 import numpy as np
 import openpyxl
@@ -92,3 +93,20 @@ def test_sections_typed_as_text_in_a_sheet_stay_apart(tmp_path):
     said = [f"3.{1 + i % 12}" for i in range(N)]
     df, _, _ = opened(tmp_path, {"Section": (said, "@"), "Score": ([f"{w / 10}" for w in W], "@")})
     assert df["Section"].tolist() == said and df["Score"].tolist() == [w / 10 for w in W]
+
+
+def test_an_opendocument_sheet_says_it_in_the_cell(tmp_path):
+    ns = " ".join(f'xmlns:{p}="urn:oasis:names:tc:opendocument:xmlns:{u}:1.0"' for p, u in (("office", "office"), ("table", "table"), ("text", "text")))
+    cell = lambda kind, value, text: f'<table:table-cell office:value-type="{kind}" office:value="{value}"><text:p>{text}</text:p></table:table-cell>'
+    word = lambda text: f'<table:table-cell office:value-type="string"><text:p>{text}</text:p></table:table-cell>'
+    rows = [[word(w) for w in ("Case", "Price", "Attended", "Student", "Weight", "Score")]]
+    rows += [[word(f"c{i}"), cell("currency", w / 4, f"\u00a3{w / 4:,.2f}"), cell("percentage", w / 1000, f"{w / 10:.1f}%"), cell("float", w, f"{w:05d}"), cell("float", w, f"{w} kg"), cell("float", w, w)] for i, w in enumerate(W)]
+    body = "".join(f"<table:table-row>{''.join(r)}</table:table-row>" for r in rows)
+    with zipfile.ZipFile(path := tmp_path / "a.ods", "w") as z:
+        z.writestr("mimetype", "application/vnd.oasis.opendocument.spreadsheet")
+        z.writestr("META-INF/manifest.xml", '<?xml version="1.0"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"/>')
+        z.writestr("content.xml", f'<office:document-content {ns}><office:body><office:spreadsheet><table:table table:name="S">{body}</table:table></office:spreadsheet></office:body></office:document-content>')
+    df, known, details = datasets.read_upload(str(path), "a.ods")
+    assert {c: v["label"] for c, v in known.items()} == {"Price": "Price (£)", "Attended": "Attended (%)", "Weight": "Weight (kg)"}
+    assert df["Student"].tolist() == [f"{w:05d}" for w in W] and df["Score"].tolist() == W and np.allclose(df["Attended"], np.array(W) / 10)
+    assert "as the workbook shows it" in " ".join(details["notes"])

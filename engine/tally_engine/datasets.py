@@ -991,12 +991,14 @@ def _said_hidden(hidden: list[tuple[int, int]], first: int, rows: int, leave: se
 def _as_shown(book, sheet: str, df: pd.DataFrame, known: dict[str, dict] | None) -> list[str]:
     """Puts the £, % and noughts in front that a workbook shows, and its cells
     do not hold, in the headings and the figures (shown.py), and says so."""
-    if known is None or not getattr(book, "path", None) or getattr(book, "unshown", False) or not df.columns.is_unique:
+    tables = getattr(book, "tables", None)
+    if known is None or not (tables or getattr(book, "path", None)) or getattr(book, "unshown", False) or not df.columns.is_unique:
         return []
-    units, shares, notes = shown.put(df, readers.xlsx_shown(book.path, sheet))
+    units, shares, notes = shown.put(df, readers.ods_shown(tables, sheet) if tables else readers.xlsx_shown(book.path, sheet))
     for name, unit in units.items():
-        held = known.setdefault(name, {})
-        held["label"] = layout.with_unit(held.get("label") or str(name), unit)
+        said = (known.get(name) or {}).get("label") or str(name)
+        if (label := layout.with_unit(said, unit)) != said:
+            known.setdefault(name, {})["label"] = label
     book.shares = {**getattr(book, "shares", {}), sheet: {sheets._plain(c) for c in shares}}
     return notes
 
@@ -1190,7 +1192,7 @@ def _read_book(path: str, new: bool, merged, table: str | None, sheet: str | Non
     def by(engine: str):
         with pd.ExcelFile(path, engine=engine) as book:             # held open, it could not be moved or deleted on Windows
             if merged is not None:
-                book.merged = merged
+                book.merged, book.tables = merged
             book.path = path if new else None
             of, _, part = (table or "").partition(parted.ON)               # a table on a sheet of several
             on_sheet, wanted = (of, part) if part and of in book.sheet_names else (table, None)
@@ -1346,7 +1348,8 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
                 details["notes"] = [readers.AS_EXCEL.format(kind="text"), *read.notes]
         elif ext in readers.BOOKS:
             details["format"] = FILE_TYPES[ext]
-            merged = readers.ods_looks(readers.ods_tables(path)) if ext == "ods" else None         # first, as it refuses what is not safe to read
+            tables = readers.ods_tables(path) if ext == "ods" else None
+            merged = tables and (readers.ods_looks(tables), tables)         # first, as it refuses what is not safe to read
             df, known, more = _read_book(path, ext in ("xlsx", "xlsm"), merged, table, sheet)
             details.update(more)
             if merged is not None:

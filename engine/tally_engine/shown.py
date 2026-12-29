@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""What Excel shows of a number and its cell does not hold: £12.50 is the
+"""What a workbook shows of a number and its cell does not hold: £12.50 is the
 number 12.5 with a format, 68.4% is 0.684, and the code 00123 is 123. The
 readers of a workbook give the number alone, so the formats are read here.
 """
@@ -97,6 +97,31 @@ def in_sheet(z: zipfile.ZipFile, part: str) -> dict[int, collections.Counter]:
                 return {j: c for j, c in found.items() if any(c)}
 
 
+_SEEN = re.compile(r"[-+\u2212(]?\s*([^\d\s.,()+\u2212-]*)\s*[-+\u2212]?(\d[\d.,'\u2019\s]*?)\s*([^\d\s.,()]*(?:/[^\d\s]+)?)\)?")
+
+
+def in_words(cells) -> dict[int, collections.Counter]:
+    """The same from an OpenDocument sheet, whose cells keep what they show
+    beside what they hold: (column, kind of value, text, how many alike)."""
+    found: dict[int, collections.Counter] = {}
+    for j, kind, text, n in cells:
+        shows, m = None, _SEEN.fullmatch(text.strip())
+        if kind == "percentage":
+            shows = ("share", "%")
+        elif m and m[1] and not m[3] and (sign := textfiles.a_currency(m[1])) or m and m[3] and not m[1] and (sign := textfiles.a_currency(m[3]) or (m[3] if _A_UNIT.fullmatch(m[3]) else None)):
+            shows = ("unit", sign)
+        elif m and text.strip().isdigit():
+            shows = ("figures", len(text.strip()), text.strip()[0] == "0")
+        found.setdefault(j, collections.Counter())[shows] += n
+    for j, shows in found.items():                  # 00123 beside 12345, each of five figures
+        whole = {k: n for k, n in shows.items() if k and k[0] == "figures"}
+        for k in whole:
+            del shows[k]
+        long = {k[1] for k in whole}
+        shows[("code", max(long)) if len(long) == 1 and max(long) > 1 and any(k[2] for k in whole) else None] += sum(whole.values())
+    return {j: +c for j, c in found.items() if any(k for k, n in c.items() if n)}
+
+
 def _column(letters: bytes) -> int:
     n = 0
     for c in letters:
@@ -118,7 +143,7 @@ def put(df: pd.DataFrame, formats: dict[int, collections.Counter]) -> tuple[dict
             continue
         if len(kinds) > 1:
             if all(k[0] == "unit" for k in kinds):
-                mixed.append(f"“{name}” holds amounts in {_and([str(k[1]) for k in kinds])}, which Excel shows beside each and a number does not say. They are not put into one unit.")
+                mixed.append(f"“{name}” holds amounts in {_and([str(k[1]) for k in kinds])}, which the workbook shows beside each and a number does not say. They are not put into one unit.")
             continue
         (kind, what), n = kinds[0], shows[kinds[0]]
         if kind == "unit" and n >= 0.8 * total:
@@ -137,7 +162,7 @@ def put(df: pd.DataFrame, formats: dict[int, collections.Counter]) -> tuple[dict
     if shares:
         some = [c for c in df.columns if c in shares]
         such = next(v for v in df[some[0]].dropna())
-        notes.append(f"{_named(some)} {'is' if len(some) == 1 else 'are'} read as Excel shows {'it' if len(some) == 1 else 'them'}, so {such:,.10g}% is {such:,.10g} and not {such / 100:.10g}.")
+        notes.append(f"{_named(some)} {'is' if len(some) == 1 else 'are'} read as the workbook shows {'it' if len(some) == 1 else 'them'}, so {such:,.10g}% is {such:,.10g} and not {such / 100:.10g}.")
     if codes:
-        notes.append(f"{_named(codes)} {'holds' if len(codes) == 1 else 'hold'} codes that Excel shows with noughts in front, such as {df[codes[0]].dropna().sort_values().iloc[0]}, so {'it was' if len(codes) == 1 else 'they were'} kept as text with the noughts.")
+        notes.append(f"{_named(codes)} {'holds' if len(codes) == 1 else 'hold'} codes that the workbook shows with noughts in front, such as {df[codes[0]].dropna().sort_values().iloc[0]}, so {'it was' if len(codes) == 1 else 'they were'} kept as text with the noughts.")
     return units, shares, notes
