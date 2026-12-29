@@ -726,7 +726,7 @@ def test_a_figure_in_a_sentence_has_its_unit_beside_it(files):
     assert [as_said("Takings (£)")[0], as_said("Takings (£)")[1](-28.481)] == ["Takings", "-£28.48"]
     assert as_said("Weight (kg)")[1](72.3) == "72.30\u00a0kg" and as_said("Max temp (°C)")[1](12.3) == "12.30°C"
     assert as_said("Score (out of 5)")[0] == "Score (out of 5)" and as_said("What do you earn? (£)")[0] == "What do you earn? (£)"
-    assert as_said("Pages (pp)")[1](319.56) == "319.56\u00a0pp" and one_more("Height (inches)")[2] == "each inch more" and one_more("Pages (pp)")[2] == "each page more"
+    assert as_said("Pages (pp)")[1](319.56) == "319.56\u00a0pp" and one_more("Height (inches)")[2] == "each inch more" and one_more("Swing (pp)")[2] == "each pp more"
     assert as_said("% sold")[1](68.03) == "68.03%" and as_said("%Fe?")[1](2.0) == "2.00"
     rng = np.random.default_rng(8)
     warm = rng.normal(15, 5, 200)

@@ -390,7 +390,7 @@ def one_more(label: str, x=None) -> tuple[str, float, str]:
     m = _ITS_UNIT.fullmatch(label)
     unit = m[2] if m and not m[1].endswith("?") else ""
     if unit in _AFTER_IT:
-        one = {"mins": "minute", "inches": "inch", "pp": "page", "pts": "point"}.get(unit) or re.sub(r"(?<=[a-z]{2})s$", "", unit)
+        one = {"mins": "minute", "inches": "inch", "pts": "point"}.get(unit) or re.sub(r"(?<=[a-z]{2})s$", "", unit)
         return m[1], step, f"each {one} more" if step == 1 else more.removesuffix(" more") + f"\u00a0{unit} more"
     if unit in _BEFORE_IT or unit in ("°C", "°F", "p"):
         return m[1], step, f"each {as_said(label, lambda _: '1' if step == 1 else more.split()[1])[1](step)} more"
