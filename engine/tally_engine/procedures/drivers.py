@@ -15,7 +15,7 @@ from scipy import stats
 from .. import survey
 from ..datasets import Problem
 from ..models import build_design
-from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, listed, significant, told
+from ..results import Result, as_said, bar_chart, col, fmt_n, fmt_num, fmt_p, listed, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
 from .describe import logit_ci, weights_note
 from .predict import must_vary
@@ -156,17 +156,22 @@ def key_drivers(ctx, slots, o):
                "Intervals come from linearised standard errors, on the logit scale."])
     first, second = rows[0], rows[1]
     name = ctx.short(names[first["_at"]])
-    res.sentence(f"Together the {k} predictors explained {fmt_num(100 * r2, 1)}% of the variation in {outcome}. “{name}” went furthest, with {fmt_num(first['share'], 1)}% of that, 95% CI [{fmt_num(first['lo'], 1)}, {fmt_num(first['hi'], 1)}].")
+    a, b = first["_at"], second["_at"]
+    apart = math.sqrt(max(V[a, a] + V[b, b] - 2 * V[a, b], 0.0))
+    p_gap = float(2 * stats.t.sf(abs(share[a] - share[b]) / apart, free)) if apart > 0 and free > 0 else None
+    what, one, other = (as_said(x)[0] for x in (outcome, name, ctx.short(names[b])))
+    if r2 <= 0.02:
+        res.plain(f"These say next to nothing about {what}.")
+    elif p_gap is not None and not significant(p_gap):
+        res.plain(f"{one} and {other} go furthest to explain {what}, and are too close to say which comes first. Together, {'the two' if k == 2 else f'all {k} of these'} account for {fmt_num(100 * r2, 0)}% of the differences in it.")
+    else:
+        res.plain(f"{one} goes furthest to explain {what}, with {fmt_num(first['share'], 0)}% of what these {k} tell between them. Together, they account for {fmt_num(100 * r2, 0)}% of the differences in it.")
+    res.sentence(f"Together the {k} predictors explained {fmt_num(100 * r2, 1)}% of the variation in {outcome}. “{name}” went furthest, with {fmt_num(first['share'], 1)}% of that, 95% CI [{fmt_num(first['lo'], 1)}, {fmt_num(first['hi'], 1)}]."
+                 + (f" “{name}” and “{ctx.short(names[b])}” are too close to say which comes first ({fmt_p(p_gap)} for the gap between them)." if p_gap is not None and not significant(p_gap) else ""))
     if r2 <= 0.02:
         res.notice(f"The predictors explain next to nothing of {outcome}, so how that is shared out says little.", "warn")
     elif r2 <= 2 * q / (n - 1):
         res.notice(f"{fmt_n(n)} cases are few for so many predictors: on answers given at random they would explain about {fmt_num(100 * q / (n - 1), 0)}% between them. So how the {fmt_num(100 * r2, 0)}% is shared out says little.", "warn")
-    a, b = first["_at"], second["_at"]
-    apart = math.sqrt(max(V[a, a] + V[b, b] - 2 * V[a, b], 0.0))
-    if apart > 0 and free > 0:
-        p_gap = float(2 * stats.t.sf(abs(share[a] - share[b]) / apart, free))
-        if not significant(p_gap):
-            res.notice(f"“{name}” and “{ctx.short(names[b])}” are too close to say which comes first ({fmt_p(p_gap)} for the gap between them).")
     res.notice(f"This says what goes with {outcome}, not what would change it. Something nobody asked about may lie behind both.")
     if o["chart"]:
         res.chart(told(bar_chart(f"What explains {outcome}", [ctx.short(names[r["_at"]]) for r in rows], [{"name": "Share", "values": [r["share"] for r in rows]}], y_label="% of what they explain together", horizontal=True, suffix="%",

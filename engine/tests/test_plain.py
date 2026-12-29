@@ -735,5 +735,5 @@ def test_a_figure_in_a_sentence_has_its_unit_beside_it(files):
     assert re.search(r"On average, Takings was £\d{3}\.\d\d for “Rain” and £\d{3}\.\d\d for “Sunny”", by.plain()[0])
     assert "Takings (£)" in by.result["blocks"][0].get("title", "") + str(by.result["blocks"]), "the tables keep the label"
     assert s.run("correlations", vars=[temp, takings]).plain()[0].startswith("Cases with a higher Max temp tended to have a higher Takings: ")
-    assert re.search(r"Each one more of Max temp \(°C\) goes with Takings £(9|10)\.\d\d higher", s.run("regression_linear", dependent=[takings], covariates=[temp]).plain()[0])
+    assert re.search(r"Each 1°C more of Max temp goes with Takings £(9|10)\.\d\d higher", s.run("regression_linear", dependent=[takings], covariates=[temp]).plain()[0])
     assert re.search(r"On average, Max temp was 1\d\.\d\d°C", s.run("descriptives", vars=[temp]).plain()[0])

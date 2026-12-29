@@ -40,7 +40,7 @@ from .ratings import as_asked, ends_in_words, grades, in_bands, in_order
 from .ratings import months as ratings_months
 from .ratings import one_question as said_of_one_question
 from .worded import names_for, number_and_word, yes_and_how_many
-from .results import in_a_line
+from .results import as_said, in_a_line, in_step
 
 
 def _from_to(unit: str, first: str, last: str) -> str:
@@ -305,6 +305,7 @@ def maybe_nought_to_ten(v: dict) -> bool:
     return few[0] >= 0 and 9 <= few[-1] <= 10 and all(float(x).is_integer() for x in few) and not labels & {"1", f"{few[0]:g}"}
 
 
+_WHAT_FOLLOWS = re.compile(r"\b(prices?|takings|sales|sold|revenue|turnover|quantity|demand)\b", re.I)          # more often what is to be explained than what explains it
 _WOULD_RECOMMEND = re.compile(r"\b[ec]?nps\b|\bpromoter\b|\blikel\w* .*\brecommend|\brecommend .*\b(friend|colleague|famil)", re.I)
 
 
@@ -431,10 +432,13 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             who_stayed(found, files, meta)
         if goal in ("describe", "groups"):
             what_is_ticked(found, files, meta)
+        if goal in ("groups", "relate"):
+            by_rank_first(found, files, meta, goal, slots)
         if goal == "relate":
             share_of_yes(found, files, meta, slots)
         if goal == "predict":
             arms_over_visits(found, files, meta, slots)
+            the_counts(found, files, meta, slots)
         if goal in ("relate", "groups", "describe"):
             as_rates(found, files, meta, goal, slots)
         if goal in ("relate", "repeated"):
@@ -456,6 +460,72 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     trial[2].set()              # said outright, as two threads' clocks need not agree on when the time is up
     with _trying:
         return [dict(s) for s in _tried.get(key) or ranked([dict(s) for s in trial[1]])]
+
+
+_ON_RANKS = {"ttest_independent": "mann_whitney", "anova_oneway": "kruskal_wallis"}
+
+
+def by_rank_first(found: list[dict], files, meta: dict, goal: str, slots: dict) -> None:
+    """Hours to mend a fault, or a stay in hospital: most are short, and a few
+    long ones carry the average. "Use it if the numbers bunch at one end" asks
+    somebody to go and look, and Tally has the numbers: where they do, the
+    test on ranks comes first and says why."""
+    from .procedures import design_of_file
+
+    if goal == "groups":
+        first = next((s for s in found if s["procedure"] in _ON_RANKS), None)
+        ranks = next((s for s in found if first and s["procedure"] == _ON_RANKS[first["procedure"]]), None)
+    else:
+        first, ranks = (next((s for s in found if s["procedure"] == "correlations" and s["options"].get("method") == how), None) for how in ("pearson", "spearman"))
+    if not first or not ranks or found.index(first) > found.index(ranks) or design_of_file(meta)["weight"]:
+        return
+    names, by = first["slots"]["vars"], (first["slots"].get("by") or [None])[0]
+    if len(names) > (1 if by else 2) or by in names or len(set(names)) < len(names):
+        return
+    df = files.read_frame(meta, [*names, *([by] if by else [])]).dropna()
+    for name in names:
+        y = df[name].astype(float)
+        if len(y) < 20 or not y.min() >= 0 or not y.median() > 0 or y.median() * 1.4 > y.mean() or not y.skew() > 2:
+            continue
+        if by:                  # one group far above the rest is a difference, and not a long tail
+            each = y.groupby(df[by], observed=True).agg(["mean", "median", "size"])
+            if (each["size"] * (each["mean"] > 1.25 * each["median"])).sum() < 0.6 * len(y):
+                continue
+        v = next(v for v in meta["variables"] if v["name"] == name)
+        called, say = as_said(v.get("label") or name, in_step([float(y.std())]))
+        ranks["why"] = (f"For {called}, half the cases are at {say(float(y.median()))} or less, and the average is {say(float(y.mean()))}, as a few high ones pull it up. "
+                        + ("This compares the groups by rank, which those few do not sway." if by else "Spearman’s correlation goes by rank, which those few do not sway."))
+        found.remove(ranks)
+        found.insert(found.index(first), ranks)
+        return
+
+
+def the_counts(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """A count that varies more than a Poisson model allows, as sightings and
+    falls do, is offered the one with extra spread. A count of a few, none in
+    many cases, has the model for counts before a straight line, which would
+    have some of them below nought."""
+    given = next((s for s in found if s["procedure"] == "glm" and s["options"].get("family") == "poisson" or s["procedure"] == "mixed" and not s["options"]), None)
+    outcome = as_list(slots.get("outcome"))
+    v = next((v for v in meta["variables"] if v["name"] == (outcome or [""])[0]), None)
+    if not given or not v or v["type"] != "number":
+        return
+    y = files.read_frame(meta, [v["name"]])[v["name"]].dropna()
+    if len(y) < 20 or not float(y.mean()) > 0:
+        return
+    much, called = float(y.var()) / float(y.mean()), v.get("label") or v["name"]
+    few = a_count(f"{v['name']}\n{called}") and float(y.min()) == 0 and (y % 1 == 0).all() and float(y.mean()) < 5 and float((y == 0).mean()) >= 0.1
+    if given["procedure"] == "mixed":
+        if few:
+            given["options"] = {"family": "negbin" if much > 1.5 else "poisson"}
+            given["why"] = f"{given['why'].rstrip('.')}. {called} is a count, so it is modelled as one."
+        return
+    if much > 1.5:
+        given["options"] = {**given["options"], "family": "negbin"}
+    if few:
+        given["why"] = f"{called} is a count, and none in {100 * float((y == 0).mean()):.0f}% of the cases, so a model for counts fits it best: it says how many times as many go with each predictor."
+        found.remove(given)
+        found.insert(0, given)
 
 
 def arms_over_visits(found: list[dict], files, meta: dict, slots: dict) -> None:
@@ -885,7 +955,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 add("correlations", "Shows how closely the numbers rise and fall together, from -1 to 1, and whether that is more than chance would give.", {"vars": vs}, {"method": "pearson"})
                 add("correlations", "Spearman's rank correlation, for numbers that bunch at one end, or a relationship that is not a straight line.", {"vars": vs}, {"method": "spearman"})
             if len(vs) == 2 and not steady_groups:
-                add("regression_linear", f"To say how much {label(vs[1])} changes for each unit of {label(vs[0])}, fit a regression line.", {"dependent": vs[1:2], "covariates": [vs[0], *steady], "factors": []})
+                by, what = vs[::-1] if _WHAT_FOLLOWS.search(label(vs[0])) and not _WHAT_FOLLOWS.search(label(vs[1])) else vs          # the price goes with the floor area, rather than the other way
+                add("regression_linear", f"To say how much {label(what)} changes for each unit of {label(by)}, fit a regression line.", {"dependent": [what], "covariates": [by, *steady], "factors": []})
             if "ordinal" not in kinds and len(vs) <= 20:
                 add("bayes_correlation", f"{BAYES} no relationship.", {"vars": vs})
         else:
@@ -1201,6 +1272,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return one                      # until there is a time, nothing else about these can be judged
     if goal not in ("population", "plan") and (one := codes_for_none(files, meta, [variables[n] for r in roles if r["id"] not in (*GROUP_ROLES, "event") for n in dict.fromkeys(as_list(slots.get(r["id"]))) if n in variables and (goal != "describe" or variables[n].get("measure") == "scale")])):
         numbered.insert(0, one)
+    if goal in ("groups", "relate", "predict", "repeated") and not numbered and (one := neither_yes_nor_no(files, meta, goal, variables, slots)):
+        numbered.append(one)
     if goal in ("groups", "relate", "predict") and (one := not_all_over(files, meta, variables, goal, slots)):
         return [*dates, one]
     if goal == "predict" and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
@@ -2802,7 +2875,7 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
                 s["options"]["horizon"] = season            # tomorrow, and not only its morning
 
 
-_TO_AVERAGE = re.compile(r"%|°|[µμumn]?g\s?(/|per )\s?(m³|m3|m\^3|d?l|ml|kg)(?![a-z])|\b(ppb|no2|nox|pm10|pm2\.?5|ozone|noise|db|concentration|temp(erature)?s?|t ?(?:max|min|mean|avg)|deg(?:rees)? ?[cf]|celsius|fahrenheit|humidity|rh|pressure|speed|pace|price|unit cost|response|avg|median|aht|asa|(handl(e|ing)|hold|answer) time|cadence|heart ?rate|hr|pulse|resps?|respirat\w+( rate)?|sp ?o2|o2 sats?|sats|news ?2?|gcs|coma|bpm|spm|rpe|ctr|cpc|cpm|cpa|roas|aov|nps|csat|wait(ing|s)?|delays?|turnaround|duration|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|ratings?|stars?|scores?|confidence|mood|quality|balance|salary|wage)\b", re.I)
+_TO_AVERAGE = re.compile(r"%|°|[µμumn]?g\s?(/|per )\s?(m³|m3|m\^3|d?l|ml|kg)(?![a-z])|\b(ppb|no2|nox|pm10|pm2\.?5|ozone|noise|db|concentration|temp(erature)?s?|t ?(?:max|min|mean|avg)|deg(?:rees)? ?[cf]|celsius|fahrenheit|humidity|rh|pressure|speed|pace|price|unit cost|response|avg|median|aht|asa|(handl(e|ing)|hold|answer) time|cadence|heart ?rate|hr|pulse|resps?|respirat\w+( rate)?|sp ?o2|o2 sats?|sats|news ?2?|gcs|coma|bpm|spm|rpe|ctr|cpc|cpm|cpa|roas|aov|nps|csat|wait(ing|s)?|delays?|turnaround|duration|time (?:from|to|until|between)|(?:hours|days|minutes) to|level|weight|height|age|bmi|bp|ph|ppm|satisfaction|ratings?|stars?|scores?|confidence|mood|quality|balance|salary|wage)\b", re.I)
 
 
 def few_of_them(v: dict) -> bool:
@@ -3345,6 +3418,57 @@ def ratings_in_words(files, meta: dict, these: list[dict], scale: bool) -> list[
         return [{"kind": "ratings_as_words", "text": "These hold words, and a scale adds up numbers. Numbering the two answers keeps the words as their labels.",
                  "fix": {"op": "autorecode", "vars": pairs, "replace": True}, "fix_label": "Number their answers"}] if scale else []
     return [] if one is None else [{"kind": "ratings_as_words", "text": one["detail"], "fix": {"op": one["fix"]["op"], **one["fix"]["args"]}, "fix_label": one["fix"]["label"]}]
+
+
+# Why nobody knows how it came out. "Don't know" is what somebody said, and stays an answer.
+_NOT_KNOWN = re.compile(r"(lost( to (f/?u|follow[- ]?up))?|ltfu|withdr(ew|awn)|dropped out|drop[- ]?out|(not|never|un) ?(known|recorded|reported|assessed|tested|measured|followed( up)?|available|contacted|reached|returned|completed)|"
+                        r"(no|awaiting) (outcome|result|data|record|follow[- ]?up|contact)( recorded| yet| known)?|(result |outcome )?(pending|missing)|did not (attend|respond|reply|return)|non[- ]?respon(se|der)|inconclusive|void|dna|moved away|uncontactable|unable to contact)( \(.*\))?", re.I)
+
+
+_BAD_NEWS = re.compile(r"\b(died?|dead|death|mortality|relapsed?|readmi\w+|fell|falls?|infect\w+|complications?|adverse|reoffend\w*|re-?arrest\w*|injur\w+|harm\w*|recurr\w+|failed|failure|smok\w+|symptoms?|pain)\b", re.I)
+
+
+def neither_yes_nor_no(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Quit smoking: Yes, No, and Lost to follow up. Left as it is that is a
+    third answer, with a share of its own and a test of three. The two usual
+    ways are to leave those cases out, and to count them as No."""
+    from .procedures.describe import the_yes
+    from .transforms import answer_named
+
+    role = {"groups": "outcome", "predict": "outcome", "relate": "vars", "repeated": "measures"}[goal]
+    chosen = list(dict.fromkeys(as_list(slots.get(role))))
+    found = []
+    for name in chosen:
+        v = variables.get(name)
+        if not v or v["type"] not in ("text", "number") or not 3 <= (v.get("stats") or {}).get("distinct", 0) <= 5:
+            continue
+        s = files.read_frame(meta, [name])[name].dropna()
+        s = s[~s.isin(v.get("missing") or [])]
+        count = s.value_counts()
+        said = {code: answer_named(v, code).strip() for code in count.index}
+        lost = [c for c in said if _NOT_KNOWN.fullmatch(said[c])]
+        rest = [c for c in said if c not in lost]
+        if not lost or len(rest) != 2 or (yes := the_yes([said[c] for c in rest])) is None:
+            continue
+        found.append((name, lost, rest[yes], rest[1 - yes], said, int(count[lost].sum()), len(s)))
+    if not found:
+        return None
+    first, lost, yes, no, said, many, of = found[0]
+    alike = [f for f in found if [f[4][c] for c in f[1]] == [said[c] for c in lost] and f[4][f[3]] == said[no] and f[1:4] == (lost, yes, no)]
+    called = in_a_line([variables[f[0]].get("label") or f[0] for f in alike])
+    names = [f[0] for f in alike]
+    plain = lambda c: c.item() if hasattr(c, "item") else c
+    words = in_a_line([f"“{said[c]}”" for c in lost])
+    into = [f"{n}_lost_as_{re.sub(r'[^a-z0-9]+', '_', said[no].lower()).strip('_')[:12] or 'no'}" for n in names]
+    made = [n in variables for n in into]          # from the last time this was asked
+    good = (all(made) or not any(made)) and not _BAD_NEWS.search(f"{first} {called}".replace("_", " "))
+    return {"kind": "neither_yes_nor_no", "variable": first,
+            "text": f"{words} is neither “{said[yes]}” nor “{said[no]}”: nobody knows which it was. As {'it is' if len(names) == 1 else 'they are'}, {called} {'has' if len(names) == 1 else 'have'} a third answer, given by {f'{many:,} of {of:,} cases' if len(names) == 1 else f'{many:,} of {of:,} cases in the first'}. "
+                    + (f"Leave those cases out, or count them as “{said[no]}”, as trials often do where “{said[yes]}” is the good news." if good else "Leave those cases out, and say how many there were."),
+            "fix": {"op": "missing_codes", "items": [{"name": n, "codes": [plain(c) for c in f[1]]} for n, f in zip(names, alike)]}, "fix_label": "Leave them out",
+            **({} if not good else {"or": {**({} if all(made) else {"fix": {"op": "recode", "vars": names, "into": into, "rules": [*({"from": plain(c), "to": plain(no)} for c in lost), {"from": "missing", "to": "missing"}, {"from": "else", "to": "copy"}],
+                           "labels": [f"{variables[n].get('label') or n} ({in_a_line([said[c] for c in lost])} counted as {said[no]})" for n in names]}}),
+                   "fills": {role: [into[names.index(n)] if n in names else n for n in chosen]}, "fix_label": f"Count them as “{said[no]}”"}})}
 
 
 def codes_for_none(files, meta: dict, these: list[dict]) -> dict | None:

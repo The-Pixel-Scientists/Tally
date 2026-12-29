@@ -598,6 +598,40 @@ def test_what_is_allowed_for_is_held_steady_whatever_kind_it_is(files, study):
     assert first("relate", vars=["dose", "yield_"], allow=["block"])[0]["procedure"] == "anova_factorial"
 
 
+def test_a_count_of_a_few_has_the_model_for_counts_first(files, study):
+    rng = np.random.default_rng(5)
+    x = rng.normal(size=200)
+    s = study(pd.DataFrame({"orchid_count": rng.negative_binomial(1.5, 1.5 / (1.5 + np.exp(.8 + .4 * x))).astype(float), "score": rng.integers(0, 28, 200).astype(float),
+                            "fall_count": rng.poisson(1.2, 200).astype(float), "x": x, "ward": np.repeat(np.arange(20.0), 10)}), known={"fall_count": {"measure": "scale"}, "orchid_count": {"measure": "scale"}})
+    asked = lambda y: chooser.suggest_tried(files, s.meta, "predict", {"outcome": [y], "predictors": ["x"]})
+    first = asked("orchid_count")[0]
+    assert first["procedure"] == "glm" and first["options"]["family"] == "negbin" and first["why"].startswith("orchid_count is a count, and none in ")
+    assert (first := asked("fall_count")[0])["procedure"] == "glm" and first["options"]["family"] == "poisson"
+    assert asked("score")[0]["procedure"] == "regression_linear"
+    mixed = chooser.suggest_tried(files, s.meta, "predict", {"outcome": ["fall_count"], "predictors": ["x"], "cluster": ["ward"]})[0]
+    assert mixed["procedure"] == "mixed" and mixed["options"] == {"family": "poisson"} and mixed["why"].endswith("fall_count is a count, so it is modelled as one.")
+    told = s.run("glm", {"family": "poisson"}, dependent=["orchid_count"], covariates=["x"])
+    assert any("varies more than a Poisson model allows" in n for n in told.notices())
+    assert not any("Poisson" in n for n in s.run("glm", {"family": "poisson"}, dependent=["fall_count"], covariates=["x"]).notices())
+
+
+def test_a_few_long_waits_put_the_test_on_ranks_first_and_it_says_why(files, study):
+    rng = np.random.default_rng(3)
+    team = np.repeat(["Desk", "Field", "Networks"], 60)
+    long_tail = np.exp(rng.normal(2, 1.1, 180))
+    s = study(pd.DataFrame({"wait": long_tail, "steady": rng.normal(50, 8, 180), "team": team, "two": np.tile(["a", "b"], 90), "apart": np.where(team == "Field", 400, 10) + rng.normal(0, 2, 180)}), known={"wait": {"label": "Wait (hours)"}})
+    asked = lambda goal, **slots: chooser.suggest_tried(files, s.meta, goal, slots)
+    first, second = asked("groups", outcome=["wait"], groups=["team"])[:2]
+    assert (first["procedure"], second["procedure"]) == ("kruskal_wallis", "anova_oneway") and first["best"]
+    assert first["why"].startswith("For Wait, half the cases are at ") and "\u00a0hours or less, and the average is " in first["why"]
+    assert asked("groups", outcome=["wait"], groups=["two"])[0]["procedure"] == "mann_whitney"
+    assert asked("groups", outcome=["steady"], groups=["team"])[0]["procedure"] == "anova_oneway"
+    assert asked("groups", outcome=["apart"], groups=["team"])[0]["procedure"] == "anova_oneway", "one team far above the rest is a difference"
+    assert asked("relate", vars=["wait", "steady"])[0]["options"] == {"method": "spearman"}
+    assert asked("groups", outcome=["wait"], groups=["wait"]) is not None and asked("relate", vars=["wait", "wait"]) is not None, "same_twice says what is wrong with that"
+    assert asked("relate", vars=["apart", "steady"])[0]["options"] == {"method": "pearson"}
+
+
 def test_a_price_is_no_count(files, study):
     rng = np.random.default_rng(5)
     s = study(pd.DataFrame({"visits": rng.poisson(3, 80).astype(float), "price": rng.integers(1000, 9000, 80).astype(float), "x": rng.normal(size=80)}))
