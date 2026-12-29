@@ -2348,8 +2348,9 @@ def _how_long_ago(meta, df, o):
 
 def in_date(meta, df, o):
     """Whether each thing that runs out was still in date on a day, given or
-    today: yes on the day it runs out and before. blank: what no date at all
-    is taken for, left out or a no."""
+    today: yes on the day it runs out and before. lasts: the dates are when
+    each was last done, and it is good for so many months. blank: what no
+    date at all is taken for, left out or a no."""
     info, names = _vars(meta), _need(meta, o.get("vars"))
     if not names:
         raise Problem("Choose the dates things run out on.")
@@ -2366,19 +2367,31 @@ def in_date(meta, df, o):
     none = str(o.get("blank") or "leave")
     if none not in ("leave", "no"):
         raise Problem("A case with no date can be left out, or counted as not in date.")
+    try:
+        lasts = int(o.get("lasts") or 0)
+    except (TypeError, ValueError):
+        lasts = -1
+    if not 0 <= lasts <= MOST_MONTHS:
+        raise Problem(f"Say how long it lasts as 1 to {MOST_MONTHS} months.")
+    span = f"{lasts // 12} years" if lasts > 12 and lasts % 12 == 0 else _plural(lasts, "month")
     out, known, made, told = df.copy(), {}, [], []
     for i, n in enumerate(names):
         day = pd.to_datetime(df[n], errors="coerce").dt.normalize()
-        name = _name(into[i], set(out.columns) | set(info)) if into else free_name(f"{n[:50]}_in_date", [*out.columns, *info])
-        out[name] = (day >= on).astype("float64").where(day.notna(), 0.0 if none == "no" else np.nan)
-        known[name] = {"label": clean_name(expiry.in_date_named(expiry.said_of(info[n]), _day(on)), 400), "values": {"1": "Yes", "0": "No"}, "measure": "nominal"}
+        name = _name(into[i], set(out.columns) | set(info)) if into else free_name(f"{n[:50]}_{'lately' if lasts else 'in_date'}", [*out.columns, *info])
+        gone, to_come = day.isna(), (day > on) & bool(lasts)              # booked, so not done yet: there may have been one before
+        good = day >= (on - pd.DateOffset(months=lasts) if lasts else on)
+        out[name] = good.astype("float64").where(~gone, 0.0 if none == "no" else np.nan).mask(to_come)
+        named = expiry.lately_named(expiry.said_of(info[n]), span, _day(on)) if lasts else expiry.in_date_named(expiry.said_of(info[n]), _day(on))
+        known[name] = {"label": clean_name(named, 400), "values": {"1": "Yes", "0": "No"}, "measure": "nominal"}
         made.append(name)
-        told.append((int((day >= on).sum()), int(day.notna().sum()), int(day.isna().sum())))
-    say = f"{_listed(made, "and")} made: whether each was still in date on {_day(on)}, the last day included."
+        told.append((int((good & ~to_come).sum()), int((~gone & ~to_come).sum()), int(gone.sum()), int(to_come.sum())))
+    say = f"{_listed(made, "and")} made: whether each was " + (f"done in the {span} to {_day(on)}." if lasts else f"still in date on {_day(on)}, the last day included.")
     if len(names) == 1:
-        say += f" {told[0][0]:,} of {_plural(told[0][1], 'case')} with a date {'is' if told[0][0] == 1 else 'are'}."
+        say += f" {told[0][0]:,} of {_plural(told[0][1], 'case')} with a date {('was' if told[0][0] == 1 else 'were') if lasts else 'is' if told[0][0] == 1 else 'are'}."
     if blank := sum(t[2] for t in told):
-        say += f" {_plural(blank, 'case' if len(names) == 1 else 'place')} with no date {'is' if blank == 1 else 'are'} {'counted as not in date' if none == 'no' else 'left out'}."
+        say += f" {_plural(blank, 'case' if len(names) == 1 else 'place')} with no date {'is' if blank == 1 else 'are'} {('counted as not done' if lasts else 'counted as not in date') if none == 'no' else 'left out'}."
+    if ahead := sum(t[3] for t in told):
+        say += f" {_plural(ahead, 'date')} after that day {'is' if ahead == 1 else 'are'} left out."
     return {"df": out, "known": known, "say": say, "settled": {"on": on.date().isoformat()}}
 
 

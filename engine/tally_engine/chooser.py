@@ -1411,7 +1411,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered.append(one)
     if goal in ("describe", "groups", "series") and not numbered and (one := on_every_row(files, meta, goal, variables, slots)):
         numbered.append(one)
-    if goal in ("describe", "groups") and not numbered and (one := still_in_date(files, meta, goal, variables, slots) or still_to_do(files, meta, goal, variables, slots)):
+    if goal in ("describe", "groups") and not numbered and (one := still_in_date(files, meta, goal, variables, slots) or done_lately(files, meta, goal, variables, slots) or still_to_do(files, meta, goal, variables, slots)):
         return [one]
     if goal in ("describe", "groups", "repeated") and not numbered and (one := what_it_comes_to(files, meta, goal, variables, slots) or what_was_left(files, meta, goal, variables, slots)):
         numbered.append(one)
@@ -1724,6 +1724,48 @@ def on_every_row(files, meta: dict, goal: str, variables: dict[str, dict], slots
         into = free_name(f"{n[:50]}_once", list(variables))
         return {"kind": "on_every_row", "variable": n, "becomes": into, "text": text, "fix": {"op": "once_for_each", "var": n, "by": of, "into": into}, "fix_label": f"Count it once for each {whose}" if len(whose) <= 30 else "Count it once for each"}
     return None
+
+
+def done_lately(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """The day each boiler was last serviced or each donor last gave: whether
+    that was lately enough is a yes or a no, and what is wanted."""
+    from . import expiry
+    from .transforms import free_name
+
+    about, names = as_list(slots.get("outcome" if goal == "groups" else "vars")), [n for r in slots.values() for n in as_list(r) if n in variables]
+    done = [n for n in dict.fromkeys(about) if n in variables and expiry.was_done(variables[n])]
+    if not done or any(variables[n]["type"] == "date" and n not in done for n in names):
+        return None
+    now = dt.date.today()
+    last = [str((variables[n].get("stats") or {}).get("max") or "")[:10] for n in done]
+    months = min(expiry.good_for(variables[n]) for n in done)
+    if not all(last) or max(last) > now.isoformat() or max(last) < (now - dt.timedelta(days=15 * months)).isoformat():       # booked ahead, or an old file
+        return None
+    d = files.read_frame(meta, done)
+    import pandas as pd
+
+    since = lambda m: pd.Timestamp(now) - pd.DateOffset(months=m)
+    late = lambda m: any((d[n].dt.normalize() < since(m)).any() for n in done)
+    if not (late(months) or d[done].isna().any(axis=None)):         # every one of them lately
+        months = next((m for m in (24, 12, 6) if m < months and late(m)), 0)
+    if not months:
+        return None
+    new: list[str] = []
+    for n in done:
+        new.append(free_name(f"{n[:50]}_lately", [*variables, *new]))
+    swap, blank, one = dict(zip(done, new)), int(d[done].isna().sum().sum()), len(done) == 1
+    long = lambda m: f"{m // 12} years" if m > 12 else f"{m} months"
+    fix = lambda m: {"op": "in_date", "vars": done, "into": new, "on": now.isoformat(), "lasts": m, "blank": "no"}
+    said = [variables[n].get("label") or n for n in done]
+    text = (f"{said[0]} is the day something was last done. Tally can work out whether that was in the last {long(months)}, a yes or a no that can be counted, compared and listed." if one else
+            f"{in_a_line(said, 3)} are the days things were last done. Tally can work out whether each was in the last {long(months)}, a yes or a no for each that can be counted and compared.")
+    if blank:
+        text += f" {blank:,} {'has' if blank == 1 else 'have'} no date, and {'is' if blank == 1 else 'are'} counted as not done."
+    or_ = ungrouped(variables, done[0]) if one else None
+    return {"kind": "done_lately", "variable": done[0], "text": text, "fix": fix(months), "fix_label": f"See which were in the last {long(months)}",
+            "fills": {r: [swap.get(n, n) for n in as_list(given)] for r, given in slots.items() if any(n in swap for n in as_list(given))}, **({"becomes": new[0]} if one else {}),
+            "ways": [{"fix": fix(m), "fix_label": f"In the last {long(m)}"} for m in (6, 12, 24, 36) if m != months and late(m)][-2:],
+            **({"or": {k: or_[k] for k in ("fix", "fix_label", "becomes")}} if or_ and "fix" in or_ and or_.get("becomes") else {})}
 
 
 def still_in_date(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:

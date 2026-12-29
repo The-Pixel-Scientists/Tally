@@ -35,6 +35,33 @@ def comes_to_an_end(v: dict, among: list[dict]) -> bool:
     return any(_AGREED.search(x) for x in rest) and not any(_OF_STAFF.search(x) for x in rest)
 
 
+# The day something was last done, where it is done again every so often: a
+# service, a check, a gift. A log with a row for each visit has no Last visit.
+_LAST = re.compile(r"\b(last|latest|most recent)( \w+){0,2} (servic(e|ed|ing)|inspect(ion|ed)|test(ed)?|check(ed|up)?|review(ed)?|seen|visit(ed)?|contact(ed)?|train(ing|ed)|refresher|supervis(ion|ed)|apprais(al|ed)|calibrat(ion|ed)|clean(ed)?"
+                   r"|maint(enance|ained)|audit(ed)?|updated?|donation|donated|gift|given|gave|order(ed)?|purchased?|log ?(in|on)|logged in|attend(ed|ance)|appointment|back ?up|vaccinat(ion|ed)|booster|mot|changed|used|active)( (date|on|day))?\s*$", re.I)
+_COURSE = re.compile(r"\b(dbs|crb|first aid|safeguarding|fire (safety|warden|training)|manual handling|food (hygiene|safety)|infection control|gdpr|data protection|health (and|&) safety|prevent)\b", re.I)
+_DONE = re.compile(r"(\b(date|completed|complete|done|passed|trained|training|check(ed)?|certificate|issued)( (date|on))?\s*$|^(date of|completed)\b)", re.I)
+_THREE_YEARS = re.compile(r"\b(dbs|crb|first aid|food (hygiene|safety)|manual handling)\b", re.I)
+
+
+def was_done(v: dict) -> bool:
+    if v["type"] != "date" or runs_out(v):
+        return False
+    said = said_of(v)
+    return bool(_LAST.search(said) or (_COURSE.search(said) and _DONE.search(said)))
+
+
+def good_for(v: dict) -> int:
+    """Months until it is wanted again, where people mostly go by a figure."""
+    return 36 if _THREE_YEARS.search(said_of(v)) else 12
+
+
+def lately_named(label: str, span: str, day: str) -> str:
+    """DBS date becomes DBS in the 3 years to 29 Dec 2026."""
+    left = re.sub(r"\s+(date|day|on)$|^date (of )?", "", label.strip(), flags=re.I).strip(" -:,.") or label
+    return f"{left[:1].upper()}{left[1:]} in the {span} to {day}"
+
+
 def soon_named(label: str, first: str, last: str) -> str:
     """MOT due becomes MOT runs out from 29 Dec 2026 to 29 Mar 2027."""
     if not RUNS_OUT.search(label) and (m := _ENDS.search(label)):

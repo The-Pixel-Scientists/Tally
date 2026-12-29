@@ -256,6 +256,51 @@ export const CHANGES: Change[] = [
     verb: msg('Work it out'),
   },
   {
+    op: 'in_date',
+    title: msg('What is in date, or was done lately'),
+    group: 'Variables',
+    about: msg('Says yes or no for each date: whether a certificate or a contract is still in date, or whether a service, a check or a visit was lately enough. The yes or no can be counted, compared and listed.'),
+    start: { means: 'ends', lasts: '12', blank: 'leave' },
+    fields: [
+      { kind: 'vars', id: 'vars', label: msg('Dates'), min: 1, max: null, types: ['date'] },
+      {
+        kind: 'choice',
+        id: 'means',
+        label: msg('Each date is'),
+        options: [
+          { value: 'ends', label: msg('The day it runs out') },
+          { value: 'done', label: msg('The day it was last done') },
+        ],
+      },
+      {
+        kind: 'choice',
+        id: 'lasts',
+        label: msg('Done in the last'),
+        when: (v) => one(v, 'means') === 'done',
+        options: [
+          { value: '3', label: msg('3 months') },
+          { value: '6', label: msg('6 months') },
+          { value: '12', label: msg('12 months') },
+          { value: '24', label: msg('2 years') },
+          { value: '36', label: msg('3 years') },
+          { value: '60', label: msg('5 years') },
+        ],
+      },
+      { kind: 'day', id: 'on', label: msg('On this day'), hint: msg('Leave it empty for today.') },
+      {
+        kind: 'choice',
+        id: 'blank',
+        label: msg('A case with no date'),
+        options: [
+          { value: 'leave', label: msg('Is left out') },
+          { value: 'no', label: msg('Is a no'), hint: msg('Never done, or never had one.') },
+        ],
+      },
+    ],
+    body: (v) => ({ vars: many(v, 'vars'), ...(one(v, 'means') === 'done' ? { lasts: Number(one(v, 'lasts')) } : {}), ...(text(v, 'on') ? { on: text(v, 'on') } : {}), blank: one(v, 'blank') }),
+    verb: msg('Make a yes or no'),
+  },
+  {
     op: 'age',
     title: msg('Age from a date of birth'),
     group: 'Variables',

@@ -609,6 +609,7 @@ const CAUTION_TITLES: Record<string, string> = {
   large_and_small_alike: msg('Large and small count the same'),
   how_far: msg('How far each one got'),
   in_date: msg('Dates things run out on'),
+  done_lately: msg('When it was last done'),
   against_its_limit: msg('A limit beside it'),
   how_overdue: msg('How long it has been owed'),
   overdue: msg('Due, and not done'),
