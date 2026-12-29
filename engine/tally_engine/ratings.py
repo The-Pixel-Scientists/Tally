@@ -116,6 +116,15 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
 RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] for rank in (
     "red;amber|yellow|orange;green",
     "r;a;g",
+    "↓|⬇|▼|↓↓;↘;→|↔|➡|⟷|=;↗;↑|⬆|▲|↑↑",
+    "averse;minimal|minimalist;cautious;open;hungry|eager|seeking|seek",
+    "calm|calm (glassy)|glassy;rippled|calm (rippled);smooth;slight;moderate|mod;rough;very rough;high;very high;phenomenal",
+    "fog|very poor;poor;moderate|mod;good;very good|excellent",
+    "light;medium-light|medium light|light-medium|light to medium;medium;medium-full|medium full|medium to full;full",
+    "bone dry;dry;off-dry|off dry;medium dry|medium-dry;medium;medium sweet|medium-sweet;sweet;very sweet|luscious",
+    "y;sm;em;m;om;v",
+    "am|morning;pm|afternoon;eve|evening|evenings;night|nights",
+    "bedbound|bed bound|bed-bound;hoist|hoisted;wheelchair|wc|w/c|wheelchair user|chairbound;frame|zimmer|zimmer frame|walking frame|rollator;crutches|two sticks|2 sticks;stick|one stick|1 stick|walking stick;independent|unaided|no aid|no aids|walks unaided",
     "too short|too small|too little|too few|too easy|too slow|too low|too cold|too quiet|too simple|too early|too light|too thin|not enough;about right|just right|right|the right amount;"
     "too long|too big|too large|too much|too many|too hard|too difficult|too fast|too high|too hot|too loud|too complicated|too late|too heavy|too thick",
     "basement|lower ground|lower ground floor;ground|ground floor|g;first|first floor|1st|1st floor;second|second floor|2nd|2nd floor;third|third floor|3rd|3rd floor;fourth|fourth floor|4th|4th floor;fifth|fifth floor|5th|5th floor;top|top floor|attic|loft",
@@ -181,10 +190,11 @@ _NOT_SAT = {"x", "q", "abs", "absent", "w", "not entered", "did not sit"}
 _STEPPED = re.compile(r"^(\d{1,2})([-=+])?$")
 _ROMAN = re.compile(r"^(?:([a-z]+) )?(x|ix|iv|v?i{0,3})([a-e])?$")          # ASA IIIE is an emergency
 
+_LETTERED = re.compile(r"^(p|pr|cat|cat\.|category|level|lvl|band|tier|grade|gd|class|stage|step|priority|sev|severity)\s?(?=\d+(?:\s*[-–—.:)=(\[]\s*|\s+)[^\W\d])")          # P1 Emergency, Level 2: Basic
 _NUMBERED = re.compile(r"^(\d+)(?:\s*[-–—.:)=(\[]\s*|\s+)(?=[^\W\d])(.+?)[)\]]?$")
 _AMOUNT = r"[£$€]?\s*(-?\d[\d,]*(?:\.\d+)?)\s*(k|m|%)?"
 _MEASURED = r"kg|mg|g|lbs?|oz|tonnes?|ml|cl|l|litres?|cm|mm|metres?|acres?|hectares?|ha|mph"
-_UNIT = r"(?:\s*(?:" + _MEASURED + r"|years?|yrs?|months?|weeks?|days?|hours?|minutes?|mins?|people|employees|staff|times?|miles?|km|points?|items?|units?|drinks?|portions?|cigarettes?|child|children|rooms?|beds?|visits?|old|of age|a (?:year|month|week|day)|per (?:year|month|week|day)))*"
+_UNIT = r"(?:\s*(?:" + _MEASURED + r"|years?|yrs?|months?|weeks?|days?|hours?|minutes?|mins?|seconds?|secs?|s|people|employees|staff|times?|miles?|km|points?|items?|units?|drinks?|portions?|cigarettes?|child|children|rooms?|beds?|visits?|old|of age|a (?:year|month|week|day)|per (?:year|month|week|day)))*"
 _UNDER = re.compile(rf"^(?:<\s?=?|=<|≤|under|less than|fewer than|below|up to|younger than)\s*{_AMOUNT}{_UNIT}$|^{_AMOUNT}{_UNIT}\s*(?:or|and|&) (?:under|less|fewer|below|younger){_UNIT}$")
 _OVER = re.compile(rf"^(?:>\s?=?|=>|≥|over|more than|above|older than|at least)\s*{_AMOUNT}{_UNIT}$|^{_AMOUNT}{_UNIT}\s*(?:\+|plus|(?:or|and|&) (?:over|more|older|above|up)){_UNIT}$")
 _BAND = re.compile(rf"^{_AMOUNT}{_UNIT}\s*(?:-|–|—|to)\s*{_AMOUNT}{_UNIT}$")
@@ -346,6 +356,10 @@ def _bands(words: list[str]) -> dict[str, float] | None:
 
 def _numbered(words: list[str]) -> dict[str, float] | None:
     """"1 - Strongly disagree", 2, 3, 4, "5 - Strongly agree"."""
+    ahead = {m[0] if (m := _LETTERED.match(text_key(w))) else "" for w in words}
+    if len(ahead) == 1 and "" not in ahead and len(words) >= 3:
+        at = {w: float(re.match(r"\d+", text_key(w)[len(m[0]):])[0]) for w in words if (m := _LETTERED.match(text_key(w)))}
+        return at if len(set(at.values())) == len(words) else None
     found = {w: _NUMBERED.match(text_key(w)) for w in words}
     if not any(found.values()) or not all(m or re.fullmatch(r"\d+", text_key(w)) for w, m in found.items()):
         return None
@@ -667,6 +681,15 @@ def _bare(plain: dict[str, str]) -> dict[str, str]:
     return {w: " ".join(s[start:len(s) - end]) for w, s in said.items()} if start or end else {}
 
 
+_WIND_FORCE = re.compile(r"(?:f|bf|force)\s?(\d{1,2})(?:\s?(?:-|–|/|to)\s?(?:f)?(\d{1,2}))?")
+
+
+def _force(plain: dict[str, str]) -> dict[str, float] | None:
+    """Calm, F2, F4, F4-5 and F5: how hard the wind blew."""
+    at = {w: 0.0 if p == "calm" else (int(m[1]) + int(m[2] or m[1])) / 2 if (m := _WIND_FORCE.fullmatch(p)) else None for w, p in plain.items()}
+    return at if len(at) >= 3 and None not in at.values() and max(at.values()) <= 12 and any(re.search(r"\d\s?(?:-|–|/|to)|calm", p) for p in plain.values()) else None
+
+
 def _in_turn(words: list[str]) -> dict[str, float] | None:
     """Wave 2 before Wave 10, and Before before After."""
     if found := calendar(words):
@@ -674,7 +697,7 @@ def _in_turn(words: list[str]) -> dict[str, float] | None:
     if spans := two_dates(words):               # Jan 22 - Feb 22
         return {w: float(a.toordinal()) + b.toordinal() / 1e7 for w, (a, b) in spans.items()}
     plain = {w: text_key(w) for w in words}
-    if found := _seasons(plain):
+    if found := _seasons(plain) or _force(plain):
         return found
     if bare := _bare(plain):
         for turn in TURNS:

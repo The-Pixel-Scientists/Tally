@@ -658,6 +658,15 @@ def _out_of(answers: list[str]):
     return {a: n for a, (n, _) in found.items()} | bare, f"out of {of:g}"             # 7 beside 8/10
 
 
+_ONE_BY_THE_OTHER = re.compile(r"^(\d{1,3})\s?[x×*]\s?(\d{1,3})\s?=\s?(\d{1,5})$", re.I)
+
+
+def _one_by_the_other(answers: list[str]):
+    """4x5=20, how likely by how bad in a register of risks: 20."""
+    found = {a: tuple(map(int, m.groups())) for a in answers if (m := _ONE_BY_THE_OTHER.match(a))}
+    return {a: float(c) for a, (x, y, c) in found.items() if x * y == c}, ""
+
+
 _DONE = re.compile(r"(?<![a-z])(scores?|marks?|attend(?:ed|ance)|present|correct|right|completed?|done|passed|answered|hits?|made|achieved|taken|used)(?![a-z])", re.I)
 
 
@@ -669,12 +678,12 @@ def _share_of(answers: list[str]):
     return {a: round(100 * n / of, 2) for a, (n, of) in found.items()}, "%"
 
 
-_STARS = re.compile(r"^([★⭐🌟]{1,10}|[✓✔]{1,10})(☆{0,9})$")
+_STARS = re.compile(r"^([★⭐🌟]{1,10}|[✓✔]{1,10})(½|1/2|0?\.5)?(☆{0,9})$")
 
 
 def _stars(answers: list[str]):
-    """★★★★ and ★★★☆☆, by how many are filled in."""
-    found = {a: (len(m[1]), len(m[1] + m[2])) for a in answers if (m := _STARS.match(a.replace("\ufe0f", "").replace(" ", "")))}
+    """★★★★, ★★★½ and ★★★☆☆, by how many are filled in."""
+    found = {a: (len(m[1]) + 0.5 * bool(m[2]), len(m[1] + m[3]) + bool(m[2])) for a in answers if (m := _STARS.match(a.replace("\ufe0f", "").replace(" ", "")))}
     ticks = any(a[:1] in "✓✔" for a in found)
     if not found or ticks and max(n for n, _ in found.values()) < 2:              # ✓ alone is yes
         return None
@@ -1667,12 +1676,30 @@ def places(answers) -> dict[str, float]:
     return {a: float(m[2]) for a, m in said.items()}
 
 
+_WITH_A_COMMA = re.compile(r"([-+]?(?:\d{1,3}(?:[.\s'\u2019]\d{3})+|\d+))(?:,(\d+))?(\s?(?:[^\W\d]|[%°/€$£])[^,;]{0,12})")
+
+
+def _with_points(answers: list) -> dict[str, str]:
+    """170,6 kg as 170.6 kg, for each answer of a column where the comma can
+    only be a decimal one: some have one or two figures after it, all of them
+    a unit, and none a point that is no thousand. {} for any other."""
+    if not any("," in str(a) for a in answers[:50]):
+        return {}
+    held = {a: m for a in answers if (m := _WITH_A_COMMA.fullmatch(" ".join(str(a).split())))}
+    if len(held) < max(FEWEST, 0.9 * len(answers)) or sum(len(m[2] or "") in (1, 2) for m in held.values()) < 3:
+        return {}
+    return {a: re.sub(r"[.\s'\u2019]", "", m[1]) + (f".{m[2]}" if m[2] else "") + m[3] for a, m in held.items()}
+
+
 def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out. label:
     the variable's name and label, which may say what a bare number is in."""
     label = label.replace("_", " ")
     answers = list(answers)
+    if pointed := _with_points(answers):
+        got = as_written(list(dict.fromkeys(pointed.values())), label)
+        return got and ({a: got[0][t] for a, t in pointed.items() if t in got[0]}, got[1])
     if len(answers) > 20 * LOOK and as_written(answers[:: len(answers) // (2 * LOOK)], label) is None:           # names and references, by the hundred thousand
         return None
     if at := places(answers):
@@ -1722,7 +1749,7 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         return None
     if (shares := _with_its_share(plain)):              # 42/69 (68%)
         return {a: shares[t] for a, t in held.items() if t in shares}, "%"
-    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike, _places, _ten_to, _same_ending, _both_ways, _two_grades, lambda some: _degrees(some, label), lambda some: _acuity(some, label), _with_stars)
+    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike, _places, _ten_to, _same_ending, _both_ways, _two_grades, _one_by_the_other, lambda some: _degrees(some, label), lambda some: _acuity(some, label), _with_stars)
     # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
     if _FAR.search(label) and not FOR_MONEY.search(label) and not any(c in a for a in plain for c in "£$€"):
         ways = (_kilometres, *(w for w in ways if w is not _money))
@@ -1796,11 +1823,14 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     if unit in _A_LITTLE_OF and "trace" in {t.lower() for t in plain} and (some := [x for a, x in table.items() if x > 0 and a[:1] != "<"]):          # sugars of 6.2g, <0.5g and a trace
         some += [_number(m[1]) for a in plain if (m := re.match(rf"^<\s?{_N}", a))]
         table |= {t: min(some) / 2 for t in plain if t.lower() == "trace"}
+    if unit == "days":
+        table |= {t: 0.0 for t in plain if t.lower() in _THAT_DAY} | {t: 1.0 for t in plain if t.lower() in ("next day", "next-day", "the next day")}
     if _WET.search(label) and (some := [x for x in table.values() if x > 0]):                  # nil is no rain, and a trace is less than the least there was
         table |= {t: 0.0 if t.lower() in _NO_RAIN else min(some) / 2 for t in plain if t.lower() in _NO_RAIN | {"trace", "tr"}}
     return {a: table[t] for a, t in held.items() if t in table}, unit
 
 
+_THAT_DAY = {"same day", "same-day", "the same day", "on the day", "on the same day"}
 _ABOUT = re.compile(r"^(?:about|abt\.?|approx(?:imately|\.)?|around|roughly|circa|ca\.|c(?:\.| )\s?(?=\d)|~|almost|nearly|just (?:over|under)|maybe|probably|perhaps|at least|up to|say)\s*(?=\S)", re.I)
 _OR_SO = re.compile(r"\s*-?(?:ish|or so|approx(?:imately|\.)?|roughly|ca\.?|max|\?)$", re.I)
 _BETWEEN = re.compile(rf"^(?:between )?{_N}\s?(?:-|\u2013|\u2014|to|or|and)\s?{_N}$", re.I)
@@ -1890,6 +1920,8 @@ def named(label: str, unit: str, answers=()) -> str:
     if unit in ("pounds", "inches") and (both := next((m for heading, *_ in _TWO_IN_THE_HEADING if (m := heading.search(label))), None)):          # Weight (lb oz) is in pounds now
         return f"{label[:both.start()].rstrip(' (,-')} ({unit}){label[both.end():].lstrip(')')}".strip()
     if unit.startswith("out of") and re.search(rf"(/|out of)\s*{unit.split()[-1]}\b", label, re.I):
+        return label
+    if unit == "pts" and re.search(r"\bpoints?\b", label, re.I):
         return label
     stem = re.sub(r"s$", "", unit.lower())
     ends = r"(?:$|[^a-z]|s\b)" if len(stem) <= 3 else ""                 # "Max depth" has an m to begin with, and does not say metres

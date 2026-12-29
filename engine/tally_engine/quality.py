@@ -637,7 +637,7 @@ def _weight(df: Columns, meta: dict) -> list[dict]:
     return out
 
 
-_MAY_FALL = re.compile(r"(?<![a-z])(chang\w*|diff|difference\w*|net|balance|swing|variance|gains?|growth|gd|delta|movement|moved|profit|temp|temperature|progress|versus|vs|delay\w*|late(?:ness)?|early|overrun|time from|subscribers?|followers?)(?![a-z])", re.I)
+_MAY_FALL = re.compile(r"(?<![a-z])(chang\w*|diff|difference\w*|net|balance|swing|variance|gains?|growth|gd|delta|movement|moved|profit|temp|temperature|progress|versus|vs|groc|gric|pgic|cgi|rating of change|delay\w*|late(?:ness)?|early|overrun|time from|subscribers?|followers?)(?![a-z])", re.I)
 
 
 def _stands_apart(var: dict, x: float, low: float, high: float) -> bool:
@@ -646,7 +646,7 @@ def _stands_apart(var: dict, x: float, low: float, high: float) -> bool:
     A change of -1 is a change."""
     if x in NO_ANSWER_HIGH:
         return x - high >= max(3.0, 0.5 * (high - low), 0.25 * high)
-    return low >= 0 and not (x > -10 and _MAY_FALL.search(f"{var.get('name') or ''} {var.get('label') or ''}".replace("_", " ")))
+    return low >= 0 and not (x > -10 and var.get("signed")) and not (x > -10 and _MAY_FALL.search(f"{var.get('name') or ''} {var.get('label') or ''}".replace("_", " ")))
 
 
 def _no_answer_codes(var: dict, s: pd.Series, distinct: int | None = None) -> list:

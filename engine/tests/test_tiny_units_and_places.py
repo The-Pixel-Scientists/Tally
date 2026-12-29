@@ -63,7 +63,7 @@ def test_three_classes_by_place(files):
 def test_places_beside_a_number(files):
     d = pd.DataFrame({"Place": range(1, 41), "Minutes": np.arange(40) + RNG.normal(0, 3, 40), "Miles a week": 60 - np.arange(40) + RNG.normal(0, 3, 40)})
     meta = files.adopt("race", d, {}, {"kind": "upload"})
-    for pair, words in ((["Miles_a_week", "Place"], "tended to be nearer the top by Place"), (["Place", "Minutes"], "Cases further down by Place tended to have a higher Minutes")):
+    for pair, words in ((["Miles_a_week", "Place"], "tended to be nearer the top by Place"), (["Place", "Minutes"], "Cases further down by Place tended to have higher Minutes")):
         out = run("correlations", {"slots": {"vars": pair}, "options": {}}, files, meta)
         assert words in next(b["text"] for b in out["blocks"] if b.get("plain"))
 
