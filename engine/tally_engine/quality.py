@@ -30,6 +30,7 @@ import numpy as np
 import pandas as pd
 
 from . import amounts, counted, dated, one_choice, personal, published, responses, same_words, studies, worked_out
+from .asked import only_where
 from .datasets import TICK_BOX, apply_missing, best_spelling, clean_name, code_key, json_value, one_answer, text_key
 from .expressions import FormulaError, names_used
 from .opentext import made_from
@@ -1267,9 +1268,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             empty, fix={"label": f"Delete {'it' if len(empty) == 1 else 'them'}", "op": "delete_variables", "args": {"vars": [i["name"] for i in empty]}}))
     if mostly:
         mostly.sort(key=lambda i: -i["_gap"])
-        some = _asked_of(df, by_name, [i["name"] for i in mostly])
+        some = only_where(df.read, by_name, [i["name"] for i in mostly[:60]])
         for i in mostly:
-            i["note"] += f": {some[i['name']]}" if i["name"] in some else ""
+            i["note"] += f": given only where {some[i['name']]}" if i["name"] in some else ""
         whole = f" {'It has' if len(mostly) == 1 else 'All of them have'}" if len(some) == len(mostly) else f" {_n(len(some), 'variable')} {'has' if len(some) == 1 else 'have'}"
         out.append(_finding(
             "mostly_missing", "look", "Variables that are mostly empty",
@@ -1387,32 +1388,6 @@ def _there_already(df: Columns, by_name, start: str, end: str) -> bool:
         if len(both) >= 5 and any(((both["gone"] - both["held"] * k).abs().mod(1440) <= 1).mean() >= 0.95 for k in (1, 60)) and both["held"].nunique() > 2:
             return True
     return False
-
-
-def _asked_of(df: Columns, by_name: dict, gaps: list[str]) -> dict[str, str]:
-    """Of variables with gaps, those that were only for some of the cases:
-    minutes to treatment, where Treated is Yes. {name: "given only where Treated
-    is Yes"}. An answer to one of the 40 variables before it, or 5 after, says
-    which: nearly all of those cases have a figure, and none of the others."""
-    order, told = list(by_name), {}
-    for name in gaps[:60]:
-        at = order.index(name)
-        near = [n for n in [*reversed(order[max(0, at - 40):at]), *order[at + 1:at + 6]]
-                if by_name[n]["type"] in ("text", "number") and 2 <= (by_name[n].get("stats") or {}).get("distinct", 0) <= 12]
-        if not near:
-            continue
-        frame = df.read([name, *near])
-        has = frame[name].notna()
-        for n in near:
-            seen = has.groupby(frame[n]).agg(["mean", "sum", "size"])          # an answer nobody gave has no row
-            asked, left = seen[seen["mean"] >= 0.9], seen[seen["mean"] == 0]
-            if not len(asked) or not len(left) or len(asked) + len(left) < len(seen) or asked["sum"].sum() < has.sum() or asked["size"].sum() < 10 or left["size"].sum() < 10 or len(asked) > 3:
-                continue
-            labels = by_name[n].get("values") or {}
-            words = [str(labels.get(code_key(a)) or (f"{a:g}" if isinstance(a, float) else a)) for a in asked.index]
-            told[name] = f"given only where {by_name[n].get('label') or n} is {' or '.join(words)}"
-            break
-    return told
 
 
 def _next_wait(clocks: dict[str, str], by_name, df: Columns) -> tuple[str, str] | None:

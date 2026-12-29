@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import inspect
 import math
+import os
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -33,45 +35,97 @@ NUM = ("scale", "ordinal")
 ANY = dict(measures=("nominal", "ordinal", "scale"), types=("number", "text", "date"))
 
 
-def em_mvn(X: np.ndarray, max_iter: int = 1000, tol: float = 1e-9) -> tuple[np.ndarray, np.ndarray]:
+MOST_WORK = 4e9         # patterns of gaps times variables cubed, which is what Little's test takes: about a minute
+
+
+class Patterns:
+    """The cases sorted by which of their answers are missing, so that the
+    sums that depend on that alone are done once for each pattern."""
+
+    def __init__(self, X: np.ndarray):
+        there = ~np.isnan(X)
+        _, first, of = np.unique(np.packbits(there, axis=1), axis=0, return_index=True, return_inverse=True)
+        of = of.reshape(-1)
+        order = np.argsort(of, kind="stable")
+        self.X, self.of, self.there = np.where(there, X, 0.0)[order], of[order], there[first]
+        self.count = np.bincount(of)
+        self.ends = np.concatenate([[0], np.cumsum(self.count)])
+
+    def inverses(self, sigma: np.ndarray):
+        """Each pattern's inverse of the covariances of what it did answer,
+        with noughts for what it did not: a few hundred at a time, with the
+        number of the first. The computer's cores share them."""
+        p = len(sigma)
+        size = max(16, min(512, 2_000_000 // (p * p)))
+
+        def some(at: int) -> tuple[int, np.ndarray]:
+            have = self.there[at:at + size].astype("float64")
+            gone = (1 - have)[:, :, None] * np.eye(p)
+            return at, np.linalg.inv(sigma * have[:, :, None] * have[:, None, :] + gone) - gone
+
+        starts = range(0, len(self.there), size)
+        if len(starts) < 4:
+            yield from map(some, starts)
+            return
+        with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
+            yield from pool.map(some, starts)
+
+
+def em_mvn(X: np.ndarray, max_iter: int = 1000, tol: float = 1e-11, by: Patterns | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Maximum-likelihood mean and covariance of a multivariate normal from
-    data with gaps, by the EM algorithm."""
+    data with gaps, by the EM algorithm. With K the inverse for what a case
+    answered, d how far that is from the means and S the covariances, what
+    it did not answer is expected at S K d from its mean, give or take
+    S - S K S. The second adds up over the cases before S is brought in.
+
+    Each step goes part of the way, and less of it each time, so after every
+    two the next goes as far on as those say it will end (SQUAREM: Varadhan
+    and Roland, 2008). An ordinary step from there puts right what it missed."""
     n, p = X.shape
-    miss = np.isnan(X)
-    mu = np.nanmean(X, axis=0)
-    filled = np.where(miss, mu, X)
-    sigma = np.cov(filled, rowvar=False, bias=True).reshape(p, p) + 1e-9 * np.eye(p)
-    patterns = {}
-    for i, key in enumerate(map(bytes, np.packbits(miss, axis=1))):
-        patterns.setdefault(key, []).append(i)
-    for _ in range(max_iter):
-        sum_x, sum_xx = np.zeros(p), np.zeros((p, p))
-        for rows in patterns.values():
-            m = miss[rows[0]]
-            obs = ~m
-            Xr = X[rows]
-            if not m.any():
-                sum_x += Xr.sum(axis=0)
-                sum_xx += Xr.T @ Xr
-                continue
-            if not obs.any():
-                sum_x += len(rows) * mu
-                sum_xx += len(rows) * (sigma + np.outer(mu, mu))
-                continue
-            B = np.linalg.solve(sigma[np.ix_(obs, obs)], sigma[np.ix_(obs, m)])          # regression of missing on observed
-            cond = sigma[np.ix_(m, m)] - sigma[np.ix_(m, obs)] @ B
-            full = Xr.copy()
-            full[:, m] = mu[m] + (Xr[:, obs] - mu[obs]) @ B
-            sum_x += full.sum(axis=0)
-            sum_xx += full.T @ full
-            sum_xx[np.ix_(m, m)] += len(rows) * cond
-        new_mu = sum_x / n
-        new_sigma = sum_xx / n - np.outer(new_mu, new_mu)
-        change = max(np.max(np.abs(new_mu - mu)), np.max(np.abs(new_sigma - sigma)))
-        mu, sigma = new_mu, new_sigma
-        if change < tol * max(1.0, np.max(np.abs(sigma))):
+    by = by or Patterns(X)
+    seen = by.there[by.of]
+    centre, scale = np.nanmean(X, axis=0), np.nanstd(X, axis=0)
+    scale[~(scale > 0)] = 1.0
+    Y = np.where(seen, (by.X - centre) / scale, 0.0)
+    z = np.empty_like(Y)
+
+    def step(mu: np.ndarray, sigma: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        d = np.where(seen, Y - mu, 0.0)
+        K = np.zeros((p, p))
+        for first, inv in by.inverses(sigma):
+            K += np.tensordot(by.count[first:first + len(inv)].astype("float64"), inv, 1)
+            for k, one in enumerate(inv, first):
+                rows = slice(by.ends[k], by.ends[k + 1])
+                z[rows] = d[rows] @ one
+        full = np.where(seen, d, z @ sigma)
+        shift = full.mean(axis=0)
+        new = full.T @ full / n - np.outer(shift, shift) + sigma - sigma @ (K / n) @ sigma
+        return mu + shift, (new + new.T) / 2
+
+    apart = lambda a, b: max(np.max(np.abs(a[0] - b[0])), np.max(np.abs(a[1] - b[1])))
+    size = lambda a: math.sqrt(float(a[0] @ a[0]) + float((a[1] ** 2).sum()))
+    now = (np.zeros(p), np.cov(Y, rowvar=False, bias=True).reshape(p, p) + 1e-9 * np.eye(p))
+    for _ in range(0, max_iter, 3):
+        one = step(*now)
+        if apart(one, now) < tol:
+            now = one
             break
-    return mu, sigma
+        two = step(*one)
+        if apart(two, one) < tol:
+            now = two
+            break
+        first = [b - a for a, b in zip(now, one)]
+        bend = [c - b - f for b, c, f in zip(one, two, first)]
+        far = size(first) / size(bend) if size(bend) > 0 else 1.0
+        ahead = tuple(a + 2 * far * f + far ** 2 * b for a, f, b in zip(now, first, bend))
+        now = two
+        if far > 1:
+            try:
+                np.linalg.cholesky(ahead[1])
+                now = step(*ahead)
+            except np.linalg.LinAlgError:           # too far: no covariances are like that
+                pass
+    return centre + now[0] * scale, now[1] * np.outer(scale, scale)
 
 
 def little_mcar(X: np.ndarray) -> dict:
@@ -80,18 +134,12 @@ def little_mcar(X: np.ndarray) -> dict:
     more than chance allows?"""
     X = X[~np.isnan(X).all(axis=1)]
     n, p = X.shape
-    mu, sigma = em_mvn(X)
-    miss = np.isnan(X)
-    patterns = {}
-    for i, key in enumerate(map(bytes, np.packbits(miss, axis=1))):
-        patterns.setdefault(key, []).append(i)
-    d2, dfree = 0.0, -p
-    for rows in patterns.values():
-        obs = ~miss[rows[0]]
-        diff = X[rows][:, obs].mean(axis=0) - mu[obs]
-        d2 += len(rows) * float(diff @ np.linalg.solve(sigma[np.ix_(obs, obs)], diff))
-        dfree += int(obs.sum())
-    return {"chi": d2, "df": dfree, "p": float(stats.chi2.sf(d2, dfree)) if dfree > 0 else None, "patterns": len(patterns), "mu": mu, "sigma": sigma}
+    by = Patterns(X)
+    mu, sigma = em_mvn(X, by=by)
+    diff = np.where(by.there, np.add.reduceat(by.X, by.ends[:-1], axis=0) / by.count[:, None] - mu, 0.0)
+    d2 = sum(float(by.count[at:at + len(inv)] @ np.einsum("ai,aij,aj->a", diff[at:at + len(inv)], inv, diff[at:at + len(inv)])) for at, inv in by.inverses(sigma))
+    dfree = int(by.there.sum()) - p
+    return {"chi": d2, "df": dfree, "p": float(stats.chi2.sf(d2, dfree)) if dfree > 0 else None, "patterns": len(by.there), "mu": mu, "sigma": sigma}
 
 
 @procedure(
@@ -124,7 +172,9 @@ def missing_analysis(ctx, slots, o):
                   [f"✗ marks a missing variable. {len(pat):,} patterns in all" + (", the 12 commonest shown." if len(pat) > 12 else ".")])
     numeric = [v for v in names if ctx.var(v)["type"] == "number" and df[v].notna().sum() > 2 and df[v].std() > 0]
     text = f"{100 * (1 - complete / n):.1f}% of cases were missing at least one of the {len(names)} variables; {max(rows, key=lambda r: r['pct'])['variable']} had the most gaps ({max(r['pct'] for r in rows):.1f}%)."
-    if len(numeric) >= 2 and miss[numeric].any().any():
+    if len(numeric) >= 2 and miss[numeric].any().any() and (kinds := len(np.unique(np.packbits(miss[numeric].to_numpy(), axis=1), axis=0))) * len(numeric) ** 3 > MOST_WORK:
+        res.notice(f"Little's test is left out. The gaps in these {len(numeric)} variables fall in {kinds:,} different patterns, and it would take many minutes to go through them. Up to about {max(2, int((MOST_WORK / kinds) ** (1 / 3)) // 5 * 5)} variables at a time are quick enough.")
+    elif len(numeric) >= 2 and miss[numeric].any().any():
         try:
             lt = little_mcar(df[numeric].to_numpy(dtype="float64"))
         except np.linalg.LinAlgError:
@@ -143,6 +193,8 @@ def missing_analysis(ctx, slots, o):
         tested = next((b["rows"][0]["p"] for b in res.blocks if b.get("title") == "Little's MCAR test"), None)
         res.plain(f"{fmt_n(n - complete)} of the {fmt_n(n)} cases ({100 * (1 - complete / n):.0f}%) lack at least one of these. {gappy['variable']} has the most gaps, {fmt_n(gappy['missing'])}."
                   + ("" if tested is None else " The gaps are not scattered by chance: the cases with gaps differ from the rest, so leaving them out may tilt your results." if significant(tested) else f" Among the {len(numeric)} that are numbers, nothing shows that the cases with gaps differ from the rest."))
+    for v, only in ctx.only_where([v for v in names if miss[v].any()]).items():
+        res.plain(f"{ctx.short(v)} is given only where {only}, so for the other {only.spared:,} cases nothing went missing: it did not apply.")
     res.sentence(text)
     if o["chart"] and miss.any().any():
         top = sorted(rows, key=lambda r: -r["pct"])[:30]
@@ -252,6 +304,8 @@ def multiple_imputation(ctx, slots, o):
     m, seed = int(o["m"]), int(o["seed"])
     if n * p * m > 40_000_000:
         raise Problem("That is too much to impute in one go. Use fewer variables or fewer imputed data sets.")
+    for v, only in ctx.only_where([v for j, v in enumerate(names) if miss[:, j].any()]).items():
+        res.notice(f"{ctx.short(v)} is given only where {only}. For the other {only.spared:,} cases nothing went missing: it did not apply, and filling it in makes up an answer that nobody could have given. Select only the cases where {only} first, under Data, or take {ctx.short(v)} out.", "warn")
     completed = filled_in(X, m, seed)
     res.table("What was filled", [col("variable", "", "text"), col("missing", "Missing", "int"), col("pct", "% missing", "pct")], [{"variable": ctx.short(v, 50), "missing": int(miss[:, j].sum()), "pct": 100 * float(miss[:, j].mean())} for j, v in enumerate(names)],
               [f"{n:,} cases, {m} imputed data sets by chained regressions (seed {seed}). Each gap is drawn from what the other variables predict, with its uncertainty."])
