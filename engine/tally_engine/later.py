@@ -599,9 +599,57 @@ def bring(files, meta: dict, other: dict) -> dict:
     return {"df": found.df, "known": found.known, "say": " ".join([say, *found.notes])}
 
 
-def with_new_answers(spec: dict, reading: dict | None, meta: dict) -> dict:
+def _renumbered(reading: dict | None, meta: dict) -> Callable[[str, object], object]:
+    """The code an answer has now, for the one it had when a result was made.
+    Any other code than those that moved, and every word, is as it was."""
+    now = {v["name"]: v.get("values") or {} for v in meta["variables"]}
+    moved: dict[str, dict[str, str]] = {}
+    for name, was in ((reading or {}).get("variables") or {}).items():
+        labels, here = was.get("values") or {}, now.get(name) or {}
+        same = {str(c): text_key(w) for c, w in here.items()}
+        if any(same.get(str(c)) != text_key(w) for c, w in labels.items()):
+            place: dict[str, str] = {}
+            for c, w in here.items():
+                place.setdefault(text_key(w), str(c))
+            moved[name] = {code_key(c): place[text_key(w)] for c, w in labels.items() if text_key(w) in place and same.get(str(c)) != text_key(w)}
+
+    def code(name: str, said):
+        mine = moved.get(name)
+        if not mine or not isinstance(said, str | int | float) or isinstance(said, bool):
+            return said
+        try:
+            key = code_key(float(said))
+        except (ValueError, OverflowError):
+            return said
+        return mine.get(key, said)
+    return code
+
+
+def _by_new_numbers(proc: str, spec: dict, reading: dict | None, meta: dict) -> dict:
+    """A result's options that name an answer by its number: which two groups
+    to compare, or the population's share of each age group. They go by the
+    words, so they stay with the answer when the answers are numbered again."""
+    from .procedures import load_all
+
+    options, slots = dict(spec.get("options") or {}), spec.get("slots") or {}
+    made = load_all().get(proc)
+    if not options or not made:
+        return spec
+    code = _renumbered(reading, meta)
+    for o in made.options:
+        given = options.get(o.id)
+        if o.levels_of and given not in (None, "") and (of := slots.get(o.levels_of)):
+            options[o.id] = code(of[0] if isinstance(of, list) else of, given)
+        elif o.type == "targets" and isinstance(given, list):
+            options[o.id] = [{**t, "cells": [{**c, "at": [code(n, x) for n, x in zip(t.get("vars") or [], c.get("at") or [])]} for c in t.get("cells") or []]} for t in given]
+    return {**spec, "options": options} if options != spec["options"] else spec
+
+
+def with_new_answers(spec: dict, reading: dict | None, meta: dict, proc: str = "") -> dict:
     """A result's choices, to run it again: where a whole question was chosen
-    and has had answers added to it since, the question is still whole."""
+    and has had answers added to it since, the question is still whole, and
+    an answer is the one it was whatever number it has now."""
+    spec = _by_new_numbers(proc, spec, reading, meta)
     grown = [(set(was["vars"]), s["vars"]) for was in (reading or {}).get("sets") or [] for s in meta.get("sets") or [] if set(was["vars"]) < set(s["vars"])]
     slots = dict(spec.get("slots") or {})
     for old, now in grown:

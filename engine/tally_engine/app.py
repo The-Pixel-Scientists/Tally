@@ -1032,7 +1032,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         if not item.get("procedure") or not isinstance(item.get("spec"), dict):
             raise Problem("This result does not say how it was made, so it cannot be run again.")
         started = time.monotonic()
-        spec = later.with_new_answers(item["spec"], item.get("reading"), meta)
+        spec = later.with_new_answers(item["spec"], item.get("reading"), meta, item["procedure"])
         if step:
             spec = {**spec, **{part: {**(spec.get(part) or {}), **step[part]} for part in ("slots", "options") if part in step}}
         result = stamp(run_procedure(item["procedure"], spec, files, meta, keep=bool(step)), meta["name"])
