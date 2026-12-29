@@ -733,9 +733,14 @@ def look(files, meta: dict, o: dict) -> dict:
             raise Problem(f"{other['name']} does not look like a later download of this file.")
         return {"shared": 0, "asks": [], "notes": found["notes"], "rows": found["rows"], "later": found}
     if (o.get("how") or "add_cases") == "add_cases":
-        plan = line_up(meta, other, o, files.read_frame)
-        rows = int(meta.get("rows") or 0) + int(other.get("rows") or 0)
         same = later.look(files, meta, other)        # it may be these cases again, with more
+        both = None if same else later.with_this_work(files, meta, other)
+        if both:
+            meta, other = both.meta, both.other
+        plan = line_up(meta, other, o, both.read if both else files.read_frame)
+        rows = int(meta.get("rows") or 0) + int(other.get("rows") or 0)
+        if both:
+            return {"shared": len(plan.shared), "asks": plan.asks, "notes": [both.note, *plan.notes], "rows": rows}
         also = None if same else more_about(files, meta, other, plan)
         return {"shared": len(plan.shared), "asks": plan.asks, "notes": plan.notes, "rows": rows, **({"later": same} if same else {}), **({"beside": also} if also else {})}
     names = [{"name": v["name"], "label": v.get("label") or ""} for v in other["variables"]]

@@ -7,7 +7,7 @@ import pytest
 from test_engine import client, upload  # noqa: F401  (client is a fixture)
 from test_later import WORK, change, frame, people, shelf, var  # noqa: F401  (shelf is a fixture)
 
-from tally_engine import fresh, later
+from tally_engine import fresh, later, waves
 from tally_engine.datasets import Problem
 from tally_engine.procedures import run
 from tally_engine.transforms import apply
@@ -100,3 +100,55 @@ def test_a_report_repeated_makes_what_it_needs_first(client):  # noqa: F811
     do(third, op="compute", target="Far", expr="Km > 10")
     done = client.post(f"/files/{third}/output/replay", json={"from": first}).json()
     assert len(done["results"]) == 1 and "Miles" in done["skipped"][0]["reason"] and "file" not in done
+
+
+def test_a_wave_put_below_a_file_worked_on_has_the_same_done_to_it(shelf):  # noqa: F811
+    files, opened = shelf
+    d = month(70, 6)
+    d.loc[3, "Age"] = "Under 18"
+    first, second = opened("November", month(80, 5)), opened("December", d)
+    change(files, first, *[w for w in WORK if w[0] != "delete_variables"])
+    look = waves.look(files, files.read_meta(first), {"other": second, "how": "add_cases", "mark": "wave", "here": "November", "there": "December"})
+    assert look["rows"] == 150 and not look["asks"], look
+    assert look["notes"][0].startswith(f"The {len(WORK) - 2} changes you made here are made to the added cases too. One could not be: “"), look["notes"]
+    assert "numbers there are given again, in order." in look["notes"][0] and not any("missing for the added cases: Used" in n for n in look["notes"])
+    was = files.read_meta(first)
+    out = apply(files, first, "merge", {"other": second, "how": "add_cases", "mark": "wave", "here": "November", "there": "December"})
+    got = frame(files, first)
+    assert "made to the added cases too" in out["say"] and len(got) == 150
+    ages = {float(c): w for c, w in var(files, first, "Age_n")["values"].items()}
+    assert [ages[c] for c in sorted(ages)] == ["Under 18", "18-24", "25-44", "45-64", "65+"] and got["Age_n"].map(ages).tolist() == got["Age"].tolist()
+    new = got.iloc[80:]
+    assert new["Distance"].notna().all() and new["Km_band"].notna().all() and new["Wish_sorted"].notna().any() and new["Used_Bus"].notna().any()
+    z = next(n for n in got if n not in frame(files, second) and n.startswith("Z") or n.endswith("_z") or n.lower().startswith("z"))
+    assert got[z].iloc[:80].notna().all() and new[z].isna().all(), "a z score goes by all of a file"
+    files.undo(first)
+    assert files.read_meta(first)["variables"] == was["variables"]
+
+
+def test_nothing_is_done_to_a_wave_whose_numbers_mean_something_else(shelf):  # noqa: F811
+    files, opened = shelf
+    here = {"Happy": {"values": {str(i): w for i, w in enumerate(["Very bad", "Bad", "Neither", "Good", "Very good"], 1)}}}
+    there = {"Happy": {"values": {str(i): w for i, w in enumerate(["Very good", "Good", "Neither", "Bad", "Very bad"], 1)}}}
+    first = files.adopt("a", month(80, 5), here, {"kind": "upload"}, dates=True)["id"]
+    second = files.adopt("b", month(70, 6), there, {"kind": "upload"}, dates=True)["id"]
+    change(files, first, ("recode", {"vars": ["Happy"], "into": ["Glad"], "rules": [{"from": {"lo": 4, "hi": 5}, "to": 1}, {"from": "else", "to": 0}]}))
+    assert later.worked_on(files, files.read_meta(second)) is None
+    assert later.with_this_work(files, files.read_meta(first), files.read_meta(second)) is None
+    apply(files, first, "merge", {"other": second, "how": "add_cases"})
+    assert frame(files, first)["Glad"].iloc[80:].isna().all()
+
+
+def test_a_spelling_chosen_one_month_is_the_one_the_next(shelf):  # noqa: F811
+    files, opened = shelf
+    a, b = month(60, 5), month(60, 6)
+    a["Best"] = ["The speaker", "The speakers", "The speaker", "Lunch"] * 15
+    b["Best"] = ["The speakers", "the speakers", "The speaker", "Networking"] * 15
+    first = opened("November", a)
+    change(files, first, ("tidy_text", {"vars": ["Best"], "slips": True}))
+    here = set(frame(files, first)["Best"])
+    second, third = opened("December", b), opened("December too", b)
+    apply(files, second, "same_work", {"other": first})
+    assert set(frame(files, second)["Best"]) == {"The speaker", "Networking"} and here == {"The speaker", "Lunch"}
+    apply(files, first, "merge", {"other": third, "how": "add_cases"})
+    assert set(frame(files, first)["Best"]) == {"The speaker", "Lunch", "Networking"}

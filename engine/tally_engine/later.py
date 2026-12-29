@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 from . import opentext, textfiles
-from .datasets import Problem, build_variables, code_key, numbers_for, text_key, tidy_frame, var_type
+from .datasets import Problem, best_spelling, build_variables, code_key, numbers_for, text_key, tidy_frame, var_type
 from .expressions import FormulaError
 
 KEPT = 64_000               # characters of a step's settings that are kept with it
@@ -174,6 +174,30 @@ def _same_spelling(df: pd.DataFrame, work: dict, untidy: pd.DataFrame, o: dict, 
             df[n] = df[n].map({a: first.get(a, a) for a in df[n].dropna().unique()}).astype(df[n].dtype)
 
 
+def _spelt_as_here(df: pd.DataFrame, untidy: pd.DataFrame, mine: pd.DataFrame, o: dict, now_called) -> None:
+    """Other people's answers put into the spelling chosen here, where "The
+    speakers" is the commoner there and "The speaker" was here."""
+    from . import same_words
+
+    for n in o.get("vars") or []:
+        name = now_called(n)
+        if n not in df.columns or name not in mine.columns or var_type(df[n]) != "text" or var_type(mine[name]) != "text":
+            continue
+        here, there = mine[name].value_counts(sort=False).to_dict(), untidy[n].value_counts(sort=False).to_dict()
+        both = {a: here.get(a, 0) + there.get(a, 0) for a in [*here, *there]}
+        become = best_spelling(both)
+        if o.get("slips"):
+            left: dict[str, int] = {}
+            for a, k in both.items():
+                left[become.get(a, a)] = left.get(become.get(a, a), 0) + k
+            slipped = same_words.slips(left)
+            become = {a: slipped.get(b := become.get(a, a), b) for a in both}
+        chosen: dict[str, str] = {}
+        for a in sorted(here, key=here.get, reverse=True):
+            chosen.setdefault(become.get(a, a), a)
+        df[n] = untidy[n].map({a: chosen.get(b := become.get(a, a), b) for a in there}).astype(df[n].dtype)
+
+
 CHANCE = re.compile(r"(?<![\w.])(uniform|normal|random|rownum|lag|rv\.\w+)\s*\(|\$casenum", re.I)      # what a case gets from chance, or from its place in the file
 
 
@@ -231,11 +255,14 @@ def steps_of(meta: dict) -> list[dict]:
             for s in ((step.get("o") or {}).get("steps") or [step] if step.get("op") == "same_work" else [step])]
 
 
-def again(files, meta: dict, other: dict, old: set | None = None, look: bool = False, called: dict | None = None) -> Again:
+def again(files, meta: dict, other: dict, old: set | None = None, look: bool = False, called: dict | None = None, skip: frozenset = frozenset(), mine: pd.DataFrame | None = None) -> Again:
     """This file's changes, made one after another to the other. old: the
     places in the download of the cases that were here at first, once known.
     look: only to find those, so no case is taken out. called: what a
-    question that is worded anew in the download is called here."""
+    question that is worded anew in the download is called here. skip: kinds
+    of change to leave out, as those that could not be made are. mine: this
+    file's cases, where the other's are other people: a spelling chosen here
+    is the one to go by there."""
     from .transforms import OPS
 
     work = copy.deepcopy(other)
@@ -255,6 +282,9 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
         if op in SET_ASIDE:
             if op in HERE_ALONE:
                 leave()
+            continue
+        if op in skip:
+            leave()
             continue
         if not isinstance(o, dict) or op not in OPS and op != "cells":
             out.sure = False        # made before Tally kept a step's settings
@@ -337,6 +367,8 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
             out.unsaid = True                   # which spelling was the commoner, only the cases that were here can say
             if old is not None:
                 _same_spelling(res["df"], work, out.df, o, old)
+            elif mine is not None:
+                _spelt_as_here(res["df"], out.df, mine, o, lambda n: _name_now(after, n))  # noqa: B023
         df, known = res["df"].reset_index(drop=True), dict(res.get("known") or {})
         df = tidy_frame(df)
         if ROW not in df.columns:
@@ -493,6 +525,22 @@ def _worded_anew(meta: dict, mine: pd.DataFrame, now: Again, at: np.ndarray, src
     return out
 
 
+def _numbered_again(mine: pd.DataFrame, here: dict[str, dict], now: Again) -> dict[str, dict]:
+    """The variables here that are numbered again, in order, as the other
+    file has an answer nobody had given: their columns are changed, and what
+    is known of them is given."""
+    there = {v["name"]: v for v in now.meta["variables"]}
+    known = {}
+    for n, change in now.moved.items():
+        if n not in mine.columns or n not in there:
+            continue
+        mine[n] = mine[n].map(lambda x: change.get(x, x), na_action="ignore")  # noqa: B023
+        at_now = lambda c: change.get(float(c), float(c))  # noqa: B023
+        v = here[n]
+        known[n] = {**v, "values": {code_key(at_now(c)): label for c, label in v["values"].items()}, "missing": [int(at_now(m)) for m in v["missing"]], "numbered": there[n]["numbered"]}
+    return known
+
+
 def plan(files, meta: dict, other: dict, called: dict | None = None) -> Later | None:
     """What the later download gives this file, or None when it is not one."""
     if other["id"] == meta["id"] or other.get("steps") or other.get("earlier") or not {v["name"] for v in other["variables"]}:
@@ -524,13 +572,8 @@ def plan(files, meta: dict, other: dict, called: dict | None = None) -> Later | 
     fresh = np.setdiff1d(np.arange(len(theirs)), src)
     columns, known, notes, lost, typed, own = {}, {}, [], [], [], []
     mine_now = {v["name"]: v for v in meta["variables"]}
-    for n, change in now.moved.items():
-        if n not in mine.columns or n not in there:
-            continue
-        mine[n] = mine[n].map(lambda x: change.get(x, x), na_action="ignore")  # noqa: B023
-        at_now = lambda c: change.get(float(c), float(c))  # noqa: B023
-        v = mine_now[n]
-        known[n] = mine_now[n] = {**v, "values": {code_key(at_now(c)): label for c, label in v["values"].items()}, "missing": [int(at_now(m)) for m in v["missing"]], "numbered": there[n]["numbered"]}
+    known |= _numbered_again(mine, mine_now, now)
+    mine_now |= known
     for n in mine.columns:          # words whose numbers could not be found again: the words themselves say which is which
         v, w = mine_now[n], there.get(n)
         if w and w.get("numbered") and any(v["values"].get(c, label) != label for c, label in w["values"].items()):
@@ -738,6 +781,19 @@ def _opened_with(meta: dict) -> set[str]:
     return {n.lower() for v in meta["variables"] for n in (v["name"], *(v.get("called") or []))}
 
 
+def _same_codes_in_both(meta: dict, other: dict) -> bool:
+    """Whether a number means the same in both files, as far as they say. A
+    change that goes by numbers means something else where 1 is Very good in
+    one and Very bad in the other."""
+    here = {n.lower(): v.get("values") or {} for v in meta["variables"] for n in (v["name"], *(v.get("called") or []))}
+    return all(text_key(here.get(v["name"].lower(), {}).get(c, w)) == text_key(w) for v in other["variables"] for c, w in (v.get("values") or {}).items())
+
+
+def _untouched(other: dict) -> bool:
+    """Whether a file is as it was opened."""
+    return not (other.get("steps") or other.get("earlier") or (other.get("source") or {}).get("kind") in ("blank", "made"))
+
+
 def _done_already(files, meta: dict, other: dict) -> bool:
     """Whether the other file is this one over again: the same cases, or one
     that was saved from Tally with what was made here in it."""
@@ -753,7 +809,7 @@ def worked_on(files, other: dict) -> dict | None:
     """The open file with the same questions as this one that somebody has
     worked on, as last month's when this month's is opened: its name, how
     many changes were made to it and how many results its Report has."""
-    if other.get("steps") or other.get("earlier") or (other.get("source") or {}).get("kind") in ("blank", "made"):
+    if not _untouched(other):
         return None
     asked = {v["name"].lower() for v in other["variables"]}
     best = None
@@ -766,7 +822,7 @@ def worked_on(files, other: dict) -> dict | None:
             continue
         changes = sum(1 for s in steps_of(meta) if s.get("op") not in {"later", "merge", "sort"})
         results = sum(1 for r in files.read_output(one["id"]) if r.get("procedure"))
-        if changes or results:
+        if (changes or results) and _same_codes_in_both(meta, other):
             best = shared, meta, {"id": meta["id"], "name": meta["name"], "changes": changes, "results": results}
     return best[2] if best and not _done_already(files, best[1], other) else None
 
@@ -780,7 +836,7 @@ def same_work(files, meta: dict, source: dict) -> dict:
         raise Problem(f"Nothing has been changed in {source['name']}, so there is nothing to do again here.")
     if meta.get("steps") or meta.get("earlier"):
         raise Problem("This file has changes of its own. Open the file afresh, or undo them, and then make the changes of the other one.")
-    now = again(files, source, meta)
+    now = again(files, source, meta, mine=files.read_frame(source))
     there = {v["name"]: v for v in now.meta["variables"]}
     for key in ("weight", "filter", "design"):
         meta[key] = now.meta.get(key)
@@ -805,3 +861,43 @@ def same_work(files, meta: dict, source: dict) -> dict:
         notes.append(f"Nobody had said {_names(list(dict.fromkeys(f'“{w}”' for w, _ in new)))} in {source['name']}, so the numbers of {_names(list(dict.fromkeys(n for _, n in new)))} are others here, in order.")
     return {"df": now.df, "known": there, "sets": list(sets.values()), "say": " ".join(notes),
             "o": {"steps": [{k: s[k] for k in ("op", "say", "o") if k in s} for s in steps]}}
+
+
+@dataclass
+class Together:
+    """Two files with the same questions, the work done on the one done to the other as well, to be put together."""
+    meta: dict
+    df: pd.DataFrame
+    known: dict             # the variables here that are numbered again
+    other: dict
+    other_df: pd.DataFrame
+    note: str
+
+    def read(self, meta: dict, names: list[str]) -> pd.DataFrame:
+        return (self.other_df if meta is self.other else self.df)[names]
+
+
+def with_this_work(files, meta: dict, other: dict) -> Together | None:
+    """This file and another whose cases go below these, with what was done
+    here done to those first, so that a tick or a score made here is not
+    blank for every case of the next wave. None where there is nothing to do,
+    or no telling that it would mean the same there."""
+    steps = [s for s in steps_of(meta) if s.get("op") not in {"later", "merge", "sort"}]
+    asked = {v["name"].lower() for v in other["variables"]}
+    if not steps or not _untouched(other) or max(int(meta.get("rows") or 0), int(other.get("rows") or 0)) > LOOKED \
+            or len(asked & _opened_with(meta)) < max(2, ALIKE * len(asked)) or not _same_codes_in_both(meta, other) or _done_already(files, meta, other):
+        return None
+    # What is worked out from all the cases of a file, such as a z score, would be of that file alone.
+    df = files.read_frame(meta).reset_index(drop=True)
+    now = again(files, meta, other, skip=frozenset(WHOLE - {"split_answers"}), mine=df)
+    done = len(steps) - len(now.left)
+    if done < 1:
+        return None
+    known = _numbered_again(df, {v["name"]: v for v in meta["variables"]}, now)
+    note = f"{'The change' if done == 1 else f'The {done:,} changes'} you made here {'is' if done == 1 else 'are'} made to the added cases too."
+    if now.left:
+        note += f" {'One' if len(now.left) == 1 else f'{len(now.left):,}'} could not be: {_names([f'“{s.rstrip('.')}”' for s in now.left])}."
+    if known:
+        note += f" An answer that nobody here had given belongs among the rest in {_names(list(known))}, so the numbers there are given again, in order."
+    return Together({**meta, "variables": [known.get(v["name"], v) for v in meta["variables"]]}, df, known,
+                    {**other, "variables": now.meta["variables"], "sets": now.meta.get("sets") or [], "rows": len(now.df)}, now.df, note)
