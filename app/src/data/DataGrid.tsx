@@ -151,14 +151,13 @@ export function DataGrid({ file, labels, place = null, first = false, onFirst, o
     if (!names.startsWith(before.current)) setPages(new Map());
     before.current = names;
   }, [file, names]);
-  // A change put new variables after the last, most likely out of sight: go to the first of them, on the row the person is at.
+  // A change made elsewhere put new variables after the last, most likely out of sight: go to the first of them, on the row the person is at.
   const last = useRef({ of: file.id, cols });
   const made = useRef<number | null>(null);
   if (last.current.of !== file.id || last.current.cols.join('\n') !== names) {
     const was = last.current;
     const first = cols.findIndex((c) => !was.cols.includes(c));
-    // Only added to, and not by typing past the last one, where the person is already.
-    if (was.of === file.id && cols.length > was.cols.length && was.cols.every((c, i) => c === cols[i]) && active[1] < was.cols.length) made.current = first;
+    if (was.of === file.id && cols.length > was.cols.length && was.cols.every((c, i) => c === cols[i])) made.current = first;
     last.current = { of: file.id, cols };
   }
   useEffect(() => {
@@ -175,7 +174,8 @@ export function DataGrid({ file, labels, place = null, first = false, onFirst, o
   useEffect(() => {
     const at = made.current;
     made.current = null;
-    if (at === null) return;
+    // Typed or pasted in the table itself, they are where the person is already.
+    if (at === null || scroller.current?.contains(document.activeElement)) return;
     setActive(([r]) => [r, at]);
     columns.scrollToIndex(at, { align: 'auto' });
   }, [columns, names]);

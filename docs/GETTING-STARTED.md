@@ -395,6 +395,24 @@ answers and they are all done alike.
 The grouped answers go in a new variable. If they still run in order, Tally still treats
 them as in order.
 
+### Answers that stand for no answer
+
+**Change**, **Values**, **Mark values as missing** lists every answer the variables you
+choose have, with how many gave each. Tick the ones that are no answer, such as 9 for
+“Refused”. The data stays as it is, and those answers are left out of the results.
+
+**Count values across variables** has the same list, for how many questions each person
+gave one of the answers you tick.
+
+### Cut a number into bands
+
+**Change**, **Values**, **Cut into bands** makes bands such as age groups. Choose equal
+numbers of cases, equal widths or your own cut points, and the dialog says what each band
+would be and how many cases it would have before you make them.
+
+You can name what a change makes in plain words. Age band becomes the variable Age_band,
+and is called Age band in results.
+
 ### Work one thing out from others
 
 **Change**, **Variables**, **Add, take away or divide** makes a new variable from ones you
