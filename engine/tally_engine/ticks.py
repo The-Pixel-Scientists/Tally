@@ -373,6 +373,12 @@ def _count_each(name: str, v: dict, text: pd.Series, found, taken: set[str], out
             + (f" {blank:,} {'case' if blank == 1 else 'cases'} with no answer {'is' if blank == 1 else 'are'} missing in all of them." if blank else ""))
 
 
+def made_already(meta: dict, v: dict) -> list[str]:
+    """The ticks made from its cells before."""
+    asked, here = clean_name(v.get("label") or v["name"], 200), {x["name"] for x in meta["variables"]}
+    return next((there for s in meta.get("sets") or [] if s.get("label") == asked and v["name"] not in s["vars"] and (there := [n for n in s["vars"] if n in here])), [])
+
+
 def split_answers(meta: dict, df: pd.DataFrame, o: dict) -> dict:
     """Make the ticks. o: vars, text variables with several answers in a
     cell, and sep, what stands between them (worked out when not said);

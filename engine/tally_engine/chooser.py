@@ -1353,7 +1353,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered.append(one)
     if goal in ("groups", "predict") and not numbered and (one := blank_where_no(files, meta, goal, variables, slots)):
         numbered.append(one)
-    together = about_together(files, meta, names, series=goal == "series")
+    by_itself = goal == "describe" and as_list(slots.get("by"))[:1]           # each is set against the groups, and never against the rest
+    together = about_together(files, meta, names, sets=[[n, *by_itself] for n in as_list(slots.get("vars")) if n in variables and n not in by_itself] if by_itself and by_itself[0] in variables else None, series=goal == "series")
     if goal == "describe" and (not (by := as_list(slots.get("by"))) or by[0] in variables and groups_in(variables[by[0]]) == int(meta.get("rows") or 0)):         # each is described by itself, and nothing is tested
         together = [c for c in together if c["kind"] == "long_ordered"]
     if set_against(files, meta, goal, slots):               # its rows are places and not people, and three of them are enough
@@ -3431,18 +3432,22 @@ def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str,
                 between = ticks.separator_in(list(cells.index), [int(x) for x in cells])
                 if between is None:
                     continue
-                made = ticks.split_answers(copy.deepcopy(meta), frame, {"vars": [n]})
-                each = list(made["known"])
+                if there := ticks.made_already(meta, v):
+                    each, frame, labels = there, files.read_frame(meta, there), {x: variables[x].get("label") or x for x in there}
+                else:
+                    made = ticks.split_answers(copy.deepcopy(meta), frame, {"vars": [n]})
+                    each, frame, labels = list(made["known"]), made["df"], {x: k["label"] for x, k in made["known"].items()}
                 shown = next(c for c, apart in zip(cells.index, ticks.split_cells(list(cells.index), between)) if len(apart) > 1)
             except Exception:       # noqa: BLE001 — a caution must never stop the guide
                 continue
             many = r.get("max") is None and r["id"] not in GROUP_ROLES
-            often = max(each, key=lambda x: made["df"][x].sum())
+            often = max(each, key=lambda x: frame[x].sum())
             return {"kind": "several_in_a_cell", "variable": n,
-                    "text": f"{v.get('label') or n} is a question where people gave several answers, and each cell holds all of one person's, such as “{shown}”. As it is, every mix counts as an answer of its own. "
-                            + ("With a variable for each answer, Tally counts how many gave each." if many else
-                               f"With a variable for each answer you can go by one of them. Tally starts with the commonest, “{made['known'][often]['label']}”, and the others are under Variables."),
-                    "fix": {"op": "split_answers", "vars": [n]}, "fix_label": "Give each answer its own variable",
+                    "text": f"{f'“{v['label']}”' if v.get('label') else n} is a question where people gave several answers, and each cell holds all of one person's, such as “{shown}”. As it is, every mix counts as an answer of its own. "
+                            + ("The variables made from it, one for each answer, count how many gave each." if there and many else
+                               "With a variable for each answer, Tally counts how many gave each." if many else
+                               f"With a variable for each answer you can go by one of them. Tally starts with the commonest, “{labels[often]}”, and the others are under Variables."),
+                    **({} if there else {"fix": {"op": "split_answers", "vars": [n]}}), "fix_label": "Use the answers made from it" if there else "Give each answer its own variable",
                     "fills": {r["id"]: [x for g in given for x in (each if g == n else [g])] if many else [often if g == n else g for g in given]}}
     return None
 

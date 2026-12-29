@@ -544,6 +544,9 @@ def test_several_answers_in_one_cell_are_given_a_variable_each(files):
     assert {n for n in c["fills"]["vars"]} <= {v["name"] for v in made["variables"]}
     best = chooser.suggest_tried(files, made, "describe", {"vars": c["fills"]["vars"][:-1]})[0]
     assert best["procedure"] == "multiple_response" and chooser.cautions(files, made, "describe", c["fills"]) == []
+    # Once they are made, the cell is still no thing to count, and those made from it are used.
+    (again,) = chooser.cautions(files, made, "describe", {"vars": [name, "often"]})
+    assert again["kind"] == "several_in_a_cell" and "fix" not in again and again["fills"] == c["fills"] and again["fix_label"] == "Use the answers made from it"
     # As the groups, one of them at a time.
     (c,) = chooser.cautions(files, s.meta, "groups", {"outcome": ["score"], "groups": [name]})
     assert "commonest, “SPSS”" in c["text"] and c["fills"] == {"groups": [next(v["name"] for v in made["variables"] if v["label"] == "SPSS")]}

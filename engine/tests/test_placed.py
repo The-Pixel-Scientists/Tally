@@ -83,6 +83,17 @@ def test_event_feedback_from_microsoft_forms(files):
     assert one_question(["How useful was each session?.Keynote", "How useful was each session?.Workshop"]) == ("How useful was each session?", ["Keynote", "Workshop"])
 
 
+def test_things_described_by_group_are_each_set_against_the_groups_alone(files):
+    """Who went to both workshops has nothing to do with a table of each thing by group."""
+    n = 90
+    meta = opened(files, Again=["Yes", "No", "Maybe"] * 30, Went=[1, 0] * 45, Useful=[4.0 if i % 2 == 0 and i % 5 else None for i in range(n)],
+                  Fun=[float(i % 4) if i % 7 == 1 else None for i in range(n)], Miles=[float(i % 11) for i in range(n)])
+    every = [v["name"] for v in meta["variables"]]
+    said = {c["kind"]: c["text"] for c in chooser.cautions(files, meta, "describe", {"vars": every[1:], "by": every[:1]})}
+    assert "Went is always" not in said.get("constant", "") and "Useful is always" in said["constant"]
+    assert "all of these" not in " ".join(said.values()) and "both Fun and Again" in said["few_cases"]
+
+
 def test_a_bare_number_that_may_be_in_something_else_is_named(files):
     meta = opened(files, Weight=["70 kg", "65 kg", "80 kg", "55 kg", "90 kg", "154", "72 kg", "61 kg", "66 kg", "75 kg"])
     [found] = [f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "amounts_as_text"]
