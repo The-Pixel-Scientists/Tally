@@ -161,6 +161,13 @@ The money of a booking that was cancelled is often still on its row. Where amoun
 added up and another column says Cancelled, Refunded or Declined, Tally says how much
 of the total is theirs and offers to leave those rows out. They stay in the file.
 
+### An amount that is on several rows
+
+An order's total is often on every line of the order, and what a grant application asked
+for is on a row for each person who marked it. Added up as it stands, it is counted once
+a row. Tally says what the true total is and offers the figure once for each order or
+application. The first row of each keeps it and the others are left empty.
+
 ### Totals by two things at once
 
 For sales by month and product, or hours by team and month, choose the amount

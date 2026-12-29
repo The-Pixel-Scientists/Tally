@@ -57,3 +57,12 @@ test('the cancelled bookings are left out of the takings at one press', async ({
   await run(page);
   await expect(page.getByText(/Total comes to £12,480 over 32 cases/)).toBeVisible();
 });
+
+test('what an application asked for is counted once, however many marked it', async ({ page }) => {
+  const rows = Array.from({ length: 36 }, (_, i) => `APP${Math.floor(i / 3)},${['North', 'South'][Math.floor(i / 3) % 2]},Panel ${'ABC'[i % 3]},£${5000 + 500 * Math.floor(i / 3)}`);
+  await lookAt(page, 'e2e grants', ['Application,Region,Reviewer,Amount asked for', ...rows], [[0, /Amount asked for/], [1, /Region/]]);
+  await expect(page.getByText(/£279,000 over 36 rows, where the 12 of them come to £93,000/)).toBeVisible();
+  await page.getByRole('button', { name: 'Count it once for each Application' }).click();
+  await run(page);
+  await expect(page.getByText(/once for each Application comes to £93,000 over 12 cases/)).toBeVisible();
+});

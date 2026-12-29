@@ -718,6 +718,9 @@ def time_spent(v: dict, by: dict) -> bool:
                                                                                     or re.fullmatch(r"\W*(total )?(hours|hrs)\W*", str(v.get("label") or v["name"]), re.I) and dated.who_worked([str(by.get("label") or by["name"])]))
 
 
+A_CHART_FOR_EACH = 12            # past this many groups, one table of them all before a chart for each
+
+
 def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
     """The decision table: the analyses that fit a goal and these variables,
     in the order a textbook gives them. count: see crowded."""
@@ -874,9 +877,13 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 out[-1]["title"] = "Totals and means"
                 if 1 < len(sums) == len(vs):    # budget beside actual is asked about for what each comes to, and not for whether departments differ
                     out.insert(0, out.pop())
+            many = num and not alone and not sums and len(by) == 1 and levels(by[0]) > A_CHART_FOR_EACH and levels(by[0]) != rows
+            if many:            # a histogram for each of thirty applications is a long way to scroll for which did best
+                ranked = kind(by[0]) == "nominal" and not _TURNS.search(f"{by[0]} {variables[by[0]].get('label') or ''}".replace("_", " "))
+                add("means", f"The average for each of the {levels(by[0])} groups of {label(by[0])}{', highest first' if ranked else ''}.", {"vars": num, "by": by}, {"order": "mean"} if ranked else None)
             if num and not alone:
                 add("explore", f"Averages, spread, box plots and histograms for each group of {label(by[0])}.", {"vars": num, "by": by})
-                if not sums and not alone:
+                if not sums and not many:
                     add("means", "A compact table of means and standard deviations by group.", {"vars": num, "by": by})
         else:
             if cat:

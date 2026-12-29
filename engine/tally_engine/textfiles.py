@@ -203,6 +203,7 @@ def a_count(said: str) -> bool:
 def amounts_to_add(said: str) -> bool:
     """Whether a heading plainly names amounts to add together: Donations, Hours worked, Cost."""
     said = said.replace("_", " ")
+    said = re.sub(r", once for each [^()\n]*", "", said)          # an amount all the same (once_each.py)
     return bool(_ADDS_UP.search(said)) and not _NOT_ADDED.search(said)
 
 
