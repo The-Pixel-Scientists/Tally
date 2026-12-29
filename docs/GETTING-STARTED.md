@@ -174,6 +174,23 @@ A list of unpaid invoices with the days each is overdue can be added up in bands
 late yet, up to 30 days, 31 to 60 and so on. Choose the amount and press **Add it up by
 how late it is**.
 
+### What is overdue
+
+A list of tasks, bills or loans has the day each is due and whether it is done. Choose
+the due date, and Tally offers to work out which are overdue today: past the day, and
+not marked complete, paid or returned.
+
+### Sales or grants that may not happen
+
+Where each amount has a probability beside it, adding them all up says more than will
+come. Tally offers to take each by how likely it is, so that £10,000 at 50% counts as
+£5,000.
+
+### Scores where some criteria count for more
+
+Bids and grant applications are often marked on several criteria, each with a weight.
+Tally offers a weighted score, so that the average for each bidder is the weighted one.
+
 ### Meter readings and mileage
 
 A meter only goes up, so its readings are not for adding together. Choose the reading,

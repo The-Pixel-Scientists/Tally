@@ -47,3 +47,18 @@ test('what is owed, added up by how late it is', async ({ page }) => {
   await expect(page.getByText(/Added together, Amount outstanding comes to £19,060/)).toBeVisible();
   await expect(page.getByRole('cell', { name: '31 to 60' }).or(page.getByRole('rowheader', { name: '31 to 60' })).first()).toBeVisible();
 });
+
+test('which tasks are overdue today, by who has them', async ({ page }) => {
+  const day = (away: number) => new Date(Date.now() + away * 86_400_000).toISOString().slice(0, 10);
+  const rows = Array.from({ length: 60 }, (_, i) => `Task ${i},${['Ana', 'Ben', 'Cat'][i % 3]},${day((i - 30) * 3 - 1)},${['Complete', 'In progress', 'Not started', 'Cancelled'][i % 4]}`);
+  await open(page, 'e2e todo', ['Task,Owner,Due date,Status', ...rows]);
+  await page.getByRole('button', { name: /^Compare groups/ }).click();
+  await add(page, 0, /Due date/);
+  await add(page, 1, /Owner/);
+  await page.getByRole('button', { name: /^Look at/ }).click();
+  await expect(page.getByText(/of these 60 are past Due date, and under Status do not say “Complete” or “Cancelled”/)).toBeVisible();
+  await page.getByRole('button', { name: 'See which are overdue' }).click();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: 'Run Crosstabs' }).click();
+  await expect(page.getByText(/For Overdue on .*, the share answering “Yes”/).first()).toBeVisible();
+});

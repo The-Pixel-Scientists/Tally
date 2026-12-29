@@ -2415,6 +2415,38 @@ def on_time(meta, df, o):
     return {"df": out, "known": known, "say": say, "settled": {"on": on.date().isoformat()}}
 
 
+def overdue(meta, df, o):
+    """What was due before the day given, or today, and is not done: a yes or
+    a no. finished: the answers of the status that mean it is."""
+    info = _vars(meta)
+    due, state = _one(meta, o.get("due"), "Choose the date each is due."), _one(meta, o.get("status"), "Choose what says whether each is done.")
+    if info[due]["type"] != "date":
+        raise Problem(f"{due} is not a date. Choose the date each is due.")
+    if info[state]["type"] == "date":
+        raise Problem(f"{state} is a date. To see which came by the day they were due, ask whether each was on time.")
+    over = o.get("finished")
+    if not isinstance(over, list) or not over:
+        raise Problem(f"Say which answers of {state} mean that a case is done.")
+    on = pd.to_datetime(str(o["on"]), errors="coerce", format="ISO8601") if o.get("on") else pd.Timestamp.now()
+    if pd.isna(on):
+        raise Problem("Give the day to look at as a date, such as 2025-06-30, or leave it empty for today.")
+    on = on.tz_localize(None).normalize()
+    when = pd.to_datetime(df[due], errors="coerce")
+    if not when.notna().any():
+        raise Problem(f"No case has a date in {due}.")
+    if info[state]["type"] == "number":
+        done = df[state].isin([_number(x, f"“{x}” is not a number, and {state} is one.") for x in over])
+    else:
+        done = df[state].map(text_key).isin({text_key(x) for x in over})
+    out, into = df.copy(), _name(o["into"], set(df.columns) | set(info)) if o.get("into") else free_name("overdue", [*df.columns, *info])
+    out[into] = ((when.dt.normalize() < on) & ~done.fillna(False).astype(bool)).astype("float64").where(when.notna())
+    k, n, left = int((out[into] == 1).sum()), int(when.notna().sum()), int(when.isna().sum())
+    say = f"{into} made: {k:,} of {_plural(n, 'case')} {'was' if k == 1 else 'were'} due before {_day(on)} and {'is' if k == 1 else 'are'} not done."
+    if left:
+        say += f" {_plural(left, 'case')} with no {info[due].get('label') or due} {'is' if left == 1 else 'are'} left out."
+    return {"df": out, "known": {into: {"label": f"Overdue on {_day(on)}", "values": {"1": "Yes", "0": "No"}, "measure": "nominal"}}, "say": say, "settled": {"on": on.date().isoformat()}}
+
+
 def past_limit(meta, df, o):
     """Whether each is past the limit beside it, a yes or a no: stock at or
     below its reorder level, a speed above the limit on that road."""
@@ -2824,7 +2856,7 @@ OPS = {
     "one_choice": one_choice.one_choice,
     "undilute": worked_out.undilute,
     "attendance": register.attendance,
-    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "in_date": in_date, "on_time": on_time, "past_limit": past_limit, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
+    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "in_date": in_date, "on_time": on_time, "past_limit": past_limit, "overdue": overdue, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 
