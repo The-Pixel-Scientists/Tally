@@ -459,7 +459,7 @@ def _worded_anew(meta: dict, mine: pd.DataFrame, now: Again, at: np.ndarray, src
                 if beside.max(axis=1).sum() < 0.98 * n or beside.sum(axis=0).max() >= 0.98 * n:
                     continue
             alike = difflib.SequenceMatcher(None, text_key(label[a]), text_key(label[b])).ratio()
-            if alike >= 0.5 or same and n >= 30 and kinds > 2:
+            if alike >= 0.5 or same and n >= 20 and np.bincount(p[both[:, i]]).max() <= 0.9 * n:       # Region, and later Which region are you in?
                 told.append((same, alike, a, b))
     out: dict[str, str] = {}
     for _, _, a, b in sorted(told, reverse=True):

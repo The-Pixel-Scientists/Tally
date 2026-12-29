@@ -11,7 +11,7 @@ import { settled } from './settled.ts';
 
 const USED = ['Bus', 'Train', 'Walking'];
 const row = (i: number) => `2025/11/${String(1 + Math.floor(i / 6)).padStart(2, '0')} 9:00:${10 + (i % 50)} am GMT,${['North', 'South'][i % 2]},"${(i >= 45 ? ['Scooter', 'Bus'] : USED.filter((_, k) => (i + k) % (k + 2) !== 0)).join(', ')}"`;
-const csv = (people: number) => ['Timestamp,Region,Which of these do you use?', ...Array.from({ length: people }, (_, i) => row(i))].join('\n');
+const csv = (people: number, region = 'Region') => [`Timestamp,${region},Which of these do you use?`, ...Array.from({ length: people }, (_, i) => row(i))].join('\n');
 
 test('a later download brings only what is new into the file already worked on', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
@@ -21,7 +21,7 @@ test('a later download brings only what is new into the file already worked on',
     await settled(page);
     expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()).violations.map((v) => `${v.id} ${v.nodes[0]?.html}`)).toEqual([]);
   };
-  const open = (name: string, people: number) => page.locator('input[type=file]').first().setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(csv(people)) });
+  const open = (name: string, people: number, region?: string) => page.locator('input[type=file]').first().setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(csv(people, region)) });
 
   await open('e2e weekly.csv', 40);
   await expect(page.getByRole('heading', { name: 'e2e weekly', level: 1 })).toBeVisible();
@@ -38,7 +38,7 @@ test('a later download brings only what is new into the file already worked on',
   await page.getByRole('button', { name: 'Run Multiple response' }).click();
   await expect(page.getByRole('article', { name: 'Multiple response' })).toBeVisible();
 
-  await open('e2e weekly later.csv', 60);
+  await open('e2e weekly later.csv', 60, 'Which region are you in?');
   await expect(page.getByText('This looks like e2e weekly, downloaded again later')).toBeVisible();
   await clean();
   await page.getByRole('button', { name: 'Bring in what is new' }).click();
@@ -46,6 +46,7 @@ test('a later download brings only what is new into the file already worked on',
   await expect(dialog.getByRole('radio', { name: /^Only what is new in it/ })).toBeChecked();
   await expect(dialog.getByText('20 new cases are added below the 40 that are here already, and the file will have 60.')).toBeVisible();
   await expect(dialog.getByText('Nobody here had given this answer before: “Scooter”.')).toBeVisible();
+  await expect(dialog.getByText('“Which region are you in?” has the answers of Region from the people who were here, so it is taken as that question in other words.')).toBeVisible();
   await clean();
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(dialog).toBeHidden();

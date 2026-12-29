@@ -412,6 +412,17 @@ def test_a_question_worded_anew_is_the_one_it_was(shelf):
     assert not [n for n in got if "on_the_day" in n or "about_us" in n]
 
 
+def test_a_heading_with_no_word_in_common_goes_by_the_answers(shelf):
+    files, opened = shelf
+    d = people(90).assign(Area=[["North", "South"][(i * 7 // 3) % 2] for i in range(90)], Consent=["Yes"] * 90)
+    d.loc[4, "Consent"] = "No"
+    first = opened("a", d.iloc[:60])
+    said = apply(files, first, "later", {"other": opened("b", d.rename(columns={"Area": "Where do you live?", "Consent": "Happy to go on?"}))})["say"]
+    got = frame(files, first)
+    assert got["Area"].tolist() == d["Area"].tolist() and "“Where do you live?” has the answers of Area" in said
+    assert got["Consent"].notna().sum() == 60, "nearly everybody said Yes to both, which tells nothing"
+
+
 def test_another_question_is_not_taken_for_one_that_went(shelf):
     """What was asked in its stead has other answers from the same people, or none."""
     files, opened = shelf
