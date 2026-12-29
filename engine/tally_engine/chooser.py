@@ -1335,6 +1335,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append(hourly)
             elif r["id"] in GROUP_ROLES and (parts := parts_of_a_table(files, meta, variables[n])):
                 numbered.append(parts)
+            elif said and goal == "describe" and r["id"] == "by" and (a_line := a_figure_for_each_month(files, meta, variables[n])):
+                numbered.append(a_line)
             elif said:
                 numbered.append(begins_with(files, meta, variables[n], r["id"]) or {"kind": "case_number", "variable": n, "text": said})
             elif r["id"] in GROUP_ROLES and grouped and goal == "groups" and (of_a_name := begins_with(files, meta, variables[n], r["id"], only=beginnings.NUMBERED)):
@@ -2429,6 +2431,16 @@ def _best_told_in(files, meta: dict, variables: dict[str, dict], fix: dict) -> t
     named, unit = quality._told_in(frame[first], frame[last], into)
     into = named if named not in variables else into
     return first, last, into, unit, int((frame[first].notna() & frame[last].isna()).sum())
+
+
+def a_figure_for_each_month(files, meta: dict, v: dict) -> dict | None:
+    """2023-01 to 2026-12 down the side of a table, held as words: each is a
+    month and no case number, and a line through them is what is wanted."""
+    if v["type"] != "text" or not ratings_months(files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique()):
+        return None
+    said = v.get("label") or v["name"]
+    return {"kind": "dates_as_text", "variable": v["name"], "text": f"{said} holds months, stored as words, with a row for each. Read as dates, the first day of each, they make a line over time, and one year can be set beside another.",
+            "fix": {"op": "as_dates", "vars": [v["name"]]}, "fix_label": f"Read {said} as dates"}
 
 
 def months_in_words(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
