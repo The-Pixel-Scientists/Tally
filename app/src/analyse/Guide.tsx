@@ -22,8 +22,9 @@ import { CHANGES } from '../data/changes.ts';
 import type { Caution, Check, Finding, Goal, InUse, Measure, OptionValue, Slot, Suggestion, Variable } from '../engine/types.ts';
 import { Icon, MeasureIcon, useMeasureWords, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
-import { useRemedy } from '../data/CheckView.tsx';
+import { TO_NAME, useRemedy } from '../data/CheckView.tsx';
 import { counted } from '../data/missing.ts';
+import { VariableEditor } from '../data/VariableEditor.tsx';
 import { OptionField } from './OptionField.tsx';
 import { defaults, missing, RECORDED, undecided } from './spec.ts';
 import { saysTheSame, SlotPicker } from './SlotPicker.tsx';
@@ -225,6 +226,8 @@ function Look({ goal }: { goal: Goal }) {
   const inUse = useInUse(goal);
   const dated = warned.some((c) => c.kind === 'time_order' || c.kind === 'date_in_parts');
   // The guide's own warning goes on with the new variables, so the data check does not say it again.
+  const [naming, setNaming] = useState<string | null>(null); // the variable whose numbers are being given words
+  const toName = file?.variables.find((v) => v.name === naming);
   const saidAbove = warned.flatMap((c) => SAID_BY_CHECK[c.kind] ?? []);
   const names = chosenNames(goal, guide.slots);
 
@@ -244,7 +247,7 @@ function Look({ goal }: { goal: Goal }) {
   const variables = names.map((n) => file.variables.find((v) => v.name === n)).filter((v): v is Variable => Boolean(v));
   // What is true of several of them is said once, above them: its button mends them all.
   const found = (check?.findings ?? []).filter((f) => !saidAbove.includes(f.id));
-  const shared = found.filter((f) => f.id !== 'own_words' && f.vars.filter((x) => names.includes(x.name)).length > 1);
+  const shared = found.filter((f) => f.id !== 'own_words' && f.id !== 'codes_unnamed' && f.vars.filter((x) => names.includes(x.name)).length > 1);
   const together = (which: (f: Finding) => boolean) =>
     shared.filter(which).map((f) => (
       <Notice
@@ -349,7 +352,14 @@ function Look({ goal }: { goal: Goal }) {
               )}
               {findings.map((f) => (
                 <Notice key={f.id} tone={f.level === 'fix' ? 'danger' : f.level === 'look' ? 'warning' : 'info'} title={f.title}>
-                  <p lang={ENGINE_LANGUAGE}>{(!['own_words', 'ratings_as_words'].includes(f.id) && f.vars.find((x) => x.name === v.name)?.note) || f.detail}</p>
+                  {f.id === 'codes_unnamed' ? (
+                    <p>{t('Nothing here says what {codes} mean, so the result can only show the numbers.', { codes: f.vars.find((x) => x.name === v.name)!.note })}</p>
+                  ) : <p lang={ENGINE_LANGUAGE}>{(!['own_words', 'ratings_as_words'].includes(f.id) && f.vars.find((x) => x.name === v.name)?.note) || f.detail}</p>}
+                  {TO_NAME.has(f.id) && (
+                    <Button className="mt-2" onClick={() => setNaming(v.name)} aria-label={t('Say what they mean: {variable}', { variable: v.name })}>
+                      {t('Say what they mean')}
+                    </Button>
+                  )}
                   {f.fix && (
                     <Button className="mt-2" onClick={() => remedy(f.fix!, v.name)}>
                       <span lang={ENGINE_LANGUAGE}>{f.fix.label}</span>
@@ -361,6 +371,7 @@ function Look({ goal }: { goal: Goal }) {
           );
         })}
       </ul>
+      {toName && <VariableEditor key={toName.name} variable={toName} naming onClose={() => setNaming(null)} />}
     </div>
   );
 }

@@ -557,6 +557,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     doc.add_heading(title_of(meta), level=0)
     doc.add_paragraph(about_words(meta, items))
     look = "Light List Accent 1" if "Light List Accent 1" in [s.name for s in doc.styles] else "Table Grid"
+    no_uprights(doc, look)
     under = 0                   # results go a level down under a heading of the person's own
     for result in items:
         if own(result) == "heading":
@@ -675,7 +676,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                     run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
                 shown, instead = printed_data(said and said["table"], result, reading[at + 1][1] if at + 1 < len(reading) else None)
                 if shown:
-                    chart_table_docx(doc, shown, Pt, face)
+                    chart_table_docx(doc, shown, Pt, face, look)
                 elif instead:
                     run = doc.add_paragraph().add_run(instead)
                     run.italic = True
@@ -692,6 +693,17 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
 CHART_PIXELS = 1440         # how wide the page draws a full chart (exportImages.ts)
 CHART_HIGH = 16.0           # cm: a taller one is made narrower, so that its heading and its description stay on its page (#394)
 CHART_GROWS = 1.3           # a narrower one is not blown up to the page's width, or two bars would fill half of it
+
+
+def no_uprights(doc, look: str) -> None:
+    """The sides of a table's shaded rows are its own sides, which it draws
+    as it is. LibreOffice draws them round every cell of the row as well."""
+    from docx.oxml.ns import qn
+
+    for part in doc.styles[look]._element.iter(qn("w:tblStylePr")):
+        if part.get(qn("w:type")) == "band1Horz":
+            for side in [*part.iter(qn("w:left")), *part.iter(qn("w:right"))]:
+                side.getparent().remove(side)
 
 
 def room_docx(doc) -> None:
@@ -959,8 +971,13 @@ def header_row(table, rows: int = 1) -> None:
             tr.trPr.append(OxmlElement("w:tblHeader"))
 
 
-def chart_table_docx(doc, table: dict, Pt, face: str = "Calibri") -> None:
-    """The data behind a chart, small, under it."""
+_BEGINS_WITH_A_FIGURE = re.compile(r"[-\u2212+<>(£$€]*\s?\.?\d|[\u2013\u2014-]$")
+
+
+def chart_table_docx(doc, table: dict, Pt, face: str = "Calibri", look: str = "Table Grid") -> None:
+    """The data behind a chart, small, under it, set as the report's other tables are."""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+
     if table["caption"]:
         cap = doc.add_paragraph(style="Caption")
         run = cap.add_run(table["caption"])
@@ -971,12 +988,13 @@ def chart_table_docx(doc, table: dict, Pt, face: str = "Calibri") -> None:
     cols = table["columns"]
     if cols:
         grid = doc.add_table(rows=1 + len(table["rows"]), cols=len(cols))
-        grid.style = "Table Grid"
+        grid.style = look
         header_row(grid)
         write = cells_docx(8)
+        figures = [j > 0 and all(_BEGINS_WITH_A_FIGURE.match(str(row[j])) for row in table["rows"] if j < len(row) and row[j]) for j in range(len(cols))]
         for r, (line, row) in enumerate(zip([cols, *table["rows"]], grid._tbl.tr_lst)):
             for j, cell in enumerate(row.tc_lst):
-                write(cell, line[j] if j < len(line) else "", r == 0)
+                write(cell, line[j] if j < len(line) else "", r == 0, WD_ALIGN_PARAGRAPH.RIGHT if figures[j] else WD_ALIGN_PARAGRAPH.LEFT)
         fit_columns(doc, grid, [cols, *table["rows"]], 8, face)
         keep_rows(grid)
     if table["note"]:

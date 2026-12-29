@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const shell = vi.hoisted(() => ({ desktop: true, native: vi.fn(async (_svg: string, _scale: number, _frame?: { width: number; height: number }) => 'iVBORw0KGgo=') }));
 vi.mock('../shell/desktop.ts', () => ({ inDesktop: () => shell.desktop, svgToPngNative: shell.native }));
 
-import { svgToPng } from './exportImages.ts';
+import { overLines, svgToPng } from './exportImages.ts';
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>';
 
@@ -37,5 +37,13 @@ describe('chart pictures', () => {
     shell.native.mockClear();
     await expect(svgToPng(SVG, 10, 10)).rejects.toBeDefined();
     expect(shell.native).not.toHaveBeenCalled();
+  });
+});
+
+describe('words round a picture', () => {
+  it('go over as many lines as they need, and a long word has one to itself', () => {
+    expect(overLines('Height was higher for “New feed” than for “Old feed”', 480, 18)).toEqual(['Height was higher for “New feed” than for “Old', 'feed”']);
+    expect(overLines('a Donaudampfschifffahrtsgesellschaft b', 60, 12)).toEqual(['a', 'Donaudampfschifffahrtsgesellschaft', 'b']);
+    expect(overLines('', 480, 12)).toEqual([]);
   });
 });

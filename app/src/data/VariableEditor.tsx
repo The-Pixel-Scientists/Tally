@@ -24,16 +24,16 @@ export function parseCodes(text: string): string[] {
   return text.split(/[,;]/).map((p) => p.trim()).filter(Boolean);
 }
 
-export function VariableEditor({ variable, onClose }: { variable: Variable; onClose: () => void }) {
+export function VariableEditor({ variable, naming = false, onClose }: { variable: Variable; /** Opened to say what its numbers stand for: a row for each, with the keyboard in the first with no words. */ naming?: boolean; onClose: () => void }) {
   const measureWords = useMeasureWords();
   const { transform } = useStore();
   useStay(onClose);
   const id = useId();
   const [name, setName] = useState(variable.name);
   const [label, setLabel] = useState(variable.label);
-  const [measure, setMeasure] = useState<Measure>(variable.measure);
+  const [measure, setMeasure] = useState<Measure>(naming && variable.measure === 'scale' ? 'nominal' : variable.measure);
   const [type, setType] = useState(variable.type);
-  const [values, setValues] = useState<[string, string][]>(() => (Object.keys(variable.values).length || variable.measure === 'scale' ? Object.entries(variable.values) : rowsToLabel([variable])));
+  const [values, setValues] = useState<[string, string][]>(() => (!naming && (Object.keys(variable.values).length || variable.measure === 'scale') ? Object.entries(variable.values) : rowsToLabel([variable])));
   const asKept = missingWords(variable);
   const [missing, setMissing] = useState(asKept);
   const numeric = variable.type === 'number';
@@ -115,7 +115,7 @@ return (
           <input value={label} onChange={(e) => setLabel(e.target.value)} className={field} placeholder={t('What the variable records, in words')} />
         </label>
 
-        {coded && <ValueLabels values={values} onChange={setValues} numeric={numeric} />}
+        {coded && <ValueLabels values={values} onChange={setValues} numeric={numeric} start={naming} />}
 
         {coded && <label className="grid gap-1 text-sm font-semibold">
           {t('Missing codes')}

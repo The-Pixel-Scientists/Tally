@@ -17,8 +17,9 @@ import { movedSection } from './sections.ts';
 import { useFocusBack } from '../ui/focusBack.ts';
 import { Icon } from '../ui/icons.tsx';
 import { RichText } from './RichText.tsx';
-import { endWriting, leaveWriting, MOST, setWords, writingAt } from './writing.ts';
+import { endWriting, leaveWriting, MOST, setWords, takesKeyboard, useBrought, writingAt } from './writing.ts';
 import type { Place } from './writing.ts';
+import { useLetGo } from './useLetGo.ts';
 import { plural, t } from '../i18n/index.ts';
 
 // The note editor carries ProseMirror, so it loads the first time a note is written rather than with the app.
@@ -32,6 +33,12 @@ const quietButton = 'inline-flex min-h-control min-w-control items-center justif
  * it was.
  */
 export function TextEditor(props: Parameters<typeof LineEditor>[0]) {
+  const { file } = useStore();
+  const brought = useBrought(file?.id, props.place);
+  return <Editor key={brought} {...props} />;
+}
+
+function Editor(props: Parameters<typeof LineEditor>[0]) {
   if (props.lines === 'many')
     return (
       <Suspense fallback={<p className="text-sm text-muted">{t('Opening the editor…')}</p>}>
@@ -66,6 +73,7 @@ function LineEditor({
   // The file it was opened in: the words are that file's, whichever is open when they are kept.
   const [of] = useState(file?.id ?? '');
   const [back] = useState(() => writingAt(of, place));
+  const [here] = useState(() => !back || takesKeyboard(back));
   const [text, setText] = useState(back?.text ?? initial);
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
@@ -73,10 +81,10 @@ function LineEditor({
 
   useEffect(() => {
     // One the person left and came back to does not take the keyboard from where they are.
-    if (back) return;
+    if (!here) return;
     field.current?.focus();
     field.current?.select();
-  }, [back]);
+  }, [here]);
   const at = useRef(place);
   at.current = place;
   useEffect(() => () => leaveWriting(of, at.current), [of]);
@@ -90,8 +98,9 @@ function LineEditor({
     else field.current?.focus();
   }
 
+  const drop = useLetGo();
   function cancel() {
-    endWriting(of, place);
+    drop(of, place, lines);
     onCancel();
   }
 
@@ -215,6 +224,10 @@ export function OwnItemView({ item, tools, onDelete }: { item: OwnItem; tools: R
   const { editReportItem, file } = useStore();
   const place = { on: 'item', id: item.id } as const;
   const [editing, setEditing] = useState(() => !!writingAt(file?.id, place));
+  const brought = useBrought(file?.id, place);
+  useEffect(() => {
+    if (brought) setEditing(true);
+  }, [brought]);
   const edit = useRef<HTMLButtonElement>(null);
   useFocusBack(editing, edit);
   const name = item.kind === 'heading' ? t('the heading “{text}”', { text: item.text }) : t('the note');
@@ -262,6 +275,10 @@ export function ResultNote({ id, title, note }: { id: string; title: string; not
   const { editReportItem, file } = useStore();
   const place = { on: 'result', id } as const;
   const [editing, setEditing] = useState(() => !!writingAt(file?.id, place));
+  const brought = useBrought(file?.id, place);
+  useEffect(() => {
+    if (brought) setEditing(true);
+  }, [brought]);
   const [removing, setRemoving] = useState(false);
   // The button that stands where the editor was: Add a note, or Edit. The keyboard goes back to it.
   const button = useRef<HTMLButtonElement>(null);

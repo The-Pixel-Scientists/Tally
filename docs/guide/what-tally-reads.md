@@ -99,6 +99,12 @@ A sample called `72E4`, section `3.10` beside section `3.1`, the code `01.12` an
 number that starts with `+44` are all numbers to a computer, and wrong ones. Tally keeps
 them as they were typed.
 
+## Numbers that stand for words
+
+Where Gender holds 1 and 2, or Region holds 1 to 5, and nothing in the file says what each
+means, Data check asks. Press **Say what they mean**, type the words, and tables and charts
+use them from then on. The numbers stay in the file.
+
 ## What a workbook shows
 
 Excel and LibreOffice may show `£12.50`, `68.4%` or `00123` where the cell holds 12.5, 0.684

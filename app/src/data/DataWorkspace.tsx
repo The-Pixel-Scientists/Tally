@@ -20,6 +20,7 @@ import { SortAnswers } from './SortAnswers.tsx';
 import { Working } from '../shell/EngineWait.tsx';
 import { useUnsavedSortings } from './sortDrafts.ts';
 import { StepsView } from './StepsView.tsx';
+import { VariableEditor } from './VariableEditor.tsx';
 import { VariablesView } from './VariablesView.tsx';
 import { plural, t } from '../i18n/index.ts';
 
@@ -73,6 +74,8 @@ function OpenFile({ file }: { file: DataFile }) {
   const { check, error } = useCheck(file);
   useHeadingsTyped(file, check);
   const [place, setPlace] = useState<Place | null>(null); // the case the data check sent the person to
+  const [naming, setNaming] = useState<string | null>(null); // the variable whose numbers the data check asks about
+  const named = file.variables.find((v) => v.name === naming);
   const count = checkCount(check);
   const made = steps.length + (file.earlier?.length ?? 0);
   // A copy, or a project opened again, came from no one kind of data file.
@@ -170,7 +173,8 @@ function OpenFile({ file }: { file: DataFile }) {
         <CheckView check={check} error={error} onShow={(row, name) => {
           setPlace({ row, ...(name ? { name } : {}) });
           setTab('cases');
-        }} />
+        }} onName={setNaming} />
+        {named && <VariableEditor key={named.name} variable={named} naming onClose={() => setNaming(null)} />}
       </Primitive.Content>
       <Primitive.Content value="steps" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
         <StepsView file={file} />

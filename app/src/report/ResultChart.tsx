@@ -13,12 +13,13 @@ import { TIMES, useReading } from '../app/reading.ts';
 import { useStore } from '../app/store.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { ChartEditor } from './ChartEditor.tsx';
-import { chartPicture, svgToPng } from './exportImages.ts';
+import { chartPicture, svgToPng, wholePicture } from './exportImages.ts';
 import { chartReport, savePdf } from './exportPdf.ts';
 import { fileName, pickSavePath, saveMade } from './saveFile.ts';
 import { inDesktop } from '../shell/desktop.ts';
 
 import { usePalette } from './palette.ts';
+import { copyPicture, useCopy } from './useCopy.ts';
 import { ENGINE_LANGUAGE, t } from '../i18n/index.ts';
 
 /** A chart in the Report can be changed (#87): its edits, and how to save new ones. */
@@ -124,6 +125,7 @@ export function ResultChart({ chart: described, editing }: { chart: Chart; editi
             {edits ? t('Edit chart (changed)') : t('Edit chart')}
           </button>
         )}
+        <CopyChart chart={chart} size={edits?.size} />
         <SaveChart chart={chart} size={edits?.size} />
       </div>
       {editing && editorOpen && <ChartEditor chart={described} edits={edits} onSave={editing.save} onClose={() => setEditorOpen(false)} />}
@@ -248,6 +250,29 @@ const pixels = (size: ChartSize) => ({ width: String(SIZES[size].frame?.width), 
 
 const fileSafe = (s: string) => s.replace(/[^A-Za-z0-9 ._()-]+/g, '_').trim().slice(0, 80) || 'chart';
 
+/** The chart as a PNG, in the light colours with its legend, twice the size it is seen at or in the frame chosen for it. */
+async function chartPng(chart: Chart, size?: ChartEdits['size']): Promise<Blob> {
+  const made = SIZES[size ?? 'report'];
+  const picture = wholePicture(chart, made.width);
+  if (!picture) throw new Error(t('This chart could not be drawn as a picture.'));
+  return (await fetch(await svgToPng(picture.svg, picture.width, picture.height, made.frame))).blob();
+}
+
+/** Puts the chart on the clipboard, to be pasted where it is wanted. */
+function CopyChart({ chart, size }: { chart: Chart; size?: ChartEdits['size'] }) {
+  const [copied, copy] = useCopy();
+  return (
+    <button
+      type="button"
+      onClick={() => copy(() => copyPicture(chartPng(chart, size)), t('The chart could not be copied here. Save chart makes a picture of it that you can put anywhere.'))}
+      className="inline-flex min-h-target items-center gap-1.5 rounded-md px-1 text-sm text-muted hover:text-ink"
+    >
+      <Icon name={copied ? 'check' : 'copy'} className="size-3.5" />
+      <span aria-live="polite">{copied ? t('Copied') : t('Copy chart')}</span>
+    </button>
+  );
+}
+
 /** Saves the chart as a picture: SVG to edit or scale, PNG at twice its size to paste (#25). Drawn in the light colours, legend included. */
 function SaveChart({ chart, size }: { chart: Chart; size?: ChartEdits['size'] }) {
   const { say } = useStore();
@@ -256,8 +281,8 @@ function SaveChart({ chart, size }: { chart: Chart; size?: ChartEdits['size'] })
   async function save(format: 'svg' | 'png' | 'pdf') {
     setBusy(true);
     try {
-      const made = SIZES[size ?? 'report'];
-      const picture = chartPicture(chart, undefined, made.width);
+      const { width } = SIZES[size ?? 'report'];
+      const picture = format === 'pdf' ? chartPicture(chart, undefined, width) : wholePicture(chart, width);
       if (!picture) throw new Error(t('This chart could not be drawn as a picture.'));
       if (format === 'pdf') {
         // Laid out by the desktop app's Typst, tagged, with the description the screen reader reads (#25).
@@ -269,7 +294,7 @@ function SaveChart({ chart, size }: { chart: Chart; size?: ChartEdits['size'] })
       const blob =
         format === 'svg'
           ? new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${picture.svg}`], { type: 'image/svg+xml' })
-          : await (await fetch(await svgToPng(picture.svg, picture.width, picture.height, made.frame))).blob();
+          : await chartPng(chart, size);
       const name = `${fileSafe(chart.headline ?? chart.title)}.${format}`;
       const told = await saveMade(blob, name, format === 'svg' ? { name: t('SVG picture'), extensions: ['svg'] } : { name: t('PNG picture'), extensions: ['png'] });
       if (told) say(told, 'success');

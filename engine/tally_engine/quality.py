@@ -42,7 +42,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 46
+RULES = 47
 LEVELS = ("fix", "look", "note")
 SHOWN = 5            # cases named for one variable, to be gone to
 LISTED = 12          # variables named in one finding; the rest are counted
@@ -401,6 +401,10 @@ def _finding(kind: str, level: str, title: str, detail: str, items: list[dict] |
         out["ways"] = ways
     return out
 
+
+# What is as good as never a number of itself: 1 and 2 under Gender stand for words. A site, a school or a ward may well be called 3.
+_A_CODE = re.compile(r"\b(gender|sex|ethnic(ity)?|ethnic group|race|treatment|treat|trt|arm|condition|group|region|country|marital( status)?|status|education|qualification|employment|occupation|smok(er|ing)|tenure|religion|department|dept|category|type|role)$", re.I)
+_IN_A_RUN = re.compile(r"__\d+$")
 
 # What a thing or a person is called. "Job title" is not here: people word their own, and sorting them is worth doing.
 _CALLED = re.compile(r"(?<!job )(?<!role )(?<!post )title\b|(name|author|publisher|address|street|venue|countr(y|ie)|track|journal)s?\b", re.I)
@@ -903,6 +907,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     which_first: list[dict] = []
     any_way: list[dict] = []
     tall: list[dict] = []
+    unnamed: list[dict] = []                    # codes with nothing to say what each means
     whose: list[dict] = []                      # what says who people are
     letters: set[str] = set()                   # the answers of the ratings cut to their first letters, SA and SD
     short_of: dict[str, list[str]] = {}
@@ -973,6 +978,10 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 if not centred:
                     code_fix.append({"name": name, "codes": found})
             labels = v.get("values") or {}
+            if not labels and 2 <= distinct <= 12 and have >= 3 * distinct and _A_CODE.search(name.replace("_", " ")) and not _IN_A_RUN.search(name):
+                means = sorted(float(x) for x in s.unique() if x not in found)
+                if len(means) >= 2 and means[0] in (0, 1) and all(x.is_integer() for x in means) and means[-1] <= 12:
+                    unnamed.append({"name": name, "note": _list([_show(x) for x in means]) if len(means) <= 4 else f"{_show(means[0])} to {_show(means[-1])}"})
             if labels and distinct <= 60:
                 seen = [float(x) for x in s.unique()]
                 bare = sorted(x for x in seen if code_key(x) not in labels and x not in found)
@@ -1324,6 +1333,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "unlabelled_values", "look", "Values that have no label",
             f"{_n(len(unlabelled), 'variable')} {'has' if len(unlabelled) == 1 else 'have'} labels for most of {'its' if len(unlabelled) == 1 else 'their'} values and a value with none: a typing slip, or a code the labels have not caught up with.",
             unlabelled))
+    if unnamed:
+        one = len(unnamed) == 1
+        out.append(_finding(
+            "codes_unnamed", "look", "Numbers that stand for something",
+            f"{_list([i['name'] for i in unnamed]) if len(unnamed) <= 3 else _n(len(unnamed), 'variable')} {'looks like a code' if one else 'look like codes'}, and nothing here says what each number means. "
+            "Until it does, tables and charts can only show the numbers, which nobody else will be able to read.",
+            unnamed))
     if measured:
         one = len(measured) == 1
         out.append(_finding(

@@ -18,8 +18,9 @@ import { FigureNode } from './figureNode.ts';
 import { FigurePicker } from './FigurePicker.tsx';
 import { figureAt } from './figures.ts';
 import { safeHref } from './richText.ts';
-import { endWriting, leaveWriting, MOST as MOST_WORDS, setWords, writingAt } from './writing.ts';
+import { endWriting, leaveWriting, MOST as MOST_WORDS, setWords, takesKeyboard, writingAt } from './writing.ts';
 import type { Place } from './writing.ts';
+import { useLetGo } from './useLetGo.ts';
 import { t } from '../i18n/index.ts';
 
 const MOST = MOST_WORDS.note;
@@ -54,7 +55,9 @@ export function RichEditor({
   // The file it was opened in: the words are that file's, whichever is open when they are kept.
   const [of] = useState(file?.id ?? '');
   const [back] = useState(() => writingAt(of, place));
+  const [here] = useState(() => !back || takesKeyboard(back));
   const was = useRef(back?.kept ?? initial);
+  const drop = useLetGo();
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -73,7 +76,7 @@ export function RichEditor({
     content: back?.text ?? initial,
     contentType: 'markdown',
     // One the person left and came back to does not take the keyboard from where they are.
-    autofocus: back ? false : 'end',
+    autofocus: here ? 'end' : false,
     onCreate: ({ editor: e }) => {
       if (!back) was.current = e.getMarkdown().trim();
     },
@@ -116,7 +119,7 @@ export function RichEditor({
   }
 
   function cancel() {
-    endWriting(of, place);
+    drop(of, place, 'many');
     onCancel();
   }
 
