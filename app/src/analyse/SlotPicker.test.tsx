@@ -203,6 +203,8 @@ it('leaves out of every variable what holds nothing to count, and says so', asyn
     of('Age', { stats: { valid: 288, distinct: 50 } }),
     of('_index', { stats: { valid: 300, distinct: 300, min: 1, max: 300 } }),
     of('gps_latitude', { stats: { valid: 300, distinct: 200, min: 1.2, max: 1.4 } }),
+    of('Collector_ID', { stats: { valid: 300, distinct: 2 } }),
+    of('Start_Date', { type: 'date', stats: { valid: 300, distinct: 20 } }),
     of('water', { label: 'Water', type: 'text', measure: 'nominal', stats: { valid: 300, distinct: 7 } }),
     of('water_well', { label: 'Water/well', stats: { valid: 300, distinct: 2 } }),
     of('water_tap', { label: 'Water/tap', stats: { valid: 300, distinct: 2 } }),
@@ -215,13 +217,13 @@ it('leaves out of every variable what holds nothing to count, and says so', asyn
   const any = { ...slot(null), id: 'vars', measures: ['scale', 'nominal'], types: ['number', 'text'] } as Slot;
   const first = render(<SlotPicker slot={any} variables={survey} counting chosen={[]} onChange={chosen} />);
   await user.click(screen.getByRole('button', { name: /^Add a variable/ }));
-  await user.click(screen.getByRole('option', { name: 'Every variable here without Respondent_ID and 6 others: nothing there to count Add all 7' }));
+  await user.click(screen.getByRole('option', { name: 'Every variable here without Respondent_ID and 7 others: nothing there to count Add all 7' }));
   expect(chosen).toHaveBeenCalledWith(['Fee', 'Region', 'Age', 'water_well', 'water_tap', 'Rank_a', 'Rank_b']);
   first.unmount();
   // To look at what is missing, or to change them, they are all wanted.
   render(<SlotPicker slot={any} variables={survey} chosen={[]} onChange={chosen} />);
   await user.click(screen.getByRole('button', { name: /^Add a variable/ }));
-  expect(screen.getByRole('option', { name: 'Every variable here Add all 14' })).toBeTruthy();
+  expect(screen.getByRole('option', { name: 'Every variable here Add all 15' })).toBeTruthy();
 });
 
 it('does not say a name again that is only its label with underscores', () => {

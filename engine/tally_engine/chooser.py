@@ -813,8 +813,11 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         alone = bool(by and num) and not weighted and 3 <= levels(by[0]) <= 60 and levels(by[0]) in (int((meta or {}).get("rows") or 0), max((variables[n].get("stats") or {}).get("valid") or 0 for n in num))
         if alone:                               # a row for each: a budget, a league table
             add("means", f"Each {label(by[0])} is one case, so this sets them side by side, from the most to the least.", {"vars": num, "by": by}, {"order": "mean"})
-        if len(vs) > 1 and (by or cat and num) and not one:
+        # The answers to a tick all that apply question, among other things, are a line each there, and a table each as counts.
+        among = any(len(set(s.get("vars") or []) & set(vs)) > 1 for s in (meta or {}).get("sets") or [])
+        if len(vs) > 1 and (by or cat and num or among) and not one:
             add("summary_table", ("Everything you picked in one table, with a column for each group of " + label(by[0]) + " and a test of whether they differ." if by else
+                                  "One table holds them all: the percentage giving each answer, with the answers to choose any of under their question." if not num else
                                   "You picked both groups and numbers, so one table holds them all: percentages for the groups, averages for the numbers."), {"vars": vs, "by": by})
         if by:
             if cat:

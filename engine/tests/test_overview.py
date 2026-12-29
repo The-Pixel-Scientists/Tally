@@ -154,6 +154,9 @@ def test_a_question_with_several_answers_has_a_line_for_each_and_not_two(files):
     d.loc[:2, ["well", "river", "tap"]] = np.nan
     s = Study(files, d)
     s.meta = transforms.apply(files, s.meta["id"], "sets", {"sets": [{"name": "Water", "label": "Where is water from?", "kind": "dichotomy", "vars": ["well", "river", "tap"], "counted": 1}]})["meta"]
+    first = suggest(s.meta, "describe", {"vars": ["plan", "well", "river", "tap"]})
+    assert first[0]["procedure"] == "summary_table" and "any of under their question" in first[0]["why"]
+    assert suggest(s.meta, "describe", {"vars": ["well", "river", "tap"]})[0]["procedure"] == "multiple_response"
     out = s.run("summary_table", vars=["well", "age", "river", "tap"], by=["plan"])
     rows = table(out)["rows"]
     assert [(r["name"], r["what"]) for r in rows] == [("Where is water from?", w) for w in ("well", "river", "tap", "Missing")] + [("age", "Mean (SD)")]

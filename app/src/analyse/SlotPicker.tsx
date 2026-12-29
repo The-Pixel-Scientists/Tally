@@ -17,7 +17,7 @@ import { useSteady } from '../ui/useSteady.ts';
 import { inFolders } from '../data/folders.ts';
 import type { Folder } from '../data/folders.ts';
 import { fits, slotLimit } from './spec.ts';
-import { takenApart, worthCounting } from './worthCounting.ts';
+import { takenApart, toolsOwn, worthCounting } from './worthCounting.ts';
 import { msg, plural, t, tr } from '../i18n/index.ts';
 
 const TYPE_WORDS = { number: msg('Number'), text: msg('Text'), date: msg('Date') } as const;
@@ -104,7 +104,8 @@ export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], co
   const grouped = inFolders(offered, sets);
   // All that a search finds is added at once, as in "reading" for a mark a term. With nothing typed only where every
   // variable of a file is a sensible answer, and never where one folder or question says the same.
-  const all = counting && !q ? offered.filter((v) => worthCounting(v) && !takenApart(v, variables, sets)) : offered;
+  const own = counting && !q ? toolsOwn(variables) : new Set<string>();
+  const all = counting && !q ? offered.filter((v) => worthCounting(v) && !own.has(v.name) && !takenApart(v, variables, sets)) : offered;
   const passed = all.length > 1 ? offered.filter((v) => !all.includes(v)) : [];
   const every = passed.length > 0 ? all : offered;
   const together =

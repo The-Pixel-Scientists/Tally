@@ -20,6 +20,21 @@ export function takenApart(v: Variable, variables: Variable[], sets: ResponseSet
   return sets.some((s) => (s.label === asked || s.label === whole) && !s.vars.includes(v.name)) || [': ', '/', ' ['].some((by) => variables.filter((x) => x.type === 'number' && x.label.startsWith(`${asked.replace(/[ :.]+$/, '')}${by}`)).length > 1);
 }
 
+// What a survey tool writes down of each response by itself, beside the answers, and the column nothing but that tool has.
+// Elsewhere "Progress" and "Status" may well be what somebody asked about.
+const ITS_OWN: [name: RegExp, own: RegExp][] = [
+  [/^(RecordedDate|ResponseId)$/, /^(StartDate|EndDate|Status|Progress|Duration_in_seconds|Finished|RecordedDate|ResponseId|DistributionChannel|UserLanguage)$/], // Qualtrics
+  [/^(submitdate|lastpage)$/, /^(id|submitdate|lastpage|startlanguage|seed|startdate|datestamp|refurl|interviewtime|groupTime\w*)$/], // LimeSurvey
+  [/^(Submit_Date_UTC|Network_ID)$/, /^(Response_Type|Start_Date_UTC|Stage_Date_UTC|Submit_Date_UTC|Network_ID|Tags|Ending)$/], // Typeform
+  [/^Collector_ID$/, /^(Respondent_ID|Collector_ID|Start_Date|End_Date|IP_Address)$/], // SurveyMonkey
+  [/^(submission_time|deviceid)$/, /^(start|end|today|deviceid|uuid|submission_time|validation_status|submitted_by|version__|index|id|status|notes|tags)$/], // KoboToolbox
+];
+
+/** The names of what the survey tool itself wrote down. */
+export function toolsOwn(variables: Variable[]): Set<string> {
+  return new Set(ITS_OWN.flatMap(([name, own]) => (variables.some((v) => name.test(v.name)) ? variables.filter((v) => own.test(v.name)).map((v) => v.name) : [])));
+}
+
 export function worthCounting(v: Variable): boolean {
   const { valid, distinct } = counted(v);
   if (valid === 0 || (distinct === 1 && valid >= 3)) return false;
