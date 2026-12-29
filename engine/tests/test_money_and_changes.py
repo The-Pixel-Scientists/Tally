@@ -7,6 +7,7 @@ import re
 
 import pandas as pd
 import pytest
+from conftest import Study
 
 from tally_engine import amounts, datasets, quality, textfiles
 from tally_engine.ratings import in_order
@@ -105,4 +106,11 @@ def test_the_order_of_what_people_write(low_to_high):
 
 
 def test_yes_said_loudly_is_yes():
-    assert datasets.best_spelling({"yes": 9, "Yes!": 2, "no": 5, "Wow!": 1}) == {"yes": "yes", "Yes!": "yes", "no": "no", "Wow!": "Wow!"}
+    assert datasets.best_spelling({"yes": 9, "Yes!": 2, "no": 5, "Wow!": 1}) == datasets.best_spelling({"yes": 2, "Yes!": 9, "no": 5, "Wow!": 1}) == {"yes": "yes", "Yes!": "yes", "no": "no", "Wow!": "Wow!"}
+
+
+def test_points_and_sales_are_many(files):
+    assert amounts.named("Points", "pts") == "Points" and amounts.named("Score", "pts") == "Score (pts)"
+    told = Study(files, pd.DataFrame({"Points": range(1, 31), "Price": [2.0 * x + x % 3 for x in range(30)], "Status": [x + x % 2 for x in range(30)]}))
+    assert told.run("correlations", vars=["Price", "Points"]).plain()[0].startswith("Cases with a higher Price tended to have higher Points: ")
+    assert told.run("correlations", vars=["Points", "Status"]).plain()[0].startswith("Cases with higher Points tended to have a higher Status: ")

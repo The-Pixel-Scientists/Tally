@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import re
 
 import numpy as np
 import pandas as pd
@@ -60,6 +61,13 @@ def strength(r: float) -> str:
     return size_word(r, R_CUTS, ("negligible", "weak", "moderate", "strong"))
 
 
+def _higher(way: str, what: str) -> str:
+    """a higher Price, but higher Points and lower Sales per visit."""
+    head = re.split(r"[_ ](?:per|in|of|at|on|for|from|by|a|an|the|each)[_ ]", what, maxsplit=1)[0]
+    many = re.search(r"[a-z]{3}s$", head) and not re.search(r"(?:ss|us|is|diabetes|series|news)$", head, re.I)
+    return f"{way} {what}" if many else f"a {way} {what}"
+
+
 def together(ctx, a, b, r: float) -> str:
     """How two measures move together, in everyday words (#275)."""
     one, other = (as_said(ctx.short(v))[0] for v in (a, b))
@@ -67,8 +75,8 @@ def together(ctx, a, b, r: float) -> str:
         return f"{one} and {other} barely move together: as one goes up, the other shows little or no tendency to rise or fall."
     way = "higher" if r > 0 else "lower"
     first, second = (is_a_place(ctx.var(v)) for v in (a, b))           # 1st is the lowest number and the best
-    who = f"Cases further down by {one}" if first else f"Cases with a higher {one}"
-    did = f"be {'further down' if r > 0 else 'nearer the top'} by {other}" if second else f"have a {way} {other}"
+    who = f"Cases further down by {one}" if first else f"Cases with {_higher('higher', one)}"
+    did = f"be {'further down' if r > 0 else 'nearer the top'} by {other}" if second else f"have {_higher(way, other)}"
     return (f"{who} tended to {did}: a {strength(r)} link, "
             f"{fmt_num(r)} on a scale where 0 is none and {'1' if r > 0 else '-1'} is a perfect line.")
 
