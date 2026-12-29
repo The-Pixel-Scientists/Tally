@@ -4,6 +4,7 @@ all in one unit, and nothing that is not an amount."""
 
 import datetime as dt
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -990,3 +991,21 @@ def test_what_a_job_pays_is_the_middle_of_what_it_offers():
     assert unit == "an hour" and by_hour["£11 - £14 per hour"] == 12.5
     bands = ["£20,000 - £29,999", "£30,000 - £39,999", "£40,000 - £49,999", "£50,000 - £59,999"]
     assert amounts.read(bands, "Salary") is None, "bands to choose from are groups"
+
+
+def test_what_became_of_a_case_is_kept_beside_the_figures(files):
+    """Declined, for half of the grants, is an answer too: reading £6,000 as a number must not lose it."""
+    n = 60
+    d = pd.DataFrame({"Amount awarded": [("Declined", "£6,000", "£12,500", "Withdrawn", f"£{i * 100 + 1000:,}")[i % 5] for i in range(n)],
+                      "Arrived": [("On time", f"{i % 9 + 1} min late", "On time", "2 mins early", "Cancelled" if i < 20 else "On time")[i % 5] for i in range(n)],
+                      "Cost": ["TBC" if i < 4 else f"£{i * 3}.50" for i in range(n)]})
+    meta = files.adopt("asked", d.copy(), {}, {"kind": "upload"}, dates=True)
+    found = {v["name"]: (f, v) for f in quality.check(meta, files.read_frame(meta))["findings"] for v in f["vars"]}
+    award, arrived = [v["name"] for v in meta["variables"]][:2]
+    assert found[award][0]["id"] == "numbers_as_text" and "kept in a second variable" in found[award][1]["note"]
+    out = files.read_frame(transforms.apply(files, meta["id"], "as_numbers", {"vars": [award]})["meta"])
+    assert out[f"{award}_or_not"].value_counts().to_dict() == {"Has a figure": 36, "Declined": 12, "Withdrawn": 12} and out[award].notna().sum() == 36
+    late = quality.as_amounts(d["Arrived"], "Arrived")
+    assert late[1] == "minutes late" and late[0].min() == -2 and late[0].isna().sum() == 4 and (late[0] == 0).sum() > 20
+    assert quality.words_that_tell({"TBC": 4, "refused": 9}, 60) == [] == quality.words_that_tell({"abs": 40}, 60) and quality.words_that_tell({"Declined": 1, "Lost": 30}, 60) == []
+    assert quality.as_amounts(pd.Series(np.repeat(["1time", "2times", "4times", "drugD", "drugE"], 10))) is None

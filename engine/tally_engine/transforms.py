@@ -23,7 +23,7 @@ from . import amounts, beginnings, cells, counted, dated, duck, later, one_choic
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
-from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, or_more, past_limits, text_key, to_numbers, words_for_nought
+from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, or_more, past_limits, text_key, to_numbers, words_for_nought, words_that_tell
 from .ratings import as_asked, grades, in_order, months
 from .worded import names_for, number_and_word
 
@@ -1871,6 +1871,7 @@ def as_numbers(meta, df, o):
         raise Problem("Choose the text variables to read as numbers.")
     out, known, lost, past, abroad, by_hand = df.copy(), {}, 0, collections.Counter(), "", collections.Counter()
     empty: list[str] = []
+    kept: list[str] = []
     about = {n: f"{_vars(meta)[n].get('label') or ''} {n}" for n in names}
     plain = {n: to_numbers(df[n]) for n in names}
     amount = {n: got for n in names if plain[n].notna().sum() < df[n].notna().sum() and (got := as_amounts(df[n], about[n])) is not None and got[0].notna().sum() > plain[n].notna().sum()}
@@ -1918,6 +1919,12 @@ def as_numbers(meta, df, o):
             continue
         lost += int((nums.isna() & df[n].notna()).sum())
         out[n] = nums
+        left = df[n][nums.isna() & df[n].notna() & ~missing_mask(df[n], _vars(meta)[n])]
+        if told := words_that_tell(left.value_counts().to_dict(), len(left) + int(nums.notna().sum())):
+            beside = free_name(f"{n[:55]}_or_not", list(out.columns))
+            out[beside] = left.map(lambda a: " ".join(a.split()) if text_key(a) not in NO_ANSWER_TEXT else None).reindex(df.index).astype(object).where(nums.isna(), _COUNTED)
+            known[beside] = {"label": clean_name(f"{_vars(meta)[n].get('label') or n}: a figure, or what was written", 400), "measure": "nominal"}
+            kept.append(f" {beside} says which cases have a figure and which have {_listed([f'“{w}”' for w in told], 'or')}.")
         if steps:
             labels.setdefault(code_key(max(steps[0].values())), steps[1])
         var.update({"type": "number", "missing": list(dict.fromkeys(marked)), "values": labels})
@@ -1931,7 +1938,7 @@ def as_numbers(meta, df, o):
     if empty and len(empty) == len(names):
         raise Problem(f"None of the answers to {empty[0]} is a number, so it is left as it is." if len(empty) == 1 else "None of the answers to these is a number, so they are left as they are.")
     now = len(names) - len(empty)
-    return {"df": out, "known": known, "say": f"{now:,} variable{'s' if now != 1 else ''} now read as numbers.{abroad}" + (f" {' and '.join(empty[:3])}{f' and {len(empty) - 3} more' if len(empty) > 3 else ''} {'has' if len(empty) == 1 else 'have'} no numbers in {'it' if len(empty) == 1 else 'them'}, and {'is' if len(empty) == 1 else 'are'} left as {'it was' if len(empty) == 1 else 'they were'}." if empty else "") + (f" {sum(by_hand.values()):,} answer{'s' if sum(by_hand.values()) != 1 else ''} typed as people say them, such as “{by_hand.most_common(1)[0][0]}”, {'are' if sum(by_hand.values()) != 1 else 'is'} read as near as can be." if by_hand else "") + (f" Of the readings past a limit, {' and '.join(f'{count:,} {what}' for what, count in past.items())}." if past else "") + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
+    return {"df": out, "known": known, "say": f"{now:,} variable{'s' if now != 1 else ''} now read as numbers.{abroad}" + (f" {' and '.join(empty[:3])}{f' and {len(empty) - 3} more' if len(empty) > 3 else ''} {'has' if len(empty) == 1 else 'have'} no numbers in {'it' if len(empty) == 1 else 'them'}, and {'is' if len(empty) == 1 else 'are'} left as {'it was' if len(empty) == 1 else 'they were'}." if empty else "") + (f" {sum(by_hand.values()):,} answer{'s' if sum(by_hand.values()) != 1 else ''} typed as people say them, such as “{by_hand.most_common(1)[0][0]}”, {'are' if sum(by_hand.values()) != 1 else 'is'} read as near as can be." if by_hand else "") + (f" Of the readings past a limit, {' and '.join(f'{count:,} {what}' for what, count in past.items())}." if past else "") + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "") + "".join(kept)}
 
 
 def as_dates(meta, df, o):
@@ -1969,7 +1976,7 @@ def as_dates(meta, df, o):
     return {"df": out, "known": known, "say": f"{_plural(len(names), 'variable')} now read as dates." + "".join(f" {x}." for x in said)}
 
 
-_DATED = "Has a date"
+_DATED, _COUNTED = "Has a date", "Has a figure"
 
 
 def split_pair(meta, df, o):

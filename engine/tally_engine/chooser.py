@@ -2486,6 +2486,18 @@ def _parts_of_a_question(variables: list[dict]) -> bool:
     return all(parts) and len({m[1] for m in parts}) == 1 and len({m[2] for m in parts}) == len(parts)
 
 
+_MEASURED_WITH = re.compile(r"(?<![a-z])(thermometer|monitor|glucometer|gauge|scales|sensor|device|instrument|analy[sz]er|method|assay|kit|app|tape|laser|cuff|probe|tracker|watch|machine|technique)s?(?![a-z])", re.I)
+
+
+def two_instruments(variables: list[dict]) -> bool:
+    """Ear thermometer (°C) and Oral thermometer (°C): one thing, measured
+    with two of the same kind of instrument, by what the headings say."""
+    said = [str(v.get("label") or v["name"]).replace("_", " ").strip().casefold() for v in variables]
+    kinds = [_MEASURED_WITH.findall(s) for s in said]
+    units = {m[1] if (m := re.search(r"\(([^()]*)\)$", s)) else "" for s in said}
+    return len(said) == 2 == len(set(said)) and all(v["type"] == "number" for v in variables) and len(kinds[0]) == 1 and kinds[0] == kinds[1] and len(units) == 1
+
+
 def do_they_agree(found: list[dict], files, meta: dict, goal: str, slots: dict) -> None:
     """Several raters, or several readings of the same things, are asked
     first whether they agree. That two sets of answers go together, or that
@@ -2510,13 +2522,14 @@ def do_they_agree(found: list[dict], files, meta: dict, goal: str, slots: dict) 
         every = set().union(*given)
         if len(given) < len(names) or len(every) < (3 if goal == "relate" else 2) or any(len(g) < 0.6 * len(every) for g in given):
             return
-    elif not named and (goal == "relate" or len(these) > 2 or any(_OCCASION.search(str(v.get("label") or v["name"]).replace("_", " ")) for v in these)):
+    twice = not named and two_instruments(these)
+    if numbers and not named and not twice and (goal == "relate" or len(these) > 2 or any(_OCCASION.search(str(v.get("label") or v["name"]).replace("_", " ")) for v in these)):
         return
     how = ("how far apart two readings of the same thing are" if any(v.get("measure") == "scale" for v in these) else "how often they agree, and how much of that is more than chance would give") if numbers else "how often they give the same answer, and how much of that is more than chance would give"
     why = (f"These look like several raters or readings of the same things, so this says {how}." if named
            else f"If these are two {'ways of measuring' if numbers else 'opinions of'} the same things, this says {how}." if len(these) == 2 else f"If these are several opinions of the same things, this says {how}.")
     step = {"procedure": proc.id, "title": proc.title, "why": why, "slots": {"raters": names}, "options": {}, "best": False, "_unweighted": bool(found and found[0].get("_unweighted"))}
-    at = 0 if named else next((i for i, s in enumerate(found) if s["procedure"].startswith("bayes_")), len(found))
+    at = 0 if named or twice else next((i for i, s in enumerate(found) if s["procedure"].startswith("bayes_")), len(found))
     found.insert(at, step)
 
 

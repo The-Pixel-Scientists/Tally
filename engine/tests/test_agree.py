@@ -156,3 +156,14 @@ def test_a_row_for_each_rating_is_laid_out_with_a_column_for_each_rater(study):
     assert set(one["fills"]["raters"]) <= {v["name"] for v in s.files.read_meta(made)["variables"]}
     apart = study(BIOPSIES)
     assert not [c for c in chooser.cautions(apart.files, apart.meta, "agree", {"raters": ["Rater_1", "Rater_2"]}) if c["kind"] == "rows_for_raters"]
+
+
+def test_two_instruments_are_asked_whether_they_agree(study):
+    """That an ear and an oral thermometer go together does not say that the one can stand in for the other."""
+    r = np.random.default_rng(3)
+    t = r.normal(37.3, 0.8, 50)
+    s = study(pd.DataFrame({"ear": (t + r.normal(0.2, 0.2, 50)).round(1), "oral": (t + r.normal(0, 0.1, 50)).round(1), "room": r.normal(20, 1, 50).round(1)}),
+              known={"ear": {"label": "Ear thermometer (°C)"}, "oral": {"label": "Oral thermometer (°C)"}, "room": {"label": "Room (°C)"}})
+    first = lambda goal, **slots: chooser.suggest_tried(s.files, s.meta, goal, slots)[0]
+    assert first("relate", vars=["ear", "oral"])["procedure"] == "agreement" and first("repeated", measures=["ear", "oral"])["procedure"] == "agreement"
+    assert first("relate", vars=["ear", "room"])["procedure"] == "correlations"

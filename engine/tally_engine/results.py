@@ -351,8 +351,8 @@ def chance(p, what: str = "difference", slight: bool = False) -> str:
 # What a label may give as its unit, and how a figure is said in it: £865.49, 12.3°C, 72.3 kg.
 _BEFORE_IT = ("£", "$", "€")
 _AGAINST_IT = ("%", "°C", "°F", "p")
-_AFTER_IT = frozenset("kg g mg lb lbs st oz km m cm mm miles ml l litres minutes mins min hours hrs seconds secs days weeks months years kWh mmHg mmol/l mg/l bpm mph km/h m/s kWh/m² m² ft² km² ha acres hectares kcal kJ dB dBA".split()) | {"sq m", "sq ft", "sq km"}
-_ITS_UNIT = re.compile(r"(.*\S) \(([^()]{1,8})\)")
+_AFTER_IT = frozenset("kg g mg lb lbs st oz km m cm mm miles ml l litres minutes mins min hours hrs seconds secs days weeks months years kWh mmHg mmol/l mg/l bpm mph km/h m/s kWh/m² m² ft² km² ha acres hectares kcal kJ dB dBA".split()) | {"sq m", "sq ft", "sq km", "minutes late"}
+_ITS_UNIT = re.compile(r"(.*\S) \(([^()]{1,12})\)")
 
 
 def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
@@ -367,6 +367,15 @@ def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
     if unit in _AFTER_IT:
         return m[1], lambda x: f"{fig(x)}\u00a0{unit}"
     return label, fig
+
+
+def all_said(labels: list[str], fig: Callable = fmt_num) -> tuple[list[str], Callable]:
+    """as_said for several measures told in one sentence: Week 0 (cm) and
+    Week 6 (cm) are Week 0 and Week 6, and their figures are in cm. With
+    different units, or names that would then be one, they stay as they are."""
+    said = [as_said(x, fig) for x in labels]
+    names, units = [a for a, _ in said], {f(1.0) for _, f in said}
+    return (names, said[0][1]) if len(units) == 1 and len(set(names)) == len(set(labels)) else (list(labels), fig)
 
 
 def one_more(label: str, x=None) -> tuple[str, float, str]:
