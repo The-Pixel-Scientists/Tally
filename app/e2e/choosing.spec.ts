@@ -7,13 +7,19 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-const rows = Array.from({ length: 60 }, (_, i) => `R${100 + i},${['Leeds', 'York', 'Hull'][i % 3]},${i % 10 === 0 ? '' : 20 + i},2026-0${1 + (i % 6)}-15`);
+const rows = Array.from({ length: 60 }, (_, i) => `R${100 + i},${['Leeds', 'York', 'Hull'][i % 3]},${i % 10 === 0 ? '' : 20 + i},2026-0${1 + (i % 6)}-15,${i % 7}`);
+// As long as a question often is, which a dialog must not grow wider for
+const LONG = 'Thinking about your visit as a whole how likely are you to recommend it to a friend or to a member of your family';
+
+async function fits(page: Page) {
+  expect(await page.getByRole('dialog').evaluate((d) => [d, ...d.querySelectorAll('form, fieldset')].filter((x) => x.scrollWidth > x.clientWidth + 1).length)).toBe(0);
+}
 
 async function open(page: Page) {
   await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
   await page.goto('/');
   await expect(page.getByText('Engine ready')).toBeVisible();
-  await page.locator('input[type=file]').first().setInputFiles({ name: 'e2e visits to towns.csv', mimeType: 'text/csv', buffer: Buffer.from(['Ref,Town,Age,Visited', ...rows].join('\n')) });
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'e2e visits to towns.csv', mimeType: 'text/csv', buffer: Buffer.from([`Ref,Town,Age,Visited,${LONG}`, ...rows].join('\n')) });
   await page.keyboard.press('Control+1');
   await expect(page.getByRole('gridcell', { name: 'R100' })).toBeVisible();
 }
@@ -29,6 +35,7 @@ test('cases are chosen by ticking answers and saying from where to where', async
   await dialog.getByLabel('Variable for condition 1').selectOption('Town');
   await dialog.getByRole('checkbox', { name: 'Leeds 20' }).check();
   await expect(dialog.getByRole('status')).toHaveText('20 of 60 cases: Town is “Leeds”');
+  await fits(page);
   // All but one: ticked, and one taken off
   await dialog.getByRole('button', { name: 'Tick all', exact: true }).click();
   await dialog.getByRole('checkbox', { name: 'Hull 20' }).uncheck();
@@ -89,6 +96,7 @@ test('groups of a person’s own, made by ticking, and compared', async ({ page 
   await dialog.getByLabel('Variable for condition 2 of group 1').selectOption('Age');
   await dialog.getByLabel('To', { exact: true }).fill('49');
   await expect(dialog.getByRole('status')).toHaveText('9 of 60 cases: Town is “Leeds”, and Age is 49 or less');
+  await fits(page);
   await dialog.getByRole('button', { name: 'Add a group' }).click();
   await dialog.getByRole('button', { name: 'Make the groups' }).click();
   await expect(dialog.getByRole('alert')).toHaveText('Group 2: Choose the variable to go by.');
@@ -96,4 +104,28 @@ test('groups of a person’s own, made by ticking, and compared', async ({ page 
   await dialog.getByRole('region', { name: 'Group 2' }).getByRole('checkbox', { name: 'York 20' }).check();
   await dialog.getByRole('button', { name: 'Make the groups' }).click();
   await expect(page.getByText(/kind_of_visitor made: 9 in “Younger, from Leeds”, 20 in “Town is York”, 29 in “The rest”\. 2 cases are in no group, for want of an answer\./).first()).toBeVisible();
+});
+
+test('one thing worked out from others, with no formula', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: /^Change/ }).click();
+  await page.getByRole('menuitem', { name: /^Variables/ }).click();
+  await page.getByRole('menuitem', { name: 'Add, take away or divide' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add, take away or divide' });
+  await dialog.getByLabel('Start from').selectOption('Age');
+  await dialog.getByLabel('What to do, step 1').selectOption('less');
+  await dialog.getByLabel('With what, step 1').selectOption({ label: 'A number I type' });
+  await dialog.getByLabel('The number, step 1').fill('20');
+  await expect(dialog.getByRole('status')).toHaveText('From 1 to 59, 30 on average. 6 cases have no figure for it.');
+  await fits(page);
+  await dialog.getByRole('button', { name: 'And then' }).click();
+  await fits(page);
+  await dialog.getByRole('button', { name: 'Work it out' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Choose what goes with it.');
+  await dialog.getByLabel('What to do, step 2').selectOption('percent');
+  await dialog.getByLabel('With what, step 2').selectOption('Age');
+  await dialog.getByRole('button', { name: 'Work it out' }).click();
+  await expect(page.getByText('age_less_20_as_a_percentage_of_age made.').first()).toBeVisible();
+  await page.getByRole('tab', { name: 'Variables' }).click();
+  await expect(page.getByText('Age less 20, as a percentage of Age').first()).toBeVisible();
 });

@@ -38,7 +38,7 @@ export function ChooseCases({ file, boxes, formula, by, set }: Props) {
   const change = (list: PickedCases[]) => set('conditions', JSON.stringify(list));
   const now = conditionOf({ by, expr: formula, conditions: boxes }, file);
   return (
-    <div className="grid gap-3">
+    <div className="grid min-w-0 grid-cols-1 gap-3">
       {typed ? (
         <label className="grid gap-1 text-sm font-semibold">
           {t('Condition')}
@@ -64,7 +64,7 @@ export function ChooseCases({ file, boxes, formula, by, set }: Props) {
 /** Conditions that must all hold. of: the group they are for, where there are several. */
 export function Boxes({ legend, held, file, onChange, of }: { legend: string; held: PickedCases[]; file: DataFile; onChange: (list: PickedCases[]) => void; of?: number }) {
   return (
-    <fieldset className="grid min-w-0 gap-3">
+    <fieldset className="grid min-w-0 grid-cols-1 gap-3">
       <legend className="mb-1 text-sm font-semibold">{legend}</legend>
       {held.map((box, i) => (
         <OneBox
@@ -143,7 +143,7 @@ function OneBox({ n, of, box, file, onChange, onRemove }: { n: number; of?: numb
   const ways: By[] = !v || !known ? [] : v.type === 'number' && known.answers ? ['answers', 'range'] : v.type === 'text' && known.answers ? ['answers', 'contains'] : [];
   const called = v ? v.label || v.name : '';
   return (
-    <div className="grid min-w-0 gap-3 rounded-lg border border-divider p-3">
+    <div className="grid min-w-0 grid-cols-1 gap-3 rounded-lg border border-divider p-3">
       <div className="flex items-center gap-2">
         <select aria-label={of ? t('Variable for condition {n} of group {group}', { n, group: of }) : t('Variable for condition {n}', { n })} value={box.var} onChange={(e) => onChange({ var: e.target.value })} className={cx(input, 'w-full min-w-0')}>
           <option value="">{t('Choose a variable')}</option>
@@ -232,7 +232,7 @@ function Answers({ box, known, called, onChange }: { box: PickedCases; known: Ch
   };
   const blank = known.missing > 0 ? { missing: true } : {};
   return (
-    <fieldset className="grid min-w-0 gap-2">
+    <fieldset className="grid min-w-0 grid-cols-1 gap-2">
       <legend className="sr-only">{t('Answers to {name}', { name: called })}</legend>
       <div className="flex flex-wrap items-center gap-3">
         {answers.length > A_LONG_LIST && <input type="search" value={look} onChange={(e) => setLook(e.target.value)} aria-label={t('Look for an answer')} placeholder={t('Look for an answer')} className={cx(input, 'w-56')} />}
@@ -266,9 +266,9 @@ export function OwnGroups({ groups, file, onChange }: { groups: string; file: Da
   const change = (list: OwnGroup[]) => onChange(JSON.stringify(list));
   const edit = (i: number, next: Partial<OwnGroup>) => change(held.map((g, j) => (j === i ? { ...g, ...next } : g)));
   return (
-    <div className="grid min-w-0 gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       {held.map((g, i) => (
-        <section key={i} aria-label={t('Group {n}', { n: i + 1 })} className={cx('grid min-w-0 gap-3', i > 0 && 'border-t border-divider pt-4')}>
+        <section key={i} aria-label={t('Group {n}', { n: i + 1 })} className={cx('grid min-w-0 grid-cols-1 gap-3', i > 0 && 'border-t border-divider pt-4')}>
           <div className="flex items-end gap-2">
             <label className="grid min-w-0 flex-1 gap-1 text-sm font-semibold">
               {t('Name of group {n}', { n: i + 1 })}

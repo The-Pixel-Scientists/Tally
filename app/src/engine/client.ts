@@ -191,8 +191,8 @@ export interface Engine {
   suggest(id: string, goal: string, slots: Record<string, string[]>): Promise<Suggestion[]>;
   /** What to know before testing these variables together: warnings only, nothing is refused. */
   cautions(id: string, goal: string, slots: Record<string, string[]>): Promise<Caution[]>;
-  /** What Select cases shows as it is filled in: the answers a variable holds, or how many cases a condition leaves; null from an engine that counts nothing. */
-  choosing(id: string, about: { var: string } | { expr: string }): Promise<Choosing | null>;
+  /** What Select cases shows as it is filled in: the answers a variable holds, how many cases a condition leaves, or what a formula comes to; null from an engine that counts nothing. */
+  choosing(id: string, about: { var: string } | { expr: string } | { value: string }): Promise<Choosing | null>;
   /** With a filter on, the cases it leaves and what each of these variables holds among them; null with none. */
   inUse(id: string, vars: string[]): Promise<InUse | null>;
   /** The categories of these variables, or of their combinations, with the cases and the share each has now. */

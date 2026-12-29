@@ -137,3 +137,23 @@ def test_the_cases_set_aside_are_known_in_the_table(store):
     name = client.get(url).json()["file"]["variables"][0]["name"]
     client.post(f"{url}/transform", json={"op": "variable", "name": name, "missing": [4]})
     assert client.get(f"{url}/rows").json()["aside"] == [0, 3]
+
+
+def test_what_a_formula_comes_to(files):
+    import pandas as pd
+    from conftest import Study
+
+    from tally_engine import transforms
+    from tally_engine.datasets import Problem
+
+    s = Study(files, pd.DataFrame({"Income": [100.0, 200, None, 50], "Costs": [50.0, 0, 10, 100]}))
+    assert chosen.look(files, s.meta, {"value": "Income - Costs"}) == {"missing": 1, "least": -50, "most": 200, "average": 200 / 3}
+    # Nothing divided by 0 is a figure, there or in the variable made
+    assert chosen.look(files, s.meta, {"value": "100 * Income / Costs"}) == {"missing": 2, "least": 50, "most": 200, "average": 125}
+    made = transforms.apply(files, s.meta["id"], "compute", {"target": "share", "expr": "100 * Income / Costs"})["meta"]
+    assert files.read_frame(made)["share"].notna().sum() == 2
+    assert chosen.look(files, s.meta, {"value": "Costs / 0"}) == {"missing": 4}
+    assert chosen.look(files, s.meta, {"value": "Income > 60"})["average"] == pytest.approx(2 / 3)
+    assert chosen.look(files, s.meta, {"value": "text(Costs)"}) == {"missing": 0, "by": "contains"}
+    with pytest.raises(Problem):
+        chosen.look(files, s.meta, {"value": "Income -"})

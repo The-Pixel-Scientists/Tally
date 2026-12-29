@@ -18,6 +18,8 @@ import { SlotPicker } from '../analyse/SlotPicker.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { SUMMARIES, measuresOf, needs, rulesOf } from './changes.ts';
 import type { Change, Field, Rule, Summary, Values } from './changes.ts';
+import { WhatItIs, WorkOut } from './WorkOut.tsx';
+import { formulaOfWorking, workingOf } from './workings.ts';
 import { ChooseCases, HowMany, OwnGroups, conditionOf } from './ChooseCases.tsx';
 import { t, tr } from '../i18n/index.ts';
 
@@ -76,6 +78,7 @@ export function ChangeDialog({ change, file, onClose, goOn, onDone }: { change: 
       wide
       actions={
         <>
+          {change.op === 'compute' && <WhatItIs file={file} formula={fields.some((f) => f.kind === 'working') ? formulaOfWorking(workingOf(String(values.working ?? ''))) : String(values.expr ?? '').trim()} />}
           {fields.some((f) => f.kind === 'cases') && <HowMany file={file} formula={conditionOf(values, file)} />}
           <Button onClick={onClose}>{t('Cancel')}</Button>
           <Button variant={change.danger ? 'danger' : 'primary'} type="submit" form={`${id}-form`} aria-disabled={saving || undefined}>
@@ -156,6 +159,8 @@ function FieldInput({ field, file, values, set, id }: { field: Field; file: Data
       return <RulesInput rules={rulesOf(values)} onChange={(rules) => set(field.id, JSON.stringify(rules))} />;
     case 'cases':
       return <ChooseCases file={file} boxes={str} formula={String(values.expr ?? '')} by={String(values.by ?? '')} set={set} />;
+    case 'working':
+      return <WorkOut working={str} file={file} onChange={(working) => set(field.id, working)} />;
     case 'groups':
       return <OwnGroups groups={str} file={file} onChange={(groups) => set(field.id, groups)} />;
     case 'measures':

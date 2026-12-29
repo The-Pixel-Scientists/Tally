@@ -6,6 +6,7 @@
 
 import type { DataFile, Measure, VariableType } from '../engine/types.ts';
 import { msg, t, tr } from '../i18n/index.ts';
+import { formulaOfWorking, freeName, lackingOfWorking, nameOfWorking, workingOf } from './workings.ts';
 import { boxesOf, groupsOf, lacking, wholeFormula } from './conditions.ts';
 
 export type Values = Record<string, string | string[]>;
@@ -23,7 +24,9 @@ export type Field =
   /** Which cases: conditions chosen from lists, or a formula. */
   | { kind: 'cases'; id: string; label: string }
   /** Groups to make, each with a name and conditions of its own. */
-  | { kind: 'groups'; id: string; label: string };
+  | { kind: 'groups'; id: string; label: string }
+  /** One variable from others, a step at a time. */
+  | { kind: 'working'; id: string; label: string };
 
 export interface Change {
   op: string;
@@ -169,6 +172,22 @@ export const CHANGES: Change[] = [
     ],
     body: (v) => ({ target: text(v, 'target'), expr: text(v, 'expr'), ...(text(v, 'if') ? { if: text(v, 'if') } : {}), ...(text(v, 'label') ? { label: text(v, 'label') } : {}) }),
     verb: msg('Compute'),
+  },
+  {
+    op: 'compute',
+    title: msg('Add, take away or divide'),
+    group: 'Variables',
+    about: msg('Works out one thing from others for every case, such as income less costs, or a share as a percentage, into a new variable.'),
+    fields: [
+      { kind: 'working', id: 'working', label: msg('Work out') },
+      { kind: 'text', id: 'label', label: msg('What to call it'), hint: msg('Left empty, it is called what it is, such as Income less Costs.') },
+    ],
+    body: (v, file) => {
+      const working = workingOf(text(v, 'working'));
+      const label = text(v, 'label') || (file ? nameOfWorking(working, file) : '');
+      return { target: freeName(label, file?.variables ?? []), expr: formulaOfWorking(working), label };
+    },
+    verb: msg('Work it out'),
   },
   {
     op: 'time_between',
@@ -913,6 +932,7 @@ export function needs(field: Field, v: Values, file?: DataFile): string | null {
   if (field.kind === 'vars') return many(v, field.id).length < field.min ? (field.max === 1 ? t('Choose a variable for {field}.', { field: tr(field.label) }) : t('Choose at least one variable for {field}.', { field: tr(field.label) })) : null;
   if (field.kind === 'text' && field.required && !text(v, field.id)) return t('Fill in {field}.', { field: tr(field.label) });
   if (field.kind === 'cases') return one(v, 'by') === 'formula' ? (text(v, 'expr') ? null : t('Fill in {field}.', { field: tr(field.label) })) : lacking(boxesOf(text(v, field.id)), file);
+  if (field.kind === 'working') return lackingOfWorking(workingOf(text(v, field.id)));
   if (field.kind === 'groups') {
     const groups = groupsOf(text(v, field.id));
     for (const [i, g] of groups.entries()) {

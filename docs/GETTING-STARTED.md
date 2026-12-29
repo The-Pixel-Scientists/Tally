@@ -384,6 +384,16 @@ and filters**, **Select cases**.
 
 If you would sooner write a formula, **Type a formula instead** is in the same place.
 
+### Work one thing out from others
+
+**Change**, **Variables**, **Add, take away or divide** makes a new variable from ones you
+have, a step at a time and from the top down: income, less costs, as a percentage of
+income. A step can go by a number you type, such as a rate or 12 months. As you go, the
+dialog says from what to what the answer runs. A case with one of the figures missing
+has no answer.
+
+If you would sooner write a formula, choose **Compute a variable**.
+
 ### Groups of your own
 
 **Change**, **Variables**, **Make your own groups** puts cases in groups that you name,

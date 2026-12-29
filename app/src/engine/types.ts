@@ -337,6 +337,7 @@ export interface Choosing {
   missing: number;
   least?: string | number;
   most?: string | number;
+  average?: number;
   n?: number;
   of?: number;
   words?: string | null;

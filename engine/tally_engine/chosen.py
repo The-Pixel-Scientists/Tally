@@ -13,9 +13,10 @@ import json
 import threading
 
 import numpy as np
+import pandas as pd
 
 from .datasets import Problem, apply_missing, code_key, json_value
-from .expressions import FormulaError, mask, names_used, parse
+from .expressions import FormulaError, evaluate, mask, names_used, parse
 
 MOST = 240                      # letters: past this the words are no easier than the formula
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
@@ -329,13 +330,26 @@ LISTED = 200                    # answers: past this nobody ticks their way down
 def look(files, meta: dict, o: dict) -> dict:
     """What Select cases shows as it is filled in. {"expr"}: how many cases
     the condition leaves, and it in words. {"var"}: the answers a variable
-    holds, with how many gave each, and the least and the most."""
+    holds, with how many gave each, and the least and the most. {"value"}:
+    from what to what a formula comes, for one variable worked out of others."""
     if isinstance(o.get("expr"), str):
         try:
             n = int(in_use(files, meta, o["expr"]).sum())
         except FormulaError as e:
             raise Problem(str(e)) from None
         return {"n": n, "of": int(meta.get("rows") or 0), "words": in_words(o["expr"], meta["variables"])}
+    if isinstance(o.get("value"), str):
+        try:
+            named = [v["name"] for v in meta["variables"] if v["name"] in names_used(o["value"])]
+            df = files.read_frame(meta, named or [meta["variables"][0]["name"]])
+            comes = pd.Series(evaluate(o["value"], apply_missing(df, meta)), index=df.index)
+        except FormulaError as e:
+            raise Problem(str(e)) from None
+        if not pd.api.types.is_numeric_dtype(comes) and not pd.api.types.is_bool_dtype(comes):
+            return {"missing": int(comes.isna().sum()), "by": "contains"}               # words, or days
+        comes = pd.to_numeric(comes, errors="coerce").astype("float64").replace([np.inf, -np.inf], np.nan)
+        there = comes.dropna()
+        return {"missing": int(comes.isna().sum()), **({"least": json_value(there.min()), "most": json_value(there.max()), "average": json_value(there.mean())} if len(there) else {})}
     v = next((v for v in meta["variables"] if v["name"] == o.get("var")), None)
     if v is None:
         raise Problem("There is no variable of that name in this file.", 404)
