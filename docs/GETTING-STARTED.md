@@ -426,6 +426,8 @@ file**. The dialog says what will happen before it does.
   number of their own, Tally says so. **Put their answers side by side** then
   brings each person's second answers in beside the first, and the labels say
   which is which: “How sure are you? (before)” and “How sure are you? (after)”.
+  Names match however they are typed, and Tally asks about any that are nearly the
+  same, such as Billal Ford there and Bilal Ford here.
   In Basic, Analyse then starts with **See how each person changed**. In Expert,
   choose **Change for each person**. A third file, from three months later say,
   goes in beside them the same way, and each time is then held against the first,
