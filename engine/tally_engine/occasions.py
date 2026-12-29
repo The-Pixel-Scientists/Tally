@@ -17,7 +17,8 @@ _WORDS = [(rf"pre{_THING}|before{_THING}|baseline|base ?line|start|beginning|ini
           (rf"mid{_THING}|middle|midpoint|midway|midline|during|halfway|interim", 0.5e6),
           (rf"post{_THING}|after{_THING}|end|endline|final|exit|discharge|last|now", 1e6),
           (r"follow[ -]?up|fu|later", 2e6)]
-_COUNTED = r"(?P<unit>t|w|time|wave|week|wk|month|mth|day|session|visit|year|yr|round|occasion|follow[ -]?up)[ -]?(?P<n>\d{1,3})|(?P<n2>\d{1,3})[ -]?(?P<unit2>week|wk|month|mth|day|year|yr)s?(?: (?:follow[ -]?up|later|on|after))?"
+_IN_WORDS = {w: i for i, w in enumerate(("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"), 1)}
+_COUNTED = r"(?P<unit>t|w|time|wave|week|wk|month|mth|day|session|visit|year|yr|round|occasion|follow[ -]?up)[ -]?(?P<n>\d{1,3})|(?P<n2>\d{1,3}|" + "|".join(_IN_WORDS) + r")[ -]?(?P<unit2>week|wk|month|mth|day|year|yr)s?(?: (?:follow[ -]?up|later|on|after))?"
 _AT = "|".join(f"(?:{w})" for w, _ in _WORDS) + "|" + re.sub(r"\?P<\w+>", "?:", _COUNTED)
 _FIRST = re.compile(rf"(?P<at>{_AT})(?:\s*[:;,.\-–—)\]]\s*|\s+)(?P<of>.*\w.*)", re.I)
 _LAST = re.compile(rf"(?P<of>.*?\w.*?)(?:\s*[:;,.\-–—(\[]\s*|\s+)(?P<at>{_AT})[)\]]?", re.I)
@@ -28,7 +29,7 @@ def _place(at: str) -> tuple[str, float]:
     """The kind of time it is, and where it comes."""
     if m := re.fullmatch(_COUNTED, at, re.I):
         unit = (m["unit"] or m["unit2"]).lower()
-        return {"wk": "week", "w": "week", "mth": "month", "yr": "year", "t": "time"}.get(unit, unit), float(m["n"] or m["n2"])
+        return {"wk": "week", "w": "week", "mth": "month", "yr": "year", "t": "time"}.get(unit, unit), float(m["n"] or _IN_WORDS.get(m["n2"].lower(), m["n2"]))
     return "", next(turn for word, turn in _WORDS if re.fullmatch(word, at, re.I))
 
 
@@ -58,7 +59,7 @@ def _in_full(names: list[str], found: list[tuple[str, str, str, str]], fewest: i
         if of.setdefault(question, {}).setdefault(key, n) != n:
             return None
     units = {u for u, _ in turn.values()} - {""}
-    if any(key[0].isdigit() for key in turn):           # after, and then 3 months later
+    if any(key[0].isdigit() or key.split()[0] in _IN_WORDS for key in turn):           # after, and then 3 months later
         turn = {key: (u, 0.0 if re.fullmatch(_WORDS[2][0], key, re.I) and key.startswith(("post", "after")) else at) for key, (u, at) in turn.items()}
     if len(turn) < 2 or len(of) < fewest or len(units) > 1 or len({at for _, at in turn.values()}) < len(turn) or any(len(x) < len(turn) for x in of.values()):
         return None

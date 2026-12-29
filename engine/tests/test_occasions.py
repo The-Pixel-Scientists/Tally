@@ -80,7 +80,7 @@ def test_two_measures_three_times_each_have_a_line_for_each_later_time(files):
     assert not chooser.cautions(files, meta, "repeated", {"measures": names})
 
 
-@pytest.mark.parametrize("times", [["before the course", "after the course", "3 months later"], ["Baseline", "Post", "6 month follow-up", "12 month follow-up"], ["March 2025", "September 2025", "January 2026"], ["2024", "2025", "2026"]])
+@pytest.mark.parametrize("times", [["before the course", "after the course", "3 months later"], ["Baseline", "Post", "6 month follow-up", "12 month follow-up"], ["Before", "After", "Three months later", "Six months on"], ["March 2025", "September 2025", "January 2026"], ["2024", "2025", "2026"]])
 def test_times_in_brackets_are_put_in_order(times):
     named = [{"name": f"{q}{i}", "label": f"{label} ({t})"} for i, t in reversed(list(enumerate(times))) for q, label in (("a", "How sure are you?"), ("b", "Hours a week"))]
     found = apart(named)
