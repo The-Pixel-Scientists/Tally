@@ -181,6 +181,12 @@ Where the file says how many pupils there are, Tally gives both averages and off
 count each school by its pupils. That is a weight, and you can take it off again under
 **Change**.
 
+### Pay where some work part time
+
+A salary by gender is lower wherever more of the staff work part time, whatever their
+rate of pay. Where the file has an FTE or contracted hours, Tally says what part-timers
+and the rest are paid, and offers to work out what each would be paid full time.
+
 ### An amount that is on several rows
 
 An order's total is often on every line of the order, and what a grant application asked

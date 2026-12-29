@@ -1378,6 +1378,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]
     if goal in ("describe", "groups") and not numbered and (one := large_and_small_alike(files, meta, goal, variables, slots)):
         numbered.append(one)
+    if goal in ("describe", "groups", "predict") and not numbered and (one := part_time_pay(files, meta, goal, variables, slots)):
+        numbered.append(one)
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
     if goal == "describe" and len(dates) == 1 and as_list(slots.get("by")) == [dates[0]["variable"]] and (years := year_beside_year(variables, as_list(slots.get("vars")), dates[0])):
         dates = [{**dates[0], **years}]
@@ -1673,6 +1675,45 @@ def still_in_date(files, meta: dict, goal: str, variables: dict[str, dict], slot
     return {"kind": "in_date", "variable": ends[0], "text": text, "fills": fills, "fix": fix, "fix_label": f"{label}, leaving out those with no date" if blank else label,
             **({"ways": [{"fix": {**fix, "blank": "no"}, "fix_label": f"{label}, with no date as a no"}]} if blank else {}),
             **({"or": {k: or_[k] for k in ("fix", "fix_label", "becomes")}} if or_ and "fix" in or_ and or_.get("becomes") else {})}
+
+
+_PAID = re.compile(r"\b(salar(y|ies)|pay|wages?|earnings|remuneration)\b", re.I)
+_AS_IF_FULL = re.compile(r"\b(fte|wte|full[- ]?time|pro[- ]?rata|per hour|hourly|an hour|per day|daily|day rate|hour rate|band|grade|gap|date|scale point|review|satisfaction|rise|increase|bonus)\b", re.I)
+_HOW_FULL = re.compile(r"\b(fte|wte|(full|whole)[- ]?time[- ]?equivalent)\b|\b(contract(ed|ual)?|weekly|working) (weekly )?hours\b|\bhours (per|a|each) week\b|\bhours/ ?week\b", re.I)
+
+
+def part_time_pay(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Pay by gender where more of the women work part time: what they are
+    paid is lower for their hours as well as for their rate, and the two are
+    different questions."""
+    from .transforms import free_name
+
+    said = lambda n: str(variables[n].get("label") or n).replace("_", " ")
+    about = [n for n in as_list(slots.get({"groups": "outcome", "predict": "outcome"}.get(goal, "vars"))) if n in variables]
+    asked = {n for r in slots.values() for n in as_list(r)}
+    pay = [n for n in about if variables[n]["type"] == "number" and variables[n].get("measure") == "scale" and _PAID.search(said(n)) and not _AS_IF_FULL.search(said(n))]
+    hours = [n for n, v in variables.items() if n not in asked and v["type"] == "number" and not v.get("values") and _HOW_FULL.search(said(n)) and not _PAID.search(said(n))]
+    if len(pay) != 1 or len(hours) != 1 or len(asked) < 2 or any(_PAID.search(said(n)) and _AS_IF_FULL.search(said(n)) for n in variables):
+        return None
+    n, h = pay[0], hours[0]
+    d = files.read_frame(meta, [n, h]).dropna()
+    x = d[h]
+    if len(d) < 10 or x.min() <= 0:
+        return None
+    full = 1.0 if x.max() <= 1.2 else 100.0 if "%" in said(h) and x.max() <= 100 else float(x[x >= 0.8 * x.max()].mode().iloc[0])          # the week most of those near the top work
+    if full > 1.2 and full != 100 and not 30 <= full <= 48:
+        return None
+    part = x < 0.95 * full
+    if not 0.05 <= part.mean() <= 0.95 or not d[n][part].mean() < 0.95 * d[n][~part].mean():             # a rate for the year, the same whatever the hours, is as if full time already
+        return None
+    label = str(variables[n].get("label") or n)
+    bare, money = as_said(label, lambda y: fmt_num(y, 0))
+    unit = m[0] if (m := re.search(r" \([^()]{1,12}\)$", label)) else ""
+    into = free_name(f"{n[:50]}_full_time", list(variables))
+    return {"kind": "part_time_pay", "variable": n, "becomes": into,
+            "text": f"{int(part.sum()):,} of these {len(d):,} work less than full time by {variables[h].get('label') or h}, with an average {bare} of {money(float(d[n][part].mean()))} against {money(float(d[n][~part].mean()))} for the rest. "
+                    "Compared as it stands, a group with more part-time staff looks lower paid for its hours alone. Tally can work out what each would be paid full time, at the rate they are on.",
+            "fix": {"op": "compute", "target": into, "expr": f"{n} / {h}" if full == 1 else f"{n} * {full:g} / {h}", "label": f"{label.removesuffix(unit)}, as if full time{unit}"}, "fix_label": "Work out full-time pay"}
 
 
 def large_and_small_alike(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
