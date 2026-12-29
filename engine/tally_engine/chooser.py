@@ -262,7 +262,7 @@ def crowded(proc, slots: dict, variables: dict, count=None):
         return groups_in(variables[n]) if count is None else count(tuple(these), n)
 
     def whole(n):
-        return (variables[n].get("stats") or {}).get("distinct", 0)
+        return groups_in(variables[n])
 
     def label(n):
         return variables[n].get("label") or n
@@ -315,9 +315,13 @@ def would_recommend(v: dict) -> bool:
 
 
 def groups_in(v: dict) -> int:
-    """How many different answers a variable has, at the least: the file's
-    count takes in codes that are marked as missing."""
-    return 0 if v.get("missing_range") else (v.get("stats") or {}).get("distinct", 0) - len(v.get("missing") or [])
+    """How many different answers a variable has, without the codes marked as
+    missing: Yes and No beside "Not known" are two groups. At the least, where
+    a file described before these were counted has not been opened since."""
+    stats = v.get("stats") or {}
+    if "said" in stats:
+        return (stats["said"] or stats).get("distinct", 0)
+    return 0 if v.get("missing_range") else stats.get("distinct", 0) - len(v.get("missing") or [])
 
 
 def counter(files, meta: dict):
@@ -691,7 +695,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         return v.get("measure") or "scale"
 
     def levels(n):
-        return (variables[n].get("stats") or {}).get("distinct", 0)
+        stats = variables[n].get("stats") or {}
+        return (stats.get("said") or stats).get("distinct", 0)
 
     # Goals and falls are figures, and nobody's answers in order: three is one more than two of them
     picked = [n for r in ("outcome", "measures", "vars") for n in got.get(r, []) if kind(n) == "ordinal"]
@@ -972,7 +977,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                     add("means", f"Each {label(cats[0])} is one case, so this sets them side by side, from the most to the least.", {"vars": nums, "by": cats[:1]}, {"order": "mean"})
                 else:
                     add("means", f"{'One is' if len(cats) == 1 else 'Some are'} groups and the other{'s' if len(nums) > 1 else ''} numbers, so compare the mean across the groups of {label(cats[0])}.", {"vars": nums, "by": cats[:1]}, {"anova": True})
-                if len(vs) == 2 and all((variables[n].get("stats") or {}).get("distinct", 0) <= FEW_GROUPS for n in nums):
+                if len(vs) == 2 and all(groups_in(variables[n]) <= FEW_GROUPS for n in nums):
                     add("crosstabs", "Or treat both as groups in a crosstab.", {"rows": vs[:1], "cols": vs[1:2]})
                 if len(cats) > 1:
                     add("crosstabs", "For the groups alone: how often each pair of answers occurs together, and whether that is more than chance would give.", {"rows": cats[:1], "cols": cats[1:]})
@@ -1169,7 +1174,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 continue
             names.append(n)
             said = "" if r["id"] == "time" and goal != "survival" or goal in ("population", "missing") or to_be_cut(variables[n], r["id"], goal) else case_number(variables[n], r["id"], goal, [variables[x] for x in given if x != n and x in variables])
-            grouped = r["id"] in (*GROUP_ROLES, "allow") and (variables[n].get("stats") or {}).get("distinct", 0) <= 12 and not (variables[n]["type"] == "text" and yes_and_how_many(files.read_frame(meta, [n])[n].dropna().unique()))          # 0, 100 and 200 kg to the hectare are the groups that were wanted
+            grouped = r["id"] in (*GROUP_ROLES, "allow") and groups_in(variables[n]) <= 12 and not (variables[n]["type"] == "text" and yes_and_how_many(files.read_frame(meta, [n])[n].dropna().unique()))          # 0, 100 and 200 kg to the hectare are the groups that were wanted
             words = said_in_words(files, meta, variables[n], r["id"] not in (*GROUP_ROLES, "time")) if goal not in ("population", "missing") and not grouped else None
             if words:
                 numbered.append(words)
@@ -2239,7 +2244,7 @@ def no_event(variables: dict[str, dict], slots: dict) -> dict | None:
         return None
     taken = {n for r in ("time", "event", "by") for n in as_list(slots.get(r))}
     label = lambda n: variables[n].get("label") or n
-    event = next((n for n, v in variables.items() if n not in taken and any(_HAPPENED.search(str(s).replace("_", " ")) for s in (n, v.get("label") or "")) and 2 <= (v.get("stats") or {}).get("distinct", 0) <= 4), None)
+    event = next((n for n, v in variables.items() if n not in taken and any(_HAPPENED.search(str(s).replace("_", " ")) for s in (n, v.get("label") or "")) and 2 <= groups_in(v) <= 4), None)
     out = {"kind": "no_event", "variable": given, "text": f"{label(given)} says who the cases are, or what they were given, and not something that happened to them, so “still without it” would mean nothing. "
            + (f"{label(event)} looks like whether it happened, and {label(given)} can be what they are compared by." if event else f"Choose the variable that says whether it happened, such as died, left or relapsed, and put {label(given)} under what they are compared by.")}
     if event:
@@ -2264,7 +2269,7 @@ def not_all_over(files, meta: dict, variables: dict[str, dict], goal: str, slots
     if len(times) != 1:
         return None
     for n, v in variables.items():
-        if n in times or (v.get("stats") or {}).get("distinct") != 2 or not any(_HAPPENED.search(s) for s in said(n)):
+        if n in times or groups_in(v) != 2 or not any(_HAPPENED.search(s) for s in said(n)):
             continue
         if v["type"] == "text" or v.get("values"):
             if len(words := list((v.get("values") or {}).values())) != 2:
@@ -2459,7 +2464,7 @@ def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:
 
     def yes_or_no(n: str) -> bool:
         v = variables.get(n) or {}
-        if (v.get("stats") or {}).get("distinct") != 2:
+        if groups_in(v) != 2:
             return False
         said = v.get("values") or {}
         words = said.values() if said else files.read_frame(meta, [n])[n].dropna().unique() if v["type"] == "text" else ()
@@ -2468,7 +2473,7 @@ def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:
         v = variables.get(n) or {}
         if any(_WHO_THEY_ARE.search(str(s).replace("_", " ").strip()) for s in (n, v.get("label") or "")):
             return True
-        said = list((v.get("values") or {}).values()) or (files.read_frame(meta, [n])[n].dropna().unique().tolist() if v.get("type") == "text" and (v.get("stats") or {}).get("distinct", 0) <= FEW_GROUPS else [])
+        said = list((v.get("values") or {}).values()) or (files.read_frame(meta, [n])[n].dropna().unique().tolist() if v.get("type") == "text" and groups_in(v) <= FEW_GROUPS else [])
         return any(GIVEN.search(str(w)) for w in said) and control_of(said) is not None
 
     try:
@@ -2536,7 +2541,7 @@ def do_they_agree(found: list[dict], files, meta: dict, goal: str, slots: dict) 
     numbers = these[0]["type"] == "number" and all(v.get("measure") != "nominal" for v in these)
     if not numbers and not named:
         try:
-            given = [set((v.get("values") or {}).values()) or set(files.read_frame(meta, [n])[n].dropna().unique()) for n, v in zip(names, these) if (v.get("stats") or {}).get("distinct", 0) <= 30]
+            given = [set((v.get("values") or {}).values()) or set(files.read_frame(meta, [n])[n].dropna().unique()) for n, v in zip(names, these) if groups_in(v) <= 30]
         except Exception:       # noqa: BLE001 — then nothing is said of it
             return
         every = set().union(*given)
@@ -2779,7 +2784,7 @@ def same_choices(found: list[dict], files, meta: dict, slots: dict) -> None:
     if all(variables.get(n, {}).get("type") == "number" for n in names) and all((s.get("min"), s.get("max"), s.get("distinct")) == (0, 1, 2) for s in stats) and len({json.dumps(variables[n].get("values") or {}, sort_keys=True) for n in names}) == 1:
         found.insert(0, {**found[0], **first})
         return
-    if any(n not in variables or variables[n]["type"] != "text" or not 3 <= (variables[n].get("stats") or {}).get("distinct", 0) <= MOST_CHOICES for n in names):
+    if any(n not in variables or variables[n]["type"] != "text" or not 3 <= groups_in(variables[n]) <= MOST_CHOICES for n in names):
         return
     try:
         df = files.read_frame(meta, names)
@@ -2797,7 +2802,7 @@ def as_one_grid(files, meta: dict, variables: dict, slots: dict) -> list[dict]:
     form gives them: ten tables, where one would do once they are numbered."""
     names = [n for n in dict.fromkeys(as_list(slots.get("vars"))) if n in variables]
     these = [variables[n] for n in names]
-    if len(names) < 3 or any(v["type"] != "text" or not 3 <= (v.get("stats") or {}).get("distinct", 0) <= 11 for v in these):
+    if len(names) < 3 or any(v["type"] != "text" or not 3 <= groups_in(v) <= 11 for v in these):
         return []
     found = ratings_in_words(files, meta, these, False)
     if not found or len(as_list(found[0]["fix"].get("vars"))) < len(names):
@@ -3245,7 +3250,7 @@ def ticks_of_one_answer(files, meta: dict, roles: list[dict], variables: dict[st
 
     for r in roles:
         given = as_list(slots.get(r["id"]))
-        two = [v for n, v in variables.items() if n in given and v["type"] != "date" and (v.get("stats") or {}).get("distinct", 0) <= 2]
+        two = [v for n, v in variables.items() if n in given and v["type"] != "date" and groups_in(v) <= 2]
         if len(two) < 2:
             continue
         try:
@@ -3307,7 +3312,7 @@ def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str,
         given = list(dict.fromkeys(as_list(slots.get(r["id"]))))
         for n in given:
             v = variables.get(n)
-            if not v or v["type"] != "text" or (v.get("stats") or {}).get("distinct", 0) < 4:
+            if not v or v["type"] != "text" or groups_in(v) < 4:
                 continue
             try:
                 frame = files.read_frame(meta, [n])
@@ -3347,7 +3352,7 @@ def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str,
 
 def _numbers_with_ends(files, meta: dict, v: dict) -> bool:
     """0 - Not at all likely, 1, 2 and so on to 10 - Extremely likely, as SurveyMonkey hands them out: numbers to anybody."""
-    if v["type"] != "text" or not 5 <= (v.get("stats") or {}).get("distinct", 0) <= 12:
+    if v["type"] != "text" or not 5 <= groups_in(v) <= 12:
         return False
     said = [str(a).strip() for a in files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique()]
     return sum(a.isdigit() for a in said) >= len(said) / 2 and sum(not re.match(r"\d{1,2}\b", a) for a in said) < 2                # and Don't know
@@ -3518,7 +3523,7 @@ def ratings_in_words(files, meta: dict, these: list[dict], scale: bool) -> list[
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return []
     one = next((f for f in found if f["id"] == "ratings_as_words"), None)
-    pairs = [v["name"] for v in these if (v.get("stats") or {}).get("distinct") == 2]
+    pairs = [v["name"] for v in these if groups_in(v) == 2]
     if one is None and len(pairs) == len(these) > 1:            # yes and no, right and wrong: a quiz makes a scale too
         return [{"kind": "ratings_as_words", "text": "These hold words, and a scale adds up numbers. Numbering the two answers keeps the words as their labels.",
                  "fix": {"op": "autorecode", "vars": pairs, "replace": True}, "fix_label": "Number their answers"}] if scale else []
@@ -3583,7 +3588,7 @@ def neither_yes_nor_no(files, meta: dict, goal: str, variables: dict[str, dict],
     found = []
     for name in chosen:
         v = variables.get(name)
-        if not v or v["type"] not in ("text", "number") or not 3 <= (v.get("stats") or {}).get("distinct", 0) <= 5:
+        if not v or v["type"] not in ("text", "number") or not 3 <= groups_in(v) <= 5:
             continue
         s = files.read_frame(meta, [name])[name].dropna()
         s = s[~s.isin(v.get("missing") or [])]
@@ -3630,7 +3635,7 @@ def blank_where_no(files, meta: dict, goal: str, variables: dict[str, dict], slo
         return None
     has = None
     for w in variables.values():
-        if w["name"] in others or w["type"] not in ("text", "number") or (w.get("stats") or {}).get("distinct") != 2:
+        if w["name"] in others or w["type"] not in ("text", "number") or groups_in(w) != 2:
             continue
         df = files.read_frame(meta, [name, w["name"]])
         codes = list(df[w["name"]].dropna().unique())
@@ -3774,7 +3779,7 @@ def about_together(files, meta: dict, names: list[str], plain: bool = True, sets
     out: list[dict] = []
     for n in names:
         v = variables[n]
-        distinct = (v.get("stats") or {}).get("distinct", 0)
+        distinct = groups_in(v)
         if v.get("measure") == "ordinal" and len(v.get("values") or {}) > LONG_ORDERED and distinct > LONG_ORDERED and not years_of([v]):
             ordered, groups = ("groups in order", "groups") if plain else ("ordinal", "nominal")
             out.append({"kind": "long_ordered", "variable": n,
@@ -3838,7 +3843,7 @@ def as_wanted(v: dict, measures, variables: dict) -> dict:
 
     if v["type"] != "number":
         return {}
-    what, distinct = v.get("label") or v["name"], (v.get("stats") or {}).get("distinct", 0)
+    what, distinct = v.get("label") or v["name"], groups_in(v)
     mark = lambda measure: {"fix": {"op": "variable", "name": v["name"], "measure": measure}, "fix_label": f"Mark {what} as {MEASURE_WORDS[measure]}"}
     if v.get("measure") != "scale":
         named = set(v.get("values") or {}) - {code_key(m) for m in v.get("missing") or []}

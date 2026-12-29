@@ -1398,3 +1398,11 @@ def test_how_old_a_laptop_is_and_not_the_day_it_was_bought(files, beside, kind):
     meta = files.adopt("Laptops", pd.DataFrame({"Purchased": bought, beside: ["a", "b"] * 40, "Speed": r.normal(83, 9, 80).round()}), {}, {"kind": "upload"})
     (c,) = [c for c in chooser.cautions(files, meta, "relate", {"vars": ["Purchased", "Speed"]}) if c["variable"] == "Purchased"]
     assert c["kind"] == kind and (kind != "long_since" or "how old a machine is" in c["text"] and c["fix"]["op"] == "time_between")
+
+
+def test_not_known_marked_as_missing_is_no_third_group(files):
+    r = np.random.default_rng(8)
+    meta = files.adopt("Horses", pd.DataFrame({"Laminitis": ["Y", "N", "N", "N/K"] * 25, "Weight": r.normal(520, 40, 100).round()}), {"Laminitis": {"missing": ["N/K"]}}, {"kind": "upload"})
+    first = lambda goal, **slots: chooser.suggest_tried(files, meta, goal, slots)[0]["procedure"]
+    assert first("groups", outcome=["Weight"], groups=["Laminitis"]) == "ttest_independent"
+    assert first("predict", outcome=["Laminitis"], predictors=["Weight"]) == "regression_logistic"

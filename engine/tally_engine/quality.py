@@ -270,7 +270,7 @@ def nil_is_nought(answers, about: str = "") -> bool:
     return read is not None and len(read[0]) >= 0.9 * len(others)
 
 
-_FREE = {"free", "no charge", "free of charge", "foc", "gratis", "complimentary", "nothing", "waived", "no fee", "no fine"}
+_FREE = {"free", "no charge", "free of charge", "foc", "gratis", "complimentary", "nothing", "waived", "no fee", "no fine", "zero rated", "zero-rated"}
 
 
 _NO_BEDROOM = {"studio", "bedsit", "studio flat", "studio apartment"}
