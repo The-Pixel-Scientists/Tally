@@ -3300,6 +3300,34 @@
    "Shares in each wav/5/lo"
   ]
  },
+ "waves, a rating in words": {
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$wave <- factor(df$region, levels = c(1, 2, 3, 4))\nwilson <- function(x) 100 * prop.test(sum(x > 0), length(x), correct = FALSE)$conf.int\nfollow <- function(x, before, share) {\n  print(tapply(x, df$wave, mean, na.rm = TRUE), digits = 7)\n  a <- na.omit(x[df$wave %in% before]); b <- na.omit(x[df$wave %in% 4]); change <- mean(b) - mean(a)\n  if (!share) { test <- t.test(b, a); print(c(change, test$conf.int), digits = 7); return(test$p.value) }\n  print(c(change, change - sqrt((mean(b) - wilson(b)[1])^2 + (wilson(a)[2] - mean(a))^2), change + sqrt((wilson(b)[2] - mean(b))^2 + (mean(a) - wilson(a)[1])^2)), digits = 7)  # Newcombe's interval\n  t <- table(c(a, b), rep(1:2, c(length(a), length(b)))); test <- suppressWarnings(chisq.test(t, correct = FALSE))\n  if (any(test$expected < 5)) fisher.test(t)$p.value else test$p.value\n}\np <- c()\np <- c(p, follow(with(df, ifelse(is.na(agree), NA, 100 * (agree %in% c(\"Agree\", \"Strongly agree\")))), 3, share = TRUE))  # agree: Agree or Strongly agree\nprint(p.adjust(p, \"holm\"), digits = 6)\n",
+  "said": "       1        2        3        4 \n39.88439 44.73684 56.05096 68.64407 \n[1] 12.5931124  0.9775815 23.5446796\n[1] 0.0336949\n",
+  "held": [
+   "Shares in each wav/0/change",
+   "Shares in each wav/0/g0",
+   "Shares in each wav/0/g1",
+   "Shares in each wav/0/g2",
+   "Shares in each wav/0/g3",
+   "Shares in each wav/0/hi",
+   "Shares in each wav/0/lo",
+   "Shares in each wav/0/p"
+  ]
+ },
+ "waves, a rating in words, weighted": {
+  "r": "library(survey)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[which(df$wt > 0), ]  # cases without a weight are left out\ndf$wave <- factor(df$region, levels = c(1, 2, 3, 4))\ndesign <- svydesign(ids = ~1, weights = ~wt, data = df)\nfollow <- function(design, change) {\n  each <- svyby(~counts, ~wave, design, svymean, na.rm = TRUE, covmat = TRUE); print(each, digits = 7)\n  change <- svycontrast(each, change); print(change); print(confint(change, df = degf(design)), digits = 7)\n  2 * pt(-abs(coef(change) / SE(change)), degf(design))\n}\np <- c()\np <- c(p, follow(update(design, counts = ifelse(is.na(agree), NA, 100 * (agree %in% c(\"Agree\", \"Strongly agree\")))), c(0, 0, -1, 1)))  # agree: Agree or Strongly agree\nprint(p.adjust(p, \"holm\"), digits = 6)\n",
+  "said": "  wave   counts       se\n1    1 36.15649 4.044236\n2    2 46.43720 4.509705\n3    3 55.84924 4.462723\n4    4 67.58953 4.761198\n          contrast      SE\ncontrast 11.740291 6.52571\n             2.5 %   97.5 %\ncontrast -1.075762 24.55634\n[1] 0.0725089\n",
+  "held": [
+   "Shares in each wav/0/change",
+   "Shares in each wav/0/g0",
+   "Shares in each wav/0/g1",
+   "Shares in each wav/0/g2",
+   "Shares in each wav/0/g3",
+   "Shares in each wav/0/hi",
+   "Shares in each wav/0/lo",
+   "Shares in each wav/0/p"
+  ]
+ },
  "equivalence, one side": {
   "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\nx <- na.omit(df$score1[df$gender %in% 1])\ny <- na.omit(df$score1[df$gender %in% 2])\nmargin <- 3\nprint(c(difference = mean(x) - mean(y), margin = margin), digits = 7)\nprint(t.test(x, y, mu = -margin, alternative = \"greater\"))  # not lower by more than the margin\nprint(t.test(x, y, conf.level = 0.95))  # any difference, and the 95% interval\n",
   "said": "difference     margin \n -2.781282   3.000000 \n\n\tWelch Two Sample t-test\n\ndata:  x and y\nt = 0.31896105, df = 585.48543, p-value = 0.3749349\nalternative hypothesis: true difference in means is greater than -3\n95 percent confidence interval:\n -3.910980666          Inf\nsample estimates:\n  mean of x   mean of y \n58.95226481 61.73354633 \n\n\n\tWelch Two Sample t-test\n\ndata:  x and y\nt = -4.0559923, df = 585.48543, p-value = 5.668287e-05\nalternative hypothesis: true difference in means is not equal to 0\n95 percent confidence interval:\n -4.128055223 -1.434507812\nsample estimates:\n  mean of x   mean of y \n58.95226481 61.73354633 \n\n",

@@ -77,6 +77,8 @@ CASES = {
     "weighted net score": ("net_score", {"vars": ITEMS[:2], "by": ["gender"]}, {}, WEIGHTED),
     "waves, by their means": ("wave_change", {"vars": ["worry", "score1", "transport"], "by": ["region"]}, {"since": "first", "follow": "mean"}, {}),
     "weighted waves": ("wave_change", {"vars": ["worry", "score1", "transport", "satisfied"], "by": ["region"]}, {}, {"weight": "wt"}),
+    "waves, a rating in words": ("wave_change", {"vars": ["agree"], "by": ["region"]}, {}, {}),
+    "waves, a rating in words, weighted": ("wave_change", {"vars": ["agree"], "by": ["region"]}, {}, {"weight": "wt"}),
     "equivalence, one side": ("equivalence_independent", {"vars": ["score1"], "by": ["gender"]}, {"margin": 3, "units": "raw", "side": "lower", "level": "0.025"}, {}),
     "rates of two": ("rates", {"events": ["event"], "base": ["time"], "by": ["gender"]}, {"kind": "many"}, {}),
     "rates out of so many": ("rates", {"events": ["satisfied"], "base": ["one"], "by": ["gender"]}, {"kind": "once"}, {}),

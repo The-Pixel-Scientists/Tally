@@ -138,6 +138,17 @@ def rated_in_words(ctx, said: dict[str, set]) -> dict[str, ratings.Order]:
     return out
 
 
+def words_in_steps(ctx, frames: dict, follow: str) -> tuple[dict, dict]:
+    """The ratings in words among the questions, each with its answers in
+    order, and the frames without the answers that are none, "Did not
+    attend": as they are once the answers are numbered."""
+    if follow == "each":
+        return {}, frames
+    said = {n: set(f[n][~missing_mask(f[n], ctx.var(n))].dropna()) for n, f in frames.items() if ctx.var(n)["type"] == "text"}
+    found = rated_in_words(ctx, said)
+    return found, {n: f[~f[n].isin(found[n].beside)] if n in found and found[n].beside else f for n, f in frames.items()}
+
+
 def followed(ctx, name: str, given: list, share: np.ndarray, how: str, order: ratings.Order | None = None) -> tuple[str, list[tuple[str, list]], int]:
     """What to follow in a question: ("mean", [], 0), or ("share", its
     answers as (words, codes) with a line each, how many more there are).
@@ -201,10 +212,9 @@ def wave_change(ctx, slots, o):
             words, other = one_spelling(frames[n][n], ctx.var(n))
             if other:
                 respelt[n], frames[n] = other, frames[n].assign(**{n: words})
-    in_words = rated_in_words(ctx, {n: set(frames[n][n][~missing_mask(frames[n][n], ctx.var(n))].dropna()) for n in names if ctx.var(n)["type"] == "text"}) if o["follow"] != "each" else {}
-    no_answer = {n: order.beside for n, order in in_words.items() if order.beside and frames[n][n].isin(order.beside).any()}
-    for n, beside in no_answer.items():         # as they are once the answers are numbered
-        frames[n] = frames[n][~frames[n][n].isin(beside)]
+    before = {n: len(f) for n, f in frames.items()}
+    in_words, frames = words_in_steps(ctx, frames, o["follow"])
+    no_answer = {n: order.beside for n, order in in_words.items() if len(frames[n]) < before[n]}
     waves = in_order(ctx, by, {v for df in frames.values() for v in df[by].unique()})
     G, title = len(waves), ctx.short(by)
     if G < 2:
@@ -345,9 +355,10 @@ def wave_change(ctx, slots, o):
             res.chart(told(line_chart(f"{name} in each wave", heads, series, y_label="% of cases with an answer" if share else "Mean", suffix="%" if share else "", decimals=1 if share else 2, **({"y_min": 0} if share else {})), words,
                            f"A line for each of {len(series)} figures over the {G} waves. " + " ".join(f"{s['name']}: {listed([(h, v) for h, v in zip(heads, s['values']) if v is not None], most=G, suffix='%' if share else '', decimals=1 if share else 2)}." for s in series[:6]),
                            n=sum(cases)))
+    blank = "".join(f"df[{n!r}] = df[{n!r}].where(~df[{n!r}].isin({list(beside)!r}))\n" for n, beside in no_answer.items())
     listing = "\n".join(f"print(df.groupby({by!r})[{r['_name']!r}].mean())" for r in rows["mean"])
     listing += ("\n" if listing and rows["share"] else "") + "\n".join(f"print(pd.crosstab(df[{n!r}], df[{by!r}], normalize='columns').mul(100))" for n in dict.fromkeys(r["_name"] for r in rows["share"]))
     if ctx.weighted:
         listing = "# These are before weighting.\n" + listing
-    res.code = ctx.code_intro(names + [by], counted, respelt) + listing + "\n"
+    res.code = ctx.code_intro(names + [by], counted, respelt) + blank + listing + "\n"
     return res

@@ -937,7 +937,7 @@ def equivalence(c: Lines):
 @maker("wave_change", survey=True)
 def wave_change(c: Lines):
     from . import WEIGHT_COL as W
-    from .change import followed, in_order, one_spelling
+    from .change import followed, in_order, one_spelling, words_in_steps
 
     by, wave, hit = c.one("by"), c.new("wave"), c.new("counts")
     vs = [v for v in c.slots["vars"] if v != by]
@@ -946,6 +946,7 @@ def wave_change(c: Lines):
     frames = {v: c.ctx.frame([v, by]) for v in vs}
     if any(one_spelling(f[v], c.ctx.vars[v])[1] for v, f in frames.items() if c.ctx.vars[v]["type"] == "text"):
         return False
+    in_words, frames = words_in_steps(c.ctx, frames, c.o["follow"])
     waves = in_order(c.ctx, by, {w for f in frames.values() for w in f[by].unique()})
     c.add(f"df${wave} <- factor(df${name(by)}, levels = {vector(waves)})")
     if c.weighted:
@@ -965,10 +966,11 @@ def wave_change(c: Lines):
         if waves[-1] not in asked or len(asked) < 2:
             continue
         before, given = asked[-2] if c.o["since"] == "previous" else asked[0], c.ctx.levels(v, f[v])
-        kind, answers, _ = followed(c.ctx, v, given, [f.loc[f[v] == g, W].sum() for g in given], c.o["follow"])
+        kind, answers, _ = followed(c.ctx, v, given, [f.loc[f[v] == g, W].sum() for g in given], c.o["follow"], in_words.get(v))
+        none = f" | {name(v)} %in% {vector(in_words[v].beside)}" if v in in_words and in_words[v].beside else ""
         for words, codes in answers or [("the mean", None)]:
             tests += 1
-            made = name(v) if codes is None else f"ifelse(is.na({name(v)}), NA, 100 * ({name(v)} {f'== {value(codes[0])}' if len(codes) == 1 else f'%in% {vector(codes)}'}))"
+            made = name(v) if codes is None else f"ifelse(is.na({name(v)}){none}, NA, 100 * ({name(v)} {f'== {value(codes[0])}' if len(codes) == 1 else f'%in% {vector(codes)}'}))"
             c.add((f"p <- c(p, follow(update(design, {hit} = {made}), {vector(int(w == waves[-1]) - int(w == before) for w in asked)}))" if c.weighted
                    else f"p <- c(p, follow(with(df, {made}), {value(before)}, share = {'FALSE' if codes is None else 'TRUE'}))") + f"  # {' '.join(f'{c.ctx.short(v)}: {words}'.split())}")
     c.add("print(p.adjust(p, \"holm\"), digits = 6)" if tests else "")
