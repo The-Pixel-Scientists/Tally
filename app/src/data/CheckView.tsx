@@ -125,14 +125,16 @@ export function CheckView({ check, error }: { check: Check | null; error: string
                   {f.more > 0 && <li className="px-1 py-0.5 text-muted">{t('and {n} more', { n: f.more })}</li>}
                 </ul>
               )}
-              {f.fix && (
-                <div>
-                  <Button variant="secondary" onClick={() => {
-                    pressed.current = true;
-                    remedy(f.fix!);
-                  }}>
-                    <span lang={ENGINE_LANGUAGE}>{f.fix.label}</span>
-                  </Button>
+              {(f.fix || f.ways) && (
+                <div className="flex flex-wrap gap-2">
+                  {(f.ways ?? [f.fix!]).map((way) => (
+                    <Button key={way.label} variant="secondary" onClick={() => {
+                      pressed.current = true;
+                      remedy(way);
+                    }}>
+                      <span lang={ENGINE_LANGUAGE}>{way.label}</span>
+                    </Button>
+                  ))}
                 </div>
               )}
             </li>

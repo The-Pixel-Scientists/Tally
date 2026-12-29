@@ -52,6 +52,20 @@ describe('several fixes at once', () => {
   });
 });
 
+describe('a finding that only the person can settle', () => {
+  it('has a button for each way, and is left out of the fixes made together', () => {
+    const way = (first: string) => ({ label: `${first} first`, op: 'as_dates', args: { vars: ['When'], first } });
+    const two = { id: 'dates_two_ways', level: 'fix', title: 'Dates', detail: '', vars: [], more: 0, ways: [way('day'), way('year')] };
+    const transform = vi.fn();
+    Object.assign(store, { transform });
+    render(<CheckView check={{ cases: 9, variables: 2, counts: { fix: 1, look: 0, note: 0 }, findings: [two] } as unknown as Check} error={null} />);
+    expect(screen.queryByRole('button', { name: /^Make/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'year first' }));
+    expect(transform).toHaveBeenCalledWith({ op: 'as_dates', vars: ['When'], first: 'year' });
+    expect(screen.getByRole('button', { name: 'day first' })).toBeTruthy();
+  });
+});
+
 describe('a change to the labels, missing codes or measures of a file', () => {
   it('has the data check made again', async () => {
     const { rerender } = renderHook(({ file }) => useCheck(file), { initialProps: { file: before } });

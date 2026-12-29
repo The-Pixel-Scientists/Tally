@@ -183,19 +183,39 @@ def _ods_name(table: ET.Element, i: int) -> str:
     return table.get(f"{{{T}}}name") or f"Sheet{i + 1}"
 
 
+def _sheet_part(z: zipfile.ZipFile, sheet: str) -> str | None:
+    """Where in an Excel workbook a sheet is kept."""
+    book, links = z.read("xl/workbook.xml"), z.read("xl/_rels/workbook.xml.rels")
+    if b"<!DOCTYPE" in book + links:
+        return None
+    key = next(v for s in ET.fromstring(book).iter() if s.tag.endswith("}sheet") and s.get("name") == sheet for k, v in s.items() if k.endswith("}id"))
+    part = next(r.get("Target") for r in ET.fromstring(links) if r.get("Id") == key)
+    return part.lstrip("/") if part.startswith("/") else f"xl/{part}"
+
+
+def xlsx_shown(path: str, sheet: str) -> dict:
+    """What the numbers in each column of a sheet show beyond their figures
+    (shown.py), such as £. {} where that cannot be found."""
+    from . import shown
+
+    try:
+        with zipfile.ZipFile(path) as z:
+            part = _sheet_part(z, sheet)
+            return shown.in_sheet(z, part) if part and b"<!DOCTYPE" not in z.read("xl/styles.xml")[:1000] else {}
+    except (*UNREADABLE, ET.ParseError, StopIteration, KeyError, AttributeError, ValueError):
+        return {}
+
+
 def xlsx_hidden(path: str, sheet: str) -> list[tuple[int, int]]:
     """The hidden rows of a sheet of an Excel workbook, as (first, last),
     from the file itself: no reader but openpyxl says. [] where they cannot
     be found, as the sheet has been read and this only adds a note."""
     try:
         with zipfile.ZipFile(path) as z:
-            book, links = z.read("xl/workbook.xml"), z.read("xl/_rels/workbook.xml.rels")
-            if b"<!DOCTYPE" in book + links:
-                return []
-            key = next(v for s in ET.fromstring(book).iter() if s.tag.endswith("}sheet") and s.get("name") == sheet for k, v in s.items() if k.endswith("}id"))
-            part = next(r.get("Target") for r in ET.fromstring(links) if r.get("Id") == key)
-            with z.open(part.lstrip("/") if part.startswith("/") else f"xl/{part}") as f:
-                return layout.hidden_rows(f)
+            if part := _sheet_part(z, sheet):
+                with z.open(part) as f:
+                    return layout.hidden_rows(f)
+            return []
     except (*UNREADABLE, ET.ParseError, StopIteration, KeyError, AttributeError):
         return []
 

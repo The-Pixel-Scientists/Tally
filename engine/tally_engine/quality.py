@@ -36,7 +36,7 @@ from .expressions import FormulaError, names_used
 from .opentext import made_from
 from .ratings import as_asked, in_letters, in_order
 from .survey import kish_n
-from .textfiles import HOW_MANY, a_count, could_be_swapped, days_of_no_year, no_figures, short_codes, span_of, two_dates, years_typed
+from .textfiles import HOW_MANY, a_count, could_be_swapped, dates_two_ways, days_of_no_year, no_figures, short_codes, span_of, two_dates, years_typed
 from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, so_many, split_cells
 from .worded import names_for, number_and_word
 
@@ -360,16 +360,30 @@ def _day(when: pd.Timestamp) -> str:
     return f"{when.day} {when:%B %Y}"
 
 
+_ORDER_SAID = {"day": "Day first", "month": "Month first", "year": "Year first"}
+
+
+def _like_a_date(value, among: pd.Series) -> str:
+    """010524 as the file has it, and not the 10,524 it was read as."""
+    return str(value).strip() if isinstance(value, str) else str(int(value)).zfill(8 if among.max() > 99_12_31 else 6)
+
+
+def _list_or(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} or {words[-1]}"
+
+
 def _list(words: list[str]) -> str:
     return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
 
 
-def _finding(kind: str, level: str, title: str, detail: str, items: list[dict] | None = None, cases: int | None = None, fix: dict | None = None) -> dict:
+def _finding(kind: str, level: str, title: str, detail: str, items: list[dict] | None = None, cases: int | None = None, fix: dict | None = None, ways: list[dict] | None = None) -> dict:
     items = items or []
     out = {"id": kind, "level": level, "title": title, "detail": detail,
            "vars": items[:LISTED], "more": max(0, len(items) - LISTED), "cases": cases}
     if fix:
         out["fix"] = fix
+    if ways:                    # one of these, which only the person can say
+        out["ways"] = ways
     return out
 
 
@@ -865,6 +879,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, by_hand, spans, paired, clocks, ticked_or_blank, so_many_of, worded = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     part_dates: list[dict] = []
     no_year: list[dict] = []
+    which_first: list[dict] = []
     any_way: list[dict] = []
     tall: list[dict] = []
     whose: list[dict] = []                      # what says who people are
@@ -919,6 +934,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         if n and have / n < 1 - MOSTLY_MISSING and not (ticked_or_blank and ticked_or_blank[-1]["name"] == name):
             if name not in in_and_out and not (kind == "text" and _A_REMARK.search((v.get("label") or name).replace("_", " "))):
                 mostly.append({"name": name, "note": f"{100 * (1 - have / n):.0f}% missing", "_gap": 1 - have / n})
+
+        if kind in ("number", "text") and (orders := dates_two_ways(s, f"{v.get('label') or ''} {name}")):
+            one = _like_a_date(s.iloc[0], s)
+            which_first.append({"name": name, "note": f"“{one}” may be {_list_or([_day(when.iloc[0]) for when in orders.values()])}", "_orders": orders, "_one": one})
+            continue
 
         if kind == "number":
             found = _no_answer_codes(v, s, distinct)
@@ -1321,6 +1341,16 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "years_typed", "fix", "Dates typed in different ways",
             f"{_n(len(any_way), 'variable')} {'says' if one else 'say'} when something was in whatever way came to mind, some with a day or a month and some with only the year. As text they are in no order. The year is what all of them say. The answers as typed are kept.",
             any_way, fix={"label": "Make a variable of the year in each", "op": "date_groups", "args": {"vars": [i["name"] for i in any_way], "by": "year"}}))
+    if which_first:
+        orders = list(which_first[0]["_orders"])                # those that can be read the same ways are asked about together
+        same = [i for i in which_first if list(i["_orders"]) == orders]
+        others = [i for i in which_first if list(i["_orders"]) != orders]
+        shown, one = same[0], len(same) == 1
+        out.append(_finding(
+            "dates_two_ways", "fix", "Dates that can be read more than one way",
+            f"{_n(len(same), 'variable')} {'holds' if one else 'hold'} dates in short, and nothing in the file says which part is the day, the month or the year. Tally does not guess. Choose the one that is right, and {'it' if one else 'they'} can be put in order, grouped by month or counted between." + (f" {_list([i['name'] for i in others[:3]])}{f' and {len(others) - 3} more' if len(others) > 3 else ''} can be read in other ways, and {'is' if len(others) == 1 else 'are'} asked about next." if others else ""),
+            [{"name": i["name"], "note": i["note"]} for i in same],
+            ways=[{"label": f"{_ORDER_SAID[first]}: {_day(shown['_orders'][first].iloc[0])}", "op": "as_dates", "args": {"vars": [i["name"] for i in same], "first": first}} for first in orders]))
     if part_dates:
         out.append(_finding(
             "dates_as_text", "fix", "Dates stored as text",
