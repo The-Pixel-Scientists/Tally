@@ -1359,6 +1359,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append(parts)
             elif said and goal == "describe" and r["id"] == "by" and (a_line := a_figure_for_each_month(files, meta, variables[n])):
                 numbered.append(a_line)
+            elif said and goal == "describe" and r["id"] == "by" and variables[n]["type"] == "text" and 3 <= int(meta.get("rows") or 0) <= 60 and any(variables[x]["type"] == "number" for x in as_list(slots.get("vars")) if x in variables):
+                pass                                    # a league table: each one set beside the others is what is offered (one_row_each)
             elif said:
                 numbered.append(begins_with(files, meta, variables[n], r["id"]) or {"kind": "case_number", "variable": n, "text": said})
             elif r["id"] in GROUP_ROLES and grouped and goal == "groups" and (of_a_name := begins_with(files, meta, variables[n], r["id"], only=beginnings.NUMBERED)):
@@ -1404,6 +1406,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]
     if goal in ("describe", "groups", "repeated") and not numbered and (one := what_it_comes_to(files, meta, goal, variables, slots) or what_was_left(files, meta, goal, variables, slots)):
         numbered.append(one)
+    if goal in ("describe", "relate") and not numbered and (one := who_came_top(files, meta, goal, variables, slots)):
+        return [one]
     if goal in ("describe", "groups") and not numbered and (one := by_its_chance(files, meta, goal, variables, slots) or by_its_weight(files, meta, goal, variables, slots)):
         numbered.append(one)
     if goal in ("describe", "groups", "repeated") and not numbered and (one := against_its_limit(files, meta, goal, variables, slots)):
@@ -1907,6 +1911,33 @@ def by_its_weight(files, meta: dict, goal: str, variables: dict[str, dict], slot
     return {"kind": "by_its_weight", "variable": n, "becomes": into,
             "text": f"{said(w)} says how much each {said(of)} counts: {fmt_num(100 * counts[most] / total, 0)}% for “{most}” and {fmt_num(100 * counts[least] / total, 0)}% for “{least}”. As they stand the scores all count the same. Tally can work out a weighted score, whose average is the weighted average.",
             "fix": {"op": "compute", "target": into, "expr": f"{n} * {w} / {even:.10g}", "label": f"Weighted {_within(variables[n].get('label') or n)}"}, "fix_label": "Count each by its weight"}
+
+
+_A_JUDGE = re.compile(r"\b(judge|marker|examiner|assessor|reviewer|panell?ist|grader|scorer)\b", re.I)
+_ALREADY_PUT_TOGETHER = re.compile(r"^\W*(?:(?:overall|final|grand|combined) )?(?:totals?|averages?|mean|sum|score|marks?|result|place|position|rank(?:ing)?)(?: (?:score|marks?|points))?\W*$", re.I)
+
+
+def who_came_top(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Marks for each entry from every judge, side by side. How each judge
+    marked, and whether they agree, is not what the marks were given for:
+    that is which entry did best."""
+    from .transforms import free_name
+
+    names = [n for n in as_list(slots.get("vars")) if n in variables]
+    these = [variables[n] for n in names]
+    said = lambda n: str(variables[n].get("label") or n).replace("_", " ").strip()
+    if not 2 <= len(names) <= 12 or as_list(slots.get("by" if goal == "describe" else "allow")) or any(v["type"] != "number" or v.get("measure") == "nominal" for v in these):
+        return None
+    if not judged_the_same(these) or not all(_A_JUDGE.search(said(n)) for n in names) or any(_ALREADY_PUT_TOGETHER.search(said(n)) for n in variables if n not in names):
+        return None
+    rows = int(meta.get("rows") or 0)
+    entry = next((n for n, v in variables.items() if n not in names and v["type"] == "text" and (v.get("stats") or {}).get("distinct") == rows and not (v.get("stats") or {}).get("missing")), None)
+    if entry is None or not 3 <= rows <= 60:
+        return None
+    into, each = free_name("average_mark", list(variables)), _within(said(entry))
+    return {"kind": "who_came_top", "variable": names[0], "goal": "describe", "fills": {"vars": [into], "by": [entry]},
+            "text": f"{in_a_line([said(n) for n in names])} are marks for the same things, so on their own they say how each judge marked. Tally can work out the average mark that each {each} was given, and list them with the highest first.",
+            "fix": {"op": "scale", "vars": names, "into": into, "label": f"Average of the {len(names)} marks", "score": "mean"}, "fix_label": f"Work out the average for each {each}" if len(each) <= 30 else "Work out the averages"}
 
 
 def against_its_limit(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
@@ -3836,6 +3867,9 @@ def answers_in_columns(found: list[dict], files, meta: dict, names: list[str]) -
     return True
 
 
+_IN_FOR_IT = re.compile(r"\b(entry|entries|entrant|competitor|contestant|candidate|applicant|application|team|exhibit|bid|bidder|tender|proposal|nominee|nomination|player|runner|pupil|student)\b", re.I)          # Entry 1 to Entry 36 are in no order that anybody asked after
+
+
 def one_row_each(found: list[dict], files, meta: dict, slots: dict) -> None:
     """A row for each thing: months are set side by side as they come and not
     from the most to the least, and percentages that share each row out
@@ -3851,7 +3885,7 @@ def one_row_each(found: list[dict], files, meta: dict, slots: dict) -> None:
         if by:
             beside = next((s for s in found if s["procedure"] == "means" and s.get("options", {}).get("order") == "mean"), None)
             words = [str(x) for x in files.read_frame(meta, by[:1])[by[0]].dropna().unique()] if beside and variables[by[0]]["type"] == "text" else []
-            if beside and variables[by[0]]["type"] != "text" or len(words) > 2 and in_order(tuple(words)):
+            if beside and variables[by[0]]["type"] != "text" or len(words) > 2 and in_order(tuple(words)) and not _IN_FOR_IT.search(str(variables[by[0]].get("label") or by[0]).replace("_", " ")):
                 beside.update(why=beside["why"].replace("from the most to the least", "in their order"), options={**beside["options"], "order": "coded"})
             return
         if answers_in_columns(found, files, meta, names) or len(names) < 3 or design_of_file(meta)["weight"] or any(variables[n]["type"] != "number" for n in names) or any(s["procedure"] == "means" for s in found):
