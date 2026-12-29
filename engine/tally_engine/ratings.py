@@ -67,7 +67,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "never|not at all;less than once a year|less than yearly;yearly|annually|once a year|every year;a few times a year|several times a year;quarterly|every quarter;less than once a month|less than monthly;monthly|once a month|every month;fortnightly|every two weeks|a few times a month|several times a month|two or three times a month;"
     "less than once a week|less than weekly;weekly|once a week|every week;two or three times a week|2-3 times a week|a few times a week|several times a week;most days|almost every day|nearly every day;daily|once a day|every day;several times a day|more than once a day|many times a day",
     "not at all;several days;more than half the days;nearly every day",
-    "😡|😠|🤬;🙁|☹|☹️|😞|😟|😢|😕;😐|😑;🙂|😊|☺|☺️;😀|😃|😄|😁|😍",
+    "😡|😠|🤬|😫|😩|😭;😢|😞;🙁|☹|☹️|😟|😕;😐|😑;🙂|😊|☺|☺️;😀|😃|😄|😁|😍",
     "worst;terrible|awful|dreadful|horrible;extremely poor|extremely bad;very poor|very bad;poor|bad;below average;fair|average|ok|okay|acceptable|adequate|satisfactory|so-so|neither good nor bad|neither good nor poor|neutral;above average;good;very good|great|really good;excellent|outstanding|extremely good|exceptional|brilliant|amazing|fantastic;best",
     "hated it|hate it|hated|hate;didn't like it|did not like it|disliked it|dislike it|disliked;it was ok|it was okay|ok|okay|it was alright|neutral|indifferent;liked it|like it|liked;really liked it;loved it|love it|loved|love",
     "pd|progressive disease;sd|stable disease;pr|partial response;cr|complete response",

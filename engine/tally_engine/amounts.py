@@ -1696,6 +1696,11 @@ def _with_points(answers: list) -> dict[str, str]:
     return {a: re.sub(r"[.\s'\u2019]", "", m[1]) + (f".{m[2]}" if m[2] else "") + m[3] for a, m in held.items()}
 
 
+# How far a race is that goes by its name.
+_RACES = dict.fromkeys(("half", "half marathon", "half-marathon", "hm"), "21.1") | dict.fromkeys(("marathon", "full", "full marathon", "fm"), "42.2")
+_K = re.compile(r"^\d+(?:\.\d+)?\s?(?:k|km|kms)$", re.I)
+
+
 def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out. label:
@@ -1728,6 +1733,9 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         if len(plain) >= FEWEST and len(plain) >= 0.9 * len(held):
             return plain, ""
     held = _without_the_heading(held, label)
+    if _FAR.search(label) and any(t.lower() in _RACES for t in held.values()) and sum(bool(_K.match(t)) for t in held.values()) >= 2:           # 5k, 10k and Half
+        unit = next(t.lstrip("0123456789. ") for t in held.values() if _K.match(t))
+        held = {a: _RACES[t.lower()] + unit if t.lower() in _RACES else t for a, t in held.items()}
     if any(_METRES.match(t) and "c" in t.lower() for t in held.values()):              # a jump of 3m 29cm
         held = {a: f"{100 * int(m[1]) + int(m[2])} cm" if (m := _METRES.match(t)) else t for a, t in held.items()}
     if _WEIGHED.search(label):                                          # a target of 13st

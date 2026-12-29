@@ -289,7 +289,7 @@ def best_spelling(cases: dict[str, int]) -> dict[str, str]:
     apart = {k for k, x in usual.items() if x[:1].isupper() and not x.isupper()}
     small = {k for k, x in usual.items() if x[:1].islower()}
     named = lambda k: len(apart - {k}) > 1 and not small - {k}                 # every other answer begins with a capital
-    best = {k: min(by, key=lambda x: (named(k) and x[:1].islower(), x[-1:] == "!" and k[-1:] != "!", len(x) == 1 and len(k) > 1 or len(k) - len(x) > 2, x.lower() in same_words.IN_WORDS and x.lower() != k, -by[x], x)) for k, by in times.items()}
+    best = {k: min(by, key=lambda x: (named(k) and x[:1].islower() and any(o != x and o.casefold() == x.casefold() for o in by), x[-1:] == "!" and k[-1:] != "!", len(x) == 1 and len(k) > 1 or len(k) - len(x) > 2, x.lower() in same_words.IN_WORDS and x.lower() != k, -by[x], x)) for k, by in times.items()}
     best = same_words.all_in_full(best, cases)
     return {a: best[k] for a, k in keys.items()}
 

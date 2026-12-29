@@ -2,10 +2,11 @@
 """A café's workbook, typed by the people who opened up: none, lots, twice and sam."""
 from __future__ import annotations
 
+import openpyxl
 import pandas as pd
 import pytest
 
-from tally_engine import datasets, quality, transforms
+from tally_engine import datasets, quality, ratings, textfiles, transforms
 
 
 def fixed(files, name, said):
@@ -68,3 +69,43 @@ def test_stars_typed_as_asterisks_are_numbers(files):
     said = ["*****", "***", "****", "**", "*****"]
     assert fixed(files, "Rating", said * 4)[0][:5].tolist() == [5, 3, 4, 2, 5]
     assert fixed(files, "Sig", ["***", "*", "**", "*"] * 4)[0] is None, "how small a p value is"
+
+
+def test_a_race_that_goes_by_its_name_has_a_length(files):
+    said = ["5k", "10k", "8k", "Half", "Marathon", "half marathon"]
+    assert fixed(files, "Distance", said * 4)[0][:6].tolist() == [5, 10, 8, 21.1, 42.2, 21.1]
+    assert fixed(files, "Salary", ["25k", "30k", "42k", "31k", "half"] * 4)[0][:4].tolist() == [25000, 30000, 42000, 31000]
+
+
+@pytest.mark.parametrize("faces", [["😫", "😐", "😀"], ["😢", "🙁", "😐", "🙂", "😀"], ["😡", "😐", "😍"]])
+def test_faces_run_from_sad_to_glad(faces):
+    assert list(ratings.in_order(tuple(reversed(faces))).steps) == faces
+
+
+@pytest.mark.parametrize("title", [True, False])
+def test_two_rows_of_headings_beside_a_region_merged_over_its_reps(files, tmp_path, title):
+    """Q1 and Q2 over Units and Value, and North once beside six reps."""
+    book = openpyxl.Workbook()
+    ws = book.active
+    if title:
+        ws.append(["Sales report"])
+        ws.merge_cells("A1:F1")
+    ws.append(["Region", "Rep", "Q1", None, "Q2", None])
+    ws.append([None, None, "Units", "Value", "Units", "Value"])
+    for region in ("North", "South", "East"):
+        top = ws.max_row + 1
+        for i in range(6):
+            ws.append([None if i else region, f"Rep {region[0]}{i + 1}", 10 + i, 125.5 + i, 20 + i, 250.5 + i])
+        ws.merge_cells(start_row=top, end_row=top + 5, start_column=1, end_column=1)
+        ws.append([f"{region} total", None, 75, 768, 135, 1518])
+    book.save(tmp_path / "sales.xlsx")
+    df, known, notes = datasets.read_upload(tmp_path / "sales.xlsx", "sales.xlsx")
+    assert [known.get(c, {}).get("label") or c for c in df.columns] == ["Region", "Rep", "Q1: Units", "Q1: Value", "Q2: Units", "Q2: Value"]
+    assert df["Region"].tolist() == ["North"] * 6 + ["South"] * 6 + ["East"] * 6 and df.iloc[7, 2:].astype(float).tolist() == [11, 126.5, 21, 251.5]
+
+
+def test_a_first_case_with_no_region_is_no_second_row_of_headings():
+    rows = [["Region", "Rep", "Q1", None], [None, "Ann", "12", "3"], ["North", "Bob", "14", "4"], [None, "Cat", "15", "5"]]
+    assert textfiles.two_rows(rows) is None
+    rows = [["Region", "Rep", "Q1", None], [None, None, "n/a", "n/a"], ["North", "Bob", "14", "4"], [None, "Cat", "15", "5"]]
+    assert textfiles.two_rows(rows) is None

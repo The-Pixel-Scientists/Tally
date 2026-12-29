@@ -109,7 +109,8 @@ numbers are left as they are.
 ## A sheet set out to be read
 
 Titles, notes and totals round a table are left out, and two rows of headings are put
-together: 2024 over Men and Women gives `2024: Men` and `2024: Women`. A line at the
+together: 2024 over Men and Women gives `2024: Men` and `2024: Women`. A region
+merged over the rows of its reps is given to each of them. A line at the
 foot that says how many there are, such as `Total members` and 14 under 14 rows, is not a
 case either. Tally says what it left out under Data check, in the last item.
 
@@ -188,7 +189,8 @@ One value that keeps coming back, far from all the others, may be what a sensor 
 puts where it has no reading: -127 among temperatures, or a blood pressure of 0. Data check
 names it and offers to mark it as missing, and leaves that to you.
 
-`None` may be no answer, or none of something. Under Downtime or Overtime it is 0.
+`None` may be no answer, or none of something. Under Downtime or Overtime it is 0,
+and so it is beside 1, 2 and `lots` under Cakes left. `Never`, `once` and `twice` are 0, 1 and 2.
 
 `<0.5` and `>200` are readings past what could be measured. Tally offers half of the
 lower limit and the upper limit itself, and says how many there were.
