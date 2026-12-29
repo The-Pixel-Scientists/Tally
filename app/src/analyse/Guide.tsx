@@ -27,6 +27,7 @@ import { counted } from '../data/missing.ts';
 import { VariableEditor } from '../data/VariableEditor.tsx';
 import { OptionField } from './OptionField.tsx';
 import { defaults, missing, RECORDED, undecided } from './spec.ts';
+import { waveOf } from './waveOf.ts';
 import { saysTheSame, SlotPicker } from './SlotPicker.tsx';
 import { ENGINE_LANGUAGE, fromEngine, locale, msg, t, tr } from '../i18n/index.ts';
 
@@ -140,6 +141,7 @@ function Goals() {
   if (!catalogue) return null;
   return (
     <div className="flex max-w-5xl flex-col gap-6">
+      <WaveCard />
       {ASKED.map((part, i) => (
         <section key={part.label} aria-labelledby={`${id}-${i}`} className="flex flex-col gap-2">
           <h2 id={`${id}-${i}`} className="text-sm font-semibold text-muted">
@@ -168,24 +170,54 @@ function Goals() {
   );
 }
 
+/** A file put together from two waves is there to be compared, so that question comes first. It is Describe, side by side for each wave. */
+function WaveCard() {
+  const { file, guide, setGuide } = useStore();
+  const wave = file && waveOf(file.variables);
+  if (!wave) return null;
+  const { by, first, last, count } = wave;
+  const chosen = guide.goal === 'describe' && guide.slots['by']?.[0] === by;
+  return (
+    <div className="max-w-xl">
+      <Card
+        label={count === 2 ? t('See what changed from {first} to {last}', { first, last }) : t('See what changed over the {n} waves, from {first} to {last}', { n: String(count), first, last })}
+        about={t('Each question side by side, and whether the change is more than chance would easily give.')}
+        on={chosen}
+        choose={() => setGuide({ step: 'variables', goal: 'describe', slots: chosen ? guide.slots : { by: [by] } })}
+      />
+    </div>
+  );
+}
+
+function Card({ label, about, on, choose }: { label: string; about: string; on: boolean; choose: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={choose}
+      className={cx(
+        'flex h-full w-full flex-col gap-1 rounded-lg border bg-surface p-4 text-left shadow-(--shadow-raised) transition-colors duration-(--motion-fast) hover:border-edge',
+        on ? 'border-accent ring-1 ring-accent' : 'border-divider',
+      )}
+    >
+      <span className="font-semibold">{label}</span>
+      <span className="text-sm text-muted">{about}</span>
+    </button>
+  );
+}
+
 function GoalCards({ goals }: { goals: Goal[] }) {
   const { guide, setGuide } = useStore();
   return (
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-3">
       {goals.map((g) => (
         <li key={g.id}>
-          <button
-            type="button"
-            aria-pressed={guide.goal === g.id}
-            onClick={() => setGuide({ step: g.roles.length ? 'variables' : 'choose', goal: g.id, slots: guide.goal === g.id ? guide.slots : {} })}
-            className={cx(
-              'flex h-full w-full flex-col gap-1 rounded-lg border bg-surface p-4 text-left shadow-(--shadow-raised) transition-colors duration-(--motion-fast) hover:border-edge',
-              guide.goal === g.id ? 'border-accent ring-1 ring-accent' : 'border-divider',
-            )}
-          >
-            <span className="font-semibold">{tr(g.label)}</span>
-            <span className="text-sm text-muted">{tr(g.about)}</span>
-          </button>
+          <Card
+            label={tr(g.label)}
+            about={tr(g.about)}
+            on={guide.goal === g.id}
+            choose={() => setGuide({ step: g.roles.length ? 'variables' : 'choose', goal: g.id, slots: guide.goal === g.id ? guide.slots : {} })}
+          />
         </li>
       ))}
     </ul>

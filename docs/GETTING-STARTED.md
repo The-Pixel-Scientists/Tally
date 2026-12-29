@@ -414,9 +414,12 @@ file**. The dialog says what will happen before it does.
   comes in under a name of its own.
 - A code that means no answer in one file and not in the other is mentioned,
   also when it changes what counts as an answer for the cases already here.
+- What you did to this file is done to the added cases first: ticks, codes, bands
+  and scores. Where the other file has been changed too, or its numbers mean
+  something else, it is added as it is.
 - **Telling the two apart** makes a variable, `wave`, that says which file each
-  case came from. **Change between waves** in the Analyse workspace then shows
-  what moved. Add a third wave to the same file and it joins the others.
+  case came from. In Basic, the Analyse workspace then starts with **See what
+  changed**. In Expert, choose **Change between waves**. Add a third wave to the same file and it joins the others.
 
 **Its variables, beside these** is for more about the same people. Where
 the other file has hardly a question in common with this one and mostly the same

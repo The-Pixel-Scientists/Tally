@@ -49,6 +49,45 @@ test('what was done to one month is done to the next, and its Report run again',
   if (process.env['TALLY_SHOTS']) await page.screenshot({ path: `${process.env['TALLY_SHOTS']}/same-work-done.png` });
 });
 
+test('two months put together have the same done to both, and the first question is what changed', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
+  await page.goto('/');
+  await expect(page.getByText('Engine ready')).toBeVisible();
+  const open = async (name: string, day: string, people: number) => {
+    await page.locator('input[type=file]').first().setInputFiles({ name: `${name}.csv`, mimeType: 'text/csv', buffer: Buffer.from(month(day, people)) });
+    await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+  };
+  await open('e2e trains in March', '2025/03', 42);
+  await page.getByRole('tab', { name: /^Data check/ }).click();
+  await page.getByRole('button', { name: 'Make a tick for each answer' }).click();
+  await expect(page.getByText(/now has a tick for each of 3 answers/)).toBeVisible();
+  // Another test's file has these headings too, so this one is chosen by its name.
+  await open('e2e trains in April', '2025/04', 36);
+  await page.getByRole('button', { name: /^e2e trains in March/ }).click();
+  await page.getByRole('button', { name: 'Change', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Combine and reshape files/ }).click();
+  await page.getByRole('menuitem', { name: /^Add cases or variables from another file/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox', { name: 'From' }).selectOption({ label: 'e2e trains in April (36 cases, 3 variables)' });
+  await expect(dialog.getByText('The change you made here is made to the added cases too.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.keyboard.press('Control+2');
+  await page.getByRole('button', { name: /^See what changed from e2e trains in March to e2e trains in April/ }).click();
+  await expect(page.getByRole('button', { name: 'Remove wave' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add a variable to Variables to describe' }).click();
+  await page.getByRole('option', { name: /Add all 3/ }).click();
+  await page.keyboard.press('Tab');
+  await page.getByRole('button', { name: 'Look at these variables' }).click();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await expect(page.getByRole('button', { name: /^Run / }).first()).toBeVisible();
+  await settled(page);
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()).violations.map((v) => `${v.id} ${v.nodes[0]?.html}`)).toEqual([]);
+  await page.getByRole('button', { name: 'Run Change between waves' }).click();
+  await expect(page.getByRole('article', { name: 'Change between waves' }).getByRole('row', { name: /Walking/ }).first()).toBeVisible();
+});
+
 test('a later download brings only what is new into the file already worked on', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
   await page.goto('/');
