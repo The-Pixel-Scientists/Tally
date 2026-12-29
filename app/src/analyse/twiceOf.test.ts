@@ -11,6 +11,17 @@ test('the questions that the same people answered twice are found by their label
   expect(twiceOf(file)).toEqual({ first: 'before', last: 'after', names: ['q', 'h', 'q_after', 'h_after'] });
 });
 
+test.each([
+  ['after', 'before'],
+  ['Time 2', 'Time 1'],
+  ['2025', '2024'],
+  ['March 2025', 'November 2024'],
+  ['end', 'start'],
+])('the earlier time comes first, whichever file was open: %s and %s', (last, first) => {
+  const file = [v('q', `Mood (${last})`), v('h', `Hours (${last})`), v('q_1', `Mood (${first})`), v('h_1', `Hours (${first})`)];
+  expect(twiceOf(file)).toEqual({ first, last, names: ['q_1', 'h_1', 'q', 'h'] });
+});
+
 test('brackets that say something else are no two times', () => {
   expect(twiceOf([v('a', 'Hours (a week)'), v('b', 'Cost (£)')])).toBeNull();
   expect(twiceOf([v('a', 'Mood (before)'), v('b', 'Mood (after)'), v('c', 'Height (cm)'), v('d', 'Height (in)')])).toBeNull();

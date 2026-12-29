@@ -8,7 +8,7 @@ const MONTH = /^(?:.*[^a-z])?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 /** The months that waves are called after, by when they were: an earlier one may have been added last. As they are where the names are no months. */
-function byWhen(names: string[]): string[] {
+export function byWhen(names: string[]): string[] {
   const when = (name: string) => {
     const [, month = '', year = ''] = MONTH.exec(name) ?? [];
     return year ? Number(year) * 12 + MONTHS.indexOf(month.toLowerCase()) : NaN;
