@@ -1436,34 +1436,30 @@ def tables(ctx, slots, o):
         figures = [figures[-1], *figures[:-1]]
     cols = [col("row", "", "text", merge=True), col("stat", "", "text")] + figures
 
-    def marks(rpart, stat, col_parts):
-        """The letters under one line of the table: which of its columns' figures each is higher than."""
+    def marks(crossed, stat, whole):
+        """The letters under one line of the table: which of its columns' figures each is higher than.
+        crossed: the cases of the line in each column. whole: the weight of the whole column, and how many cases that is worth."""
         if stat == "colpct":
-            each = [(float(ctx.w(rpart.loc[rpart.index.intersection(cp.index)]).sum()) / float(ctx.w(cp).sum()), survey.kish_n(ctx.w(cp))) if len(cp) else (math.nan, 0.0) for cp in col_parts]
+            each = [(float(w.sum()) / total, worth) if worth else (math.nan, 0.0) for (w, _, _), (total, worth) in zip(crossed, whole)]
             values = [v for v, _ in each]
             p = shares_p(values, [n for _, n in each])
         else:
-            each = []
-            for cp in col_parts:
-                x = rpart.loc[rpart.index.intersection(cp.index)].dropna(subset=[sname])
-                xv, xw = x[sname].to_numpy(dtype="float64"), ctx.w(x)
-                each.append((survey.wmean(xv, xw), survey.wvar(xv, xw), survey.kish_n(xw)) if len(xv) > 1 else (math.nan, math.nan, 0.0))
+            each = [(survey.wmean(xv, xw), survey.wvar(xv, xw), survey.kish_n(xw)) if len(xv) > 1 else (math.nan, math.nan, 0.0) for _, xv, xw in crossed]
             values = [v for v, _, _ in each]
             p = means_p(values, [v for _, v, _ in each], [n for _, _, n in each])
         return letters_higher(values, p, o["letters"])
 
-    def cell(part, stat, col_total, row_total):
-        w = ctx.w(part)
+    def cell(cases, stat, col_total, row_total):
+        """One figure, of the cases' weights, and of the measure and its weights for those that have it."""
+        w, xv, xw = cases
         if stat == "count":
             return float(w.sum())
         if stat == "colpct":
             return 100 * float(w.sum()) / col_total if col_total else None
         if stat == "rowpct":
             return 100 * float(w.sum()) / row_total if row_total else None
-        x = part.dropna(subset=[sname])
-        if not len(x):
+        if not len(xv):
             return None
-        xv, xw = x[sname].to_numpy(dtype="float64"), ctx.w(x)
         if stat == "validn":
             return len(xv)
         if stat == "mean":
@@ -1532,8 +1528,12 @@ def tables(ctx, slots, o):
         rlev = ctx.levels(rname, df[rname])
         if len(rlev) > MOST_ROWS:
             raise Problem(f"{rname} has {len(rlev)} groups; a table takes up to {MOST_ROWS} rows per variable.")
-        col_parts = [df[df[c] == v] if c else df for c, v in clev] + ([df] if o["total"] and cname else [])
-        col_totals = [float(p[W].sum()) for p in col_parts]
+        weights, measure = np.asarray(ctx.w(df)), df[sname].to_numpy(dtype="float64") if sname else np.full(len(df), np.nan)
+        known = ~np.isnan(measure)
+        everyone = np.ones(len(df), dtype=bool)
+        in_col = [np.asarray(df[c] == v, dtype=bool) if c else everyone for c, v in clev] + ([everyone] if o["total"] and cname else [])
+        col_totals = [float(weights[there].sum()) for there in in_col]
+        col_worth = [(total, survey.kish_n(weights[there]) if there.any() else 0.0) for total, there in zip(col_totals, in_col)]
         if set(chosen) & {"rowpct", "mean", "median"}:
             parts = [df[df[rname] == r].dropna(subset=[sname] if sname and "rowpct" not in chosen else []) for r in rlev]
             if len(slots["rows"]) <= 3:
@@ -1543,7 +1543,7 @@ def tables(ctx, slots, o):
         blocks = [(ctx.vlabel(rname, r), df[df[rname] == r]) for r in rlev] + ([("Total", df)] if o["total"] else [])
         rows.append({"row": ctx.short(rname), "stat": "", "_section": True})
         if many:                        # each question of the banner was answered by its own cases, so each column says how many
-            line = {"row": "Base", "stat": "Cases", "_format": "int", **{k: len(p) for k, p in zip(ckeys, col_parts)}}
+            line = {"row": "Base", "stat": "Cases", "_format": "int", **{k: int(there.sum()) for k, there in zip(ckeys, in_col)}}
             if ctx.weighted:
                 rows.append(line)
                 line = {"row": "Base", "stat": "Weighted", "_format": "n", **dict(zip(ckeys, col_totals))}
@@ -1552,14 +1552,16 @@ def tables(ctx, slots, o):
                 line.update({k: STAR for j, k in enumerate(ckeys) if veil[rname][-1, j if j < len(clev) else -1]})
         first = len(rows)
         for at, (rlabel, rpart) in enumerate(blocks):
+            in_row = everyone if rpart is df else np.asarray(df[rname] == rlev[at], dtype=bool)
+            both = [np.flatnonzero(in_row & there) for there in in_col]
+            crossed = [(weights[here], measure[told_], weights[told_]) for here, told_ in ((b, b[known[b]]) for b in both)]
             gone = [bool(few and veil[rname][at if at < len(rlev) else -1, j if j < len(clev) else -1]) for j in range(len(ckeys))]
             row_total = float(rpart[W].sum())
             row_totals = {c: float(rpart.loc[rpart[c].notna(), W].sum()) for c in banner} if many else {}         # those who answered this question of the banner
             for stat in chosen:
                 row = {"row": rlabel, "stat": labels[stat], "_format": fmts[stat], "_total": rlabel == "Total"}
-                for j, (k, cp, ct_) in enumerate(zip(ckeys, col_parts, col_totals)):
-                    idx = rpart.index.intersection(cp.index)
-                    row[k] = cell(rpart.loc[idx], stat, ct_, row_totals.get(clev[j][0], row_total) if j < len(clev) else row_total)
+                for j, (k, cases, ct_) in enumerate(zip(ckeys, crossed, col_totals)):
+                    row[k] = cell(cases, stat, ct_, row_totals.get(clev[j][0], row_total) if j < len(clev) else row_total)
                 # a percentage gives away a hidden total that its count is shown beside, so it is hidden with it
                 if few and stat in ("colpct", "rowpct"):
                     whole = veil[rname][-1] if stat == "colpct" else np.full(veil[rname].shape[1], veil[rname][at if at < len(rlev) else -1, -1])
@@ -1569,7 +1571,7 @@ def tables(ctx, slots, o):
                 row.update({k: STAR for k, hidden in zip(ckeys, under) if hidden})
                 rows.append(row)
                 if stat in marked and not (stat == "colpct" and rpart is df):       # the Total row's column percentages are all 100
-                    found = {ckeys[j]: m for c in by_letter for j, m in zip(of[c], marks(rpart, stat, [col_parts[j] for j in of[c]]))}
+                    found = {ckeys[j]: m for c in by_letter for j, m in zip(of[c], marks([crossed[j] for j in of[c]], stat, [col_worth[j] for j in of[c]]))}
                     rows.append({"row": rlabel, "stat": HIGHER, "_format": "text", "_total": rpart is df, **found, **{k: "" for k, hidden in zip(ckeys, under) if hidden}})
         if o["chart"] and not many:
             mine = [r for r in rows[first:] if r["stat"] == labels[drawn] and not r["_total"]]
