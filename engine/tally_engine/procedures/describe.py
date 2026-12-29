@@ -14,7 +14,7 @@ from scipy import stats
 from .. import survey
 from ..happened import control_of, happened_of, told_of
 from ..datasets import Problem, code_key, missing_mask
-from ..ratings import ends_in_words, how_far, in_order
+from ..ratings import either_side, ends_in_words, how_far, in_order
 from ..results import (Result, as_said, in_a_line, in_and_out, in_step, like_a_year, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, line_chart, listed, rain_chart, rare_chart, yes_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure
 from .periods import made_from, not_whole, of_every
@@ -398,6 +398,10 @@ def frequencies(ctx, slots, o):
             here = dict(zip(said, grouped["sum"]))
             got = [100 * sum(float(here[s]) for s in stages[i:]) / w_valid for i in range(1, len(stages))]
             res.sentence(f"{fmt_num(got[0], 0)}% got to “{stages[1]}” or further, " + in_a_line([f"{fmt_num(g, 0)}% to “{s}”" for g, s in zip(got[1:], stages[2:])]) + ".")
+        elif not counted and not veil.any() and yes is None and len(slots["vars"]) <= 3 and (sides := either_side(said)):       # how many were satisfied, which the commonest answer does not say
+            here = dict(zip(said, grouped["sum"]))
+            high, low = ((in_a_line([f"“{s}”" for s in side]).replace(" and ", " or "), fmt_num(100 * sum(float(here[s]) for s in side) / w_valid, 1)) for side in sides)
+            res.sentence(f"{high[0]} was given by {high[1]}%, and {low[0]} by {low[1]}%.")
         if counted:
             valid = valid[~missing_mask(valid[name], var)]     # what follows is about the answers themselves: a 98 is not a number to average or to plot
         if o["statistics"] and veil.any():
