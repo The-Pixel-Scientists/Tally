@@ -104,3 +104,17 @@ def test_a_bare_number_that_may_be_in_something_else_is_named(files):
     meta = opened(files, Weight=["70 kg", "65 kg", "80 kg", "55 kg", "90 kg", "154", "72 kg", "61 kg", "66 kg", "75 kg"])
     [found] = [f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "amounts_as_text"]
     assert "“154” missing" in found["vars"][0]["note"]
+
+
+def test_a_question_in_the_middle_of_a_sentence_is_in_quotation_marks():
+    meta = {"variables": [{"name": "a", "label": "How often?"}, {"name": "b", "label": "How often? - Gym"}, {"name": "c", "label": "Age"}]}
+    say = lambda text: chooser.questions_quoted([{"text": text}], meta)[0]["text"]
+    assert say("How often? - Gym and How often? are Age.") == "“How often? - Gym” and “How often?” are Age."
+    assert say("“How often? - Gym” is as it was.") == "“How often? - Gym” is as it was."
+
+
+def test_likely_to_recommend_is_told_as_a_net_promoter_score_though_nobody_said_0(files):
+    meta = opened(files, **{"How likely are you to recommend us to a friend?": [9, 10, 7, 5, 8, 6, 10, 9, 4, 7] * 5, "Plan": ["Gold", "Silver"] * 25})
+    ask, plan = (v["name"] for v in meta["variables"])
+    for slots in ({"vars": [ask]}, {"vars": [ask], "by": [plan]}):
+        assert chooser.suggest_tried(files, meta, "describe", slots)[0]["procedure"] == "net_score"
