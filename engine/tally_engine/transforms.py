@@ -19,7 +19,7 @@ import secrets
 import numpy as np
 import pandas as pd
 
-from . import amounts, beginnings, cells, counted, dated, duck, first_row, later, meters, one_choice, opentext, personal, published, register, repeats, same_words, studies, survey, syntax, textfiles, ticks, waves, worked_out
+from . import amounts, beginnings, cells, counted, dated, duck, first_row, later, meters, once_each, one_choice, opentext, personal, published, register, repeats, same_words, studies, survey, syntax, textfiles, ticks, waves, worked_out
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -2372,6 +2372,27 @@ def since_last(meta, df, o):
     return {"df": out, "known": known, "say": say}
 
 
+def once_for_each(meta, df, o):
+    """An order's total, on the first row of each order and no other, so that
+    it is counted once however many rows the order has."""
+    info = _vars(meta)
+    n, of = _one(meta, o.get("var"), "Choose the amount."), _one(meta, o.get("by"), "Choose what it is counted once for.")
+    if info[n]["type"] != "number":
+        raise Problem(f"{n} is {'text' if info[n]['type'] == 'text' else 'a date'}, and only a number can be added up.")
+    if n == of:
+        raise Problem("Choose a different variable for each.")
+    label, whose = info[n].get("label") or n, info[of].get("label") or of
+    if n_ := int((df[df[n].notna()].groupby(of, observed=True)[n].nunique() > 1).sum()):
+        raise Problem(f"{label} is not the same on every row of {_plural(n_, whose)}, so there is no one figure for each.")
+    once = once_each.once_each(df[n], df[of])
+    out, into = df.copy(), _name(o["into"], set(df.columns) | set(info)) if o.get("into") else free_name(f"{n[:50]}_once", [*df.columns, *info])
+    out[into] = once
+    named, unit = re.fullmatch(r"(.*?)( \([^()]{1,12}\))?", label, re.S).groups()
+    known = {into: {"label": clean_name(f"{named}, once for each {whose}{unit or ''}", 400), "measure": "scale", **({"decimals": info[n]["decimals"]} if info[n].get("decimals") is not None else {})}}
+    empty = int((df[n].notna() & once.isna()).sum())
+    return {"df": out, "known": known, "say": f"{into} made: {label} on the first row of each {whose}, and empty on the {_plural(empty, 'other row')}."}
+
+
 def time_between(meta, df, o):
     """How long from one date to another for each case, and whether the
     second has come at all: what a question such as "how long until a case
@@ -2708,7 +2729,7 @@ OPS = {
     "one_choice": one_choice.one_choice,
     "undilute": worked_out.undilute,
     "attendance": register.attendance,
-    "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
+    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 

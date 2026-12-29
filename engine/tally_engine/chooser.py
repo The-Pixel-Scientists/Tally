@@ -1365,6 +1365,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]
     if goal in ("describe", "groups", "series") and not numbered and (one := counted_though_off(files, meta, goal, variables, slots)):
         numbered.append(one)
+    if goal in ("describe", "groups", "series") and not numbered and (one := on_every_row(files, meta, goal, variables, slots)):
+        numbered.append(one)
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
     if goal == "describe" and len(dates) == 1 and as_list(slots.get("by")) == [dates[0]["variable"]] and (years := year_beside_year(variables, as_list(slots.get("vars")), dates[0])):
         dates = [{**dates[0], **years}]
@@ -1580,6 +1582,36 @@ def counted_though_off(files, meta: dict, goal: str, variables: dict[str, dict],
         money = as_said(label, lambda y: fmt_num(y, 0 if float(y).is_integer() else 2))[1](float(x[here].sum()))
         return {"kind": "counted_though_off", "variable": v["name"], "fix": {"op": "select", "expr": expr}, "fix_label": f"Leave out the {many:,} that {'is' if many == 1 else 'are'} {quoted}" if len(quoted) <= 40 else "Leave them out",
                 "text": f"{many:,} of the {len(df):,} rows {'is' if many == 1 else 'are'} {quoted} under {what}, and {'its' if many == 1 else 'their'} {label if ' (' not in label else label[:label.rindex(' (')]} ({money} in all) would be counted with the rest. The rows left out stay in the file, and Select cases brings them back."}
+    return None
+
+
+def on_every_row(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """What an application asked for, on the row of each of the three people
+    who marked it (once_each.py): added up, it is counted three times."""
+    from .once_each import the_same_again
+    from .transforms import free_name
+
+    amounts_ = [n for n in as_list(slots.get({"describe": "vars", "groups": "outcome"}.get(goal, "series"))) if n in variables and variables[n]["type"] == "number"]
+    if int(meta.get("rows") or 0) > 500_000 or len(variables) > 300:
+        return None
+    for n in all_that_add_up(variables, amounts_) if amounts_ else []:
+        try:
+            found = the_same_again(list(variables.values()), n, lambda names: files.read_frame(meta, names))
+        except Exception:       # noqa: BLE001 — a caution must never stop the guide
+            return None
+        if not found:
+            continue
+        of, rows, things, added, once = found
+        label, whose = (variables[x].get("label") or x for x in (n, of))
+        bare, money = as_said(label, lambda y: fmt_num(y, 0 if float(y).is_integer() else 2))
+        split = [g for r in ("by", "groups", "allow") for g in as_list(slots.get(r)) if g in variables and g != of]
+        d = files.read_frame(meta, [of, *split]) if split else None
+        across = next((g for g in split if int(d.groupby(of, observed=True)[g].nunique().max()) > 1), None)
+        text = f"{bare} is the same on every row of each {whose}, so it reads as one figure for each. Added up as it stands it is counted once a row: {money(added)} over {rows:,} rows, where the {things:,} of them come to {money(once)}."
+        if across:
+            return {"kind": "on_every_row", "variable": n, "text": f"{text} The rows of one {whose} are in more than one group of {variables[across].get('label') or across}, so its figure is counted in each of them."}
+        into = free_name(f"{n[:50]}_once", list(variables))
+        return {"kind": "on_every_row", "variable": n, "becomes": into, "text": text, "fix": {"op": "once_for_each", "var": n, "by": of, "into": into}, "fix_label": f"Count it once for each {whose}" if len(whose) <= 30 else "Count it once for each"}
     return None
 
 
