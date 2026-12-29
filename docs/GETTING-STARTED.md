@@ -174,6 +174,13 @@ The money of a booking that was cancelled is often still on its row. Where amoun
 added up and another column says Cancelled, Refunded or Declined, Tally says how much
 of the total is theirs and offers to leave those rows out. They stay in the file.
 
+### A percentage for each school or branch
+
+The average of the percentages takes a school of 12 pupils for as much as one of 120.
+Where the file says how many pupils there are, Tally gives both averages and offers to
+count each school by its pupils. That is a weight, and you can take it off again under
+**Change**.
+
 ### An amount that is on several rows
 
 An order's total is often on every line of the order, and what a grant application asked
@@ -216,6 +223,10 @@ seen a little early is below 0. A case with no second date yet is counted as
 far as the last date in the file, and a second variable says that it is not over.
 In Basic, choose the dates themselves under **Time until something happens**, and
 Tally offers to work it out.
+
+Beside a date each was due, Tally offers how late each one was, and also **On time, yes
+or no**, which gives the share that met the target. One that has not come yet is late once
+that day has gone by, and is left out until then.
 
 For time off, a hire or a stay, choose **The first and the last as well** under **Which
 days**, so that somebody off on Monday alone was off for one day. **Weekdays only** leaves

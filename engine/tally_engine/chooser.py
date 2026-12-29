@@ -1376,6 +1376,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered.append(one)
     if goal in ("describe", "groups") and not numbered and (one := still_in_date(files, meta, goal, variables, slots)):
         return [one]
+    if goal in ("describe", "groups") and not numbered and (one := large_and_small_alike(files, meta, goal, variables, slots)):
+        numbered.append(one)
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
     if goal == "describe" and len(dates) == 1 and as_list(slots.get("by")) == [dates[0]["variable"]] and (years := year_beside_year(variables, as_list(slots.get("vars")), dates[0])):
         dates = [{**dates[0], **years}]
@@ -1671,6 +1673,45 @@ def still_in_date(files, meta: dict, goal: str, variables: dict[str, dict], slot
     return {"kind": "in_date", "variable": ends[0], "text": text, "fills": fills, "fix": fix, "fix_label": f"{label}, leaving out those with no date" if blank else label,
             **({"ways": [{"fix": {**fix, "blank": "no"}, "fix_label": f"{label}, with no date as a no"}]} if blank else {}),
             **({"or": {k: or_[k] for k in ("fix", "fix_label", "becomes")}} if or_ and "fix" in or_ and or_.get("becomes") else {})}
+
+
+def large_and_small_alike(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """A percentage for each school beside how many pupils it has: the
+    average of the percentages is of schools, and a school of 12 counts for
+    as much as one of 120. Where the counts themselves are in the file their
+    rate is compared (as_rates), and nothing need be said."""
+    import numpy as np
+
+    from .procedures.rate import out_of
+
+    about = as_list(slots.get("outcome" if goal == "groups" else "vars"))
+    rows = int(meta.get("rows") or 0)
+    if len(about) != 1 or about[0] not in variables or meta.get("weight") or not 5 <= rows <= 100_000:
+        return None
+    v, said = variables[about[0]], lambda n: str(variables[n].get("label") or n)
+    ends = v.get("stats") or {}
+    if v["type"] != "number" or v.get("values") or v.get("measure") != "scale" or not re.search(r"%|\bper ?cent", said(v["name"])) or ends.get("min") is None or ends["min"] < 0 or not 1 < ends["max"] <= 100:
+        return None
+    asked = {n for r in slots.values() for n in as_list(r)}
+    sizes = [n for n, x in variables.items() if n not in asked and x["type"] == "number" and x.get("measure") == "scale" and "%" not in said(n) and out_of(said(n))]
+    if len(sizes) != 1 or share_of(files, meta, v["name"], []):
+        return None
+    size, by = sizes[0], [n for n in as_list(slots.get("groups" if goal == "groups" else "by")) if n in variables]
+    d = files.read_frame(meta, list(dict.fromkeys([v["name"], size, *by]))).dropna(subset=[v["name"], size])
+    x, n = d[v["name"]].to_numpy(float), d[size].to_numpy(float)
+    if len(d) < 5 or n.min() <= 0 or (n != np.round(n)).any() or n.max() < 3 * n.min():
+        return None
+    even, sized = float(x.mean()), float((x * n).sum() / n.sum())
+    apart = [abs(sized - even)]
+    if len(by) == 1 and groups_in(variables[by[0]]) <= 12:
+        apart += [abs(float(g[v["name"]].mean()) - float((g[v["name"]] * g[size]).sum() / g[size].sum())) for _, g in d.groupby(by[0], observed=True)]
+    if max(apart) < 1:                      # the same to the nearest percent, whichever way
+        return None
+    whole = lambda y: f"{fmt_num(y, 0)}"
+    return {"kind": "large_and_small_alike", "variable": v["name"],
+            "text": f"Each row has a percentage of its own, and the average takes one with {whole(n.min())} {said(size)} for as much as one with {whole(n.max())}. That is {fmt_num(even, 1)}% as the rows stand, and {fmt_num(sized, 1)}% with each counted by its {said(size)}. "
+                    "The first is right for a question about the rows, such as the usual school, and the second for one about everybody in them.",
+            "fix": {"op": "weight", "var": size, "kind": "survey"}, "fix_label": f"Count each by its {said(size)}"}
 
 
 def not_a_group(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:

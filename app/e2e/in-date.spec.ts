@@ -47,3 +47,17 @@ test('everybody who got as far as being shortlisted, and not only those who stop
   await page.getByRole('button', { name: 'Got to “Shortlisted” or further' }).click();
   await expect(page.getByText('Stage reached: Shortlisted or further', { exact: true })).toBeVisible();
 });
+
+test('repairs done by their target date, a yes or a no', async ({ page }) => {
+  const day = (n: number) => new Date(Date.UTC(2025, 0, 1 + n)).toISOString().slice(0, 10);
+  const rows = Array.from({ length: 40 }, (_, i) => `J${i},${['Plumbing', 'Roofing'][i % 2]},${day(i + 7)},${day(i + 7 + (i % 4 === 0 ? 3 : -2))}`);
+  await open(page, 'e2e repairs', ['Job,Trade,Target date,Completed', ...rows]);
+  await page.getByRole('button', { name: /^Compare groups/ }).click();
+  await add(page, 0, /Completed/);
+  await add(page, 1, /Trade/);
+  await page.getByRole('button', { name: /^Look at/ }).click();
+  await page.getByRole('button', { name: 'On time, yes or no' }).click();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: /^Run / }).first().click();
+  await expect(page.getByText(/For Completed by Target date, .*100% among “Roofing”.* 50% among “Plumbing”/)).toBeVisible();
+});
