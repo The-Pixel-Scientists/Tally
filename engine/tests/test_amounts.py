@@ -1016,5 +1016,10 @@ def test_a_horse_of_15_2_is_fifteen_hands_and_two_inches():
     assert (got["15.2hh"], got["14.3hh"], got["17hh"], unit) == (15.5, 14.75, 17.0, "hands")
 
 
+def test_a_heading_that_begins_with_the_letter_of_a_unit_does_not_name_it():
+    assert [amounts.named(h, "m") for h in ("Max depth", "Depth (m)", "Depth m")] == ["Max depth (m)", "Depth (m)", "Depth m"]
+    assert amounts.named("Green waste", "g") == "Green waste (g)" and amounts.named("Weight in kgs", "kg") == "Weight in kgs"
+
+
 def test_minutes_of_a_dive():
     assert amounts.read(["44'", "38'", "51'"], "Dive time")[0]["44'"] == 44 and amounts.read(["5'", "6'", "7'"], "Height") != amounts.read(["5'", "6'", "7'"], "Dive time")

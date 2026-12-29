@@ -3213,11 +3213,12 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
                     "fix": fix, "fills": {"series": made[name][0], "time": time}, "fix_label": f"Make a column for each {said}"}
         return {"kind": "several_kinds", "variable": kind["name"], "text": f"{apart} Each has a series of its own. Average each by itself first, in a new file, and it can then have a column to itself.",
                 **one("mean"), "fix": {**one("mean")["fix"], "by": [time, kind["name"]]}, "fix_label": f"Average {what} for each {f'{every} and ' if every else ''}{said}"}
-    return {"kind": "several_a_period", "variable": time, "text": f"{rows}. Add them up where they are parts of a whole, such as sales in each shop. "
-                                                                  "Average them where they are not, such as a score or a price. Either makes a new file, and leaves this one as it is."
+    parts = not (to_average(variables[name]) and _A_SHARE.search(f"{name} {what}".replace("_", " ")))          # 41% and 44% never make 85%
+    return {"kind": "several_a_period", "variable": time, "text": f"{rows}. " + ("Add them up where they are parts of a whole, such as sales in each shop. Average them where they are not, such as a score or a price. Either makes a new file, and leaves this one as it is."
+                                                                                if parts else "Their average makes a new file, and leaves this one as it is.")
                                                                   + (f" Or look at one {each.get('label') or each['name']} at a time, as each has a series of its own: keep only its rows with Select cases." if each else "")
                                                                   + (f" The first {every} and the last may be cut short by where the dates begin and end." if every else ""),
-            **ways[0], "or": ways[1]}
+            **ways[0], **({"or": ways[1]} if parts else {})}
 
 
 def _answers_over_time(meta: dict, variables: dict[str, dict], name: str, time: str, d, every: str, periods: int) -> dict:

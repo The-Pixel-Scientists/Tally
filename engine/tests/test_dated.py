@@ -108,7 +108,7 @@ def test_a_year_and_a_quarter_are_put_together(kept, year, quarter, first):
     transforms.apply(files, meta["id"], c["fix"].pop("op"), c["fix"])
     meta = files.read_meta(meta["id"])
     when = c["fills"]["time"]
-    assert files.read_frame(meta)[when].tolist()[0] == first and not any(f["title"] == "A date in parts" for f in quality.check(meta, files.read_frame(meta))["findings"])
+    assert when == "Year_and_quarter" and files.read_frame(meta)[when].tolist()[0] == first and not any(f["title"] == "A date in parts" for f in quality.check(meta, files.read_frame(meta))["findings"])
     assert not chooser.cautions(files, meta, "series", {"series": ["Waste"], "time": [when]})
     best = chooser.suggest_tried(files, meta, "series", {"series": ["Waste"], "time": [when]})[0]
     assert best["procedure"] == "smoothing" and best["options"]["period"] == 4
@@ -121,3 +121,15 @@ def test_questions_called_q_are_no_quarters(kept):
     files, meta = kept(pd.DataFrame({"Year": [2024, 2025] * 6, "Quarter": ["Old Town", "Docks", "Market"] * 4}))
     df = files.read_frame(meta)
     assert dated.parts(meta["variables"], lambda n: df[n]) is None
+
+
+def test_percentages_of_a_period_are_averaged_and_never_added_up(kept):
+    files, meta = kept(by_quarter().rename(columns={"Waste": "Recycling rate (%)"}).assign(**{"Recycling rate (%)": lambda d: d["Recycling rate (%)"] / 5}))
+    rate = meta["variables"][3]["name"]
+    c = next(c for c in chooser.cautions(files, meta, "series", {"series": [rate], "time": ["Quarter"]}))
+    assert c["kind"] == "date_in_parts"
+    transforms.apply(files, meta["id"], c["fix"].pop("op"), c["fix"])
+    meta = files.read_meta(meta["id"])
+    (c,) = chooser.cautions(files, meta, "series", {"series": [rate], "time": [c["fills"]["time"]]})
+    assert c["kind"] == "several_a_period"
+    assert c["fix_label"].startswith("Average") and "or" not in c and "Add" not in c["text"]

@@ -145,4 +145,4 @@ def joined(held: dict[str, pd.Series]) -> pd.Series:
 
 
 def label(found: dict[str, str]) -> str:
-    return "Date" if "day" in found else "Year and quarter" if "quarter" in found else "Month"
+    return "Date" if "day" in found else "Year_and_quarter" if "quarter" in found else "Month"

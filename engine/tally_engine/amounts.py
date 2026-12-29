@@ -1875,4 +1875,5 @@ def named(label: str, unit: str, answers=()) -> str:
     if unit.startswith("out of") and re.search(rf"(/|out of)\s*{unit.split()[-1]}\b", label, re.I):
         return label
     stem = re.sub(r"s$", "", unit.lower())
-    return label if not unit or stem and re.search(rf"(^|[^a-z]){re.escape(stem[:3] if stem in ('minute', 'second') else stem)}", label.lower()) else f"{label} ({unit})"
+    ends = r"(?:$|[^a-z]|s\b)" if len(stem) <= 3 else ""                 # "Max depth" has an m to begin with, and does not say metres
+    return label if not unit or stem and re.search(rf"(^|[^a-z]){re.escape(stem[:3] if stem in ('minute', 'second') else stem)}{ends}", label.lower()) else f"{label} ({unit})"
