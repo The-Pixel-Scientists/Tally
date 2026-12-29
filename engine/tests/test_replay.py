@@ -350,3 +350,9 @@ def test_a_script_is_held_to_twelve_figures_and_every_word():
                   [{"type": "table", "rows": [{"hi": 2.5113921460198427, "n": 40.0, "label": "Wales"}], "text": "p = 0.032"}],
                   [{"type": "table", "rows": [], "text": "p = 0.032"}]):
         assert not same(page, other), other
+
+
+def test_a_p_value_far_out_in_the_tail_has_the_room_that_its_z_has():
+    """An Intel Mac's two runs of one count model gave a z alike to 13 figures, and so a p alike to 11."""
+    assert same_figures({"p": 2.795257799146516e-10}, {"p": 2.795257799158938e-10}) is None and same_figures({"z": 2.795257799146516e-10}, {"z": 2.795257799158938e-10})
+    assert same_figures({"p": 2.795257799e-10}, {"p": 2.795257800e-10}) and same_figures({"p": 0.51234567890123}, {"p": 0.51234567890345})

@@ -66,13 +66,19 @@ def same_figures(a, b, path: str = "", close: float = CLOSE, least: float = 0.0)
     with memory laid out differently, on some processors only (Intel
     Macs, issue #118). That is not a different answer.
 
+    A p value is held to what its z is: far out in the tail a change of one
+    part in a million million in z is z squared times that in p, and z
+    squared is about twice the log of p. So 0.0000000003 has 44 times the
+    room that 0.6 has, and still 10 figures.
+
     least: a number smaller than this is held to what is close for it, as a
     weight of 0.00000002 and one of 0.00000001 are both nought."""
     if isinstance(a, dict) and isinstance(b, dict):
         if a.keys() != b.keys():
             return f"{path}: keys {sorted(a)} against {sorted(b)}"
         for k in a:
-            if (why := same_figures(a[k], b[k], f"{path}.{k}", close, least)):
+            tail = max(1.0, -2 * math.log(a[k])) if k == "p" and isinstance(a[k], float) and 0 < a[k] < 1 else 1.0
+            if (why := same_figures(a[k], b[k], f"{path}.{k}", close * tail, least)):
                 return why
         return None
     if isinstance(a, list) and isinstance(b, list):
