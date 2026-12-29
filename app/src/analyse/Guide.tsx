@@ -511,6 +511,7 @@ const CAUTION_TITLES: Record<string, string> = {
   two_currencies: msg('More than one currency'),
   how_long_it_was: msg('Minutes, or hours?'),
   first_part: msg('A code that is different for everybody'),
+  parts_of_a_table: msg('Headings among the cases'),
   only_climbs: msg('A reading that only goes up'),
   period_dates: msg('Two dates in one answer'),
   years_typed: msg('Dates typed in different ways'),

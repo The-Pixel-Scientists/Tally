@@ -186,7 +186,7 @@ _ADDS_UP = re.compile(r"(?m:^\W*pts\W*$)|\b(points (scored|won|earned|awarded)|a
 _NOT_ADDED = re.compile(r"%|/|\b(?:time|days|hours|minutes|weeks|months) (?:from|to|until|between|since)\b|\b(rates?|price|unit (cost|value)|cost (each|price)|per|average|mean|median|each|hourly|scores?|balance|share|percent\w*|salary|pay|wages?|income|age|index|ratio)\b", re.I)
 # Counts of things, by a heading that is no more than their name: Nights, Guests, Visits
 _COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*(?:no|num|nr)\.? of\b|^\s*#\s*of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|(?:party|group|family|household) size|pax|covers|visits|sessions|lessons|appointments|goals|bedrooms|beds|baths|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity|stock|days|hours)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|lost|absent|off|in total|(on|in) (hand|stock|order)|left|ordered|delivered|returned|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$"
-                      r"|^\W*(?:pts|points)(?: (?:scored|won|earned|awarded))?\W*$|^\W*(?:(?:total|raw|bird|animal|plant|egg|cell|colony|head|max|maximum|peak)[ -]?)?(?:counts?|abundance|individuals)\W*$|^\W*(?:number|no|count)\.? (?:seen|counted|observed|caught|found|spotted|trapped|ringed)\W*$"
+                      r"|^\W*(?:(?:grand|overall) )?totals?\W*$|^\W*(?:pts|points)(?: (?:scored|won|earned|awarded))?\W*$|^\W*(?:(?:total|raw|bird|animal|plant|egg|cell|colony|head|max|maximum|peak)[ -]?)?(?:counts?|abundance|individuals)\W*$|^\W*(?:number|no|count)\.? (?:seen|counted|observed|caught|found|spotted|trapped|ringed)\W*$"
                       r"|^\W*(?:(?:total|no|num|number|count)\.?(?: of)? )?(?:falls|incidents|accidents|errors|mistakes|complaints|(?:re)?admissions|deaths|births|injuries|crashes|collisions|defects|faults|breaches|episodes|seizures|relapses|attacks|fatalities|arrests|offences|sightings|absences|infections|near misses|referrals|siblings|offspring|"
                       r"leaves|flowers|fruits|seeds|pods|eggs|wins|losses|draws|(?:qty |quantity |units |number )?(?:in stock|on hand)|stock (?:level|count|on hand|held)|staff (?:planned|actual|present|on duty|on shift|rostered|needed))(?: (?:made|seen|reported|recorded|logged|(?:in (?:the )?)?(?:this|last|past|previous)(?: \w+){1,2}))?\W*$"
                       r"|^\W*(?:[a-z]+ ){1,3}counts?\W*$", re.I | re.M)
@@ -773,6 +773,8 @@ def _under_a_title(rows: list[list], full: list[int]) -> int:
     and under the years n, Agree and Disagree. Neither has something in every
     column. 0 where there are none."""
     for i in range(1, min(TITLE_ROWS, len(rows) - 3)):
+        if max(full[:i]) <= 2 <= full[i] and _same_under_each(*([_said(c) for c in r] + [""] * (max(map(len, rows)) - len(r)) for r in rows[i:i + 2]), rows[i + 2:]):
+            return i + 1
         if full[i] < 3:
             continue
         under = rows[i + 1]
@@ -927,6 +929,8 @@ def two_rows(rows: list[list]) -> list[tuple[str, str]] | None:
     under += [""] * (width - len(under))
     if not top[0] and _grouped(top, under, rows[2:]):
         return _joined(top, under)
+    if _same_under_each(top, under, rows[2:]):
+        return _joined(["", *top[1:]], under)
     if not top[0] or under[0] or not any(under) or not (all(r and words(r[0]) for r in rows[2:]) or _once_for_several(under, rows[2:])):
         return None
     bare = [j for j in range(width) if not top[j]]
@@ -960,6 +964,20 @@ def _grouped(top: list[str], under: list[str], rows: list[list]) -> bool:
     return (all(len({c.casefold() for c in under[a:b]}) == b - a for a, b in zip(at, ends))
             and not any(_is_word(r[j]) and _said(r[j]) not in (*BLANKS, *NONE, "-") for r in rows for j in range(at[0], min(len(r), len(top))))
             and (all(_number(c) is None for c in under[at[0]:]) or len({tuple(under[a:b]) for a, b in zip(at, ends)}) == 1))         # 1, 2 and 3 under each: a case would seldom say the same twice
+
+
+def _same_under_each(top: list[str], under: list[str], rows: list[list]) -> bool:
+    """Whether the first row names groups of columns that all go by the same
+    words: Reading and Maths, each over Autumn, Spring and Summer. The
+    answers may be words as well, as those headings are no answer of any case.
+    A title may stand over the names of the rows: Class 6B."""
+    at = [j for j, c in enumerate(top) if c and j]
+    if len(at) < 2 or at[0] < 2 and top[0] or len(rows) < 3 or not all(under) or any(_number(c) is not None for c in under):
+        return False
+    parts = {tuple(c.casefold() for c in under[a:b]) for a, b in zip(at, [*at[1:], len(top)])}
+    heads = next(iter(parts))
+    return (len(parts) == 1 and len(heads) == len(set(heads)) > 1 and not set(heads) & {c.casefold() for c in under[:at[0]]}
+            and not any(_said(r[j]).casefold() in heads for r in rows for j in range(at[0], min(len(r), len(top)))))
 
 
 def _joined(top: list[str], under: list[str]) -> list[tuple[str, str]]:

@@ -123,7 +123,7 @@ def net_score(ctx, slots, o):
             if codes[0] < 0 or codes[-1] > 10 or codes[-1] < 9:
                 raise Problem(f"{ctx.short(name)} has answers from {codes[0]:g} to {codes[-1]:g}, and a Net Promoter Score is for a question from 0 to 10. Choose another way to count, or leave it out.")
             res.notice(f"{ctx.short(name)} is counted as a question from 0 to 10, though its answers and labels here go from {codes[0]:g} to {codes[-1]:g}. If it went from 1 to 10, it is not a Net Promoter Score.", "warn")
-        unsure += [name] if not from_nought_to_ten(codes) and ends_in_words(ctx.label(name)) != (codes[0], codes[-1]) and any(label == f"{c:g}" for c, label in ((codes[0], labels[0]), (codes[-1], labels[-1]))) else []
+        unsure += [name] if count != "promoters" and ends_in_words(ctx.label(name)) != (codes[0], codes[-1]) and any(label == f"{c:g}" for c, label in ((codes[0], labels[0]), (codes[-1], labels[-1]))) else []
         high, low = sides(codes, count)
         if count == "two" and len(high) < 2:
             res.notice(f"{ctx.short(name)} has {len(codes)} answers, so only the highest and the lowest are counted: two of each would count one twice.")

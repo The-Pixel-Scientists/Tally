@@ -109,3 +109,29 @@ def test_a_first_case_with_no_region_is_no_second_row_of_headings():
     assert textfiles.two_rows(rows) is None
     rows = [["Region", "Rep", "Q1", None], [None, None, "n/a", "n/a"], ["North", "Bob", "14", "4"], [None, "Cat", "15", "5"]]
     assert textfiles.two_rows(rows) is None
+
+
+GRADES = [[f"Sur{i}", f"For{i}", "PP" if i % 2 else None, *(["WTS", "EXS", "GDS"][(i + j) % 3] for j in range(6))] for i in range(12)]
+TERMS = ["Surname", "Forename", "PP", *["Aut", "Spr", "Sum"] * 2]
+
+
+@pytest.mark.parametrize("above", [
+    [["Class 6B Assessment Tracker", None, None, "Reading", None, None, "Maths", None, None]],
+    [[None, None, None, "Reading", None, None, "Maths", None, None]],
+    [["Class 6B Assessment Tracker"], [None, None, None, "Reading", None, None, "Maths", None, None]],
+    [["Class 6B"], ["Updated by Mrs Lee"], [], [None, None, None, "Reading", None, None, "Maths", None, None]],
+])
+def test_grades_for_each_term_under_each_subject(tmp_path, above):
+    """The answers are words, and the headings are told by Aut, Spr and Sum being under both."""
+    book = openpyxl.Workbook()
+    for row in [*above, TERMS, *GRADES]:
+        book.active.append(row)
+    book.save(tmp_path / "tracker.xlsx")
+    df, known, _ = datasets.read_upload(tmp_path / "tracker.xlsx", "tracker.xlsx")
+    assert [known.get(c, {}).get("label") or c for c in df.columns] == ["Surname", "Forename", "PP", "Reading: Aut", "Reading: Spr", "Reading: Sum", "Maths: Aut", "Maths: Spr", "Maths: Sum"]
+    assert len(df) == 12 and df.iloc[0].tolist()[3:] == ["WTS", "EXS", "GDS", "WTS", "EXS", "GDS"]
+
+
+def test_answers_that_say_the_same_twice_are_no_headings():
+    rows = [["Name", None, "Before", None, "After", None], ["Ann", "x", "Yes", "No", "Yes", "No"], ["Bob", "y", "No", "Yes", "Yes", "No"], ["Cat", "z", "Yes", "No", "No", "Yes"], ["Di", "z", "Yes", "No", "No", "Yes"]]
+    assert textfiles.two_rows(rows) is None

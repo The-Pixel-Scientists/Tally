@@ -1431,6 +1431,17 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
 NO_DATE = re.compile(r"\b(sort ?codes?|account (no|number)|sku|isbn|(part|serial|phone|telephone|mobile) (no|number)|version)\b", re.I)         # 30-12-45 is a branch of a bank
 
 
+def without_indents(s: pd.Series) -> pd.Series | None:
+    """The answers without the spaces that set some of them in under a heading,
+    as a table made to be read does with its wards. None where nothing is set
+    in, or where two answers differ in nothing else: the data check asks."""
+    words = s.astype("str")
+    if not words.str.contains(r"^\s|\s$").any():
+        return None
+    level = words.str.strip()
+    return level if level.nunique() == words.nunique() and not (level == "").any() else None
+
+
 def maybe_dates(df: pd.DataFrame, told: dict[str, dict] | None = None) -> pd.DataFrame:
     """Text columns that are plainly dates (2026-12-08, 08/12/2026) become
     dates. Only for typed files (CSV, Excel), which carry no types of their
@@ -1440,6 +1451,8 @@ def maybe_dates(df: pd.DataFrame, told: dict[str, dict] | None = None) -> pd.Dat
     for col in out.columns:
         s = out[col]
         kind = var_type(s)
+        if kind == "text" and (s.dtype != object or pd.api.types.infer_dtype(s, skipna=True) == "string") and (level := without_indents(s)) is not None:
+            s = out[col] = level
         if kind == "date" or NO_DATE.search(str(col).replace("_", " ")):
             continue
         if kind == "number":
