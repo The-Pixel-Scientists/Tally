@@ -167,8 +167,8 @@ is added up with the ones that have ended left out, if you say so.
 
 Where the date is when something was last done, such as a service, a DBS check or a
 donor's last gift, Tally offers to see which were in the last twelve months, or three
-years, and then lists the ones that are due again. The same is under Change, as What is
-in date, or was done lately.
+years, and then lists the ones that are due again. The same is under Change, Dates and
+times, as What is in date, or was done lately.
 
 ### Stock to order again, and anything else with a limit
 

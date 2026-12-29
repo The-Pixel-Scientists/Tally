@@ -371,7 +371,7 @@ export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], co
                     types: orList(slot.types.map((x) => tr(TYPE_WORDS[x]).toLowerCase())),
                   })}
                   {slot.two && ` ${t('Questions with two answers, such as yes and no, fit whatever their level.')}`}
-                  {datesWait && ` ${t('To use a date, group it first, such as by month: Data, Change, Group dates.')}`}
+                  {datesWait && ` ${t('To use a date, group it first, such as by month: Data, Change, Dates and times, Group dates.')}`}
                 </p>
               )}
             </Popover.Content>

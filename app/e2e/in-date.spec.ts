@@ -93,7 +93,7 @@ test('who was done lately enough from the day it was last done, by one press and
 
   await page.keyboard.press('Control+1');
   await page.getByRole('button', { name: /^Change/ }).click();
-  await page.getByRole('menuitem', { name: /^Variables/ }).click();
+  await page.getByRole('menuitem', { name: /^Dates and times/ }).click();
   await page.getByRole('menuitem', { name: 'What is in date, or was done lately' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: /^Add/ }).first().click();
