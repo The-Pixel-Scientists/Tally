@@ -4,7 +4,7 @@
 // where, as many as wanted, with how many cases that leaves said all along.
 // Whoever would sooner type a formula can.
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { useStore } from '../app/store.tsx';
 import type { OwnGroup } from './conditions.ts';
@@ -19,6 +19,8 @@ export const input = 'min-h-control rounded-md border border-edge bg-surface px-
 export const tick = 'mt-0.5 size-4 shrink-0 accent-(--color-accent)';
 /** Past this many answers there is a box to look for one. */
 export const A_LONG_LIST = 12;
+/** Past this many a list to tick is no quicker than typing one or two. */
+const A_FEW = 60;
 
 type By = 'answers' | 'range' | 'contains';
 const byOf = (box: PickedCases): By | null => (box.answers || box.leave ? 'answers' : box.contains !== undefined ? 'contains' : box.from !== undefined || box.to !== undefined ? 'range' : null);
@@ -62,6 +64,64 @@ export function ChooseCases({ file, boxes, formula, by, set }: Props) {
 }
 
 /** Conditions that must all hold. of: the group they are for, where there are several. */
+/** Answers to tick, of one question or of several together. Where there are too many, they are typed. */
+export function Ticks({ label, hint, of, marked, file, kept, onChange }: { label: string; hint?: string; of: string[]; marked?: boolean; file: DataFile; kept: string; onChange: (kept: string) => void }) {
+  const { engine } = useStore();
+  const [seen, setSeen] = useState<{ of: string; is: Choosing } | null>(null);
+  const now = useRef({ kept, onChange });
+  now.current = { kept, onChange };
+  const names = of.join('\n');
+  const v = file.variables.find((x) => x.name === of[0]);
+  useEffect(() => {
+    if (!engine || !v) return;
+    let here = true;
+    const known = (a: Choosing | null) => {
+      if (!here) return;
+      const is = a ?? labelledAnswers(v);
+      setSeen({ of: names, is });
+      // Those ticked for other variables, which this list does not show, are not kept out of sight
+      const { kept: was, onChange: say } = now.current;
+      if (was && is.answers && is.answers.length <= A_FEW) say(JSON.stringify((was.startsWith('[') ? (JSON.parse(was) as (string | number)[]) : []).filter((x) => is.answers!.some((b) => b.value === x))));
+    };
+    engine.choosing(file.id, { var: v.name, also: of.slice(1, 40), ...(marked ? { marked } : {}) }).then(known, () => known(null));
+    return () => {
+      here = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each choice of variables
+  }, [engine, file.id, names]);
+  if (!v) return <p className="text-sm text-muted">{t('The answers are listed here once a variable is chosen.')}</p>;
+  if (!seen) return null;
+  const answers = seen.is.answers;
+  if (!answers || answers.length > A_FEW)
+    return (
+      <label className="grid gap-1 text-sm font-semibold">
+        {label}
+        <input value={kept.startsWith('[') ? '' : kept.replace(/^=/, '')} onChange={(e) => onChange(`=${e.target.value}`)} spellCheck={false} className={cx(input, 'w-full')} />
+        <span className="text-xs font-normal text-muted">{t('Separated by commas, such as 8, 9, -9.')}</span>
+      </label>
+    );
+  let ticked: (string | number)[] = [];
+  if (kept.startsWith('[')) ticked = JSON.parse(kept) as (string | number)[];
+  return (
+    <fieldset className="grid min-w-0 grid-cols-1 gap-2">
+      <legend className="mb-1 text-sm font-semibold">{label}</legend>
+      {hint && <p className="-mt-1 text-xs text-muted">{hint}</p>}
+      <div className="grid max-h-56 gap-1.5 overflow-y-auto sm:grid-cols-2">
+        {answers.map((a) => (
+          <label key={String(a.value)} className="flex min-w-0 cursor-pointer items-start gap-2.5 text-sm">
+            <input type="checkbox" checked={a.already || ticked.includes(a.value)} disabled={a.already} onChange={(e) => onChange(JSON.stringify(e.target.checked ? [...ticked, a.value] : ticked.filter((x) => x !== a.value)))} className={tick} />
+            <span className="min-w-0 wrap-anywhere">
+              {a.label ? `${saidOf(a)} (${a.value})` : saidOf(a)}
+              {a.n !== undefined && <span className="text-muted"> {a.n.toLocaleString('en-GB')}</span>}
+              {a.already && <span className="text-muted"> {t('already marked')}</span>}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export function Boxes({ legend, held, file, onChange, of }: { legend: string; held: PickedCases[]; file: DataFile; onChange: (list: PickedCases[]) => void; of?: number }) {
   return (
     <fieldset className="grid min-w-0 grid-cols-1 gap-3">

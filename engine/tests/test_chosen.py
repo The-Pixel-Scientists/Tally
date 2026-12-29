@@ -157,3 +157,32 @@ def test_what_a_formula_comes_to(files):
     assert chosen.look(files, s.meta, {"value": "text(Costs)"}) == {"missing": 0, "by": "contains"}
     with pytest.raises(Problem):
         chosen.look(files, s.meta, {"value": "Income -"})
+
+
+def test_answers_of_several_questions_and_codes_marked_as_missing(files):
+    import pandas as pd
+    from conftest import Study
+
+    from tally_engine.datasets import Problem
+
+    s = Study(files, pd.DataFrame({"q1": [1.0, 2, 9, None], "q2": [3.0, 3, 1, 9], "Town": ["a", "B", "c", "a"]}), known={q: {"values": {"1": "No", "2": "Yes", "9": "Refused"}, "missing": [9]} for q in ("q1", "q2")})
+    look = lambda **o: chosen.look(files, s.meta, o)  # noqa: E731
+    assert look(var="q1", also=["q2", "Town"])["answers"] == [{"value": 1, "label": "No", "n": 2}, {"value": 2, "label": "Yes", "n": 1}, {"value": 3, "label": None, "n": 2}]
+    assert [a["value"] for a in look(var="q1", also=["q2"], marked=True)["answers"]] == [1, 2, 3, 9]
+    assert [a.get("already") for a in look(var="q1", also=["q2"], marked=True)["answers"]] == [None, None, None, True]
+    with pytest.raises(Problem):
+        look(var="q1", also=["gone"])
+
+
+def test_the_bands_a_number_would_be_cut_into(files):
+    import pandas as pd
+    from conftest import Study
+
+    from tally_engine.datasets import Problem
+
+    s = Study(files, pd.DataFrame({"Age": [18.0, 24, 25, 40, 44, 45, 70, None]}))
+    got = chosen.look(files, s.meta, {"bands": {"var": "Age", "method": "cutpoints", "cuts": ["24", 44]}})
+    assert got == {"missing": 1, "answers": [{"value": 1, "label": "24 or less", "n": 2}, {"value": 2, "label": "25 to 44", "n": 3}, {"value": 3, "label": "45 or more", "n": 2}]}
+    assert "_the_bands" not in s.files.read_frame(s.meta) and len(chosen.look(files, s.meta, {"bands": {"var": "Age", "method": "quantiles", "n": 2}})["answers"]) == 2
+    with pytest.raises(Problem, match="not a number"):
+        chosen.look(files, s.meta, {"bands": {"var": "Age", "method": "cutpoints", "cuts": ["old"]}})

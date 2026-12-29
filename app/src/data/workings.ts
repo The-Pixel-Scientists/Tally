@@ -103,9 +103,19 @@ export function nameOfWorking(w: Working, file: DataFile): string {
   return kept ? `${so} (${unit})` : so;
 }
 
+const slug = (words: string) => words.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40).replace(/_+$/, '');
+
+/** What somebody types for a name, as one a formula can use: Age band is Age_band. One that will do already stays as it is. */
+export function asName(typed: string): string {
+  const said = typed.trim();
+  if (!said || /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(said)) return said;
+  const bare = slug(said);
+  return /^[A-Za-z]/.test(bare) ? bare : bare ? `v_${bare}` : said;
+}
+
 /** A name a formula can use that no variable has: Income less Costs (£) is income_less_costs. */
 export function freeName(words: string, variables: Variable[]): string {
-  const bare = words.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase().slice(0, 40).replace(/_+$/, '');
+  const bare = slug(words).toLowerCase();
   const name = /^[a-z]/.test(bare) ? bare : `worked_out${bare ? `_${bare}` : ''}`;
   const taken = new Set(variables.map((v) => v.name.toLowerCase()));
   for (let k = 1; ; k++) {

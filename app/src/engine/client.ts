@@ -5,7 +5,7 @@
 // (recorded.ts), which let the interface run in a plain browser and in tests.
 
 import type { ChartEdits, ChartTable } from '@tally/charts';
-import type { Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, Choosing, InUse, SpecWarning, LineUp, LaterOf, OpenAnswers, SyntaxLook, Removed, Assistant, AssistantCall, Plugin, Plugins, WorkedOn } from './types.ts';
+import type { Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, Choice, Choosing, InUse, SpecWarning, LineUp, LaterOf, OpenAnswers, SyntaxLook, Removed, Assistant, AssistantCall, Plugin, Plugins, WorkedOn } from './types.ts';
 
 /** The engine's warning that a file may not fit in this computer's free memory. Nothing has been read yet. */
 export function tooBig(error: unknown): { message: string; neededBytes: number; availableBytes: number } | null {
@@ -191,8 +191,8 @@ export interface Engine {
   suggest(id: string, goal: string, slots: Record<string, string[]>): Promise<Suggestion[]>;
   /** What to know before testing these variables together: warnings only, nothing is refused. */
   cautions(id: string, goal: string, slots: Record<string, string[]>): Promise<Caution[]>;
-  /** What Select cases shows as it is filled in: the answers a variable holds, how many cases a condition leaves, or what a formula comes to; null from an engine that counts nothing. */
-  choosing(id: string, about: { var: string } | { expr: string } | { value: string }): Promise<Choosing | null>;
+  /** What a dialog of choices shows as it is filled in: the answers a variable holds, how many cases a condition leaves, what a formula comes to, or the bands a number would be cut into; null from an engine that counts nothing. */
+  choosing(id: string, about: Choice): Promise<Choosing | null>;
   /** With a filter on, the cases it leaves and what each of these variables holds among them; null with none. */
   inUse(id: string, vars: string[]): Promise<InUse | null>;
   /** The categories of these variables, or of their combinations, with the cases and the share each has now. */

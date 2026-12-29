@@ -15,7 +15,7 @@ import { A_LONG_LIST, input, labelledAnswers, saidOf, tick } from './ChooseCases
 import { backAsItWas, mergingOf, putTogether } from './merging.ts';
 import type { Answer, Merging } from './merging.ts';
 
-export function MergeAnswers({ merging, file, of, onChange }: { merging: string; file: DataFile; /** The variable whose answers these are. */ of: string | undefined; onChange: (merging: string) => void }) {
+export function MergeAnswers({ merging, file, of, also, onChange }: { merging: string; file: DataFile; /** The variable whose answers these are. */ of: string | undefined; /** Others done alike. */ also: string[]; onChange: (merging: string) => void }) {
   const { engine } = useStore();
   const [seen, setSeen] = useState<{ of: string; is: Choosing } | null>(null);
   const [look, setLook] = useState('');
@@ -24,12 +24,12 @@ export function MergeAnswers({ merging, file, of, onChange }: { merging: string;
     if (!engine || !v) return;
     let here = true;
     const known = (a: Choosing | null) => here && setSeen({ of: v.name, is: a ?? labelledAnswers(v) });
-    engine.choosing(file.id, { var: v.name }).then(known, () => known(null));
+    engine.choosing(file.id, { var: v.name, also }).then(known, () => known(null));
     return () => {
       here = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each variable chosen
-  }, [engine, file.id, v?.name]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each choice of variables
+  }, [engine, file.id, v?.name, also.join('\n')]);
   if (!v) return <p className="text-sm text-muted">{t('Its answers are listed here once it is chosen.')}</p>;
   if (!seen || seen.of !== v.name) return null;
   const answers = seen.is.answers ?? [];

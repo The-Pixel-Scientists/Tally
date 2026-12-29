@@ -154,3 +154,48 @@ test('answers put together by ticking them, and the new variable is in sight', a
   await expect(page.getByRole('columnheader', { name: /Town_grouped/ })).toBeInViewport({ ratio: 0.9 });
   await expect(page.getByRole('gridcell', { name: 'Yorkshire inland' }).first()).toBeInViewport();
 });
+
+test('answers are ticked to count them and to mark them as missing, and bands are shown before they are made', async ({ page }) => {
+  await open(page);
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'e2e three answers.csv', mimeType: 'text/csv', buffer: Buffer.from(['Age,Q1,Q2', ...Array.from({ length: 40 }, (_, i) => `${20 + i},${[1, 2, 9][i % 3]},${[2, 2, 1, 9][i % 4]}`)].join('\n')) });
+  await expect(page.getByRole('columnheader', { name: /Q2/ })).toBeVisible();
+  const change = async (group: RegExp, name: string) => {
+    await page.getByRole('button', { name: /^Change/ }).click();
+    await page.getByRole('menuitem', { name: group }).click();
+    await page.getByRole('menuitem', { name }).click();
+    return page.getByRole('dialog', { name });
+  };
+  const choose = async (...names: string[]) => {
+    await page.getByRole('dialog').getByRole('button', { name: /^Add a variable/ }).click();
+    for (const n of names) await page.getByRole('option', { name: new RegExp(`^(?!Every variable).*${n}`) }).click();
+  };
+
+  let dialog = await change(/^Values/, 'Mark values as missing');
+  await choose('Q1', 'Q2');
+  await page.keyboard.press('Escape');
+  await dialog.getByRole('button', { name: 'Mark as missing' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Choose at least one for Those that stand for no answer.');
+  await dialog.getByRole('checkbox', { name: '9 23' }).check();
+  await fits(page);
+  await dialog.getByRole('button', { name: 'Mark as missing' }).click();
+  await expect(page.getByText('Missing values marked in 2 variables.').first()).toBeVisible();
+
+  dialog = await change(/^Variables/, 'Count values across variables');
+  await choose('Q1', 'Q2');
+  await page.keyboard.press('Escape');
+  await expect(dialog.getByRole('checkbox', { name: /^9/ })).toHaveCount(0);
+  await dialog.getByRole('checkbox', { name: '2 33' }).check();
+  await dialog.getByLabel('New variable').fill('Times said yes');
+  await fits(page);
+  await dialog.getByRole('button', { name: 'Count', exact: true }).click();
+  await expect(page.getByRole('columnheader', { name: /Times_said_yes/ })).toBeVisible();
+
+  dialog = await change(/^Values/, 'Cut into bands');
+  await choose('Age');
+  await dialog.getByRole('radio', { name: 'At cut points I choose' }).check();
+  await dialog.getByRole('textbox', { name: /^Cut points/ }).fill('29, 49');
+  await expect(dialog.getByRole('status')).toHaveText('29 or less (10); 30 to 49 (20); 50 or more (10)');
+  await fits(page);
+  await dialog.getByRole('button', { name: 'Make bands' }).click();
+  await expect(page.getByRole('columnheader', { name: /age_band/ })).toBeVisible();
+});

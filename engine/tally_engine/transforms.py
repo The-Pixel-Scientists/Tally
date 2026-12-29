@@ -558,7 +558,7 @@ def bins(meta, df, o):
         labels[str(i + 1)] = (f(hi) if whole and hi == x.min() else f"{f(hi)} or less") if np.isinf(lo) else f"More than {f(lo)}" if np.isinf(hi) else f"More than {f(lo)}, up to {f(hi)}"
     out = df.copy()
     out[name] = codes
-    return {"df": out, "known": {name: {"label": f"{var.get('label') or n} (banded)", "values": labels, "measure": "ordinal", "cuts": [float(c) for c in edges[1:-1]]}}, "say": f"{name} made with {_plural(len(edges) - 1, 'band')}.{said}"}
+    return {"df": out, "known": {name: {"label": clean_name(o.get("label"), 400) or f"{var.get('label') or n} (banded)", "values": labels, "measure": "ordinal", "cuts": [float(c) for c in edges[1:-1]]}}, "say": f"{name} made with {_plural(len(edges) - 1, 'band')}.{said}"}
 
 
 def _decimals(cuts: list[float], x: pd.Series, least: int) -> int:
@@ -681,7 +681,7 @@ def rank(meta, df, o):
     r = (_counted_rank(x, use.w, group, ties, asc) if counted else x.groupby(group).rank(method=ties, ascending=asc)).astype("float64")
     out = df.copy()
     out[name] = r
-    return {"df": out, "known": {name: {"label": f"Rank of {var.get('label') or n}", "measure": "ordinal"}}, "say": f"{name} made." + use.said("Ranks are among", weighted=counted, blank=True) + ("" if use.weight is None or use.counted else f" They count cases, not the weight {use.weight}.")}
+    return {"df": out, "known": {name: {"label": clean_name(o.get("label"), 400) or f"Rank of {var.get('label') or n}", "measure": "ordinal"}}, "say": f"{name} made." + use.said("Ranks are among", weighted=counted, blank=True) + ("" if use.weight is None or use.counted else f" They count cases, not the weight {use.weight}.")}
 
 
 def _counted_rank(x: pd.Series, w: pd.Series, group: pd.Series, ties: str, asc: bool) -> pd.Series:

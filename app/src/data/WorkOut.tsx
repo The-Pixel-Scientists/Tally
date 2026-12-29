@@ -100,3 +100,29 @@ export function WhatItIs({ file, formula }: { file: DataFile; formula: string })
     </p>
   );
 }
+
+/** The bands a number would be cut into and how many cases each has, before they are made. */
+export function WhatBands({ file, bands }: { file: DataFile; bands: Record<string, unknown> | null }) {
+  const { engine } = useStore();
+  const [found, setFound] = useState('');
+  const asked = bands ? JSON.stringify(bands) : '';
+  useEffect(() => {
+    if (!engine || !asked) return setFound('');
+    let here = true;
+    const wait = setTimeout(() => {
+      engine.choosing(file.id, { bands: JSON.parse(asked) as Record<string, unknown> }).then(
+        (a) => here && setFound((a?.answers ?? []).map((b) => t('{band} ({n})', { band: b.label ?? b.value, n: (b.n ?? 0).toLocaleString('en-GB') })).join('; ')),
+        (error: unknown) => here && setFound(error instanceof Error ? error.message : ''),
+      );
+    }, 250);
+    return () => {
+      here = false;
+      clearTimeout(wait);
+    };
+  }, [engine, file.id, asked]);
+  return (
+    <p role="status" className="line-clamp-4 min-w-48 flex-1 self-center text-sm text-muted">
+      {found}
+    </p>
+  );
+}

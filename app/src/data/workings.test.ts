@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DataFile } from '../engine/types.ts';
-import { formulaOfWorking, freeName, lackingOfWorking, nameOfWorking, workingOf } from './workings.ts';
+import { asName, formulaOfWorking, freeName, lackingOfWorking, nameOfWorking, workingOf } from './workings.ts';
 import type { WorkingStep } from './workings.ts';
 
 const file = {
@@ -44,4 +44,13 @@ describe('one variable worked out from others', () => {
     expect(freeName('Été 2026', [])).toBe('ete_2026');
     expect(freeName('2026 (£)', [])).toBe('worked_out_2026');
   });
+});
+
+it('a name typed as words is made one a formula can use', () => {
+  expect(asName(' Age band ')).toBe('Age_band');
+  expect(asName('age_band')).toBe('age_band');
+  expect(asName('2024 score')).toBe('v_2024_score');
+  expect(asName('Café size')).toBe('Cafe_size');
+  expect(asName('  ')).toBe('');
+  expect(asName('年齢')).toBe('年齢');
 });
