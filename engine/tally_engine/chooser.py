@@ -3439,7 +3439,7 @@ def set_against(files, meta: dict, goal: str, slots: dict) -> dict | None:
     """A count that was picked to be compared between groups, in a file that
     says out of how many: {"events", "base", "by"}. The biggest region has
     the most deaths whatever the rate."""
-    from .procedures.rate import counts_of, out_of
+    from .procedures.rate import ROOM_FOR, TOOK_IT_UP, counts_of, out_of
 
     variables = {v["name"]: v for v in (meta or {}).get("variables", [])}
     said = lambda n: str(variables[n].get("label") or n).strip()
@@ -3457,6 +3457,12 @@ def set_against(files, meta: dict, goal: str, slots: dict) -> dict | None:
     came = [n for n in variables if n not in (*by, *steady) and _CAME.search(said(n).replace("_", " "))]
     went_on = [n for n in picked if n in variables and n not in came and came and _WENT_ON.search(said(n).replace("_", " "))]          # orders are out of the sessions, whatever is out of the orders
     count = went_on or [n for n in picked if n in variables and not out_of(said(n))]
+    # Booked beside Capacity is how full it was, and Attended is out of the Booked before it is of the Capacity
+    filled = [n for n in picked if n in variables and TOOK_IT_UP.search(said(n).replace("_", " "))]
+    if len(by) == 1 == len(filled) and by[0] in variables and variables[by[0]]["type"] != "date" and not any(n not in (*picked, *by, *steady) and out_of(said(n)) for n in variables):
+        room = [n for n in variables if n not in (*filled, *by, *steady) and ROOM_FOR.search(said(n).replace("_", " "))]
+        if len(room) == 1 and set(picked) <= {*filled, *room} and _some_of(files, meta, filled[0], room[0]):
+            return {"events": filled, "base": room, "by": by, **({"within": steady} if steady else {})}
     if len(by) != 1 or by[0] not in variables or len(count) != 1 or len(picked) > 2 or not went_on and not counts_of(said(count[0])):
         return None
     of = came if went_on else [n for n in variables if n not in (*count, *by, *steady) and out_of(said(n))]
