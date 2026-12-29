@@ -20,8 +20,10 @@ def headings_typed(one, variables: list[dict], rows: int) -> list[str]:
     None where the row may well be a case. one: a variable's column by name."""
     from .quality import NO_ANSWER_TEXT
 
-    filled = [v for v in variables if v["stats"]["distinct"]]
-    if rows < 3 or not filled or not all(cells.OWN_NAME.match(v["name"]) for v in variables) or not all(v["type"] == "text" and not v.get("values") for v in filled):
+    if rows < 3 or not all(cells.OWN_NAME.match(v["name"]) for v in variables):
+        return []
+    filled = [v for v in variables if (v.get("stats") or {}).get("distinct")]
+    if not filled or not all(v["type"] == "text" and not v.get("values") for v in filled):
         return []
     said = {v["name"]: [x.strip() if isinstance(x, str) else "" for x in one(v["name"])] for v in filled}
     heads = [typed[0] for typed in said.values()]

@@ -139,3 +139,48 @@ test('a first file typed in from the first screen, by mouse, and its variables n
   await page.keyboard.press('Enter');
   await expect(grid.getByRole('row').nth(1).getByRole('gridcell').first()).toHaveText('35');
 });
+
+test('headings typed into the first row become the names, and the data check goes to a slip', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
+  await page.route('**/files', async (route) => {
+    if (route.request().method() !== 'GET' || started) return route.continue();
+    await route.fulfill({ json: { files: [] } });
+  });
+  let started = false;
+  await page.goto('/');
+  const button = page.getByRole('button', { name: 'Start an empty file' });
+  await expect(button).toBeVisible();
+  started = true;
+  await button.click();
+  const grid = page.getByRole('grid', { name: 'Cases in New file' });
+  await expect(grid).toBeFocused();
+  const heights = ['12.5', '13', '15.5', '16', '11.5', '17', '12', '16.5', '13.5', '15', '12.2', '170'];
+  for (const [feed, height] of [['Feed', 'Height'], ...heights.map((h, i) => [i % 2 ? 'New' : 'Old', h])]) {
+    await page.keyboard.type(feed!);
+    await page.keyboard.press('Tab');
+    await page.keyboard.type(height!);
+    await page.keyboard.press('Enter');
+  }
+  await expect(page.getByText('13 cases', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Use it as the names' }).click();
+  await expect(page.getByText('12 cases', { exact: true })).toBeVisible();
+  await expect(grid.getByRole('columnheader').nth(2)).toContainText('Height');
+
+  await page.getByRole('tab', { name: /Data check/ }).click();
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(violations.map((v) => `${v.id} ${v.nodes[0]?.html}`)).toEqual([]);
+  await page.getByRole('button', { name: 'Show Height in case 12' }).click();
+  await expect(grid).toBeFocused();
+  const cell = grid.getByRole('row').nth(12).getByRole('gridcell').nth(1);
+  await expect(cell).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.type('£17');
+  await page.keyboard.press('Enter');
+  await expect(cell).toHaveText('17.0');
+
+  // A word stops there, and goes in once the person says so.
+  await page.keyboard.type('died');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Let it hold words' }).click();
+  await expect(page.getByText('Height now holds words.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Height holds numbers', { exact: false })).toHaveCount(0);
+});
