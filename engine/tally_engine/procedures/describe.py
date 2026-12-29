@@ -378,7 +378,7 @@ def frequencies(ctx, slots, o):
             top, level = fmt_num(float(grouped["sum"].max()), 0), len(tops) > 1
             where = f"{len(tops)} of the {len(grouped)}, level" if len(tops) > 3 else _and(tops) if level else f"“{tops[0]}”"
             found = f"{where} had the most, with {top}{' each' if level else ''}"
-            res.sentence(f"By {ctx.short(name)}, the most were in {where}: {top}{' each' if level else ''} of the {fmt_n(n_valid)} cases{' with a date' if gone else ''} ({fmt_num(100 * float(grouped['sum'].max()) / w_valid, 1)}%)" + (f". {fmt_n(gone)} were missing." if gone else "."))
+            res.sentence(f"By {ctx.short(name)}, {where} had the most: {top}{' each' if level else ''} of the {fmt_n(n_valid)} cases{' with a date' if gone else ''} ({fmt_num(100 * float(grouped['sum'].max()) / w_valid, 1)}%)" + (f". {fmt_n(gone)} were missing." if gone else "."))
         yes = the_yes(said) if len(said) == 2 and not counted and not veil.any() and len(tops) == 1 else None
         if months:
             pass

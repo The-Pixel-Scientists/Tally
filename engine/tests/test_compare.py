@@ -626,7 +626,7 @@ def test_how_many_each_month_is_counted_and_a_month_only_begun_is_told_of(files)
     (chart,) = out.charts()
     assert chart["series"][0]["values"] == [counts[c] for c in chart["categories"]]          # how many, and not a percentage of the year
     most = max(list(counts)[:7], key=counts.get)
-    assert f"By Opened (month), the most were in “{most}”: {counts[most]:g} of the 300 cases" in " ".join(b["text"] for b in out.result["blocks"] if b["type"] == "sentence")
+    assert f"By Opened (month), “{most}” had the most: {counts[most]:g} of the 300 cases" in " ".join(b["text"] for b in out.result["blocks"] if b["type"] == "sentence")
     note = "The dates end on 3 Jul 2026, so “Jul 2026” is only part of a month."
     assert note in str(out.notices())
     cost = s.meta["variables"][1]["name"]

@@ -9,6 +9,8 @@ import pandas as pd
 
 _CODES = {"year": lambda d: d.dt.year, "quarter": lambda d: d.dt.year * 10 + d.dt.quarter, "month": lambda d: d.dt.year * 100 + d.dt.month,
           "week": lambda d: (s := d.dt.normalize() - pd.to_timedelta(d.dt.day_of_week, unit="D")).dt.year * 10_000 + s.dt.month * 100 + s.dt.day}
+# Those that come round again have no first and no last that the dates may stop short of.
+_CODES |= {"month of the year": lambda d: d.dt.month, "day of the week": lambda d: d.dt.day_of_week + 1, "hour of the day": lambda d: d.dt.hour}
 _FREQ = {"year": "Y", "quarter": "Q", "month": "M", "week": "W-SUN"}
 
 
@@ -45,6 +47,8 @@ def not_whole(ctx, name: str) -> str:
     if not (found := made_from(ctx, name)):
         return ""
     source, by = found
+    if by not in _FREQ:
+        return ""
     days = pd.to_datetime(ctx.frame([source])[source]).dt.normalize().drop_duplicates().sort_values()
     if len(days) < 3:
         return ""

@@ -624,6 +624,7 @@ const CAUTION_TITLES: Record<string, string> = {
   not_all_over: msg('Some may not be over yet'),
   needs_bands: msg('A number where categories are needed'),
   not_a_group: msg('Not a group to compare'),
+  one_answer: msg('Is it one answer you are asking about?'),
   refused: msg('The usual test will not run on these'),
 };
 
@@ -651,7 +652,7 @@ function Cautions({ goal, saidBelow = [], fits = true }: { goal: Goal; saidBelow
     (c.fix || c.goal || c.change || c.fills || c.becomes) && c.fix_label ? (
       <div className="flex flex-wrap gap-2">
         {/* A second way that makes a variable to use in place of this one stays with the question that was asked. */}
-        {[c, ...(c.or ? [{ ...c, fix: undefined, ...(c.or.becomes ? { goal: undefined, fills: undefined } : {}), ...c.or }] : [])].map((x) => (
+        {[c, ...(c.or ? [{ ...c, fix: undefined, ...(c.or.becomes ? { goal: undefined, fills: undefined } : {}), ...c.or }] : []), ...(c.ways ?? []).map((way) => ({ ...c, ...way }))].map((x) => (
           <Button key={x.fix_label} onClick={() => mend(x)}><span {...fromEngine(x.fix_label!)} /></Button>
         ))}
       </div>
@@ -664,10 +665,10 @@ function Cautions({ goal, saidBelow = [], fits = true }: { goal: Goal; saidBelow
       {cautions.map((c) => (
         <Notice
           key={`${c.kind}:${c.variable ?? ''}`}
-          tone={['time_order', 'years_beside', 'how_long_instead', 'studies', 'row_for_each', 'how_many_each'].includes(c.kind) ? 'info' : 'warning'}
+          tone={['time_order', 'years_beside', 'how_long_instead', 'studies', 'row_for_each', 'how_many_each', 'one_answer'].includes(c.kind) ? 'info' : 'warning'}
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'order_in_a_cell', 'several_a_period', 'answers_over_time', 'how_many_each', 'nothing_to_count', 'time_order', 'studies', 'row_for_each', 'years_beside', 'how_long_instead'].includes(c.kind) && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'order_in_a_cell', 'several_a_period', 'answers_over_time', 'how_many_each', 'nothing_to_count', 'time_order', 'studies', 'row_for_each', 'years_beside', 'how_long_instead', 'one_answer'].includes(c.kind) && t('You can still go on.')}
           {/* Beside the words, a button with a long name leaves them a strip an inch wide. */}
           {ways(c) && <div className="mt-2.5">{ways(c)}</div>}
         </Notice>

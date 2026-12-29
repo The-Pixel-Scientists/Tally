@@ -142,6 +142,12 @@ names, such as Mar 2025, and a month with nobody in it stays on the list. In Bas
 choose the date itself, and Tally offers to group it. It then counts how many there
 were each month, and says so when the first or last month is only part of one.
 
+### One answer out of several
+
+Where an outcome is Attended, Did not attend or Cancelled, and the question is who
+did not attend, choose the outcome as it is. Before the test Tally offers a button
+for each answer, and one press makes that answer a yes or a no to compare.
+
 ### Totals by two things at once
 
 For sales by month and product, or hours by team and month, choose the amount
