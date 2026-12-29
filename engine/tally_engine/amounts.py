@@ -111,7 +111,7 @@ def _clock(answers: list[str]):
         hours = [v / 3600 for v in three.values()]
         return None if max(hours) <= 24 and (statistics.median(hours) >= 6 or max(hours) >= 12) else _best({**three, **two})
     if any("." in a for a in two):
-        return _best({**two, **{a: float(a) for a in answers if re.fullmatch(r"[1-5]?\d\.\d{1,3}", a)}})
+        return _best({**two, **{a: float(a) for a in answers if re.fullmatch(r"[1-5]?\d\.\d{1,3}|60\.\d\d", a)}})
     return _best(two) if two and max(two.values()) > 24 * 60 else None           # 24:00 is how some loggers write midnight
 
 
@@ -1222,6 +1222,9 @@ def _with_bare(table: dict[str, float], unit: str, plain: list[str], label: str)
     bare = {a: _number(a) for a in plain if a not in table and _BARE.match(a)}
     if len(bare) > 1 and unit in _LONG and (asked := _asked_in(label)):
         return {**{a: n if unit == asked else n * _LONG[unit] / _LONG[asked] for a, n in table.items()}, **bare}, asked
+    # One alone, among many miles, is miles as long as it is of their size.
+    if len(bare) == 1 and unit not in _LONG and len(table) >= 5 and min(table.values()) <= (alone := next(iter(bare.values()))) <= max(table.values()):
+        return {**table, next(iter(bare)): alone}, unit
     if len(bare) < 2 or not table or not _agrees(unit, label, len(table), len(bare)) or not all(min(bare.values()) / 2 <= v <= 2 * max(bare.values()) for v in table.values()):
         return table, unit
     as_typed = lambda a: (m := re.search(_N, a)) is not None and _number(m[0]) == abs(table[a])

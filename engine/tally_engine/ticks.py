@@ -24,6 +24,7 @@ import re
 
 import pandas as pd
 
+from . import placed
 from .amounts import _FEET, _STONES, TOLD_IN_YEARS, a_unit, multiplied
 from .datasets import Problem, clean_name, code_key, missing_mask, plain_letters, safe_var_name, text_key
 
@@ -372,6 +373,12 @@ def _count_each(name: str, v: dict, text: pd.Series, found, taken: set[str], out
             + (f" {blank:,} {'case' if blank == 1 else 'cases'} with no answer {'is' if blank == 1 else 'are'} missing in all of them." if blank else ""))
 
 
+def made_already(meta: dict, v: dict) -> list[str]:
+    """The ticks made from its cells before."""
+    asked, here = clean_name(v.get("label") or v["name"], 200), {x["name"] for x in meta["variables"]}
+    return next((there for s in meta.get("sets") or [] if s.get("label") == asked and v["name"] not in s["vars"] and (there := [n for n in s["vars"] if n in here])), [])
+
+
 def split_answers(meta: dict, df: pd.DataFrame, o: dict) -> dict:
     """Make the ticks. o: vars, text variables with several answers in a
     cell, and sep, what stands between them (worked out when not said);
@@ -402,6 +409,9 @@ def split_answers(meta: dict, df: pd.DataFrame, o: dict) -> dict:
             text = text.where(text != "")
             counts = text.value_counts()
             cells, times = list(counts.index), [int(n) for n in counts]
+            if o.get("sep") in (None, "auto") and (order := placed.in_an_order(cells, times)):
+                said.append(placed.place_each(cell, v, text, order, _short, taken, out, known))
+                continue
             if o.get("sep") in (None, "auto") and len(cells) <= ENOUGH and (found := so_many(cells)):
                 said.append(_count_each(cell, v, text, found, taken, out, known))
                 continue

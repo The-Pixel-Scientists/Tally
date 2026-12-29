@@ -447,7 +447,7 @@ def autorecode(meta, df, o):
         ends = [(int(t["codes"][k]), t["label"][k]) for k in (steps[0], steps[-1])]
         made = [into[n] for n in t["vars"]]
         listed += made if order.listed else []
-        say.append(f"{_listed(made, 'and') if len(made) < 4 else f'{len(made)} variables'} {'is' if len(made) == 1 else 'are'} numbered from {ends[0][0]} ({ends[0][1]}) to {ends[1][0]} ({ends[1][1]}).")
+        say.append(f"{_listed(made, 'and') if len(made) < 4 and sum(map(len, made)) <= 60 else f'{len(made)} variables'} {'is' if len(made) == 1 else 'are'} numbered from {ends[0][0]} ({ends[0][1]}) to {ends[1][0]} ({ends[1][1]}).")
         beside += [t["label"][text_key(w)] for w in order.beside]
     for n in names:
         var, t = info[n], ordered.get(n)

@@ -29,7 +29,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import amounts, counted, dated, one_choice, personal, published, responses, same_words, studies, worked_out
+from . import amounts, counted, dated, one_choice, personal, placed, published, responses, same_words, studies, worked_out
 from .asked import only_where
 from .datasets import TICK_BOX, apply_missing, best_spelling, clean_name, code_key, json_value, one_answer, text_key
 from .expressions import FormulaError, names_used
@@ -42,7 +42,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 47
+RULES = 48
 LEVELS = ("fix", "look", "note")
 SHOWN = 5            # cases named for one variable, to be gone to
 LISTED = 12          # variables named in one finding; the rest are counted
@@ -280,6 +280,10 @@ _BEDS = re.compile(r"\d{1,2}\s?-?\s?(?:bed(?:room)?s?|br|bdrms?)(?: (?:flat|hous
 _BEDROOMS = re.compile(r"(?<![a-z])(bed(room)?s?|br|bdrms?)(?![a-z])", re.I)
 
 
+_HOW_MANY_ASKED = re.compile(r"\bhow many\b[^?]*\?", re.I)
+_BESIDE_ME = re.compile(r"\b(guests?|with you|bring(ing)?|plus ones?|accompan(y|ied|ying))\b", re.I)
+_ALONE = {"just me", "only me", "me", "just myself", "myself", "by myself", "on my own", "alone", "just me!", "nobody", "nobody else", "no one", "no-one", "no one else"}
+
 _COLONIES = re.compile(r"(?<![a-z])(c\.?f\.?u|colony|colonies|plates?|tvc|aerobic count|coliforms?|e\. ?coli)(?![a-z])", re.I)
 _NO_GROWTH = re.compile(r"ng|n/g|(no|nil|zero) (growth|colonies)|sterile", re.I)
 
@@ -300,6 +304,8 @@ def words_for_nought(answers, about: str = "") -> set[str]:
         out |= {a for a in said if text_key(a) in ("oos", "out of stock", "sold out")}
     if any(re.match(r"\s*[-\u2212]\s?\d", a) for a in figures):
         out |= {a for a in said if text_key(a) == "plano"}                   # a lens of no power, beside -0.25 and +1.50
+    if _BESIDE_ME.search(about):
+        out |= {a for a in said if text_key(a).rstrip(".!") in _ALONE}
     if _BEDROOMS.search(about):
         out |= {a for a in said if text_key(a) in _NO_BEDROOM}
     if _COLONIES.search(about) or any(_TOO_MANY.fullmatch(a.strip()) for a in said):           # no growth on a plate, beside others too numerous to count
@@ -339,6 +345,8 @@ def none_is_nought(answers, label: str) -> bool:
         return True                         # ½ bag, 2 bags and none
     if "some" in plain and len([x for x in numbers if x is not None and x > 0]) >= 3:
         return True                         # years of experience asked for: none, some, 2 or 5
+    if _HOW_MANY_ASKED.search(label) and sum(x is not None for x in numbers) >= 2 and all(x is None or x >= 0 for x in numbers):
+        return True                         # a question answered by people: None is what 0 is, whether or not somebody typed 0
     if "0" in plain or not (whole := [x for x in numbers if x is not None]) or min(whole) < 0 or any(x % 1 for x in whole):
         return False
     rest = [a for a, x in zip(plain, numbers) if x is None]
@@ -907,6 +915,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     which_first: list[dict] = []
     any_way: list[dict] = []
     tall: list[dict] = []
+    in_order_of: list[dict] = []                # things put in order, with all of the order in a cell
     unnamed: list[dict] = []                    # codes with nothing to say what each means
     whose: list[dict] = []                      # what says who people are
     letters: set[str] = set()                   # the answers of the ratings cut to their first letters, SA and SD
@@ -1060,6 +1069,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     and not ((made := amounts.read([spell[i] for i in real_at], about)) and len(made[0]) >= len(years) and all(1000 <= x <= 2100 for x in made[0].values())):
                 left = [spell[i] for i in real_at if spell[i] not in years]
                 any_way.append({"name": name, "note": f"such as {_list([_show(x) for x in list(years)[:3]])}, from {min(years.values()):.0f} to {max(years.values()):.0f}" + (f", with {_list([_show(x) for x in left[:3]])} missing" if left else "")})
+            elif len(real_at) > 2 and placed.in_an_order([spell[i] for i in real_at], [cases[i] for i in real_at]):
+                if not placed.made_already(name, v, variables):
+                    in_order_of.append({"name": name, "note": f"such as {_show(' '.join(spell[real_at[0]].split())[:80])}"})
             elif len(real_at) > 2 and (many := so_many([spell[i] for i in real_at])):
                 if not any(n.startswith(f"{name[:32]}_") and n.endswith("_in_all") for n in by_name):
                     like = max(many[0], key=lambda a: (len(many[0][a]) in (2, 3), cases[spell.index(a)]))
@@ -1102,7 +1114,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)" + (f", with {_list([_show(x) for x in sorted(free)[:3]])} read as 0" if free else "") + (f"{' and' if free else ', with'} {_list([_show(x) for x in left[:4]])} missing" if left else "")})
             elif real >= 3 and ok < real and not ((turn := in_order(tuple(spell[i] for i in real_at))) and turn.ranked) and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0] or keys[i] in ("nil", "none"))) >= AMOUNTS * (real - sum(cases[i] for i in real_at if spell[i] in (no_time := amounts.without_a_time(spell, read[1]) | _said_instead(spell, cases, real_at, read[0], covered / real)))) and covered > ok:
                 as_read = [spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None]
-                left = [spell[i] for i in real_at if spell[i] not in read[0] and nums[i] is None]
+                left = [spell[i] for i in real_at if spell[i] not in read[0] and nums[i] != 0]                       # a bare 154 among kilos may be pounds
                 like = max(as_read, key=lambda a: (not amounts.a_guess(a, about), not a.lstrip("£$€-").replace(",", "").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
                 measured_in.append({"name": name, "_like": like, "_read": read[0][like], "_unit": (read[1], float(np.median(list(read[0].values())))), "_about": about,
                                     "note": (f", with {_list([_show(x) for x in noughts[:3]])} read as 0" if (noughts := sorted(set(free) | {spell[i] for i in real_at if keys[i] in ("none", "nil") and nums[i] == 0})) else "") + (f", with {_list([_show(x) for x in left[:4]])} missing" + (", and kept in a second variable" if words_that_tell({spell[i]: cases[i] for i in real_at if spell[i] in left}, real) else "") if left else "")
@@ -1174,6 +1186,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "no_answer_codes", "fix", "Codes for “no answer” counted as real answers",
             f"{_n(len(codes), 'variable')} {'holds' if len(codes) == 1 else 'hold'} a number that looks like a code for “don’t know”, “refused” or “not applicable”, and it is not marked as missing. Left as it is, it goes into every average and percentage as if it were an answer.",
             codes, fix={"label": "Mark these codes as missing", "op": "missing_codes", "args": {"items": code_fix}} if code_fix else None))
+    if in_order_of:
+        one = len(in_order_of) == 1
+        out.append(_finding(
+            "order_in_a_cell", "fix", "An order of things, in one cell",
+            f"{_n(len(in_order_of), 'question')} asked people to put things in order, and {'holds' if one else 'hold'} the whole order in one cell, as Microsoft Forms writes it. Every order counts as an answer of its own. "
+            "With a variable for each thing that holds the place it was given, 1 for first, Tally can say what came first and how far people agree.",
+            in_order_of, fix={"label": "Give each thing its place", "op": "split_answers", "args": {"vars": [i["name"] for i in in_order_of]}}))
     if so_many_of:
         one = len(so_many_of) == 1
         out.append(_finding(

@@ -245,6 +245,9 @@ def _same_in_short(out: dict[str, str]) -> dict[str, str]:
     return same
 
 
+_A_WHOLE_POSTCODE = re.compile(r"[a-z]{1,2}\d[a-z\d]? ?\d[a-z]{2}$")
+
+
 def one_answer(answers) -> dict[str, str]:
     """What each spelling of an answer is an instance of, by which those that
     are one answer are brought together: "Male" and " MALE", "part-time" and
@@ -262,6 +265,8 @@ def one_answer(answers) -> dict[str, str]:
             plain = re.sub(r"[. ]", "", plain)
         if m := _COMPANY.match(plain):
             plain = f"{m[1].rstrip(',')} {_SAME_COMPANY.get(m[2], m[2])}"
+        if _A_WHOLE_POSTCODE.match(plain):              # LS62AB and ls6 2ab
+            plain = plain.replace(" ", "")
         out[a] = plain or key
     same = _same_in_short(out)
     out = {a: same.get(same.get(k, k), same.get(k, k)) for a, k in out.items()} if same else out

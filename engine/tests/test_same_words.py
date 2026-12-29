@@ -92,3 +92,10 @@ def test_a_numbered_kind_is_written_one_way_for_all_of_them():
     assert best_spelling({"Yr 7": 50, "Year 8": 3, "Y8": 9, "9b": 4, "YEAR 9": 1}) == {"Yr 7": "Year 7", "Year 8": "Year 8", "Y8": "Year 8", "9b": "Year 9B", "YEAR 9": "Year 9"}
     assert set(best_spelling({"One": 9, "1": 2, "2": 4, "Two": 6}).values()) == {"1", "2"}
     assert best_spelling({"Year 7": 3, "Year 8": 2}) == {"Year 7": "Year 7", "Year 8": "Year 8"}
+
+
+def test_a_postcode_with_no_space_is_the_same_postcode():
+    from tally_engine.datasets import best_spelling
+
+    kept = best_spelling({"LS6 2AB": 9, "LS62AB": 2, "ls6 2ab": 1, "LS6 2AD": 3, "BD37QQ": 1})
+    assert kept == {"LS6 2AB": "LS6 2AB", "LS62AB": "LS6 2AB", "ls6 2ab": "LS6 2AB", "LS6 2AD": "LS6 2AD", "BD37QQ": "BD37QQ"}

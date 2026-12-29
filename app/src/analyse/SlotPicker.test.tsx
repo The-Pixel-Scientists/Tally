@@ -192,6 +192,33 @@ it('adds all that a search finds at once, and never by Enter alone', async () =>
   await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
 });
 
+it('leaves out of every variable what holds nothing to count, and says so', async () => {
+  const of = (name: string, more: Partial<Variable>): Variable => ({ ...variable(name), label: '', ...more });
+  const survey = [
+    of('Respondent_ID', { stats: { valid: 300, distinct: 300 } }),
+    of('IP', { type: 'text', measure: 'nominal', stats: { valid: 300, distinct: 299 } }),
+    of('Nickname', { stats: { valid: 0, distinct: 0 } }),
+    of('Fee', { stats: { valid: 300, distinct: 298 } }),
+    of('Region', { measure: 'nominal', stats: { valid: 290, distinct: 4 } }),
+    of('Age', { stats: { valid: 288, distinct: 50 } }),
+    of('Rank', { label: 'Rank these', type: 'text', measure: 'nominal', stats: { valid: 300, distinct: 20 } }),
+    of('Rank_a', { label: 'Rank these: Tea', stats: { valid: 300, distinct: 2 } }),
+    of('Rank_b', { label: 'Rank these: Cake', stats: { valid: 300, distinct: 2 } }),
+  ];
+  const chosen = vi.fn();
+  const user = userEvent.setup();
+  const any = { ...slot(null), id: 'vars', measures: ['scale', 'nominal'], types: ['number', 'text'] } as Slot;
+  const first = render(<SlotPicker slot={any} variables={survey} counting chosen={[]} onChange={chosen} />);
+  await user.click(screen.getByRole('button', { name: /^Add a variable/ }));
+  await user.click(screen.getByRole('option', { name: 'Every variable here without Respondent_ID and 3 others: nothing there to count Add all 5' }));
+  expect(chosen).toHaveBeenCalledWith(['Fee', 'Region', 'Age', 'Rank_a', 'Rank_b']);
+  first.unmount();
+  // To look at what is missing, or to change them, they are all wanted.
+  render(<SlotPicker slot={any} variables={survey} chosen={[]} onChange={chosen} />);
+  await user.click(screen.getByRole('button', { name: /^Add a variable/ }));
+  expect(screen.getByRole('option', { name: 'Every variable here Add all 9' })).toBeTruthy();
+});
+
 it('does not say a name again that is only its label with underscores', () => {
   expect(saysTheSame('Length_of_service', 'Length of service')).toBe(true);
   expect(saysTheSame('Q2_I_understand_how_my_work_contributes_', 'Q2. I understand how my work contributes to our goals')).toBe(true);

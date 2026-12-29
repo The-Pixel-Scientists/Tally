@@ -34,6 +34,9 @@ import { plural, rich, t, tr, useLanguage } from '../i18n/index.ts';
 
 export { RECORDED } from './spec.ts';
 
+/** Those that count or average whatever they are given. */
+const COUNTING = new Set(['frequencies', 'summary_table', 'tables', 'descriptives', 'explore']);
+
 export function AnalyseWorkspace() {
   const { catalogue, procedureId, chooseProcedure, engine, mode, file } = useStore();
   const language = useLanguage();
@@ -313,7 +316,7 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
                 {t('Variables')}
               </h2>
               {procedure.slots.filter((slot) => slotShown(slot, slots)).map((slot) => (
-                <SlotPicker key={slot.id} slot={slot} variables={offeredTo(slot, slots, variables)} sets={file?.sets} elsewhere={slot.among ? [] : Object.entries(slots).flatMap(([id, names]) => (id === slot.id ? [] : names))} chosen={slots[slot.id] ?? []} onChange={(names) => setSlots((s) => stillThere(procedure, { ...s, [slot.id]: names }))} />
+                <SlotPicker key={slot.id} slot={slot} variables={offeredTo(slot, slots, variables)} sets={file?.sets} elsewhere={slot.among ? [] : Object.entries(slots).flatMap(([id, names]) => (id === slot.id ? [] : names))} counting={COUNTING.has(procedure.id)} chosen={slots[slot.id] ?? []} onChange={(names) => setSlots((s) => stillThere(procedure, { ...s, [slot.id]: names }))} />
               ))}
               <SpecWarnings
                 procedure={procedure.id}

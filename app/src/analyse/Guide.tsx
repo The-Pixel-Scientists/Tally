@@ -205,6 +205,7 @@ function Roles({ goal }: { goal: Goal }) {
           variables={file.variables}
           sets={file.sets}
           elsewhere={Object.entries(guide.slots).flatMap(([id, names]) => (id === role.id ? [] : names))}
+          counting={goal.id === 'describe'}
           chosen={guide.slots[role.id] ?? []}
           onChange={(names) => setGuide({ ...guide, slots: { ...guide.slots, [role.id]: names } })}
         />
@@ -222,13 +223,15 @@ function Look({ goal }: { goal: Goal }) {
   const { engine, file, guide, setGuide, transform } = useStore();
   const remedy = useRemedy();
   const [check, setCheck] = useState<Check | null>(null);
-  const warned = useCautions(goal);
+  const told = useCautions(goal);
+  const warned = told ?? [];
   const inUse = useInUse(goal);
   const dated = warned.some((c) => c.kind === 'time_order' || c.kind === 'date_in_parts');
   // The guide's own warning goes on with the new variables, so the data check does not say it again.
   const [naming, setNaming] = useState<string | null>(null); // the variable whose numbers are being given words
   const toName = file?.variables.find((v) => v.name === naming);
-  const saidAbove = warned.flatMap((c) => SAID_BY_CHECK[c.kind] ?? []);
+  // Until the guide has said its own, what both would say waits: a button that then went, or did less, could be pressed first.
+  const saidAbove = told ? told.flatMap((c) => SAID_BY_CHECK[c.kind] ?? []) : Object.values(SAID_BY_CHECK);
   const names = chosenNames(goal, guide.slots);
 
   useEffect(() => {
@@ -443,9 +446,10 @@ function useInUse(goal: Goal): InUse | null {
 }
 
 /** Warnings about the chosen variables taken together, read again whenever the variables or the file change. */
-function useCautions(goal: Goal): Caution[] {
+/** What the guide says of these variables, or null until it first has. */
+function useCautions(goal: Goal): Caution[] | null {
   const { engine, file, guide } = useStore();
-  const [found, setFound] = useState<Caution[]>([]);
+  const [found, setFound] = useState<Caution[] | null>(null);
   const key = JSON.stringify([goal.id, guide.slots, file?.id, fileVersion(file)]);
   useEffect(() => {
     if (!engine || !file) return;
@@ -464,7 +468,7 @@ function useCautions(goal: Goal): Caution[] {
 }
 
 // The finding of the data check that says the same as a caution of the guide's own.
-const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', two_readings: 'two_readings', number_and_word: 'number_and_word', on_a_plate: 'on_a_plate', a_row_each: 'a_row_each', a_register: 'a_register', one_choice: 'one_choice', in_pairs: 'in_pairs', groups_in_columns: 'groups_in_columns', for_everybody: 'for_everybody', period_dates: 'period_dates', years_typed: 'years_typed', no_answer_codes: 'no_answer_codes', order_unused: 'ratings_as_words', studies: 'studies' };
+const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', order_in_a_cell: 'order_in_a_cell', two_readings: 'two_readings', number_and_word: 'number_and_word', on_a_plate: 'on_a_plate', a_row_each: 'a_row_each', a_register: 'a_register', one_choice: 'one_choice', in_pairs: 'in_pairs', groups_in_columns: 'groups_in_columns', for_everybody: 'for_everybody', period_dates: 'period_dates', years_typed: 'years_typed', no_answer_codes: 'no_answer_codes', order_unused: 'ratings_as_words', studies: 'studies' };
 
 const CAUTION_TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
@@ -528,6 +532,7 @@ const CAUTION_TITLES: Record<string, string> = {
   years_typed: msg('Dates typed in different ways'),
   several_in_a_cell: msg('Several answers in one cell'),
   counted_in_words: msg('How many of each, in one cell'),
+  order_in_a_cell: msg('An order of things, in one cell'),
   several_a_period: msg('More than one row for a period'),
   answers_over_time: msg('Answers in words, and not a number for each period'),
   diluted_counts: msg('Samples diluted by different amounts'),
@@ -574,7 +579,7 @@ function Cautions({ goal, saidBelow = [], fits = true }: { goal: Goal; saidBelow
       </div>
     ) : undefined;
   // A test that will not run says so on its own card, and so does a variable held as the wrong thing.
-  const cautions = useCautions(goal).filter((c) => !saidBelow.includes(c.kind));
+  const cautions = (useCautions(goal) ?? []).filter((c) => !saidBelow.includes(c.kind));
   if (!cautions.length) return null;
   return (
     <div className="flex flex-col gap-3" role="status">
@@ -584,7 +589,7 @@ function Cautions({ goal, saidBelow = [], fits = true }: { goal: Goal; saidBelow
           tone={['time_order', 'studies', 'row_for_each', 'how_many_each'].includes(c.kind) ? 'info' : 'warning'}
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'answers_over_time', 'how_many_each', 'nothing_to_count', 'time_order', 'studies', 'row_for_each'].includes(c.kind) && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'order_in_a_cell', 'several_a_period', 'answers_over_time', 'how_many_each', 'nothing_to_count', 'time_order', 'studies', 'row_for_each'].includes(c.kind) && t('You can still go on.')}
           {/* Beside the words, a button with a long name leaves them a strip an inch wide. */}
           {ways(c) && <div className="mt-2.5">{ways(c)}</div>}
         </Notice>
