@@ -277,14 +277,19 @@ def one_answer(answers) -> dict[str, str]:
 def best_spelling(cases: dict[str, int]) -> dict[str, str]:
     """The spelling to keep for each, given how many cases have each: the
     commonest, or the words where some have only their first letters. Of two as common,
-    the first in the alphabet."""
+    the first in the alphabet. Beside Priya and Jo, Sam is kept and not sam,
+    whichever is the commonest."""
     keys = one_answer(cases)
     times: dict[str, dict[str, int]] = {}
     for a, n in cases.items():
         neat = " ".join(str(a).split())
         by = times.setdefault(keys[a], {})
         by[neat] = by.get(neat, 0) + int(n)
-    best = {k: min(by, key=lambda x: (x[-1:] == "!" and k[-1:] != "!", len(x) == 1 and len(k) > 1 or len(k) - len(x) > 2, x.lower() in same_words.IN_WORDS and x.lower() != k, -by[x], x)) for k, by in times.items()}
+    usual = {k: max(by, key=by.get) for k, by in times.items()}
+    apart = {k for k, x in usual.items() if x[:1].isupper() and not x.isupper()}
+    small = {k for k, x in usual.items() if x[:1].islower()}
+    named = lambda k: len(apart - {k}) > 1 and not small - {k}                 # every other answer begins with a capital
+    best = {k: min(by, key=lambda x: (named(k) and x[:1].islower(), x[-1:] == "!" and k[-1:] != "!", len(x) == 1 and len(k) > 1 or len(k) - len(x) > 2, x.lower() in same_words.IN_WORDS and x.lower() != k, -by[x], x)) for k, by in times.items()}
     best = same_words.all_in_full(best, cases)
     return {a: best[k] for a, k in keys.items()}
 
@@ -988,13 +993,13 @@ def _said_hidden(hidden: list[tuple[int, int]], first: int, rows: int, leave: se
     return [f"{n:,} row{' is' if n == 1 else 's are'} hidden in the workbook, as a filter leaves {'it' if n == 1 else 'them'}, and {'is a case' if n == 1 else 'are cases'} here like the rest. For only the rows that show, copy them to a new sheet and open that."]
 
 
-def _as_shown(book, sheet: str, df: pd.DataFrame, known: dict[str, dict] | None) -> list[str]:
+def _as_shown(book, sheet: str, df: pd.DataFrame, known: dict[str, dict] | None, *rows) -> list[str]:
     """Puts the £, % and noughts in front that a workbook shows, and its cells
     do not hold, in the headings and the figures (shown.py), and says so."""
     tables = getattr(book, "tables", None)
     if known is None or not (tables or getattr(book, "path", None)) or getattr(book, "unshown", False) or not df.columns.is_unique:
         return []
-    units, shares, notes = shown.put(df, readers.ods_shown(tables, sheet) if tables else readers.xlsx_shown(book.path, sheet))
+    units, shares, notes = shown.put(df, readers.ods_shown(tables, sheet, *rows) if tables else readers.xlsx_shown(book.path, sheet, *rows))
     for name, unit in units.items():
         said = (known.get(name) or {}).get("label") or str(name)
         if (label := layout.with_unit(said, unit)) != said:
@@ -1020,7 +1025,7 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame, known: dict[s
     while first in above:
         first += 1
     if not 0 < len(df) <= layout.MOST or df.size > layout.CELLS:
-        looks = _as_shown(book, how["sheet_name"], df, known)
+        looks = _as_shown(book, how["sheet_name"], df, known, first)
         hidden = book.merged.get(how["sheet_name"], ([], []))[1] if hasattr(book, "merged") else _hidden_rows(book, how["sheet_name"])
         return _settled(df, notes := _said_hidden(hidden, first, len(df), set())), [*looks, *notes]
     if hasattr(book, "merged"):             # an OpenDocument sheet
@@ -1055,7 +1060,7 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame, known: dict[s
     if unanswered:
         notes.append(f"{unanswered:,} formula{' has' if unanswered == 1 else 's have'} no answer saved in the file, so {'its cell is' if unanswered == 1 else 'their cells are'} empty here. Open it in the program it was made in, save it, and open it here again.")
     notes += _said_hidden(hidden, first, len(rows) + len(leave), leave)
-    notes += _as_shown(book, how["sheet_name"], df, known)
+    notes += _as_shown(book, how["sheet_name"], df, known, first, frozenset(first + 1 + i for i in leave))
     if parts:
         df[parts[0]] = [x for i, x in enumerate(parts[1]) if i not in leave]
         names = list(df.columns)

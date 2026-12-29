@@ -193,15 +193,16 @@ def _sheet_part(z: zipfile.ZipFile, sheet: str) -> str | None:
     return part.lstrip("/") if part.startswith("/") else f"xl/{part}"
 
 
-def xlsx_shown(path: str, sheet: str) -> dict:
+def xlsx_shown(path: str, sheet: str, top: int = 1, leave: frozenset[int] = frozenset()) -> dict:
     """What the numbers in each column of a sheet show beyond their figures
-    (shown.py), such as £. {} where that cannot be found."""
+    (shown.py), such as £. {} where that cannot be found. top: the rows above
+    its cases; leave: rows among them that are none, such as a total."""
     from . import shown
 
     try:
         with zipfile.ZipFile(path) as z:
             part = _sheet_part(z, sheet)
-            return shown.in_sheet(z, part) if part and b"<!DOCTYPE" not in z.read("xl/styles.xml")[:1000] else {}
+            return shown.in_sheet(z, part, top, leave) if part and b"<!DOCTYPE" not in z.read("xl/styles.xml")[:1000] else {}
     except (*UNREADABLE, ET.ParseError, StopIteration, KeyError, AttributeError, ValueError):
         return {}
 
@@ -220,14 +221,18 @@ def xlsx_hidden(path: str, sheet: str) -> list[tuple[int, int]]:
         return []
 
 
-def ods_shown(tables: list[ET.Element], sheet: str) -> dict:
+def ods_shown(tables: list[ET.Element], sheet: str, top: int = 1, leave: frozenset[int] = frozenset()) -> dict:
     """What the numbers in each column of an OpenDocument sheet show beyond
     their figures, as xlsx_shown gives an Excel sheet's."""
     from . import shown
 
     def cells():
         table = next((t for i, t in enumerate(tables) if _ods_name(t, i) == sheet), ())
+        at = 0
         for row in table.iter(f"{{{T}}}table-row") if len(table) else ():
+            at += int(row.get(f"{{{T}}}number-rows-repeated") or 1)
+            if at <= top or at in leave:
+                continue
             j, again = 0, int(row.get(f"{{{T}}}number-rows-repeated") or 1)
             for cell in row:
                 wide = int(cell.get(f"{{{T}}}number-columns-repeated") or 1)

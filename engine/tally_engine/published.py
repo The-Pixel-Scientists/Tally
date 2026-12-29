@@ -239,8 +239,25 @@ MEASURE = re.compile(r"\b(indicator|series|measure|variable|statistic|item|unit)
 
 
 def said(v: dict) -> str:
-    """A variable's heading, without the World Bank's second telling of the year: 2021 [YR2021]."""
-    return re.sub(r"\s*\[YR\d{4}\]$", "", " ".join(str(v.get("label") or v["name"]).split()))
+    """A variable's heading, without the World Bank's second telling of the
+    year: 2021 [YR2021]. Jan 2025 (£) is Jan 2025, and the £ is told apart."""
+    return _head(v)[0]
+
+
+_IN_BRACKETS = re.compile(r"(.*\S) \(([^()\d]{1,12})\)")
+
+
+def _head(v: dict) -> tuple[str, str]:
+    """A variable's heading, and the unit after it where it is a time: ("Jan 2025", "£")."""
+    whole = re.sub(r"\s*\[YR\d{4}\]$", "", " ".join(str(v.get("label") or v["name"]).split()))
+    return (m[1], m[2]) if (m := _IN_BRACKETS.fullmatch(whole)) and _a_time(m[1]) else (whole, "")
+
+
+def _a_time(head: str) -> bool:
+    from .ratings import _DAY_PART, DAYS, text_key
+    from .sheets import called
+
+    return called([head], ()) != "Sheet" or any(re.fullmatch(day, head.lower().rstrip(".")) for day in DAYS) or bool(_DAY_PART.match(text_key(head)) or _COUNTED.fullmatch(head))
 
 
 _OF_YEARS = re.compile(r"(^|[^a-z])(years?|periods?|seasons?|sessions?|ay|fy|cohorts?)($|[^a-z])", re.I)
@@ -399,11 +416,13 @@ def finding(df, variables: list[dict], found: tuple[str, list[str]] | None = Non
                     and not pd.DataFrame({m: df.one(m) for m in rest}).duplicated().any()), None)
     label = next((str(df.one(n).dropna().iloc[0]) for n in rest if of[n]["type"] == "text" and MEASURE.search(str(of[n].get("label") or n)) and df.one(n).nunique() == 1 and " " in str(df.one(n).dropna().iloc[0])), "Value")
     a, z = (said(of[n]) for n in (names[0], names[-1]))
+    units = {_head(of[n])[1] for n in names}
+    unit = units.pop() if len(units) == 1 else ""
     return {"title": f"A column for each {word}", "names": names, "each": {n: said(of[n]) for n in names},
             "detail": f"{a} to {z} are {len(names)} columns of {'one measure' if not several else 'the same measures'}, a {word} in each. That is right for comparing one {word} with another. "
                       f"To {'compare the days as groups, or by anything else here,' if kind == 'Weekday' else 'chart it over time, or look for a trend,'} it takes a row for each {word}{f", and a column for each of the {df.one(several).nunique()} things under {of[several].get('label') or several}" if several else ""}. Tally can lay it out so in a new file, and leave this one as it is.{weekly}{left_out(whole)}",
             "fix": {"label": f"Make a row for each {word}", "op": "restructure",
-                    "args": {"to": "long", "id": rest, "vars": names, "index_name": index, "value_name": "Value", "value_label": label[:200], "periods": True, **({"measures_in": several} if several else {})}}}
+                    "args": {"to": "long", "id": rest, "vars": names, "index_name": index, "value_name": "Value", "value_label": (label if not unit or f"({unit})" in label else f"{label or 'Value'} ({unit})")[:200], "periods": True, **({"measures_in": several} if several else {})}}}
 
 
 # ---------------------------------------------------------------- everybody beside men and women
