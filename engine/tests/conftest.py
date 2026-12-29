@@ -168,6 +168,9 @@ class Out:
     def __init__(self, result: dict):
         self.result = result
         json.dumps(result)  # every result must be plain JSON
+        for b in result["blocks"]:          # and nothing in it a frame with nothing inside
+            assert b["type"] != "table" or b["rows"], f"the table {b['title']!r} has no rows"
+            assert b["type"] != "chart" or b["chart"].get("categories") != [], f"the chart {b['chart']['title']!r} is empty"
 
     def tables(self):
         return [b for b in self.result["blocks"] if b["type"] == "table"]
