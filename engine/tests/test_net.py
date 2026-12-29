@@ -6,7 +6,7 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import HERE, data
+from conftest import HERE, Study, data
 from test_compare import KNOWN, close
 from test_design import DESIGN
 from test_grid import AGREE, agreed, chart
@@ -199,3 +199,8 @@ def test_a_recommend_question_nobody_gave_nought_to_is_counted_alike(study):
         out = study(d, known={"rec": {"label": label}}).run("net_score", vars=["rec"])
         assert out.table("Net scores")["rows"][0]["good"] == pytest.approx(good)
     assert study(d, known={"rec": {"label": "How likely are you to recommend us to a friend, from 1 to 10?"}}).run("net_score", vars=["rec"]).table("Net scores")["rows"][0]["good"] > 50
+
+
+def test_one_net_score_is_said_in_everyday_words(files):
+    s = Study(files, pd.DataFrame({"q": [10.0] * 20 + [9.0] * 10 + [8.0] * 10 + [7.0] * 10 + [float(i % 7) for i in range(50)]}))
+    assert s.run("net_score", vars=["q"]).plain() == ["30% answered “9 or 10” to “q”, and 50% “0 to 6”. The one less the other is a net score of -20.0, on a scale from -100 to 100."]

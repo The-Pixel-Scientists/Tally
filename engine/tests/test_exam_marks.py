@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 from conftest import Study
 
-from tally_engine import quality, transforms
+from tally_engine import chooser, quality, transforms
 from tally_engine.procedures.describe import on_one_scale
 
 SUBJECTS = {"English": 58, "Maths": 52, "Science": 55, "History": 64, "French": 44}
@@ -41,3 +41,15 @@ def test_five_subjects_say_which_is_highest_and_which_lowest(files):
                                                  (["Q1", "Q2", "Q3"], [5, 5, 5], True), (["Q1", "Q2", "Q3"], [5, 5, 100], False), (["Maths", "Art"], [98, 95], False)])
 def test_what_can_be_set_side_by_side(labels, tops, there):
     assert on_one_scale(labels, [{"n": 40, "min": 1.0, "max": float(t), "sd": t / 6} for t in tops]) is there
+
+
+def test_a_score_before_and_a_score_after_are_measured_alike(files):
+    """A risk register: 1 to 25 to begin with, and only eight different ones once something was done."""
+    first = [(i % 5 + 1) * (i // 5 % 5 + 1) for i in range(50)]
+    d = pd.DataFrame({"Likelihood": [i % 5 + 1 for i in range(50)], "Inherent score": first, "Residual score": [max(1, min(8, x // 3)) for x in first]})
+    s = Study(files, d)
+    assert {v["name"]: v["measure"] for v in s.meta["variables"]} == {"Likelihood": "ordinal", "Inherent_score": "scale", "Residual_score": "scale"}
+    both = ["Inherent_score", "Residual_score"]
+    assert chooser.suggest_tried(files, s.meta, "describe", {"vars": both})[0]["procedure"] == "descriptives"
+    assert not chooser.cautions(files, s.meta, "repeated", {"measures": both}), "not a set of groups and a number"
+    assert chooser.suggest_tried(files, s.meta, "repeated", {"measures": both})[0]["procedure"] == "ttest_paired"

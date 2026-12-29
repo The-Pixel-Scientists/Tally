@@ -19,7 +19,7 @@ import secrets
 import numpy as np
 import pandas as pd
 
-from . import amounts, beginnings, cells, counted, dated, duck, first_row, later, meters, once_each, one_choice, opentext, personal, published, register, repeats, same_words, studies, survey, syntax, textfiles, ticks, waves, worked_out
+from . import amounts, beginnings, cells, counted, dated, duck, expiry, first_row, later, meters, once_each, one_choice, opentext, personal, published, register, repeats, same_words, studies, survey, syntax, textfiles, ticks, waves, worked_out
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -2346,6 +2346,75 @@ def _how_long_ago(meta, df, o):
     return {"df": out, "known": {name: {"label": label, "measure": "scale", "decimals": 0 if unit == "days" else 2}}, "say": say, "settled": {"until": upto.date().isoformat()}}
 
 
+def in_date(meta, df, o):
+    """Whether each thing that runs out was still in date on a day, given or
+    today: yes on the day it runs out and before. blank: what no date at all
+    is taken for, left out or a no."""
+    info, names = _vars(meta), _need(meta, o.get("vars"))
+    if not names:
+        raise Problem("Choose the dates things run out on.")
+    into = [into] if isinstance(into := o.get("into") or [], str) else into
+    if into and len(into) != len(names):
+        raise Problem("Give one new name for each date.")
+    for n in names:
+        if info[n]["type"] != "date":
+            raise Problem(f"{n} is not a date. Choose the date something runs out on.")
+    on = pd.to_datetime(str(o["on"]), errors="coerce", format="ISO8601") if o.get("on") else pd.Timestamp.now()
+    if pd.isna(on):
+        raise Problem("Give the day to look at as a date, such as 2025-06-30, or leave it empty for today.")
+    on = on.tz_localize(None).normalize()
+    none = str(o.get("blank") or "leave")
+    if none not in ("leave", "no"):
+        raise Problem("A case with no date can be left out, or counted as not in date.")
+    out, known, made, told = df.copy(), {}, [], []
+    for i, n in enumerate(names):
+        day = pd.to_datetime(df[n], errors="coerce").dt.normalize()
+        name = _name(into[i], set(out.columns) | set(info)) if into else free_name(f"{n[:50]}_in_date", [*out.columns, *info])
+        out[name] = (day >= on).astype("float64").where(day.notna(), 0.0 if none == "no" else np.nan)
+        known[name] = {"label": clean_name(expiry.in_date_named(expiry.said_of(info[n]), _day(on)), 400), "values": {"1": "Yes", "0": "No"}, "measure": "nominal"}
+        made.append(name)
+        told.append((int((day >= on).sum()), int(day.notna().sum()), int(day.isna().sum())))
+    say = f"{_listed(made, "and")} made: whether each was still in date on {_day(on)}, the last day included."
+    if len(names) == 1:
+        say += f" {told[0][0]:,} of {_plural(told[0][1], 'case')} with a date {'is' if told[0][0] == 1 else 'are'}."
+    if blank := sum(t[2] for t in told):
+        say += f" {_plural(blank, 'case' if len(names) == 1 else 'place')} with no date {'is' if blank == 1 else 'are'} {'counted as not in date' if none == 'no' else 'left out'}."
+    return {"df": out, "known": known, "say": say, "settled": {"on": on.date().isoformat()}}
+
+
+def on_time(meta, df, o):
+    """Whether each came by the day it was due: a yes on that day and before.
+    What has not come yet is late once the day has gone by, on the day given
+    or today, and nothing can be said of it until then."""
+    info = _vars(meta)
+    due, came = _one(meta, o.get("due"), "Choose the date each was due."), _one(meta, o.get("came"), "Choose the date each came.")
+    if any(info[n]["type"] != "date" for n in (due, came)):
+        raise Problem("Choose two dates: the day each was due and the day it came.")
+    if due == came:
+        raise Problem("Choose two different dates.")
+    on = pd.to_datetime(str(o["on"]), errors="coerce", format="ISO8601") if o.get("on") else pd.Timestamp.now()
+    if pd.isna(on):
+        raise Problem("Give the day to look at as a date, such as 2025-06-30, or leave it empty for today.")
+    on = on.tz_localize(None).normalize()
+    a, b = (pd.to_datetime(df[n], errors="coerce") for n in (due, came))
+    if (a.dropna() == a.dropna().dt.normalize()).all():             # due on a day, whatever the time
+        b = b.dt.normalize()
+    if not (a.notna() & b.notna()).any():
+        raise Problem(f"No case has both {due} and {came}.")
+    overdue = a.notna() & b.isna() & (a.dt.normalize() < on)
+    out, into = df.copy(), _name(o["into"], set(df.columns) | set(info)) if o.get("into") else free_name(f"{came[:50]}_on_time", [*df.columns, *info])
+    out[into] = (b <= a).astype("float64").where(a.notna() & (b.notna() | overdue))
+    label = lambda n: info[n].get("label") or n
+    n, yes, to_come = int(out[into].notna().sum()), int((out[into] == 1).sum()), int((a.notna() & b.isna() & ~overdue).sum())
+    say = f"{into} made: {yes:,} of {_plural(n, 'case')} came by {label(due)}, the day itself included."
+    if k := int(overdue.sum()):
+        say += f" {_plural(k, 'case')} with no {label(came)} {'was' if k == 1 else 'were'} already past {label(due)} on {_day(on)}, and {'counts' if k == 1 else 'count'} as late."
+    if to_come:
+        say += f" {_plural(to_come, 'case')} still to come {'is' if to_come == 1 else 'are'} left out."
+    known = {into: {"label": clean_name(f"{label(came)} by {label(due)}", 400), "values": {"1": "Yes", "0": "No"}, "measure": "nominal"}}
+    return {"df": out, "known": known, "say": say, "settled": {"on": on.date().isoformat()}}
+
+
 def since_last(meta, df, o):
     """What was used between one reading of a meter and the next: how far
     each is above the one before it in time, of the same meter."""
@@ -2729,7 +2798,7 @@ OPS = {
     "one_choice": one_choice.one_choice,
     "undilute": worked_out.undilute,
     "attendance": register.attendance,
-    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
+    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "in_date": in_date, "on_time": on_time, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 

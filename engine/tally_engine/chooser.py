@@ -694,7 +694,7 @@ def adds_up(v: dict) -> bool:
 
 
 # What stands beside a budget, or beside another year's: named so, it says nothing of being added up by itself.
-_BESIDE_AN_AMOUNT = re.compile(r"\b(actuals?|outturn|forecast|target|plan(ned)?|last year|this year|prior year|ytd|variance|(19|20)\d\d)\b", re.I)
+_BESIDE_AN_AMOUNT = re.compile(r"\b(actuals?|outturn|forecast|target|plan(ned)?|received|collected|banked|invoiced|billed|last year|this year|prior year|ytd|variance|(19|20)\d\d)\b", re.I)
 
 
 def all_that_add_up(variables: dict[str, dict], names: list[str], by: dict | None = None) -> list[str]:
@@ -1335,6 +1335,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append(hourly)
             elif r["id"] in GROUP_ROLES and (parts := parts_of_a_table(files, meta, variables[n])):
                 numbered.append(parts)
+            elif said and goal == "describe" and r["id"] == "by" and (a_line := a_figure_for_each_month(files, meta, variables[n])):
+                numbered.append(a_line)
             elif said:
                 numbered.append(begins_with(files, meta, variables[n], r["id"]) or {"kind": "case_number", "variable": n, "text": said})
             elif r["id"] in GROUP_ROLES and grouped and goal == "groups" and (of_a_name := begins_with(files, meta, variables[n], r["id"], only=beginnings.NUMBERED)):
@@ -1374,9 +1376,17 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered.append(one)
     if goal in ("describe", "groups", "series") and not numbered and (one := on_every_row(files, meta, goal, variables, slots)):
         numbered.append(one)
+    if goal in ("describe", "groups") and not numbered and (one := still_in_date(files, meta, goal, variables, slots)):
+        return [one]
+    if goal in ("describe", "groups") and not numbered and (one := large_and_small_alike(files, meta, goal, variables, slots)):
+        numbered.append(one)
+    if goal in ("describe", "groups", "predict") and not numbered and (one := part_time_pay(files, meta, goal, variables, slots)):
+        numbered.append(one)
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
     if goal == "describe" and len(dates) == 1 and as_list(slots.get("by")) == [dates[0]["variable"]] and (years := year_beside_year(variables, as_list(slots.get("vars")), dates[0])):
         dates = [{**dates[0], **years}]
+    if goal == "describe" and len(dates) == 1 and dates[0]["kind"] == "dates_apart" and dates[0]["variable"] in as_list(slots.get("vars")) and (by_then := came_by_its_day(files, meta, variables, dates[0]["variable"])):
+        dates = [{**dates[0], "text": f"{dates[0]['text']} Or see whether each came by the day it was due.", "ways": [by_then]}]
     if goal == "relate" and dates and (one := along_its_dates(variables, as_list(slots.get("vars")), dates[0])):
         return [one]
     if goal in ("groups", "predict") and (one := readings_of_one_thing(files, meta, variables, slots)):
@@ -1540,10 +1550,20 @@ def one_answer(files, meta: dict, goal: str, variables: dict[str, dict], slots: 
     called = {g: str(values.get(code_key(g), g if isinstance(g, str) else code_key(g))).strip() for g in counts.index}
     none = [g for g in counts.index if ratings.no_answer(called[g])]
     given = [g for g in counts.index if g not in none]
-    if not 3 <= len(given) <= MOST_TO_ASK_OF or ratings.in_order([called[g] for g in given]) is not None or max(len(called[g]) for g in given) > 40:
-        return None
     what, taken = v.get("label") or n, [x["name"] for x in meta["variables"]]
     code = lambda g: g if isinstance(g, str) else float(g)
+    if len(given) == len(counts) and (stages := ratings.how_far([called[g] for g in given])):
+        ways, at = [], sorted(given, key=lambda g: stages.index(called[g]))
+        for i in range(1, len(at)):
+            said, last = called[at[i]], i == len(at) - 1
+            name = free_name(f"{n[:40]}_{re.sub(r'[^A-Za-z0-9]+', '_', said).strip('_')[:16]}", [*taken, *(w["becomes"] for w in ways)])
+            ways.append({"becomes": name, "fix_label": f"Got to “{said}”{'' if last else ' or further'}",
+                         "fix": {"op": "recode", "vars": [n], "into": [name], "labels": [f"{what}: {said}{'' if last else ' or further'}"],
+                                 "rules": [*({"from": code(g), "to": "Yes"} for g in at[i:]), {"from": "missing", "to": "missing"}, {"from": "else", "to": "No"}]}})
+        return {"kind": "how_far", "variable": n, "text": f"{what} is how far each one got, and whoever got to “{called[at[-1]]}” went through the stages before it. "
+                f"As it stands, those who went further are not among the {int(counts[at[1]]):,} under “{called[at[1]]}”. Tally can count everybody who got to a stage or past it.", **ways[0], "ways": ways[1:]}
+    if not 3 <= len(given) <= MOST_TO_ASK_OF or ratings.in_order([called[g] for g in given]) is not None or max(len(called[g]) for g in given) > 40:
+        return None
     ways = []
     for g in given:
         name = free_name(f"{n[:40]}_{re.sub(r'[^A-Za-z0-9]+', '_', called[g]).strip('_')[:16] or 'yes'}", [*taken, *(w["becomes"] for w in ways)])
@@ -1620,6 +1640,121 @@ def on_every_row(files, meta: dict, goal: str, variables: dict[str, dict], slots
         into = free_name(f"{n[:50]}_once", list(variables))
         return {"kind": "on_every_row", "variable": n, "becomes": into, "text": text, "fix": {"op": "once_for_each", "var": n, "by": of, "into": into}, "fix_label": f"Count it once for each {whose}" if len(whose) <= 30 else "Count it once for each"}
     return None
+
+
+def still_in_date(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """A training matrix, with the day each certificate runs out: who is in
+    date is a yes or a no, and what is wanted (expiry.py)."""
+    from . import expiry
+    from .transforms import free_name
+
+    about = as_list(slots.get("outcome" if goal == "groups" else "vars"))
+    said = lambda n: variables[n].get("label") or n
+    names = [n for r in slots.values() for n in as_list(r) if n in variables]
+    if not about or any(variables[n]["type"] == "date" and not expiry.runs_out(variables[n]) for n in names):
+        return None
+    ends = [n for n in dict.fromkeys(names) if expiry.runs_out(variables[n])]
+    if not ends:
+        return None
+    now = dt.date.today()
+    d = files.read_frame(meta, ends)
+    days = [d[n].dropna() for n in ends]
+    if not all(len(x) for x in days) or not any((x.dt.date < now).any() for x in days) or not any((x.dt.date >= now).any() for x in days):           # all to come, or an old file with all of them gone
+        return None
+    new: list[str] = []
+    for n in ends:
+        new.append(free_name(f"{n[:50]}_in_date", [*variables, *new]))
+    swap = dict(zip(ends, new))
+    fills = {r: [swap.get(n, n) for n in as_list(given)] for r, given in slots.items() if any(n in swap for n in as_list(given))}
+    blank, one = int(sum(d[n].isna().sum() for n in ends)), len(ends) == 1
+    fix = {"op": "in_date", "vars": ends, "into": new, "on": now.isoformat()}
+    text = (f"{said(ends[0])} is the day something runs out. Tally can work out whether each is still in date today, a yes or a no that can be counted and compared." if one else
+            f"{in_a_line([said(n) for n in ends], 3)} are the days things run out. Tally can work out whether each is still in date today, a yes or a no for each that can be counted and compared.")
+    if blank:
+        text += f" {blank:,} {'has' if blank == 1 else 'have'} no date: that may mean never done, or not needed, and only you know which."
+    or_ = ungrouped(variables, ends[0]) if one else None
+    label = "Work out which are in date"
+    return {"kind": "in_date", "variable": ends[0], "text": text, "fills": fills, "fix": fix, "fix_label": f"{label}, leaving out those with no date" if blank else label,
+            **({"ways": [{"fix": {**fix, "blank": "no"}, "fix_label": f"{label}, with no date as a no"}]} if blank else {}),
+            **({"or": {k: or_[k] for k in ("fix", "fix_label", "becomes")}} if or_ and "fix" in or_ and or_.get("becomes") else {})}
+
+
+_PAID = re.compile(r"\b(salar(y|ies)|pay|wages?|earnings|remuneration)\b", re.I)
+_AS_IF_FULL = re.compile(r"\b(fte|wte|full[- ]?time|pro[- ]?rata|per hour|hourly|an hour|per day|daily|day rate|hour rate|band|grade|gap|date|scale point|review|satisfaction|rise|increase|bonus)\b", re.I)
+_HOW_FULL = re.compile(r"\b(fte|wte|(full|whole)[- ]?time[- ]?equivalent)\b|\b(contract(ed|ual)?|weekly|working) (weekly )?hours\b|\bhours (per|a|each) week\b|\bhours/ ?week\b", re.I)
+
+
+def part_time_pay(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Pay by gender where more of the women work part time: what they are
+    paid is lower for their hours as well as for their rate, and the two are
+    different questions."""
+    from .transforms import free_name
+
+    said = lambda n: str(variables[n].get("label") or n).replace("_", " ")
+    about = [n for n in as_list(slots.get({"groups": "outcome", "predict": "outcome"}.get(goal, "vars"))) if n in variables]
+    asked = {n for r in slots.values() for n in as_list(r)}
+    pay = [n for n in about if variables[n]["type"] == "number" and variables[n].get("measure") == "scale" and _PAID.search(said(n)) and not _AS_IF_FULL.search(said(n))]
+    hours = [n for n, v in variables.items() if n not in asked and v["type"] == "number" and not v.get("values") and _HOW_FULL.search(said(n)) and not _PAID.search(said(n))]
+    if len(pay) != 1 or len(hours) != 1 or len(asked) < 2 or any(_PAID.search(said(n)) and _AS_IF_FULL.search(said(n)) for n in variables):
+        return None
+    n, h = pay[0], hours[0]
+    d = files.read_frame(meta, [n, h]).dropna()
+    x = d[h]
+    if len(d) < 10 or x.min() <= 0:
+        return None
+    full = 1.0 if x.max() <= 1.2 else 100.0 if "%" in said(h) and x.max() <= 100 else float(x[x >= 0.8 * x.max()].mode().iloc[0])          # the week most of those near the top work
+    if full > 1.2 and full != 100 and not 30 <= full <= 48:
+        return None
+    part = x < 0.95 * full
+    if not 0.05 <= part.mean() <= 0.95 or not d[n][part].mean() < 0.95 * d[n][~part].mean():             # a rate for the year, the same whatever the hours, is as if full time already
+        return None
+    label = str(variables[n].get("label") or n)
+    bare, money = as_said(label, lambda y: fmt_num(y, 0))
+    unit = m[0] if (m := re.search(r" \([^()]{1,12}\)$", label)) else ""
+    into = free_name(f"{n[:50]}_full_time", list(variables))
+    return {"kind": "part_time_pay", "variable": n, "becomes": into,
+            "text": f"{int(part.sum()):,} of these {len(d):,} work less than full time by {variables[h].get('label') or h}, with an average {bare} of {money(float(d[n][part].mean()))} against {money(float(d[n][~part].mean()))} for the rest. "
+                    "Compared as it stands, a group with more part-time staff looks lower paid for its hours alone. Tally can work out what each would be paid full time, at the rate they are on.",
+            "fix": {"op": "compute", "target": into, "expr": f"{n} / {h}" if full == 1 else f"{n} * {full:g} / {h}", "label": f"{label.removesuffix(unit)}, as if full time{unit}"}, "fix_label": "Work out full-time pay"}
+
+
+def large_and_small_alike(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """A percentage for each school beside how many pupils it has: the
+    average of the percentages is of schools, and a school of 12 counts for
+    as much as one of 120. Where the counts themselves are in the file their
+    rate is compared (as_rates), and nothing need be said."""
+    import numpy as np
+
+    from .procedures.rate import out_of
+
+    about = as_list(slots.get("outcome" if goal == "groups" else "vars"))
+    rows = int(meta.get("rows") or 0)
+    if len(about) != 1 or about[0] not in variables or meta.get("weight") or not 5 <= rows <= 100_000:
+        return None
+    v, said = variables[about[0]], lambda n: str(variables[n].get("label") or n)
+    ends = v.get("stats") or {}
+    if v["type"] != "number" or v.get("values") or v.get("measure") != "scale" or not re.search(r"%|\bper ?cent", said(v["name"])) or ends.get("min") is None or ends["min"] < 0 or not 1 < ends["max"] <= 100:
+        return None
+    asked = {n for r in slots.values() for n in as_list(r)}
+    sizes = [n for n, x in variables.items() if n not in asked and x["type"] == "number" and x.get("measure") == "scale" and "%" not in said(n) and out_of(said(n))]
+    if len(sizes) != 1 or share_of(files, meta, v["name"], []):
+        return None
+    size, by = sizes[0], [n for n in as_list(slots.get("groups" if goal == "groups" else "by")) if n in variables]
+    d = files.read_frame(meta, list(dict.fromkeys([v["name"], size, *by]))).dropna(subset=[v["name"], size])
+    x, n = d[v["name"]].to_numpy(float), d[size].to_numpy(float)
+    if len(d) < 5 or n.min() <= 0 or (n != np.round(n)).any() or n.max() < 3 * n.min():
+        return None
+    even, sized = float(x.mean()), float((x * n).sum() / n.sum())
+    apart = [abs(sized - even)]
+    if len(by) == 1 and groups_in(variables[by[0]]) <= 12:
+        apart += [abs(float(g[v["name"]].mean()) - float((g[v["name"]] * g[size]).sum() / g[size].sum())) for _, g in d.groupby(by[0], observed=True)]
+    if max(apart) < 1:                      # the same to the nearest percent, whichever way
+        return None
+    whole = lambda y: f"{fmt_num(y, 0)}"
+    return {"kind": "large_and_small_alike", "variable": v["name"],
+            "text": f"Each row has a percentage of its own, and the average takes one with {whole(n.min())} {said(size)} for as much as one with {whole(n.max())}. That is {fmt_num(even, 1)}% as the rows stand, and {fmt_num(sized, 1)}% with each counted by its {said(size)}. "
+                    "The first is right for a question about the rows, such as the usual school, and the second for one about everybody in them.",
+            "fix": {"op": "weight", "var": size, "kind": "survey"}, "fix_label": f"Count each by its {said(size)}"}
 
 
 def not_a_group(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
@@ -2298,6 +2433,16 @@ def _best_told_in(files, meta: dict, variables: dict[str, dict], fix: dict) -> t
     return first, last, into, unit, int((frame[first].notna() & frame[last].isna()).sum())
 
 
+def a_figure_for_each_month(files, meta: dict, v: dict) -> dict | None:
+    """2023-01 to 2026-12 down the side of a table, held as words: each is a
+    month and no case number, and a line through them is what is wanted."""
+    if v["type"] != "text" or not ratings_months(files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique()):
+        return None
+    said = v.get("label") or v["name"]
+    return {"kind": "dates_as_text", "variable": v["name"], "text": f"{said} holds months, stored as words, with a row for each. Read as dates, the first day of each, they make a line over time, and one year can be set beside another.",
+            "fix": {"op": "as_dates", "vars": [v["name"]]}, "fix_label": f"Read {said} as dates"}
+
+
 def months_in_words(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
     """May 2022 to September 2024, held as words, as what is measured: a
     share for each month answers nothing, and how long it was may."""
@@ -2318,6 +2463,26 @@ def months_in_words(files, meta: dict, goal: str, variables: dict[str, dict], sl
             "fix": {"op": "as_dates", "vars": names}, "fix_label": f"Read {said} as dates"}
 
 
+def came_by_its_day(files, meta: dict, variables: dict[str, dict], came: str) -> dict | None:
+    """Of the day a repair was done, beside the day it was to be done by:
+    whether it was on time, as a change and the variable that makes."""
+    from .transforms import free_name
+
+    said = lambda n: variables[n].get("label") or n
+    due = [n for n, v in variables.items() if v["type"] == "date" and n != came and dated.against_a_target(said(n), said(came))]
+    if len(due) != 1 or variables[came]["type"] != "date" or _BEGAN.search(said(came).replace("_", " ")):
+        return None
+    try:
+        d = files.read_frame(meta, [due[0], came]).dropna()
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    late = (d[came].dt.normalize() > d[due[0]].dt.normalize()).mean() if len(d) >= 5 else 0
+    if not 0 < late < 1:
+        return None
+    into = free_name(f"{came[:50]}_on_time", list(variables))
+    return {"becomes": into, "fix": {"op": "on_time", "due": due[0], "came": came, "on": dt.date.today().isoformat(), "into": into}, "fix_label": "On time, yes or no"}
+
+
 def one_date_then_another(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
     """Two dates as the two occasions, such as the day a case came in and the
     day it was decided: how long the one was after the other."""
@@ -2330,7 +2495,8 @@ def one_date_then_another(files, meta: dict, variables: dict[str, dict], slots: 
     first, last, into, unit, open_ = _best_told_in(files, meta, variables, one[0]["fix"])
     said = lambda n: variables[n].get("label") or n
     late = dated.against_a_target(said(first), said(last))
-    return {"kind": "dates_to_time", "variable": pair[0], "goal": "groups" if groups else "describe", "fills": {"outcome": [into], "groups": groups} if groups else {"vars": [into]},
+    by_then = came_by_its_day(files, meta, variables, last) if late else None
+    return {"kind": "dates_to_time", "variable": pair[0], **({"ways": [{**by_then, "fills": {"outcome": [by_then["becomes"]], "groups": groups} if groups else {"vars": [by_then["becomes"]]}}]} if by_then else {}), "goal": "groups" if groups else "describe", "fills": {"outcome": [into], "groups": groups} if groups else {"vars": [into]},
             "text": f"{said(first)} and {said(last)} are dates, and an average of dates says little. Tally can work out {f'how many {unit} after {said(first)} each came, below 0 for early' if late else f'the {unit} from the one to the other for each case'}."
                     + (f" {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet and {'is' if open_ == 1 else 'are'} left out." if open_ else ""),
             "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": _from_to(unit, said(first), said(last))}
@@ -2349,7 +2515,9 @@ def how_long(files, meta: dict, variables: dict[str, dict], slots: dict) -> list
         return [{"kind": "dates_to_time", "variable": given[0], "text": f"{said} is a date, and an average of dates says little. Compare something counted or measured, or choose {said} as the groups to compare by month or year."}]
     first, last, into, unit, open_ = _best_told_in(files, meta, variables, one[0]["fix"])
     said = lambda n: variables[n].get("label") or n
-    return [{"kind": "dates_to_time", "variable": given[0], "fills": {"outcome": [into if n == given[0] else n for n in as_list(slots["outcome"])]},
+    by_then = came_by_its_day(files, meta, variables, given[0])
+    ways = {"ways": [{**by_then, "fills": {"outcome": [by_then["becomes"] if n == given[0] else n for n in as_list(slots["outcome"])]}}]} if by_then else {}
+    return [{"kind": "dates_to_time", "variable": given[0], **ways, "fills": {"outcome": [into if n == given[0] else n for n in as_list(slots["outcome"])]},
              "text": f"{said(given[0])} is a date, and an average of dates says little. Tally can work out the {unit} from {said(first)} to {said(last)}, and use that."
                      + (f" {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet and {'is' if open_ == 1 else 'are'} left out. “Time until something happens” can allow for {'it' if open_ == 1 else 'them'}." if open_ else ""),
              "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": _from_to(unit, said(first), said(last))}]

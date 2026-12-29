@@ -167,6 +167,8 @@ def net_score(ctx, slots, o):
     top, last = order[0], order[-1]
     if len(rows) == 1 or rows[top]["net"] == rows[last]["net"]:
         q, r = questions[0], rows[0]
+        if len(rows) == 1 and not by:
+            res.plain(f"{fmt_num(r['good'], 0)}% answered “{q['good']}” to “{ctx.short(q['name'])}”, and {fmt_num(r['bad'], 0)}% “{q['bad']}”. The one less the other is a net score of {signed(r['net'])}, on a scale from -100 to 100.")
         res.sentence(f"“{ctx.short(q['name'])}” had a net score of {said_of(r)}: {fmt_num(r['good'], 1)}% answered “{q['good']}” and {fmt_num(r['bad'], 1)}% “{q['bad']}”.")
     else:
         res.sentence(f"Of the {len(rows)} questions, “{ctx.short(questions[top]['name'])}” had the highest net score, {said_of(rows[top])}, and “{ctx.short(questions[last]['name'])}” the lowest, {said_of(rows[last])}.")

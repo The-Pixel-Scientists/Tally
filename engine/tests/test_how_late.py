@@ -22,8 +22,8 @@ def applications(files):
 def test_early_is_below_nought_and_no_slip(files):
     meta = applications(files)
     found = ids(files, meta)
-    assert found["how_late"]["fix"]["args"]["into"] == "days_after_Target_date" and "how_long_it_took" in found
-    out = transforms.apply(files, meta["id"], "time_between", found["how_late"]["fix"]["args"])
+    assert found["how_late"]["ways"][0]["args"]["into"] == "days_after_Target_date" and "how_long_it_took" in found
+    out = transforms.apply(files, meta["id"], "time_between", found["how_late"]["ways"][0]["args"])
     meta = files.read_meta(meta["id"])
     late = files.read_frame(meta)["days_after_Target_date"]
     assert late.dropna().tolist() == [i % 9 - 4 for i in range(40) if i % 10] and late.isna().sum() == 4
@@ -71,3 +71,31 @@ def test_a_rating_by_date_offers_its_numbers(files):
     meta = files.adopt("csat", pd.DataFrame({"Date": [DAY + pd.Timedelta(days=i) for i in range(60)], "Satisfaction": [words[i * 7 % 5] for i in range(60)]}), {}, {"kind": "upload"})
     one = next(c for c in chooser.cautions(files, meta, "series", {"series": ["Satisfaction"], "time": ["Date"]}) if c["kind"] == "ratings_as_words")
     assert one["fix"]["op"] == "autorecode"
+
+
+def test_on_time_is_a_yes_or_a_no(files):
+    """What most people ask of a target date is how many met it."""
+    meta = applications(files)
+    way = ids(files, meta)["how_late"]["ways"][1]
+    out = transforms.apply(files, meta["id"], way["op"], {**way["args"], "on": "2000-01-01"})
+    met, came = files.read_frame(out["meta"])["Decision_date_on_time"], [i for i in range(40) if i % 10]
+    assert met.dropna().tolist() == [float(i % 9 - 4 <= 0) for i in came] and "4 cases still to come are left out" in out["say"]
+    assert out["meta"]["variables"][-1]["label"] == "Decision date by Target date" and "how_late" not in ids(files, out["meta"])
+    past = transforms.apply(files, meta["id"], "on_time", {**way["args"], "on": "2099-01-01", "into": "met"})
+    assert int((files.read_frame(past["meta"])["met"] == 0).sum()) == int((met == 0).sum()) + 4 and "count as late" in past["say"]
+
+
+@pytest.mark.parametrize("goal, slots, fills", [
+    ("describe", {"vars": ["Decision_date"]}, None),
+    ("describe", {"vars": ["Target_date", "Decision_date"]}, {"vars": ["Decision_date_on_time"]}),
+    ("groups", {"outcome": ["Decision_date"], "groups": ["Officer"]}, {"outcome": ["Decision_date_on_time"]})])
+def test_the_guide_offers_on_time_beside_how_late(files, goal, slots, fills):
+    meta = applications(files)
+    meta = files.adopt("plans2", files.read_frame(meta).assign(Officer=["A", "B"] * 20), {}, {"kind": "upload"})
+    (way,) = chooser.cautions(files, meta, goal, slots)[0]["ways"]
+    assert way["fix_label"] == "On time, yes or no" and way["becomes"] == "Decision_date_on_time" and way.get("fills") == fills
+
+
+def test_the_day_it_was_asked_for_is_not_on_time(files):
+    meta = applications(files)
+    assert not any("ways" in c for c in chooser.cautions(files, meta, "describe", {"vars": ["Valid_from"]}))

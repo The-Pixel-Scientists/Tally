@@ -1661,7 +1661,7 @@ def _at_the_limit(df: Columns, variables: list[dict]) -> list[dict]:
 def _how_late(df: Columns, of: dict[str, str], days: dict[str, str], came: str) -> list[dict]:
     """The day each was due, beside the day it came."""
     due = [n for n, said in days.items() if dated.against_a_target(said, days[came])]
-    if len(due) != 1 or any(re.search(r"(?<![a-z])(late|overdue|delay(ed)?|on time|in time)(?![a-z])", said.replace("_", " "), re.I) or re.fullmatch(rf"(days|hours|minutes)_after_{re.escape(due[0])}", n) for n, said in of.items()):
+    if len(due) != 1 or any(re.search(r"(?<![a-z])(late|overdue|delay(ed)?|on time|in time)(?![a-z])", said.replace("_", " "), re.I) or re.fullmatch(rf"(days|hours|minutes)_after_{re.escape(due[0])}|{re.escape(came)}_on_time", n) for n, said in of.items()):
         return []
     both = df.read([due[0], came]).dropna()
     if len(both) < 3 or not (both[came] > both[due[0]]).any() or (both[came] - both[due[0]]).nunique() < 3:
@@ -1669,9 +1669,10 @@ def _how_late(df: Columns, of: dict[str, str], days: dict[str, str], came: str) 
     into, unit = _told_in(both[due[0]], both[came], f"days_after_{due[0]}"[:60])
     return [_finding("how_late", "note", "How late each one was",
                      f"{of[due[0]]} is when each was due and {of[came]} is when it came, and nothing in the file says how late that was. The {unit} between them, below 0 for early, can be averaged and compared between groups. "
-                     "“Percentage above zero”, under Summarise by group, is then the share that were late.",
+                     "Or Tally can make it a yes or a no: whether each came by the day it was due.",
                      [{"name": due[0], "note": "when it was due"}, {"name": came, "note": "when it came"}],
-                     fix={"label": "Work out how late each was", "op": "time_between", "args": {"start": due[0], "end": came, "unit": unit, "open": "leave", "into": into}})]
+                     ways=[{"label": "Work out how late each was", "op": "time_between", "args": {"start": due[0], "end": came, "unit": unit, "open": "leave", "into": into}},
+                           {"label": "On time, yes or no", "op": "on_time", "args": {"due": due[0], "came": came}}])]
 
 
 _LASTED = re.compile(r"(?<![a-z])(duration|time taken|length of|how long|elapsed|days|hours|nights|turnaround|lead time|los|tenure)(?![a-z])", re.I)

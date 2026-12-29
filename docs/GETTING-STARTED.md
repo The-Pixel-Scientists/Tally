@@ -148,6 +148,19 @@ Where an outcome is Attended, Did not attend or Cancelled, and the question is w
 did not attend, choose the outcome as it is. Before the test Tally offers a button
 for each answer, and one press makes that answer a yes or a no to compare.
 
+### How far each one got
+
+Where the answers are stages, such as Applied, Shortlisted, Interviewed and Appointed,
+whoever was appointed was shortlisted first. Tally offers to count everybody who got to
+a stage or past it, a yes or a no, so that the groups can be compared at each.
+
+### Who is in date
+
+A training matrix or a list of memberships has the day each one runs out. Choose those
+dates to describe, by team if you like, and Tally offers to work out which are in date
+today, for all of them at once. Where some have no date, you choose whether that is a no
+or is left out.
+
 ### Meter readings and mileage
 
 A meter only goes up, so its readings are not for adding together. Choose the reading,
@@ -160,6 +173,19 @@ same way: one press gives the distance driven.
 The money of a booking that was cancelled is often still on its row. Where amounts are
 added up and another column says Cancelled, Refunded or Declined, Tally says how much
 of the total is theirs and offers to leave those rows out. They stay in the file.
+
+### A percentage for each school or branch
+
+The average of the percentages takes a school of 12 pupils for as much as one of 120.
+Where the file says how many pupils there are, Tally gives both averages and offers to
+count each school by its pupils. That is a weight, and you can take it off again under
+**Change**.
+
+### Pay where some work part time
+
+A salary by gender is lower wherever more of the staff work part time, whatever their
+rate of pay. Where the file has an FTE or contracted hours, Tally says what part-timers
+and the rest are paid, and offers to work out what each would be paid full time.
 
 ### An amount that is on several rows
 
@@ -203,6 +229,10 @@ seen a little early is below 0. A case with no second date yet is counted as
 far as the last date in the file, and a second variable says that it is not over.
 In Basic, choose the dates themselves under **Time until something happens**, and
 Tally offers to work it out.
+
+Beside a date each was due, Tally offers how late each one was, and also **On time, yes
+or no**, which gives the share that met the target. One that has not come yet is late once
+that day has gone by, and is left out until then.
 
 For time off, a hire or a stay, choose **The first and the last as well** under **Which
 days**, so that somebody off on Monday alone was off for one day. **Weekdays only** leaves
