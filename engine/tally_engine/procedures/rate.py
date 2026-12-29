@@ -38,9 +38,37 @@ _LOOKED_AT = re.compile(r"^\s*(?:(?:number|no\.?|total)[ ]?(?:of)?[ ]?)?(?:(?P<t
                         r"|(?:possible|scheduled|available|planned|expected|total|all) (?P<these>[a-z]{3,}s))\s*$", re.I)
 
 
+# How far people went, from being shown something to paying for it. Each is some of the one before
+_WENT = [re.compile(rf"\s*(?:(?:number|no\.?|total|count) (?:of )?)?(?:{x})\s*", re.I) for x in (
+    r"impressions|times shown|shown", r"(?:emails?|letters?|texts?|leaflets?|messages?|invitations?|invites?|surveys?) sent(?: out)?|sent(?: out)?|mailed|invited|recipients", r"(?:emails? )?delivered",
+    r"(?:emails? )?open(?:s|ed)|unique opens", r"(?:link |unique )?click(?:s|ed)|click[- ]?throughs|(?:web(?:site)? |page )?visit(?:s|ors)|sessions", r"enquir(?:ies|ed)|inquir(?:ies|ed)|leads|sign[- ]?ups|signed up|registrations|registered|applications|applied|applicants|trials started",
+    r"shortlisted|interview(?:s|ed)|qualified(?: leads)?|quotes(?: sent)?|quoted", r"offers(?: made)?|offered", r"orders|sales|purchases|conversions|converted|bought|paid|accepted|hired|appointed|joined|attended|completed")]
+
+
+def how_far_along(said: str) -> int | None:
+    said = said.replace("_", " ")
+    return next((i for i, x in enumerate(_WENT) if x.fullmatch(said)), None)
+
+
+def one_after_another(called: list[str], counts: list[np.ndarray]) -> list[tuple[int, int, float]]:
+    """Of how many were shown, clicked and signed up, each as a share of the
+    one before: (which, of which, per cent). Nothing unless every row says so."""
+    at = [how_far_along(x) for x in called]
+    steps = sorted((i for i, x in enumerate(at) if x is not None), key=lambda i: at[i])
+    if len(steps) < 2 or len({at[i] for i in steps}) < len(steps):
+        return []
+    whole = np.logical_and.reduce([np.isfinite(counts[i]) for i in steps])
+    each = {i: counts[i][whole] for i in steps}
+    if whole.sum() < 2 or any((x < 0).any() or (x != np.round(x)).any() for x in each.values()) or any((each[b] > each[a]).any() or each[a].sum() <= 0 for a, b in zip(steps, steps[1:])):
+        return []
+    return [(b, a, 100 * float(each[b].sum()) / float(each[a].sum())) for a, b in zip(steps, steps[1:])]
+
+
 def some_of_those(count: str, of: str) -> bool:
     """Whether two headings are of the same things, some of them and all
     that were looked at: Sessions absent, and Possible sessions."""
+    if (at := how_far_along(of)) is not None and (on := how_far_along(count)) is not None:
+        return on > at                      # Sign-ups, beside Clicks
     if not (m := _LOOKED_AT.match(of.replace("_", " "))):
         return False
     bare, things = " ".join(count.replace("_", " ").split()), re.escape(m["things"] or m["these"])

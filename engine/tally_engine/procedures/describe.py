@@ -524,6 +524,26 @@ def _both_together(a: dict, b: dict) -> str:
     return f" Added together, {each[0][0]} comes to {each[0][1](a['sum'])} and {each[1][0]} to {each[1][1](b['sum'])}."
 
 
+def _of_the_one_before(ctx, names: list[str]) -> str:
+    """How many who were shown it clicked, and how many of those signed up."""
+    from .rate import one_after_another
+
+    if ctx.weighted or not 2 <= len(names) <= 12:
+        return ""
+    df = ctx.frame(names, numeric=names)
+    steps = one_after_another([ctx.short(n) for n in names], [df[n].to_numpy(dtype="float64") for n in names])
+    said = [f"{'comes ' if i == 0 else ''}to {fmt_num(pc, 0 if pc >= 10 else 1 if pc >= 1 else 2)}% of {ctx.short(names[of])}" for i, (_, of, pc) in enumerate(steps)]
+    if not steps:
+        return ""
+    told = f" {in_a_line([f'{ctx.short(names[which])} {x}' for (which, _, _), x in zip(steps, said)], 12)}."
+    spent = [n for n in names if re.fullmatch(r"\s*(?:(?:ad(?:vert(?:ising)?)?|total|media|marketing) )?(?:spend|spent|cost)\s*\([£$€]\)\s*", ctx.short(n), re.I)]
+    if len(spent) != 1:
+        return told
+    what, money = as_said(ctx.short(spent[0]), lambda x: fmt_num(x, 2))
+    of_each = [(names[which], d) for which, _, _ in steps[-2:] if len(d := df[[spent[0], names[which]]].dropna()) and d[names[which]].sum() > 0 and d[spent[0]].min() >= 0]
+    return told + (f" {what} comes to {' and '.join(f'{money(float(d[spent[0]].sum() / d[n].sum()))} for each of the {ctx.short(n)}' for n, d in of_each)}." if of_each else "")
+
+
 def _came_and_went(ctx, name: str, say) -> str:
     df = ctx.frame([name], numeric=[name])
     return in_and_out(ctx.short(name), df[name].astype("float64") * (ctx.w(df) if ctx.weighted else 1.0), say)
@@ -611,6 +631,7 @@ def descriptives(ctx, slots, o):
         res.plain(f"On average, {what} was {told_as}, over {fmt_n(r['n'])} cases with an answer.{_pulled(r, say)}"
                   + (f" {as_said(others[0]['variable'])[0]} was {as_said(others[0]['variable'], fig(others[0]))[1](others[0]['mean'])}{_not_the_same_cases(ctx, slots['vars'], r, others[0])}" if len(others) == 1 else f" The table {'has' if parts else 'and chart have'} the other {len(others)} too." if others else "")
                   + (_both_together(r, others[0]) if "sum" in chosen and len(others) == 1 else "")
+                  + (_of_the_one_before(ctx, slots["vars"]) if others and "sum" in chosen else "")
                   + (f" Added together, that is {(whole_of := as_said(r['variable'], lambda x: fmt_num(x, 0 if float(x).is_integer() else 2))[1])(r['sum'])}{_came_and_went(ctx, slots['vars'][0], whole_of)}." if "sum" in chosen and not others and r.get("sum") is not None else ""))
         res.sentence(f"{r['variable']} had a mean of {fig(r)(r['mean'])} (SD = {fig(r)(r['sd'])}, N = {fmt_n(r['n'])})" + (f". The table also covers {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''}." if len(rows) > 1 else "."))
     shown = [r for r in rows if r.get("ci_lo") is not None and math.isfinite(r["ci_lo"])]
