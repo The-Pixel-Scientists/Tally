@@ -122,6 +122,20 @@ RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] fo
     "uc|u;pg;12a|12;15;18;r18", "economy|standard;premium economy|economy plus;business|business class;first|first class",
     "low;normal|optimal;elevated|raised|borderline|borderline high;high|abnormal;very high",
     "mild;medium;hot;very hot|extra hot", "light;medium;dark;very dark|extra dark", "calm|still;breezy|light breeze|breeze;windy;very windy|gale|gales|stormy|storm", "egg|eggs;larva|larvae;pupa|pupae;adult|adults",
+    # Flocks, herds, birds, fish and woods: how old each is, by name.
+    "lamb|lambs;hogg|hoggs|hogget|hoggets|teg|tegs|ewe lamb|ewe lambs;shearling|shearlings|gimmer|gimmers|theave|theaves|two tooth;2 crop|2-crop|two crop|2 shear;3 crop|3-crop|three crop|3 shear;4 crop|4-crop|four crop|4 shear;"
+    "5 crop|5-crop|five crop|5 shear;6 crop|6-crop|six crop;full mouth|full mouthed;broken mouth|broken mouthed|broken-mouthed|draft|cull|aged",
+    "calf|calves;yearling|yearlings|stirk|stirks;heifer|heifers;cow|cows",
+    "hatchling|hatchlings|nestling|nestlings|chick|chicks|pullus|pulli|pup|pups|cub|cubs;fledgling|fledglings;juvenile|juveniles|juv|yearling|yearlings;immature|subadult|subadults|sub-adult|sub-adults;adult|adults|ad",
+    "egg|eggs;alevin;fry;parr;smolt;grilse;salmon|adult|adults",
+    "seedling|seedlings;sapling|saplings;pole|poles|pole stage;mature|mature tree|mature trees;veteran|ancient",
+    "nulliparous|nullip;primiparous|primip;multiparous|multip;grand multiparous|grand multip",
+    # How many came at once, or how many times it was done.
+    "empty|barren|none|not in lamb;single|singles;twin|twins;triplet|triplets;quad|quads|quadruplet|quadruplets;quin|quins|quintuplet|quintuplets",
+    "solo;duo;trio;quartet;quintet;sextet",
+    "first|1st;second|2nd|second or later|second or more;third|3rd|third or later|third or more;fourth|4th|fourth or later|fourth or more;fifth|5th|fifth or later|fifth or more;sixth|6th|sixth or later|sixth or more",
+    # Under 11s to seniors.
+    ";".join(f"u{k}|u{k}s|under {k}|under {k}s|under-{k}|under-{k}s" for k in range(5, 24)) + ";senior|seniors|open|open age|adult|adults;vet|vets|veteran|veterans|masters",
     "easy;moderate|medium;hard|difficult|challenging;severe|strenuous|very severe",
     "blue;rare;medium rare|medium-rare;medium;medium well|medium-well;well done|well-done",
     "n;nne;ne;ene;e;ese;se;sse;s;ssw;sw;wsw;w;wnw;nw;nnw",
@@ -403,6 +417,12 @@ def _marks(said: dict[str, str]) -> dict[str, float] | None:
     if all(got := [_STEPPED.match(p) for p in said.values()]) and len({m[2] for m in got} - {None}) > 1:
         return {w: int(m[1]) * 10.0 - sign[m[2]] for w, m in zip(said, got)}
     return None
+
+
+def in_steps_of_a_grade(words) -> bool:
+    """5-, 5= and 5+, as schools split a grade, and 2- and 2+ of a soil index."""
+    said = [_STEPPED.match(text_key(str(w))) for w in words]
+    return len(said) > 2 and all(said) and any(m[2] for m in said)
 
 
 def _awards(said: dict[str, str]) -> dict[str, float] | None:

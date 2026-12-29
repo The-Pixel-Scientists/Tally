@@ -183,7 +183,7 @@ def control_chart(ctx, slots, o):
     own = (lambda x: fmt_n(int(x))) if whole else fig               # a figure as the file has it, beside a limit that has decimals
     level = lo.max() - lo.min() < 1e-12 and hi.max() - hi.min() < 1e-12
     res = Result("Control chart")
-    file_order(res, ctx, slots)
+    file_order(res, ctx, slots, evenly=False)
     span = lambda x: fig(x.min()) if fig(x.min()) == fig(x.max()) else f"{fig(x.min())} to {fig(x.max())}"
     rows = [{"part": f"{seen[a]} to {seen[b - 1]}", "n": b - a, "mid": per * float(m[0]), "lo": per * float(l[0]) if np.ptp(l) < 1e-12 else None, "hi": per * float(h[0]) if np.ptp(h) < 1e-12 else None,
              "lows": span(l), "highs": span(h)} for (a, b), (m, l, h, _) in zip(parts, drawn)]

@@ -296,6 +296,8 @@ def words_for_nought(answers, about: str = "") -> set[str]:
         out |= {a for a in said if text_key(a) in ("e", "even", "level", "par", "ev", "sts", "same", "the same", "stayed the same", "no change", "unchanged", "maintained", "=")}
     if (a_count(about) or a_count(about[: len(about) // 2].strip())) and not re.search(r"\b(sold|sales|booked|attend\w*)\b", about, re.I):          # sold out is none left, and not none sold
         out |= {a for a in said if text_key(a) in ("oos", "out of stock", "sold out")}
+    if any(re.match(r"\s*[-\u2212]\s?\d", a) for a in figures):
+        out |= {a for a in said if text_key(a) == "plano"}                   # a lens of no power, beside -0.25 and +1.50
     if _BEDROOMS.search(about):
         out |= {a for a in said if text_key(a) in _NO_BEDROOM}
     if _COLONIES.search(about) or any(_TOO_MANY.fullmatch(a.strip()) for a in said):           # no growth on a plate, beside others too numerous to count
@@ -1047,7 +1049,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
                 left = [spell[i] for i in real_at if nums[i] is None and spell[i] not in limit]
                 limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)" + (f", with {_list([_show(x) for x in sorted(free)[:3]])} read as 0" if free else "") + (f"{' and' if free else ', with'} {_list([_show(x) for x in left[:4]])} missing" if left else "")})
-            elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0] or keys[i] in ("nil", "none"))) >= AMOUNTS * (real - sum(cases[i] for i in real_at if spell[i] in (no_time := amounts.without_a_time(spell, read[1]) | _said_instead(spell, cases, real_at, read[0], covered / real)))) and covered > ok:
+            elif real >= 3 and ok < real and not ((turn := in_order(tuple(spell[i] for i in real_at))) and turn.ranked) and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0] or keys[i] in ("nil", "none"))) >= AMOUNTS * (real - sum(cases[i] for i in real_at if spell[i] in (no_time := amounts.without_a_time(spell, read[1]) | _said_instead(spell, cases, real_at, read[0], covered / real)))) and covered > ok:
                 as_read = [spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None]
                 left = [spell[i] for i in real_at if spell[i] not in read[0] and nums[i] is None]
                 like = max(as_read, key=lambda a: (not amounts.a_guess(a, about), not a.lstrip("£$€-").replace(",", "").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
@@ -1265,9 +1267,14 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             empty, fix={"label": f"Delete {'it' if len(empty) == 1 else 'them'}", "op": "delete_variables", "args": {"vars": [i["name"] for i in empty]}}))
     if mostly:
         mostly.sort(key=lambda i: -i["_gap"])
+        some = _asked_of(df, by_name, [i["name"] for i in mostly])
+        for i in mostly:
+            i["note"] += f": {some[i['name']]}" if i["name"] in some else ""
+        whole = f" {'It has' if len(mostly) == 1 else 'All of them have'}" if len(some) == len(mostly) else f" {_n(len(some), 'variable')} {'has' if len(some) == 1 else 'have'}"
         out.append(_finding(
             "mostly_missing", "look", "Variables that are mostly empty",
-            f"{_n(len(mostly), 'variable')} {'is' if len(mostly) == 1 else 'are'} missing for more than half the cases. An analysis that uses one runs on the cases that have it, which may not be typical of the rest.",
+            f"{_n(len(mostly), 'variable')} {'is' if len(mostly) == 1 else 'are'} missing for more than half the cases. An analysis that uses one runs on the cases that have it, which may not be typical of the rest."
+            + (f"{whole} an answer for the cases that another variable points to and for none of the others, as where a question is only put to some people. Nothing may be missing there, and what it shows is about those cases." if some else ""),
             mostly))
     if unlabelled:
         out.append(_finding(
@@ -1380,6 +1387,32 @@ def _there_already(df: Columns, by_name, start: str, end: str) -> bool:
         if len(both) >= 5 and any(((both["gone"] - both["held"] * k).abs().mod(1440) <= 1).mean() >= 0.95 for k in (1, 60)) and both["held"].nunique() > 2:
             return True
     return False
+
+
+def _asked_of(df: Columns, by_name: dict, gaps: list[str]) -> dict[str, str]:
+    """Of variables with gaps, those that were only for some of the cases:
+    minutes to treatment, where Treated is Yes. {name: "given only where Treated
+    is Yes"}. An answer to one of the 40 variables before it, or 5 after, says
+    which: nearly all of those cases have a figure, and none of the others."""
+    order, told = list(by_name), {}
+    for name in gaps[:60]:
+        at = order.index(name)
+        near = [n for n in [*reversed(order[max(0, at - 40):at]), *order[at + 1:at + 6]]
+                if by_name[n]["type"] in ("text", "number") and 2 <= (by_name[n].get("stats") or {}).get("distinct", 0) <= 12]
+        if not near:
+            continue
+        frame = df.read([name, *near])
+        has = frame[name].notna()
+        for n in near:
+            seen = has.groupby(frame[n]).agg(["mean", "sum", "size"])          # an answer nobody gave has no row
+            asked, left = seen[seen["mean"] >= 0.9], seen[seen["mean"] == 0]
+            if not len(asked) or not len(left) or len(asked) + len(left) < len(seen) or asked["sum"].sum() < has.sum() or asked["size"].sum() < 10 or left["size"].sum() < 10 or len(asked) > 3:
+                continue
+            labels = by_name[n].get("values") or {}
+            words = [str(labels.get(code_key(a)) or (f"{a:g}" if isinstance(a, float) else a)) for a in asked.index]
+            told[name] = f"given only where {by_name[n].get('label') or n} is {' or '.join(words)}"
+            break
+    return told
 
 
 def _next_wait(clocks: dict[str, str], by_name, df: Columns) -> tuple[str, str] | None:

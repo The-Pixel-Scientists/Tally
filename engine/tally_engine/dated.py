@@ -105,7 +105,7 @@ def _took(name: str, s: pd.Series) -> bool:
     """0:33:08, 0:48:52 and 1:41:20 beside a run's date: how long it took, and no time of day."""
     said = [] if amounts._A_MOMENT.search(name.replace("_", " ")) else [a for a in s.dropna().unique()[:200] if isinstance(a, str)]
     read = amounts.read(said, name.replace("_", " ")) if said else None
-    return read is not None and read[1] in ("seconds", "minutes", "hours")
+    return read is not None and read[1] in ("seconds", "minutes", "hours") or bool(said) and amounts.how_long(said, name)
 
 
 def moment(variables: list[dict], column) -> dict[str, str] | None:
