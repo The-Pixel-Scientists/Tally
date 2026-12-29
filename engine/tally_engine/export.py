@@ -671,8 +671,8 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                     try:
                         from PIL import Image
                         across, down = Image.open(io.BytesIO(png)).size
-                        wide = min(15.0, 15 * CHART_GROWS * across / CHART_PIXELS)
-                        shape = doc.add_picture(io.BytesIO(png), width=Cm(min(wide, CHART_HIGH * across / down)))
+                        room = min(15.0, 15 * CHART_GROWS * across / CHART_PIXELS)
+                        shape = doc.add_picture(io.BytesIO(png), width=Cm(min(room, CHART_HIGH * across / down)))
                         doc.paragraphs[-1].paragraph_format.line_spacing = 1       # or the room between lines is added for a line as tall as the chart
                         doc.paragraphs[-1].paragraph_format.keep_with_next = bool(said and said["description"]) or None
                         drawn = True
