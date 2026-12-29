@@ -76,12 +76,16 @@ def mean_change(ctx, y: np.ndarray, before: np.ndarray, now: np.ndarray, w) -> t
 
 
 def in_order(ctx, by: str, found: set) -> list:
-    """The waves, earliest first. Codes are taken in order. Words are only
+    """The waves, earliest first. Codes are taken in order, unless their
+    labels say when each wave was and say another. Words are only
     where they say it themselves, as "Wave 2" and "Wave 10", "Before" and
     "After" or "Autumn 2024" and "Spring 2025" do (ratings.in_order)."""
     words = [v for v in found if isinstance(v, str)]
     if not words:
-        return sorted(found)
+        codes = sorted(found)
+        labels = ctx.level_labels(by, codes)
+        turn = ratings.by_when(labels) if len(set(labels)) == len(codes) else None              # an earlier wave added last has the highest number
+        return [codes[labels.index(x)] for x in turn] if turn else codes
     turn = ratings.in_order(words)
     if turn is not None and not turn.rating and not turn.ranked and not turn.beside and len(turn.steps) == len(words):
         return list(turn.steps)

@@ -583,6 +583,47 @@ TURNS = [[[text_key(w) for w in step.split("|")] for step in turn.split(";")] fo
 )]
 
 
+_A_YEAR = re.compile(r"(?<!\d)(?:19|20)\d\d(?!\d)|['’]\d\d\b|(?<=[a-z])[-/ ]\d\d$")
+_ROUNDS = re.compile(r"(?:.*[^a-z])?(?:wave|round|sweep|phase|stage|time ?point|week|year|month) ?\d{1,3}")
+_ISO_DAY = re.compile(r"((?:19|20)\d\d)[-./]?(0[1-9]|1[0-2])[-./]?(0[1-9]|[12]\d|3[01])\b.*")
+_LONG_DAY = re.compile(rf"(?:(?P<d>\d{{1,2}})(?:st|nd|rd|th)? )?{_MONTH}(?: (?P<e>\d{{1,2}})(?:st|nd|rd|th)?)?,? (?P<y>(?:19|20)\d\d)\b.*")
+
+
+def by_when(names: list[str]) -> list[str] | None:
+    """The waves of a survey, the earliest first, where their names say when
+    each was: "Members October 2026" before "Members November 2026". None
+    where they do not. December and January with no year say nothing: the
+    January may be the next one."""
+    said = {n: text_key(n).replace("_", " ") for n in names}
+    if len(said) < 2 or len(set(said.values())) < len(said):
+        return None
+    parts = [s.split() for s in said.values()]
+    same = 0
+    while all(len(p) > same + 1 and p[same] == parts[0][same] for p in parts):
+        same += 1
+    said = {n: " ".join(p[same:]) for n, p in zip(said, parts)}
+    at: dict[str, tuple] = {}
+    for n, s in said.items():
+        if m := _ISO_DAY.fullmatch(s):
+            at[n] = int(m[1]), int(m[2]), int(m[3])
+        elif m := _LONG_DAY.fullmatch(s):
+            at[n] = int(m["y"]), 1 + next(i for i, x in enumerate(MONTHS) if re.match(x, s[m.start(2):])), int(m["d"] or m["e"] or 0)
+        elif re.fullmatch(r"(?:19|20)\d\d", s):
+            at[n] = (int(s), 0, 0)
+    if len(at) == len(said):
+        turn = sorted(said, key=at.get)
+        clear = all(next((a and b for a, b in zip(at[m], at[n]) if a != b), 0) for m, n in zip(turn, turn[1:]))         # 2026 may be before or after October 2026
+        return turn if clear else None
+    whole = [" ".join(p) for p in parts]
+    if not (all(_A_YEAR.search(s) for s in said.values()) or all(_ROUNDS.fullmatch(s) for s in whole) or all(re.match(r"(before|after|during|pre|post)\b", s) for s in said.values())):
+        return None
+    by = dict(zip(said.values(), said)) if all(_A_YEAR.search(s) for s in said.values()) else dict(zip(whole, said))
+    found = in_order(tuple(by))
+    if found is None or found.rating or found.ranked or found.beside or found.listed or len(found.steps) != len(names):
+        return None
+    return [by[s] for s in found.steps]
+
+
 def _years(said: list[str]):
     """How to read the years of a list. Those in two figures are taken as one
     run, wherever the century turns: 98, 99, 00 and 28, 29, 30, 31."""

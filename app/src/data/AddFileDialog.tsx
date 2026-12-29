@@ -14,6 +14,7 @@ import { SlotPicker } from '../analyse/SlotPicker.tsx';
 import type { DataFile, LineUp, LineUpAsk } from '../engine/types.ts';
 import { Button } from '../fairfold/Button.tsx';
 import { nextToAdd } from './changes.ts';
+import { namesApart } from './namesApart.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { locale, msg, plural, t, tr } from '../i18n/index.ts';
 import { distinguish } from '../shell/FileItem.tsx';
@@ -42,6 +43,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
   const [how, setHow] = useState<'add_cases' | 'add_variables' | 'later'>('add_cases');
   const [mark, setMark] = useState('wave');
   const [here, setHere] = useState(file.name);
+  const [said, setSaid] = useState(false); // these cases were given a name, which stays
   const [there, setThere] = useState('');
   const [keys, setKeys] = useState<string[]>([]);
   const [named, setNamed] = useState<Record<string, string>>({}); // what a key is called in the other file, where that is something else
@@ -128,7 +130,9 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
     setNamed({});
     setNames([]);
     setLook(null);
-    setThere(name);
+    const [these, those] = namesApart(file.name, name);
+    if (!said) setHere(these);
+    setThere(those);
   }
 
   // Come from the file to add from, which says it is this one again.
@@ -211,7 +215,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
                   </Labelled>
                   {mark.trim() !== '' && !marked && (
                     <Labelled label={t('Cases here are')}>
-                      <input value={here} onChange={(e) => setHere(e.target.value)} className={input} />
+                      <input value={here} onChange={(e) => { setSaid(true); setHere(e.target.value); }} className={input} />
                     </Labelled>
                   )}
                   {mark.trim() !== '' && (

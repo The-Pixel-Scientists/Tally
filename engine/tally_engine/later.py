@@ -255,6 +255,12 @@ def steps_of(meta: dict) -> list[dict]:
             for s in ((step.get("o") or {}).get("steps") or [step] if step.get("op") == "same_work" else [step])]
 
 
+def no_work(step: dict) -> bool:
+    """Whether a step changed none of the variables: other cases put below,
+    or the cases put in another order."""
+    return step.get("op") in {"later", "sort"} or step.get("op") == "merge" and ((step.get("o") or {}).get("how") or "add_cases") == "add_cases"
+
+
 def again(files, meta: dict, other: dict, old: set | None = None, look: bool = False, called: dict | None = None, skip: frozenset = frozenset(), mine: pd.DataFrame | None = None) -> Again:
     """This file's changes, made one after another to the other. old: the
     places in the download of the cases that were here at first, once known.
@@ -280,7 +286,7 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
         out.deleted = out.deleted or op == "delete_cases"
         leave = lambda: out.left.append(str(step.get("say") or op))  # noqa: B023, E731
         if op in SET_ASIDE:
-            if op in HERE_ALONE:
+            if op in HERE_ALONE and not no_work(step):
                 leave()
             continue
         if op in skip:
@@ -820,7 +826,7 @@ def worked_on(files, other: dict) -> dict | None:
         shared = len(asked & _opened_with(meta))
         if shared < max(2, ALIKE * len(asked)) or best and shared <= best[0]:
             continue
-        changes = sum(1 for s in steps_of(meta) if s.get("op") not in {"later", "merge", "sort"})
+        changes = sum(1 for s in steps_of(meta) if not no_work(s))
         results = sum(1 for r in files.read_output(one["id"]) if r.get("procedure"))
         if (changes or results) and _same_codes_in_both(meta, other):
             best = shared, meta, {"id": meta["id"], "name": meta["name"], "changes": changes, "results": results}
@@ -831,7 +837,7 @@ def same_work(files, meta: dict, source: dict) -> dict:
     """The changes made to one file made to this one too ("same_work" in
     transforms.py): scores, codes, ticks, bands, labels, the filter and the
     weight. Each goes as it went there, so 4 is the same answer in both."""
-    steps = [s for s in steps_of(source) if s.get("op") not in {"later", "merge", "sort"}]
+    steps = [s for s in steps_of(source) if not no_work(s)]
     if source["id"] == meta["id"] or not steps:
         raise Problem(f"Nothing has been changed in {source['name']}, so there is nothing to do again here.")
     if meta.get("steps") or meta.get("earlier"):
@@ -882,7 +888,7 @@ def with_this_work(files, meta: dict, other: dict) -> Together | None:
     here done to those first, so that a tick or a score made here is not
     blank for every case of the next wave. None where there is nothing to do,
     or no telling that it would mean the same there."""
-    steps = [s for s in steps_of(meta) if s.get("op") not in {"later", "merge", "sort"}]
+    steps = [s for s in steps_of(meta) if not no_work(s)]
     asked = {v["name"].lower() for v in other["variables"]}
     if not steps or not _untouched(other) or max(int(meta.get("rows") or 0), int(other.get("rows") or 0)) > LOOKED \
             or len(asked & _opened_with(meta)) < max(2, ALIKE * len(asked)) or not _same_codes_in_both(meta, other) or _done_already(files, meta, other):

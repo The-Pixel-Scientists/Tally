@@ -126,6 +126,18 @@ def test_a_wave_put_below_a_file_worked_on_has_the_same_done_to_it(shelf):  # no
     assert files.read_meta(first)["variables"] == was["variables"]
 
 
+def test_a_third_wave_is_not_told_that_the_second_could_not_be_added_again(shelf):  # noqa: F811
+    files, opened = shelf
+    ids = [opened(n, month(60, i)) for i, n in enumerate(("October 2026", "November 2026", "December 2026"), 20)]
+    change(files, ids[0], WORK[0], WORK[1])
+    apply(files, ids[0], "merge", {"other": ids[1], "how": "add_cases", "mark": "wave", "here": "October 2026", "there": "November 2026"})
+    said = apply(files, ids[0], "merge", {"other": ids[2], "how": "add_cases", "mark": "wave", "there": "December 2026"})["say"]
+    assert "The 2 changes you made here are made to the added cases too." in said and "could not" not in said
+    fresh = opened("January 2027", month(60, 30))
+    said = apply(files, fresh, "same_work", {"other": ids[0]})["say"]
+    assert said.startswith("2 changes made to October 2026 are made here too.") and "could not" not in said
+
+
 def test_nothing_is_done_to_a_wave_whose_numbers_mean_something_else(shelf):  # noqa: F811
     files, opened = shelf
     here = {"Happy": {"values": {str(i): w for i, w in enumerate(["Very bad", "Bad", "Neither", "Good", "Very good"], 1)}}}

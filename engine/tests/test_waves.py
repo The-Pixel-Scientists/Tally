@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tally_engine import transforms, waves
+from tally_engine import procedures, ratings, transforms, waves
 from tally_engine.datasets import Problem
 
 SAT = {"1": "Very bad", "2": "Bad", "3": "Good", "4": "Very good"}
@@ -313,3 +313,23 @@ def test_more_about_the_same_people_is_told_from_more_people(files):
 ])
 def test_nothing_is_taken_for_a_key_that_may_not_be_one(files, there):
     assert "beside" not in looked(files, STUDENTS, there)
+
+
+@pytest.mark.parametrize("names, turn", [
+    (["Member survey November 2026", "Member survey October 2026"], [1, 0]), (["staff_2026-11-02", "staff_2026-10-29"], [1, 0]), (["Survey 2026", "Survey 2025"], [1, 0]),
+    (["3 November 2026", "29 October 2026"], [1, 0]), (["Spring 2025", "Autumn 2024"], [1, 0]), (["Staff wave 10", "Staff wave 9"], [1, 0]), (["After the launch", "Before the launch"], [1, 0]),
+    (["Jan-26", "Dec-25"], [1, 0]), (["Jan", "Dec"], None), (["Leeds", "York"], None), (["Good", "Bad"], None), (["October 2026", "2026"], None), (["results 2", "results 1"], None), (["2026", "2026 "], None),
+])
+def test_names_that_say_when_a_wave_was(names, turn):
+    assert ratings.by_when(names) == (turn and [names[i] for i in turn])
+
+
+def test_an_earlier_wave_added_to_a_later_one_comes_first(files):
+    """November was open, and October was added to it: it did not go down since November."""
+    one, two, three = (files.adopt(n, pd.DataFrame({"use": [x] * 30 + ["No"] * 20, "area": ["a", "b"] * 25}), {}, {"kind": "upload"}) for n, x in (("November 2026", "Yes"), ("October 2026", "No"), ("September 2026", "No")))
+    made = transforms.apply(files, one["id"], "merge", {"other": two["id"], "how": "add_cases", "mark": "wave", "here": "November 2026", "there": "October 2026"})["meta"]
+    wave = next(v for v in made["variables"] if v["name"] == "wave")
+    assert wave["values"] == {"1": "October 2026", "2": "November 2026"} and files.read_frame(made)["wave"].tolist() == [2.0] * 50 + [1.0] * 50
+    made = transforms.apply(files, one["id"], "merge", {"other": three["id"], "how": "add_cases", "mark": "wave", "there": "September 2026"})["meta"]
+    table = next(b for b in procedures.run("wave_change", {"slots": {"vars": ["use"], "by": ["wave"]}}, files, made)["blocks"] if b["type"] == "table")
+    assert [c["label"] for c in table["columns"][2:5]] == ["September 2026", "October 2026", "November 2026"] and table["rows"][0]["change"] == 60
