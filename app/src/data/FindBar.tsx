@@ -13,6 +13,7 @@ import type { DataFile } from '../engine/types.ts';
 import type { Found } from '../engine/client.ts';
 import { Icon } from '../ui/icons.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
+import { orderOf } from './conditions.ts';
 import { locale, t } from '../i18n/index.ts';
 import { FIND_ID, findField } from './find.ts';
 
@@ -35,7 +36,7 @@ export function FindBar({ file, active, sort, onFound, onClose }: { file: DataFi
   const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(pending.current), []);
 
-  const order = sort ? file.variables.findIndex((v) => v.name === sort.key) : -1;
+  const order = orderOf(sort, file);
   const column = only === null ? -1 : file.variables.findIndex((v) => v.name === only);
   const here = file.variables[active[1]]?.name;
 

@@ -23,6 +23,9 @@ VARS = [
     ('days_between(End_date, "2026-12-29") > 30', "End date is before 29 Nov 2026"),
     ('End_date < "2026-01-05"', "End date is before 5 Jan 2026"),
     ('End_date >= "2026-01-01" and End_date <= "2026-03-31"', "End date is from 1 Jan 2026 to 31 Mar 2026"),
+    ('days_between("2026-01-05", End_date) < 1', "End date is 5 Jan 2026 or earlier"),
+    ('(End_date >= "2026-01-01" and days_between("2026-03-31", End_date) < 1) or missing(End_date)', "End date is from 1 Jan 2026 to 31 Mar 2026, or missing"),
+    ("range(age, 18, 24) or missing(age)", "Age is from 18 to 24, or missing"), ("not any(region, 1) or missing(region)", "Region is not “North”, or missing"), ('status = ""', "status is blank"),
     ("year(End_date) = 2026", "End date is in 2026"), ("month(End_date) <> 3", "End date is not in March"),
     ("age >= 18", "Age is 18 or more"), ("age < 18", "Age is under 18"), ("18 <= age", "Age is 18 or more"), ("age > -1.5", "Age is over -1.5"),
     ("age >= 18 and age <= 24", "Age is from 18 to 24"), ("18 <= age <= 24", "Age is from 18 to 24"), ("range(age, 18, 24)", "Age is from 18 to 24"),
@@ -66,3 +69,71 @@ def test_a_result_and_the_file_say_it(study):
     chosen_by("region * 1 = 1")
     r = study.run("frequencies", {}, vars=["gender"]).result
     assert "filter_words" not in r["context"] and context_words(r["context"]) == "cases selected: region * 1 = 1"
+
+
+@pytest.mark.parametrize("expr, boxes", [
+    ("region = 1", [{"var": "region", "answers": [1]}]), ("any(region, 1, 3) or missing(region)", [{"var": "region", "missing": True, "answers": [1, 3]}]),
+    ("not any(region, 1, 3)", [{"var": "region", "leave": [1, 3]}]), ("region <> 1 or missing(region)", [{"var": "region", "missing": True, "leave": [1]}]),
+    ("region = 1 and age >= 18", [{"var": "region", "answers": [1]}, {"var": "age", "from": 18}]),
+    ("age >= 18 and age <= 24", [{"var": "age", "from": 18, "to": 24}]), ("(age >= 18 and age <= 24) or missing(age)", [{"var": "age", "missing": True, "from": 18, "to": 24}]), ("age <= -2.5", [{"var": "age", "to": -2.5}]),
+    ('End_date >= "2026-01-01" and days_between("2026-03-31", End_date) < 1', [{"var": "End_date", "from": "2026-01-01", "to": "2026-03-31"}]),
+    ('days_between("2026-12-29", End_date) >= 0 or missing(End_date)', [{"var": "End_date", "missing": True, "from": "2026-12-29"}]),
+    ('contains(note, "risk")', [{"var": "note", "contains": "risk"}]), ("missing(age)", [{"var": "age", "missing": True, "answers": []}]), ("not missing(age)", [{"var": "age", "leave": []}]),
+    ("age > 18", None), ("region = 1 or age >= 65", None), ("(region = 1 or region = 2) and region <> 1", None), ("year(End_date) = 2026", None), ("age * 2 > 10", None), ("age", None), ("", None),
+])
+def test_a_condition_as_boxes_ticked(expr, boxes):
+    assert chosen.picked(expr, VARS) == boxes
+
+
+def test_what_choosing_cases_shows(files):
+    import numpy as np
+    import pandas as pd
+    from conftest import Study
+
+    from tally_engine.datasets import Problem
+
+    d = pd.DataFrame({"Region": [1.0, 2, 2, 9, None, 1], "Pay": [10.5, 20, None, 40, 50, 60], "When": pd.to_datetime(["2026-01-05 10:30", "2026-01-05 00:00", "2026-02-01", None, "2026-03-01", "2026-04-01"], format="mixed"),
+                      "Town": ["york", "Bath", None, "Bath", "Ely", "York"]})
+    s = Study(files, d, known={"Region": {"values": {"1": "North", "2": "South", "9": "Refused"}, "missing": [9], "measure": "nominal"}, "Pay": {"measure": "scale"}})
+    look = lambda **o: chosen.look(files, s.meta, o)  # noqa: E731
+    assert look(var="Region") == {"missing": 2, "least": 1, "most": 2, "by": "answers", "answers": [{"value": 1, "label": "North", "n": 2}, {"value": 2, "label": "South", "n": 2}]}
+    pay = look(var="Pay")
+    assert (pay["by"], pay["least"], pay["most"], pay["missing"], len(pay["answers"])) == ("range", 10.5, 60, 1, 5)
+    assert look(var="When") == {"missing": 1, "by": "range", "least": "2026-01-05", "most": "2026-04-01"}
+    assert [a["value"] for a in look(var="Town")["answers"]] == ["Bath", "Ely", "york", "York"]
+    # Up to the 5th takes in what happened during the 5th
+    assert look(expr='days_between("2026-01-05", When) < 1') == {"n": 2, "of": 6, "words": "When is 5 Jan 2026 or earlier"}
+    assert look(expr="any(Region, 1, 9)")["n"] == 2 and look(expr="not any(Region, 1) or missing(Region)")["n"] == 4 and look(expr="rownum() < 3")["n"] == 2
+    for wrong in ({"expr": "Region ="}, {"expr": "Gone = 1"}, {"var": "Gone"}):
+        with pytest.raises(Problem):
+            look(**wrong)
+    long = pd.DataFrame({"Name": [f"Person {i}" for i in range(300)], "Score": np.arange(300)})
+    t = Study(files, long)
+    assert chosen.look(files, t.meta, {"var": "Name"}) == {"missing": 0, "by": "contains"} and "answers" not in chosen.look(files, t.meta, {"var": "Score"})
+
+
+def test_the_cases_set_aside_are_known_in_the_table(store):
+    from starlette.testclient import TestClient
+
+    from tally_engine.app import create_app
+
+    client = TestClient(create_app(store))
+    f = client.post("/files/paste", json={"text": "a\tb\n1\tx\n2\ty\n3\tz\n4\tx"}).json()["file"]
+    url = f"/files/{f['id']}"
+    assert "aside" not in client.get(f"{url}/rows").json()
+    assert client.post(f"{url}/transform", json={"op": "select", "expr": "a >= 3"}).status_code == 200
+    assert client.get(f"{url}/rows").json()["aside"] == [0, 1] and client.get(f"{url}/rows?sort=0&desc=1").json()["aside"] == [2, 3]
+    assert client.get(f"{url}/rows?offset=1&limit=2").json()["aside"] == [0]
+    # Those in use first, which finding goes by too
+    wide = len(client.get(url).json()["file"]["variables"])
+    first = client.get(f"{url}/rows?sort={wide}").json()
+    assert first["case"] == [3, 4, 1, 2] and first["aside"] == [2, 3]
+    assert [client.post(f"{url}/find", json={"text": "x", "sort": wide, "from": {"row": r, "column": 1}, "go": "here"}).json()["case"] for r in (0, 2)] == [4, 1]
+    assert client.get(f"{url}/rows?sort={wide + 1}").status_code == 400
+    assert client.post(f"{url}/choosing", json={"expr": "a = 1"}).json()["n"] == 1
+    assert client.get(url).json()["file"]["filter"]["picked"] == [{"var": "a", "from": 3}]
+    # What stands for no answer is changed, and the cases in use change with it
+    client.post(f"{url}/transform", json={"op": "select", "expr": "a >= 2"})
+    name = client.get(url).json()["file"]["variables"][0]["name"]
+    client.post(f"{url}/transform", json={"op": "variable", "name": name, "missing": [4]})
+    assert client.get(f"{url}/rows").json()["aside"] == [0, 3]

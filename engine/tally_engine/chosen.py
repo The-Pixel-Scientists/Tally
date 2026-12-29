@@ -9,8 +9,13 @@ from __future__ import annotations
 
 import ast
 import datetime as dt
+import json
+import threading
 
-from .expressions import FormulaError, parse
+import numpy as np
+
+from .datasets import Problem, apply_missing, code_key, json_value
+from .expressions import FormulaError, mask, names_used, parse
 
 MOST = 240                      # letters: past this the words are no easier than the formula
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
@@ -63,40 +68,34 @@ class _Teller:
     def said_day(day: dt.date) -> str:
         return f"{day.day} {_MONTHS[day.month - 1][:3]} {day.year}"
 
-    def value(self, name: str, value) -> tuple[str, bool]:
-        """A value as the file calls it, and whether it is a day."""
+    def value(self, name: str, value) -> str:
+        """A value as the file calls it."""
         v = self.vars[name]
         if v.get("type") == "date":
-            if (day := self.day(value)) is None:
-                raise _NoWords
-            return self.said_day(day), True
+            return self.said_day(self.day(value))
         key = value if isinstance(value, str) else f"{value:.15g}"
         if called := (v.get("values") or {}).get(key):
-            return f"“{called}”", False
+            return f"“{called}”"
         if isinstance(value, str):
-            return f"“{value}”", False
-        return f"{value:,}" if isinstance(value, int) and abs(value) >= 10000 else key, False
+            return f"“{value}”" if value else "blank"
+        return f"{value:,}" if isinstance(value, int) and abs(value) >= 10000 else key
 
-    # ------------------------------------------------ one test of one variable
+    def beyond(self, name: str, value) -> str:
+        """One end of a range. “Agree” or more: which way round the codes run is not said by the word, so the code is there too."""
+        said = self.value(name, value)
+        return f"{said} ({value:g})" if said.startswith("“") else said
+
+    # ------------------------------------------------ one test of one variable: (variable, kind, values)
     def one(self, name: str, op: type, value) -> tuple:
-        """(variable, kind, words): kind is "is", "not", "from", "to" or "other",
-        so that two of a kind can be said in one breath. "with" and "without"
-        are of letters in a text."""
-        said, day = self.value(name, value)
-        if op in (ast.Eq, ast.NotEq):
-            return name, "is" if op is ast.Eq else "not", said
-        if isinstance(value, str) and not day:
+        if self.vars[name].get("type") == "date":
+            if self.day(value) is None:
+                raise _NoWords
+        elif isinstance(value, str) and op not in (ast.Eq, ast.NotEq):
             raise _NoWords                              # letters before other letters
-        if (self.vars[name].get("values") or {}) and said.startswith("“"):
-            said = f"{said} ({value:g})"                # “Agree” or more: which way round the codes run is not said by the word
-        if op is ast.GtE:
-            return name, "from", said, f"{said} or {'later' if day else 'more'}"
-        if op is ast.LtE:
-            return name, "to", said, f"{said} or {'earlier' if day else 'less'}"
-        return name, "other", f"{('after' if day else 'over') if op is ast.Gt else ('before' if day else 'under')} {said}"
+        return name, {ast.Eq: "is", ast.NotEq: "not", ast.GtE: "from", ast.LtE: "to", ast.Gt: "over", ast.Lt: "under"}[op], (value,)
 
     def compared(self, left, op: type, right) -> tuple:
-        if isinstance(left, ast.Constant) or isinstance(left, ast.UnaryOp):
+        if isinstance(left, (ast.Constant, ast.UnaryOp)):
             left, op, right = right, _TURNED.get(op), left
         value = self.constant(right)
         if op not in _AGAINST:
@@ -106,13 +105,15 @@ class _Teller:
             if called == "days_between" and len(left.args) == 2 and isinstance(value, int):
                 a, b = left.args
                 if isinstance(a, ast.Constant) and (day := self.day(a.value)):
+                    if op is ast.Lt:                    # under a day after the 5th is any time on the 5th
+                        op, value = ast.LtE, value - 1
                     return self.one(self.var(b), op, (day + dt.timedelta(value)).isoformat())
                 if isinstance(b, ast.Constant) and (day := self.day(b.value)):
                     return self.one(self.var(a), _TURNED[op], (day - dt.timedelta(value)).isoformat())
             if called in ("year", "month") and len(left.args) == 1 and op in (ast.Eq, ast.NotEq) and isinstance(value, int):
                 if called == "month" and not 1 <= value <= 12:
                     raise _NoWords
-                return self.var(left.args[0]), "other", f"{'not ' if op is ast.NotEq else ''}in {value if called == 'year' else _MONTHS[value - 1]}"
+                return self.var(left.args[0]), "during" if op is ast.Eq else "not during", (value if called == "year" else _MONTHS[value - 1],)
             raise _NoWords
         return self.one(self.var(left), op, value)
 
@@ -126,68 +127,122 @@ class _Teller:
                 raise _NoWords
             return [self.compared(a, _AGAINST.get(type(op)) if against else type(op), b) for a, op, b in zip(sides, node.ops, sides[1:])]
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords and node.args:
-            called, name, rest = node.func.id.lower(), self.var(node.args[0]), node.args[1:]
+            called, name, rest = node.func.id.lower(), self.var(node.args[0]), [self.constant(a) for a in node.args[1:]]
             if called == "missing" and not rest:
-                return [(name, "other", "not missing" if against else "missing")]
+                return [(name, "known" if against else "missing", ())]
             if called == "any" and rest:
-                return [(name, "not" if against else "is", *[self.value(name, self.constant(a))[0] for a in rest])]
-            if called == "contains" and len(rest) == 1 and isinstance(part := self.constant(rest[0]), str):
-                return [(name, "without" if against else "with", f"“{part}”")]
+                return [(name, "not" if against else "is", tuple(self.one(name, ast.Eq, v)[2][0] for v in rest))]
+            if called == "contains" and len(rest) == 1 and isinstance(rest[0], str):
+                return [(name, "without" if against else "with", (rest[0],))]
             if called == "range" and len(rest) == 2 and not against:
-                return [self.one(name, ast.GtE, self.constant(rest[0])), self.one(name, ast.LtE, self.constant(rest[1]))]
+                return [self.one(name, ast.GtE, rest[0]), self.one(name, ast.LtE, rest[1])]
         raise _NoWords
 
-    # ------------------------------------------------ tests together
+    def together(self, tests: list[tuple]) -> list[tuple]:
+        """Tests that must all hold, with a from and a to of one variable made one."""
+        out = []
+        for name in dict.fromkeys(t[0] for t in tests):
+            own = [t for t in tests if t[0] == name]
+            if sorted(t[1] for t in own if t[1] in ("from", "to")) == ["from", "to"]:
+                low, high = (next(t[2][0] for t in own if t[1] == k) for k in ("from", "to"))
+                own = [(name, "between", (low, high)), *(t for t in own if t[1] not in ("from", "to"))]
+            out += own
+        return out
+
+    def any_of(self, node) -> list[tuple]:
+        """The tests of which one is enough."""
+        out = []
+        for part in _flat(node, ast.Or):
+            tests = self.together([t for p in _flat(part, ast.And) for t in self.atom(p)])
+            if len(tests) != 1:
+                raise _NoWords
+            out += tests
+        return out
+
+    # ------------------------------------------------ in words
+    def phrase(self, test: tuple) -> str:
+        name, kind, held = test
+        day = self.vars[name].get("type") == "date"
+        if kind in ("is", "not"):
+            return ("not " if kind == "not" else "") + _or([self.value(name, v) for v in held])
+        if kind == "between":
+            low, high = held
+            return self.value(name, low) if low == high else f"from {self.beyond(name, low)} to {self.beyond(name, high)}"
+        if kind in ("missing", "known"):
+            return "missing" if kind == "missing" else "not missing"
+        if kind in ("during", "not during"):
+            return f"{'not ' if kind != 'during' else ''}in {held[0]}"
+        end = self.beyond(name, held[0])
+        return {"from": f"{end} or {'later' if day else 'more'}", "to": f"{end} or {'earlier' if day else 'less'}", "over": f"{'after' if day else 'over'} {end}", "under": f"{'before' if day else 'under'} {end}"}[kind]
+
     def of_one(self, name: str, tests: list[tuple], either: bool) -> str:
         """Every test of one variable, as one sentence about it."""
-        if any(t[1] in ("with", "without") for t in tests):
-            if len({t[1] for t in tests}) > 1 or len(tests) > 1 and either != (tests[0][1] == "with"):
+        kinds = {t[1] for t in tests}
+        if kinds & {"with", "without"}:
+            if len(kinds) > 1 or len(tests) > 1 and either != (tests[0][1] == "with"):
                 raise _NoWords
-            return f"{self.label(name)} {'contains' if tests[0][1] == 'with' else 'does not contain'} {_or([t[2] for t in tests])}"
-        together = "is" if either else "not"            # A or B; not A and not B
-        alike = [w for t in tests if t[1] == together for w in t[2:]]
-        rest = [t for t in tests if t[1] != together]
-        said = []
-        if alike:
-            said.append(("not " if together == "not" else "") + _or(list(dict.fromkeys(alike))))
-        kinds = [t[1] for t in rest]
-        if not either and sorted(kinds) == ["from", "to"]:
-            low, high = (next(t[2] for t in rest if t[1] == k) for k in ("from", "to"))
-            said.append(low if low == high else f"from {low} to {high}")
-            rest = []
-        said += [t[3] if t[1] in ("from", "to") else ("not " if t[1] == "not" else "") + _or(list(t[2:])) for t in rest]
+            return f"{self.label(name)} {'contains' if tests[0][1] == 'with' else 'does not contain'} {_or([f'“{t[2][0]}”' for t in tests])}"
+        alike = "is" if either else "not"               # A or B; not A and not B
+        of_a_kind = tuple(dict.fromkeys(v for t in tests if t[1] == alike for v in t[2]))
+        said = [self.phrase(t) for t in ([(name, alike, of_a_kind)] if of_a_kind else []) + [t for t in tests if t[1] != alike]]
         if len(said) > 1 and not either and any(" or " in s for s in said):
             raise _NoWords
         return f"{self.label(name)} is {(', or ' if either else ' and ').join(said)}"
 
     def by_variable(self, tests: list[tuple], either: bool) -> list[str]:
-        names = list(dict.fromkeys(t[0] for t in tests))
-        return [self.of_one(n, [t for t in tests if t[0] == n], either) for n in names]
-
-    def either(self, node) -> list[str]:
-        parts = [self.atom(p) for p in _flat(node, ast.Or)]
-        if any(len(p) > 1 for p in parts):
-            raise _NoWords
-        return self.by_variable([p[0] for p in parts], True)
+        return [self.of_one(n, [t for t in tests if t[0] == n], either) for n in dict.fromkeys(t[0] for t in tests)]
 
     def tell(self, node) -> str:
         if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
-            said = self.either(node)
+            said = self.by_variable(self.any_of(node), True)
             return (", or " if any(" or " in s for s in said) else " or ").join(said)
         plain, said = [], []
         for part in _flat(node, ast.And):
             if isinstance(part, ast.BoolOp):
-                one = self.either(part)
+                one = self.by_variable(self.any_of(part), True)
                 if len(one) > 1:
                     raise _NoWords                      # (A or B) and C, where nobody could tell which goes with which
                 said += one
             else:
                 plain += self.atom(part)
-        said = self.by_variable(plain, False) + said
+        said = self.by_variable(self.together(plain), False) + said
         if len(said) > 2:
             between = "; " if any("," in s for s in said) else ", "
             return f"{between.join(said[:-1])}{between}and {said[-1]}"
         return (", and " if any(" or " in s or "," in s for s in said) else " and ").join(said)
+
+    # ------------------------------------------------ as boxes ticked
+    def pick(self, node) -> list[dict]:
+        """The same condition as Select cases is filled in, one for each variable: the answers ticked or left, or from
+        and to, or letters in a text, and whether the cases with nothing there are in too."""
+        plain, out = [], []
+        for part in _flat(node, ast.And):
+            if isinstance(part, ast.BoolOp):
+                out.append(self.any_of(part))
+            else:
+                plain += self.atom(part)
+        out = [[t] for t in self.together(plain)] + out
+        made = [self.filled(tests) for tests in out]
+        if len({m["var"] for m in made}) < len(made):
+            raise _NoWords
+        return made
+
+    def filled(self, tests: list[tuple]) -> dict:
+        if len({t[0] for t in tests}) > 1:
+            raise _NoWords
+        rest = [t for t in tests if t[1] != "missing"]
+        kinds, values = {t[1] for t in rest}, [v for t in rest for v in t[2]]
+        out = {"var": tests[0][0], **({"missing": True} if len(rest) < len(tests) else {})}
+        if kinds <= {"is"}:
+            return out | {"answers": list(dict.fromkeys(values))}
+        if len(rest) > 1 or kinds & {"over", "under", "during", "not during", "without"}:
+            raise _NoWords
+        (kind,) = kinds
+        if kind in ("not", "known"):
+            return out | {"leave": values}
+        if kind == "with":
+            return out | {"contains": values[0]}
+        return out | ({"from": values[0], "to": values[1]} if kind == "between" else {kind: values[0]})
 
 
 def _flat(node, of: type) -> list:
@@ -206,7 +261,7 @@ def in_words(expr: str | None, variables: list[dict]) -> str | None:
         body = parse(expr).body
         # A filter another program made, or a random sample: a variable that says Selected, whose label says of what
         if isinstance(body, ast.Compare) and len(body.ops) == 1 and isinstance(body.ops[0], ast.Eq) and isinstance(body.left, ast.Name) and (v := teller.vars.get(body.left.id)):
-            if teller.value(v["name"], teller.constant(body.comparators[0]))[0] == "“Selected”" and v.get("label"):
+            if v.get("type") != "date" and teller.value(v["name"], teller.constant(body.comparators[0])) == "“Selected”" and v.get("label"):
                 return " ".join(str(v["label"]).replace("(FILTER)", "").split()) or None
         said = teller.tell(body)
     except (_NoWords, FormulaError, KeyError, TypeError, ValueError, OverflowError, RecursionError):
@@ -214,7 +269,91 @@ def in_words(expr: str | None, variables: list[dict]) -> str | None:
     return said if len(said) <= MOST else None
 
 
+def picked(expr: str | None, variables: list[dict]) -> list[dict] | None:
+    """The condition as Select cases is filled in, or None for one that is more than its boxes can hold."""
+    if not expr:
+        return None
+    try:
+        return _Teller(variables).pick(parse(expr).body)
+    except (_NoWords, FormulaError, KeyError, TypeError, ValueError, OverflowError, RecursionError):
+        return None
+
+
 def as_said(filtered: dict | None, variables: list[dict]) -> dict | None:
-    """A file's filter with its words beside it, for a page to show."""
-    words = in_words((filtered or {}).get("expr"), variables)
-    return {**filtered, "words": words} if filtered and words else filtered
+    """A file's filter with its words beside it, and what Select cases is filled in with, for a page to show."""
+    if not filtered or not filtered.get("expr"):
+        return filtered
+    words, boxes = in_words(filtered["expr"], variables), picked(filtered["expr"], variables)
+    return {**filtered, **({"words": words} if words else {}), **({"picked": boxes} if boxes else {})}
+
+
+# ---------------------------------------------------------------- which cases those are
+
+_KEPT: dict[tuple, np.ndarray] = {}                     # the last few, as a page asks for them with every window of the data
+_ONE = threading.Lock()
+
+
+def in_use(files, meta: dict, expr: str | None = None) -> np.ndarray:
+    """A yes or no for every case of the file: whether the condition holds.
+    With none given, the file's own filter."""
+    expr = expr or (meta.get("filter") or {}).get("expr")
+    if not expr:
+        return np.ones(int(meta.get("rows") or 0), dtype=bool)
+    known = {v["name"]: v for v in meta["variables"]}
+    named = [n for n in names_used(expr) if n in known]
+    key = (meta["id"], meta.get("tag"), int(meta.get("rows") or 0), expr, json.dumps([[n, known[n]["type"], known[n].get("missing"), known[n].get("missing_range")] for n in named], default=str))
+    with _ONE:
+        if (kept := _KEPT.get(key)) is not None:
+            return kept
+    df = files.read_frame(meta, named or [v["name"] for v in meta["variables"]][:1])
+    found = mask(expr, apply_missing(df, meta)).to_numpy(dtype=bool)
+    with _ONE:
+        while len(_KEPT) >= 6:
+            _KEPT.pop(next(iter(_KEPT)))
+        _KEPT[key] = found
+    return found
+
+
+def order(files, meta: dict, sort: int, desc: bool = False) -> np.ndarray:
+    """The positions of the cases as the Data view has them in order: of the
+    variable at that place, or one past the last, those in use before those
+    the filter sets aside."""
+    if sort < len(meta["variables"]):
+        return files.case_order(meta, meta["variables"][sort]["name"], desc)
+    return np.argsort(~in_use(files, meta), kind="stable").astype(np.int64)
+
+
+LISTED = 200                    # answers: past this nobody ticks their way down a list
+
+
+def look(files, meta: dict, o: dict) -> dict:
+    """What Select cases shows as it is filled in. {"expr"}: how many cases
+    the condition leaves, and it in words. {"var"}: the answers a variable
+    holds, with how many gave each, and the least and the most."""
+    if isinstance(o.get("expr"), str):
+        try:
+            n = int(in_use(files, meta, o["expr"]).sum())
+        except FormulaError as e:
+            raise Problem(str(e)) from None
+        return {"n": n, "of": int(meta.get("rows") or 0), "words": in_words(o["expr"], meta["variables"])}
+    v = next((v for v in meta["variables"] if v["name"] == o.get("var")), None)
+    if v is None:
+        raise Problem("There is no variable of that name in this file.", 404)
+    held = apply_missing(files.read_frame(meta, [v["name"]]), meta)[v["name"]]
+    there = held.dropna()
+    out: dict = {"missing": int(held.isna().sum())}
+    if v["type"] == "date":
+        return out | {"by": "range", **({"least": json_value(there.min().normalize()), "most": json_value(there.max().normalize())} if len(there) else {})}
+    many = there.value_counts(sort=False)
+    labels = v.get("values") or {}
+    if v["type"] == "number":
+        many = many.sort_index()
+        if len(there):
+            out |= {"least": json_value(there.min()), "most": json_value(there.max())}
+        by = "range" if v.get("measure") == "scale" and not labels else "answers"
+    else:
+        many = many.sort_index(key=lambda s: s.astype(str).str.casefold())
+        by = "answers"
+    if len(many) > LISTED:
+        return out | {"by": "contains" if v["type"] == "text" else "range"}
+    return out | {"by": by, "answers": [{"value": json_value(a), "label": labels.get(code_key(a)), "n": int(n)} for a, n in many.items()]}

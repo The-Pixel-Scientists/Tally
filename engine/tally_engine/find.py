@@ -13,6 +13,7 @@ import threading
 import numpy as np
 import pandas as pd
 
+from .chosen import order as order_of
 from .datasets import Problem, json_value
 
 MOST = 5_000_000            # places kept for one search
@@ -56,11 +57,11 @@ def places(files, meta: dict, text: str, columns: list[int], sort: int | None, d
     known, wide = meta["variables"], len(meta["variables"])
     number = _number(text)
     look = [(c, what) for c in columns if (what := _sought(known[c], text, number)) is not None]
-    key = (meta["id"], meta.get("tag"), meta["rows"], wide, tuple((known[c]["name"], c, known[c].get("decimals"), what) for c, what in look), sort, desc)
+    key = (meta["id"], meta.get("tag"), meta["rows"], wide, tuple((known[c]["name"], c, known[c].get("decimals"), what) for c, what in look), sort, desc, sort == wide and meta["filter"]["expr"])
     with _lock:
         if key in _kept:
             return _kept[key]
-    order = None if sort is None else files.case_order(meta, known[sort]["name"], desc)
+    order = None if sort is None else order_of(files, meta, sort, desc)
     found, n = [], 0
     for (c, (codes, itself)), (_, s) in zip(look, files.each_column(meta, [known[c]["name"] for c, _ in look])):
         hit = _matches(s, known[c], codes, itself)
@@ -85,14 +86,14 @@ def find(files, meta: dict, o: dict) -> dict:
     text = str(o.get("text") or "").strip()
     rows, wide = int(meta["rows"]), len(meta["variables"])
 
-    def position(raw, ask) -> int | None:
+    def position(raw, ask, past=False) -> int | None:
         if raw is None:
             return None
-        if not isinstance(raw, int) or isinstance(raw, bool) or not 0 <= raw < wide:
+        if not isinstance(raw, int) or isinstance(raw, bool) or not 0 <= raw < wide + past:
             raise Problem(ask, 400)
         return raw
 
-    sort = position(o.get("sort"), "There is no variable at that position to sort by.")
+    sort = position(o.get("sort"), "There is no variable at that position to sort by.", bool(meta.get("filter")))
     only = position(o.get("column"), "There is no variable at that position to look in.")
     desc = bool(o.get("desc"))
     start = o.get("from") if isinstance(o.get("from"), dict) else {}
@@ -104,7 +105,7 @@ def find(files, meta: dict, o: dict) -> dict:
         n = int(case[1])
         if not 1 <= n <= rows:
             raise Problem(f"There is no case {n}: the last is {rows:,}.", 404)
-        at = n - 1 if sort is None else int(np.flatnonzero(files.case_order(meta, meta["variables"][sort]["name"], desc) == n - 1)[0])
+        at = n - 1 if sort is None else int(np.flatnonzero(order_of(files, meta, sort, desc) == n - 1)[0])
         return {"row": at, "column": min(column, wide - 1), "case": n}
 
     all_ = places(files, meta, text, [only] if only is not None else list(range(wide)), sort, desc)
@@ -116,5 +117,5 @@ def find(files, meta: dict, o: dict) -> dict:
     past = not 0 <= i < len(all_)
     i %= len(all_)
     at, c = divmod(int(all_[i]), wide)
-    case_ = at if sort is None else int(files.case_order(meta, meta["variables"][sort]["name"], desc)[at])
+    case_ = at if sort is None else int(order_of(files, meta, sort, desc)[at])
     return {"row": at, "column": c, "case": case_ + 1, "total": len(all_), "nth": i + 1, "round": past}

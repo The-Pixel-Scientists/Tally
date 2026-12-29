@@ -45,6 +45,7 @@ reaches a route (guard below). The person's files are their own folder
     POST   /files/<id>/line-up               how another file's cases or variables would line up with these; the change "merge" adds them
     POST   /files/<id>/undo                  take back the last change, or {"to": a step's id} and all after it
     POST   /files/<id>/redo                  do again the change undone last, or {"times": n} of them
+    POST   /files/<id>/choosing              a variable's answers, or how many cases a condition leaves, for Select cases
     POST   /files/<id>/suggest               which analysis fits these variables
     POST   /files/<id>/cautions              what to know before testing them together
     POST   /files/<id>/check-spec            the same for one analysis in Expert ({procedure, slots} -> {warnings})
@@ -87,7 +88,7 @@ from starlette.concurrency import run_in_threadpool
 from . import addons, assistant, bygroup, cells, chooser, chosen, codebook, export as exporting, figures, find, fresh, later, memory, notes, opentext, parted, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves, zipped
 from .datasets import (FILE_TYPES, KEPT_DAYS, OPENS, UNDO_LEVELS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value, raised_at,
                        read_in_pieces, read_sent, read_upload, summary)
-from .expressions import FUNCTION_HELP
+from .expressions import FUNCTION_HELP, FormulaError
 from .preview import Previews
 from .procedures import FAMILIES, load_all, run as run_procedure
 from . import __version__
@@ -736,7 +737,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         position, not by name, so that no name from someone's data is ever
         part of an address (addresses are kept in request logs).
 
-        `sort` (a variable's position) and `desc=1` show the cases in that
+        `sort` (a variable's position, or one past the last for the cases in use
+        before those set aside) and `desc=1` show the cases in that
         variable's order, missing values last and ties in file order
         (Files.case_order). It is a view: the file is not changed. `case`
         gives each row's own case number, counted from 1."""
@@ -751,12 +753,18 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             df = files.read_window(meta, want, offset, limit)
             case = list(range(offset + 1, offset + len(df) + 1))
         else:
-            if not 0 <= sort < len(names):
+            if not 0 <= sort < len(names) + bool(meta.get("filter")):
                 raise Problem("There is no variable at that position to sort by.", 400)
-            at = files.case_order(meta, names[sort], bool(desc))[offset: offset + limit]
+            at = chosen.order(files, meta, sort, bool(desc))[offset: offset + limit]
             df = files.read_cases(meta, want, at)
             case = [int(p) + 1 for p in at]
         answer = {"offset": offset, "total": meta["rows"], "cols": want, "case": case, "rows": [[json_value(v) for v in row] for row in df.itertuples(index=False, name=None)]}
+        if meta.get("filter"):
+            try:
+                used = chosen.in_use(files, meta)
+                answer["aside"] = [i for i, n in enumerate(case) if not used[n - 1]]
+            except (FormulaError, KeyError, IndexError):        # a filter that no longer works is said where it is used
+                pass
         if sort is not None:
             answer["sort"] = {"by": sort, "desc": bool(desc)}
         return answer
@@ -987,6 +995,15 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         data = await body(request)
         meta = files.read_meta(file_id)
         return {"cautions": await run_in_threadpool(chooser.cautions, files, meta, str(data.get("goal") or ""), data.get("slots") or {})}
+
+    @app.post("/files/{file_id}/choosing")
+    async def choosing(file_id: str, request: Request):
+        """What Select cases shows as it is filled in: the answers a variable
+        holds, or how many cases a condition leaves (chosen.look)."""
+        files = files_for(request)
+        data = await body(request)
+        meta = files.read_meta(file_id)
+        return await run_in_threadpool(chosen.look, files, meta, data)
 
     @app.post("/files/{file_id}/in-use")
     async def in_use(file_id: str, request: Request):

@@ -69,7 +69,9 @@ describe('The changes', () => {
     const file = { weight: 'wt', design: null, base: 'asked', filter: { expr: 'age >= 18' }, split: ['region'] } as unknown as DataFile;
     expect(change('Weight cases').now!(file)).toEqual({ var: ['wt'], kind: 'survey', strata: [], cluster: [] });
     expect(change('Weight cases').now!({ ...file, design: { kind: 'frequency', strata: null, cluster: null } })).toMatchObject({ kind: 'frequency' });
-    expect(change('Select cases').now!(file)).toEqual({ expr: 'age >= 18' });
+    expect(change('Select cases').now!(file)).toEqual({ expr: 'age >= 18', by: 'formula' });
+    const picked = [{ var: 'age', from: 18 }];
+    expect(change('Select cases').now!({ ...file, filter: { expr: 'age >= 18', picked } })).toEqual({ expr: 'age >= 18', conditions: JSON.stringify(picked) });
     expect(change('Split the output').now!(file)).toEqual({ vars: ['region'] });
     expect(change('Base for percentages').now!(file)).toEqual({ base: 'asked' });
     expect(change('Weight cases').now!({ ...file, weight: null })).toEqual({});

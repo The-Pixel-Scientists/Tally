@@ -203,7 +203,7 @@ export interface DataFile {
   /** What percentages are out of: the cases with an answer, or everyone asked. */
   base?: 'valid' | 'asked';
   /** Which cases are in use: the formula, and the same in words where it comes to plain ones. */
-  filter: { expr: string; words?: string } | null;
+  filter: { expr: string; words?: string; /** Select cases as it is filled in; not there for a formula that is more than its boxes hold. */ picked?: PickedCases[] } | null;
   split: string[];
   /** Questions answered with several variables, a tick for each answer: made by splitting or sorting answers. */
   sets?: ResponseSet[];
@@ -253,6 +253,8 @@ export interface RowWindow {
   rows: Cell[][];
   /** Each row's case number in the file, from 1. Sorted windows depend on it. */
   case?: number[];
+  /** With a filter on, the rows of this window that it sets aside, from 0. */
+  aside?: number[];
   /** Echoed when the window is sorted; an engine that cannot sort leaves it out. */
   sort?: { by: number; desc: boolean };
 }
@@ -316,6 +318,30 @@ export type Block = (
 ) & { /** The measure it is of, where an analysis takes several in turn. */ about?: string };
 
 /** How the file was set when the result was worked out. */
+/** One condition of Select cases: the answers ticked, the answers left out, from and to, or letters in a text. */
+export interface PickedCases {
+  var: string;
+  answers?: (string | number)[];
+  leave?: (string | number)[];
+  from?: string | number;
+  to?: string | number;
+  contains?: string;
+  /** The cases with nothing there are in too. */
+  missing?: boolean;
+}
+
+/** What Select cases shows as it is filled in: a variable's answers, or how many cases a condition leaves. */
+export interface Choosing {
+  by?: 'answers' | 'range' | 'contains';
+  answers?: { value: string | number; label?: string | null; n?: number }[];
+  missing: number;
+  least?: string | number;
+  most?: string | number;
+  n?: number;
+  of?: number;
+  words?: string | null;
+}
+
 export interface ResultContext {
   weight?: string | null;
   /** "frequency" when the weight counts cases. */
