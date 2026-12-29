@@ -5,7 +5,7 @@
 // in, and sent as a PNG keyed "<result id>/<block number>", as the engine's
 // export reads them.
 
-import { applyEdits, chartTable, describeChart, drawChart, themeFromCss } from '@tally/charts';
+import { applyEdits, chartFooter, chartTable, describeChart, drawChart, themeFromCss } from '@tally/charts';
 import type { Chart, ChartTable, ChartTheme, LegendEntry } from '@tally/charts';
 
 import type { ChartDrawings } from '../engine/client.ts';
@@ -155,6 +155,70 @@ export function chartPicture(chart: Chart, theme: ChartTheme = lightTheme(), wid
   const svg = chartSvg(drawn.svg, drawn.legend, theme, paper);
   const size = /width="(\d+(?:\.\d+)?)" height="(\d+(?:\.\d+)?)"/.exec(svg);
   return { svg, width: Number(size?.[1] ?? width), height: Number(size?.[2] ?? 400) };
+}
+
+/** Words over as many lines as they need, going by how wide letters are on the whole: a picture is drawn where nothing can be measured. */
+export function overLines(words: string, width: number, size: number): string[] {
+  const most = Math.max(12, Math.floor(width / (size * 0.53)));
+  const lines: string[] = [];
+  for (const word of words.split(/\s+/).filter(Boolean)) {
+    const last = lines.at(-1);
+    if (last !== undefined && last.length + 1 + word.length <= most) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+const ROUND_IT = 20; // the margin
+const LEAST = 480; // so that a chart of two bars does not have its title a word to a line
+
+/**
+ * A chart to stand by itself, in an email, on a slide or in a folder: what
+ * the page has round it goes with it, its headline, title, notes and source.
+ * In a document those are words of their own, so chartPicture leaves them out.
+ */
+export function wholePicture(chart: Chart, width = WIDTH, theme: ChartTheme = lightTheme(), paper = '#ffffff'): { svg: string; width: number; height: number } | null {
+  const inner = chartPicture(chart, theme, width, paper);
+  if (!inner) return null;
+  const across = Math.max(inner.width, LEAST);
+  const doc = document.implementation.createDocument(SVG, 'svg');
+  const out = doc.documentElement as unknown as SVGSVGElement;
+  let y = ROUND_IT;
+  const put = (words: string | null | undefined, size: number, colour: string, bold = false) => {
+    for (const line of words ? overLines(words, across, bold ? size * 1.06 : size) : []) {
+      y += Math.round(size * 1.35);
+      const text = doc.createElementNS(SVG, 'text');
+      for (const [k, v] of Object.entries({ x: ROUND_IT, y: y - Math.round(size * 0.3), 'font-size': size, fill: colour, ...(bold ? { 'font-weight': 600 } : {}) })) text.setAttribute(k, String(v));
+      text.textContent = line;
+      out.append(text);
+    }
+  };
+  if (chart.headline) {
+    put(chart.headline, 18, theme.ink, true);
+    y += 2;
+    put(chart.subtitle, 13, theme.muted);
+    put(chart.title, 13, theme.muted);
+  } else put(chart.title, 16, theme.ink, true);
+  y += 12;
+
+  const drawn = doc.importNode(new DOMParser().parseFromString(inner.svg, 'image/svg+xml').documentElement, true);
+  drawn.setAttribute('x', String(ROUND_IT));
+  drawn.setAttribute('y', String(y));
+  out.append(drawn);
+  y += inner.height + 4;
+
+  if ('note' in chart) put(chart.note, 12, theme.muted);
+  if ('letters_note' in chart && (chart.kind === 'dots' ? chart.rows.some((r) => r.letters) : chart.letters?.length)) put(chart.letters_note, 12, theme.muted);
+  if (!chart.headline) put(chart.subtitle, 12, theme.muted);
+  put(chartFooter(chart), 12, theme.muted);
+  y += ROUND_IT;
+
+  const full = across + 2 * ROUND_IT;
+  for (const [k, v] of Object.entries({ 'font-family': 'system-ui, -apple-system, "Segoe UI", sans-serif', width: full, height: y, viewBox: `0 0 ${full} ${y}` })) out.setAttribute(k, String(v));
+  const ground = doc.createElementNS(SVG, 'rect');
+  for (const [k, v] of Object.entries({ width: '100%', height: '100%', fill: paper })) ground.setAttribute(k, v);
+  out.prepend(ground);
+  return { svg: new XMLSerializer().serializeToString(out), width: full, height: y };
 }
 
 /** PNG pictures of every chart in these results. A chart that cannot be drawn is left out; the export says "[Chart: title]" in its place. */

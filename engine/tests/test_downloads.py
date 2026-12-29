@@ -320,3 +320,18 @@ def test_a_chart_of_more_points_than_its_table_keeps_says_how_many_are_there():
     assert export.printed_data(whole, {"blocks": []})[1] == "The data behind this chart, 200 rows, is in the Excel download and the web page."
     first = whole | {"note": "The first 200 of 593 points."}
     assert export.printed_data(first, {"blocks": []}) == (None, "The first 200 of 593 points behind this chart are in the Excel download and the web page.")
+
+
+def test_the_figures_behind_a_chart_are_set_as_the_other_tables_are():
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Pt
+
+    data = {"caption": "Mean by Feed", "columns": ["Category", "Mean", "Said"], "rows": [["New", "16.17 (15.31 to 17.02)", "good"], ["Old", "\u22120.5", "bad"]], "note": None}
+    doc = Document()
+    export.chart_table_docx(doc, data, Pt, look="Light List Accent 1")
+    (table,) = doc.tables
+    assert table.style.name == "Light List Accent 1"
+    assert [c.paragraphs[0].alignment for c in table.rows[2].cells] == [WD_ALIGN_PARAGRAPH.LEFT, WD_ALIGN_PARAGRAPH.RIGHT, WD_ALIGN_PARAGRAPH.LEFT]
+    export.no_uprights(doc, "Light List Accent 1")
+    (band,) = [p for p in table.style._element.iter(qn("w:tblStylePr")) if p.get(qn("w:type")) == "band1Horz"]
+    assert {side.tag for side in band.find(".//" + qn("w:tcBorders"))} == {qn("w:top"), qn("w:bottom")}

@@ -19,8 +19,13 @@ chart:
 - **Description and data** opens the chart in words, as a screen reader
   reads it, and the chart as a table. Every download uses the same words as
   the picture's alternative text.
+- **Copy chart** puts it on the clipboard as a picture, to paste into an email, a
+  document or a slide.
 - **Save chart** saves it as an SVG, which stays sharp at any size and opens
   in Inkscape or Illustrator, or as a PNG.
+
+Copied or saved, a chart takes its title, its notes and its source with it. In a
+Word file, slides or a PDF those are words of the document, to be edited there.
 
 With the chart focused, the arrow keys walk through its marks and read out
 each value.

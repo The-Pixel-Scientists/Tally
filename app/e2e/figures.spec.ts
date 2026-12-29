@@ -4,7 +4,7 @@
 // charts drawn, and the same analysis run again keeps its place (#407).
 
 import { execFileSync } from 'node:child_process';
-import { copyFileSync } from 'node:fs';
+import { copyFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { expect, test } from '@playwright/test';
@@ -74,4 +74,36 @@ test('saving a project writes its figures, and running again changes them in pla
   expect(after.results[id]!.tables['Gender']!.cells['Women']!['Count']).not.toBe('287');
   expect(after.results[id]!.made.in_words).toContain('age >= 30');
   expect(Object.values(after.results[id]!.charts)[0]!.svg).not.toBe(chart!.svg);
+});
+
+test('a chart is copied and saved with the words round it', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
+  await page.goto('/');
+  await expect(page.getByText('Engine ready')).toBeVisible();
+  const post = <T>(path: string, body: unknown) =>
+    page.evaluate(
+      async ({ path, body, token }) => (await fetch(`/engine${path}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json(),
+      { path, body, token: TOKEN },
+    ) as Promise<T>;
+  const name = 'e2e copied chart';
+  const { file } = await post<{ file: { id: string } }>('/files/open', { path: resolve('../engine/tests/data/study.csv'), name });
+  await post(`/files/${file.id}/run`, { procedure: 'frequencies', spec: { slots: { vars: ['gender'] }, options: { chart: true } } });
+  await page.reload();
+  const own = page.getByRole('button', { name: new RegExp(`^${name} \\d`) }).last();
+  await own.click();
+  await expect(own).toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('Control+3');
+  const chart = page.getByRole('article', { name: 'Frequencies' }).locator('figure').first();
+  await chart.getByRole('button', { name: 'Copy chart' }).click();
+  await expect(chart.getByRole('button', { name: 'Copied' })).toBeVisible();
+  const wide = await page.evaluate(async () => (await createImageBitmap(await (await navigator.clipboard.read())[0]!.getType('image/png'))).width);
+  expect(wide).toBeGreaterThan(900);
+
+  await chart.getByRole('button', { name: 'Save chart' }).click();
+  const saved = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: /SVG picture/ }).click();
+  const svg = readFileSync((await (await saved).path())!, 'utf8');
+  expect(svg).toContain(`Source: ${name}`);
+  for (const word of (await chart.locator('figcaption > span').first().innerText()).split(/\s+/)) expect(svg).toContain(word);
 });
