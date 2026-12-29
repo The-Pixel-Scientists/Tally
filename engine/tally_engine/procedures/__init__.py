@@ -393,7 +393,7 @@ class Ctx:
         label reads the same as far as the cut, it keeps the part that tells
         them apart (issue #320)."""
         said = cut_apart(self.label(name), [self.label(n) for n in self.beside if n != name], limit)
-        if a_question(said) or self.asked_when and name in self.called:             # “After the course” was higher
+        if a_question(said) or a_question(self.label(name)) or self.asked_when and name in self.called:             # “After the course” was higher
             self.shared.setdefault("questions", set()).add(said)
         return said
 
@@ -868,7 +868,7 @@ def reading_of(meta: dict, used: set, named: set | None = None) -> dict:
            "split": list(meta.get("split") or []), "variables": variables}
     if base_of_file(meta) == "asked":
         out["base"] = "asked"
-    asked = [{"label": s.get("label") or s["name"], "vars": list(s["vars"])} for s in meta.get("sets") or [] if set(s.get("vars") or []) & set(used if named is None else named)]
+    asked = [{"label": s.get("label") or s["name"], "vars": list(s["vars"]), **({"kind": "dichotomy", "counted": s.get("counted", 1)} if s.get("kind") == "dichotomy" else {})} for s in meta.get("sets") or [] if set(s.get("vars") or []) & set(used if named is None else named)]
     if asked:
         out["sets"] = asked                         # the questions these variables are answers to, which a result is named after
     if design["weight"] and (design["kind"] != "survey" or design["strata"] or design["cluster"]):

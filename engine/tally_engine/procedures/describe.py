@@ -1634,7 +1634,7 @@ def widest_gap(ctx, rows: list[dict], size: list[float]):
     sure, marked = significant(p * len(rows) * pairs), significant(p * pairs)
 
     def say(by: str, labels: list[str]) -> str:
-        shares = f"{fmt_num(100 * share[high], 1)}% of {labels[high]} chose it and {fmt_num(100 * share[low], 1)}% of {labels[low]}"
+        shares = f"{fmt_num(100 * share[high], 1)}% of “{labels[high]}” chose it and {fmt_num(100 * share[low], 1)}% of “{labels[low]}”"
         if ctx.complex:             # the strata and clusters are not in this test, so it does not say how sure the gap is
             return f"The groups of {by} are furthest apart on “{option}”: {shares}."
         if sure:

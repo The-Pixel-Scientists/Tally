@@ -104,3 +104,49 @@ def test_a_bare_number_that_may_be_in_something_else_is_named(files):
     meta = opened(files, Weight=["70 kg", "65 kg", "80 kg", "55 kg", "90 kg", "154", "72 kg", "61 kg", "66 kg", "75 kg"])
     [found] = [f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "amounts_as_text"]
     assert "“154” missing" in found["vars"][0]["note"]
+
+
+def test_a_question_in_the_middle_of_a_sentence_is_in_quotation_marks():
+    meta = {"variables": [{"name": "a", "label": "How often?"}, {"name": "b", "label": "How often? - Gym"}, {"name": "c", "label": "Age"}]}
+    say = lambda text: chooser.questions_quoted([{"text": text}], meta)[0]["text"]
+    assert say("How often? - Gym and How often? are Age.") == "“How often? - Gym” and “How often?” are Age."
+    assert say("“How often? - Gym” is as it was.") == "“How often? - Gym” is as it was."
+
+
+def test_likely_to_recommend_is_told_as_a_net_promoter_score_though_nobody_said_0(files):
+    meta = opened(files, **{"How likely are you to recommend us to a friend?": [9, 10, 7, 5, 8, 6, 10, 9, 4, 7] * 5, "Plan": ["Gold", "Silver"] * 25})
+    ask, plan = (v["name"] for v in meta["variables"])
+    for slots in ({"vars": [ask]}, {"vars": [ask], "by": [plan]}):
+        assert chooser.suggest_tried(files, meta, "describe", slots)[0]["procedure"] == "net_score"
+
+
+def test_what_typeform_and_kobo_write(files):
+    """0 and 1 to a question answered yes or no are given their names, and where an interview was held is somebody's door."""
+    n = 40
+    meta = opened(files, **{"Do you want to hear more?": [0, 1] * 20, "Do you prefer tea or coffee?": [1, 0] * 20, "How many cats?": [0, 1] * 20, "is_member": [1, 1, 0, 0] * 10,
+                            "_gps_latitude": [-1.2 + i / 1000 for i in range(n)], "_gps_altitude": [1700.0 + i for i in range(n)]})
+    names = [v["name"] for v in meta["variables"]]
+    found = {f["id"]: f for f in quality.check(meta, files.read_frame(meta))["findings"]}
+    assert [x["name"] for x in found["yes_or_no_codes"]["vars"]] == [names[0], names[3]]
+    assert [x["name"] for x in found["who_people_are"]["vars"]] == [names[4]]
+    done = transforms.apply(files, meta["id"], found["yes_or_no_codes"]["fix"]["op"], found["yes_or_no_codes"]["fix"]["args"])["meta"]
+    assert [v["values"] for v in done["variables"][:2]] == [{"0": "No", "1": "Yes"}, {}]
+    assert "yes_or_no_codes" not in [f["id"] for f in quality.check(done, files.read_frame(done))["findings"]]
+
+
+def test_kobo_headings_are_made_fit_to_read():
+    from tally_engine.datasets import names_and_labels
+
+    heads = ["start", "household/size", "household/water_source", "household/water_source/well", "group_ab1cd23/age", "_uuid", "_submission_time"]
+    got = dict(names_and_labels(heads, set()))
+    assert got["household_size"] == "Household size" and got["household_water_source"] == "Household water source"
+    assert got["household_water_source_well"] == "Household water source [well]" and "Age" in got.values() and got["start"] == ""
+    assert ("household_size", "household/size") in names_and_labels(heads[:5], set())           # only where the file is Kobo's
+
+
+def test_other_and_no_answer_come_after_the_rest():
+    from tally_engine.ratings import sort_words
+
+    assert sort_words(["Yes", "No", "Don't know"]) == ["No", "Yes", "Don't know"]
+    assert sort_words(["Prefer not to say", "Other", "Library", "None of these", "Estates", "Zoo"]) == ["Estates", "Library", "Zoo", "Other", "None of these", "Prefer not to say"]
+    assert sort_words(["NA", "GB", "FR"]) == ["FR", "GB", "NA"] and sort_words(["Mother", "Father", "Otherwise"]) == ["Father", "Mother", "Otherwise"]

@@ -813,8 +813,11 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         alone = bool(by and num) and not weighted and 3 <= levels(by[0]) <= 60 and levels(by[0]) in (int((meta or {}).get("rows") or 0), max((variables[n].get("stats") or {}).get("valid") or 0 for n in num))
         if alone:                               # a row for each: a budget, a league table
             add("means", f"Each {label(by[0])} is one case, so this sets them side by side, from the most to the least.", {"vars": num, "by": by}, {"order": "mean"})
-        if len(vs) > 1 and (by or cat and num) and not one:
+        # The answers to a tick all that apply question, among other things, are a line each there, and a table each as counts.
+        among = any(len(set(s.get("vars") or []) & set(vs)) > 1 for s in (meta or {}).get("sets") or [])
+        if len(vs) > 1 and (by or cat and num or among) and not one:
             add("summary_table", ("Everything you picked in one table, with a column for each group of " + label(by[0]) + " and a test of whether they differ." if by else
+                                  "One table holds them all: the percentage giving each answer, with the answers to choose any of under their question." if not num else
                                   "You picked both groups and numbers, so one table holds them all: percentages for the groups, averages for the numbers."), {"vars": vs, "by": by})
         if by:
             if cat:
@@ -845,7 +848,10 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             straight = [n for n in rated if not _PUT_IN_ORDER.search(variables[n].get("label") or "") and not would_recommend(variables[n])]
             if len(straight) >= 6:
                 add("careless", "Before you rely on the answers: did anyone give the same one all the way down, or leave most of them blank?", {"vars": straight, "time": []})
-        if maybe and len(maybe) == len(vs) and len(likely) < len(vs):
+        if maybe and len(maybe) == len(vs) and len(likely) < len(vs) and all(would_recommend(variables[n]) for n in vs):
+            add("net_score", "This is the question a Net Promoter Score is made from: the percentage who said 9 or 10 less the percentage who said 6 or below" + (f", here for each group of {label(by[0])}." if by else "."), {"vars": vs, "by": by}, {"count": "promoters"})
+            out.insert(0, out.pop())
+        elif maybe and len(maybe) == len(vs) and len(likely) < len(vs):
             add("net_score", "If people were asked for a number from 0 to 10, this gives it as a Net Promoter Score: the percentage who said 9 or 10 less the percentage who said 6 or below. It assumes the scale began at 0, which the answers do not show. From 1 to 10 is a different question, and has no such score.",
                 {"vars": maybe, "by": by}, {"count": "promoters"})
     elif goal == "groups":
@@ -1178,9 +1184,29 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     files, slots = as_used(files, meta), named_by(meta, goal, slots)
     if one := which_part_first(files, meta, slots):
         return [one]                    # until that is settled there is no order to say any more of
-    found = judged(files, meta, goal, slots)
+    found = questions_quoted(judged(files, meta, goal, slots), meta)
     when = time_order(files, meta, slots) if goal == "series" and meta and not any(c["kind"] == "how_many_each" for c in found) else None
     return [when, *found] if when else found
+
+
+def questions_quoted(found: list[dict], meta: dict) -> list[dict]:
+    """A question in the middle of a sentence is put in quotation marks where
+    it is not yet, or nobody could say where it begins and ends."""
+    asked = sorted({v["label"] for v in (meta or {}).get("variables", []) if a_question(v.get("label") or "")}, key=len, reverse=True)
+    for c in found:
+        said = c.get("text") or ""
+        for q in asked:
+            at = said.find(q)
+            while at >= 0:
+                before, after = said[:at], said[at + len(q):]
+                if before.count("“") > before.count("”") or before[-1:].isalnum() or after[:1].isalnum():
+                    at = said.find(q, at + 1)            # in quotation marks already, or part of a longer one
+                    continue
+                said = f"{before}“{q}”{after}"
+                at = said.find(q, at + len(q) + 2)
+        if said:
+            c["text"] = said
+    return found
 
 
 def which_part_first(files, meta: dict, slots: dict) -> dict | None:
@@ -4047,4 +4073,4 @@ def check_spec(files, meta: dict, procedure: str, slots: dict) -> list[dict]:
                                 f"({', '.join(f'“{x}”' for x in named)}{more}) {'has' if len(small) == 1 else 'have'} fewer than {FEW_IN_GROUP} cases with every answer, "
                                 "so what the result says about them is very uncertain.",
                         **rest_together(meta, variables[n], counts, few=FEW_IN_GROUP)})
-    return out
+    return questions_quoted(out, meta)

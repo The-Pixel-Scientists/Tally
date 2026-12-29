@@ -121,3 +121,34 @@ test('things put in order in one cell are given their places on the way to a res
   await page.getByRole('button', { name: 'Run Question grid' }).click();
   await expect(page.getByRole('article', { name: 'Question grid' }).getByText(/Parking was placed highest, 1\.4 on average where 1 is first/)).toBeVisible();
 });
+
+test('what a survey tool writes for itself is left out, and a question with several answers is one part of the table', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
+  await page.goto('/');
+  await expect(page.getByText('Engine ready')).toBeVisible();
+  const kobo = ['start,village,water/source,water/source/well,water/source/tap,Do you farm?,_uuid,_submission_time'];
+  for (let i = 0; i < 24; i += 1) {
+    const [well, tap] = [i % 2, i % 3 ? 1 : 0];
+    kobo.push([`2026-10-${10 + (i % 9)}T09:00:00`, ['North', 'Other', 'West'][i % 3], [well && 'well', tap && 'tap'].filter(Boolean).join(' '), well, tap, i % 4 ? 1 : 0, `u-${1000 + i}`, `2026-10-20T10:0${i % 10}:00`].join(','));
+  }
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'e2e kobo.csv', mimeType: 'text/csv', buffer: Buffer.from(kobo.join('\n')) });
+  await expect(page.getByRole('heading', { name: 'e2e kobo', level: 1 })).toBeVisible();
+  await page.getByRole('tab', { name: /^Data check/ }).click();
+  await page.getByRole('button', { name: 'Call them Yes and No' }).click();
+  await page.getByRole('button', { name: 'Keep it together' }).click();
+  await expect(page.getByRole('button', { name: 'Keep it together' })).toBeHidden();
+
+  await page.keyboard.press('Control+2');
+  await page.getByRole('button', { name: /^Describe my data/ }).click();
+  await page.getByRole('button', { name: 'Add a variable to Variables to describe' }).click();
+  await page.getByRole('option', { name: /^Every variable here/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('button[data-remove]')).toHaveCount(3); // the village, the farm and the water, once
+  await page.getByRole('button', { name: 'Look at these variables' }).click();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: 'Run Summary table' }).click();
+  const lines = page.getByRole('article', { name: 'Summary table' }).getByRole('row');
+  await expect(lines.filter({ hasText: 'well' })).toContainText('12 (50.0%)');
+  await expect(lines.filter({ hasText: 'Not chosen' })).toHaveCount(0);
+  await expect(lines.nth(3)).toContainText('Other'); // after North and West
+});

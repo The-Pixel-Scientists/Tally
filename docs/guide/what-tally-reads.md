@@ -197,6 +197,10 @@ A database or a laboratory may send a row for each thing it measured: `Patient`,
 row for each patient and a variable for each test. A unit in a column beside them goes into
 the label.
 
+KoboToolbox heads a column by the groups it is in, such as `household/water_source/well`. Tally's label for it is “Household water source [well]”. Typeform writes yes and no as 1 and 0: the data check offers to call them Yes and No, where the heading is a question that can be answered so.
+
+What Qualtrics, LimeSurvey, Typeform, SurveyMonkey and KoboToolbox write down of each response by themselves, such as when it was sent and how long it took, stays in the file. **Every variable here** leaves it out, and says so, when you describe your data.
+
 ## A column for each month, quarter or week
 
 Figures are often kept with a column for each time they were taken: `2022`, `2023`, `2024`, or

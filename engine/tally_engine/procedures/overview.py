@@ -10,7 +10,7 @@ import numpy as np
 from scipy import stats
 
 from .. import survey
-from ..datasets import Problem
+from ..datasets import Problem, code_key
 from ..models import holm
 from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, in_a_line, significant, told, yes_chart
 from . import WEIGHT_COL as W, Opt, Slot, procedure
@@ -79,7 +79,7 @@ def number_words(d: dict, middle: bool, decimals: int) -> str:
 
 def most_apart(ctx, t: dict, by: str, heads: list[str], n: int) -> dict:
     """The chart of the one thing that differs most between the groups."""
-    name, b, d = ctx.short(t["name"], 40), ctx.short(by, 30), t["drawn"]
+    name, b, d = ctx.short(t["name"], 40), ctx.short(by, 40), t["drawn"]
     sure = significant(t["p"])
     if "answers" in d:
         chart = bar_chart(f"{name}, by {b}", d["answers"], [{"name": h, "values": v} for h, v in zip(heads, d["values"])], x_label=name, y_label="% of each group", suffix="%", decimals=0, horizontal=len(d["answers"]) > 5)
@@ -89,6 +89,20 @@ def most_apart(ctx, t: dict, by: str, heads: list[str], n: int) -> dict:
         chart = bar_chart(f"{d['what']} {name}, by {b}", heads, [{"name": d["what"], "values": d["values"]}], x_label=b, y_label=f"{d['what']} {name}", decimals=d["decimals"], horizontal=len(heads) > 6)
     return told(chart, headline=f"{name} differs most between the groups of {b}" if sure else f"Nothing here clearly differs between the groups of {b}",
                 description=(f"{name}, by {b}: of everything in the table, this differs most." if sure else f"{name}, by {b}: the nearest to a difference, and chance could give one as big."), n=n)
+
+
+def ticked(ctx, names: list[str], frame) -> dict[str, tuple[str, str]]:
+    """The answers to a tick all that apply question among these: {variable:
+    (the question, the code that says it was chosen)}. Each is a line of its
+    question, and how many did not choose it goes without saying."""
+    out = {}
+    for s in ctx.meta.get("sets") or []:
+        mine = [n for n in names if n in s["vars"]]
+        chosen = code_key(s.get("counted", 1))
+        held = {n: {code_key(x) for x in frame[n].dropna().unique()} for n in mine}
+        if s.get("kind") == "dichotomy" and len(mine) > 1 and len(both := set().union(*held.values())) == 2 and chosen in both and all(held.values()):
+            out |= {n: (s.get("label") or s["name"], chosen) for n in mine if n not in out}
+    return out
 
 
 @procedure(
@@ -133,7 +147,12 @@ def summary_table(ctx, slots, o):
     codes = ctx.frame([*names, *([by] if by else [])], drop=False, codes=counted) if counted else everyone
     codes = codes.dropna(subset=[by]) if by and counted else codes
 
+    ticks = ticked(ctx, names, everyone)
+    first = {q: next(n for n in names if ticks.get(n, ("",))[0] == q) for q, _ in ticks.values()}
+    names = sorted(names, key=lambda n: names.index(first[ticks[n][0]] if n in ticks else n))          # the answers to one question stand together
     rows, tested, used, averaged, shared, apart, crowded, untested = [], [], set(), [], [], [], [], False
+    chose: list[tuple[str, str, float]] = []
+    left_blank: dict[str, dict[str, dict]] = {}              # of each tick all that apply question, who is missing from each answer
     for name in names:
         var, label = ctx.var(name), ctx.label(name)
         number = as_number(var, everyone[name].nunique(), o["ratings"])
@@ -190,20 +209,33 @@ def summary_table(ctx, slots, o):
                 here = have & at & which
                 return f"{fmt_n(int(here.sum()))} ({fmt_num(100 * weight[here].sum() / weight[have & at].sum(), 1)}%)" if (have & at).any() else "–"
             drawn = {"answers": [words[i] for i in order], "values": [[100 * weight[at & (code == i)].sum() / weight[have & at].sum() if (have & at).any() else None for i in order] for k, at in parts if k != "all"]}
-            for i in order:
+            for i in [] if name in ticks else order:
                 mine.append({"what": words[i], **{k: cell(at, code == i) for k, at in parts}})
+            if name in ticks:
+                yes = np.isin(code, [i for i, v in enumerate(seen) if code_key(v) == ticks[name][1]])
+                mine.append({"what": label, **{k: cell(at, yes) for k, at in parts}})
+                chose.append((name, ticks[name][0], 100 * float(weight[have & yes].sum() / max(weight[have].sum(), 1e-300))))
             if len(order) < len(seen):
                 rest = ~np.isin(code, order)
                 mine.append({"what": f"({len(seen) - len(order):,} other answers)", **{k: cell(at, rest) for k, at in parts}})
             share = np.bincount(code[have], weights=weight[have], minlength=len(seen)) / max(sum(weight[have]), 1e-300)
-            shared.append((name, words[int(np.argmax(share))], 100 * float(share.max())))
+            if name not in ticks:
+                shared.append((name, words[int(np.argmax(share))], 100 * float(share.max())))
             used.add("share")
             if by and o["test"] != "none" and too_large(len(seen), G):
                 crowded.append(name)
             elif by and o["test"] != "none" and total:
                 p, how = answers_test(ctx, code[have], group[have], G, ctx.w(frame[have]) if ctx.weighted else None)
         gone = {k: int((~have & at).sum()) for k, at in parts}
-        if o["missing"] and any(gone.values()):
+        if name in ticks:
+            label = ticks[name][0]
+            left_blank.setdefault(label, {})[name] = gone
+            if len(left_blank[label]) == sum(1 for q, _ in ticks.values() if q == label) and o["missing"]:
+                alike = len({tuple(g.values()) for g in left_blank[label].values()}) == 1
+                for n, g in list(left_blank[label].items())[:1 if alike else None]:
+                    if any(g.values()):
+                        mine.append({"what": "Missing" if alike else f"Missing from {ctx.label(n)}", **{k: fmt_n(c) for k, c in g.items()}})
+        elif o["missing"] and any(gone.values()):
             mine.append({"what": "Missing", **{k: fmt_n(n) for k, n in gone.items()}})
         mine = [{"name": label, **r} for r in mine]
         if p == p:
@@ -227,6 +259,7 @@ def summary_table(ctx, slots, o):
         used.add("answers")
     res.table("Summary of the data" + (f" by {ctx.short(by)}" if by else ""), [col("name", "", "text", merge=True), col("what", "", "text"), *top, *([col("p", "p, corrected" if fixed else "p", "p")] if tested else [])], rows, [
         "Percentages are of the cases with an answer to that question, so without the missing ones." if "share" in used and not counted else "",
+        f"More than one answer could be chosen to {in_a_line([f'“{q}”' for q in left_blank])}, so {'its' if len(left_blank) == 1 else 'their'} percentages may add to more than 100." if left_blank else "",
         "The middle half runs from the lower quartile to the upper one." + (" It stands where a few cases are far from the rest and would pull the mean." if o["numbers"] == "fit" else "") if "median" in used else "",
         weights_note(ctx, len(everyone), what="percentages, means and medians are weighted, and the numbers of cases are not"), ctx.base_note(names),
         ("Each p is from " + in_a_line([said for key, said in tests.items() if key in used]) + (f", corrected by Holm's method for the {len(tested)} things compared." if fixed else ".")) if tested else "",
@@ -248,10 +281,13 @@ def summary_table(ctx, slots, o):
         res.sentence(f"The groups of {ctx.short(by)} {f'differed on {len(sure)}' if sure else 'did not differ significantly on any'} of the {len(tested)} compared" + (": " + "; ".join(f"{ctx.short(t['name'], 40)}, {fmt_p(t['p'])}" for t in sure[:6]) if sure else "") + ".")
     else:
         said = [f"“{word}” is the most common answer for {ctx.short(name, 40)} ({share:.0f}%)" for name, word, share in shared[:1]]
+        if chose and not said:
+            most = max((c for c in chose if c[1] == chose[0][1]), key=lambda c: c[2])
+            said = [f"{ctx.short(most[0], 40)} was chosen most for “{most[1]}” ({most[2]:.0f}%)"]
         said += [f"{ctx.short(name, 40)} {'has its middle at' if middle else 'averages'} {fmt_num(value, d)}" for name, value, middle, d in averaged[:1]]
         res.plain(f"This describes {fmt_n(len(everyone))} cases" + (f" in {G} groups of {ctx.short(by, 40)}" if by else "") + ("." if not said else ". " + in_a_line(said)[0].upper() + in_a_line(said)[1:] + "."))
         res.sentence(f"{len(everyone):,} cases were described on {len({r['name'] for r in rows}):,} variable{'s' if len(names) > 1 else ''}" + (f", by {ctx.short(by)}" if by else "") + ".")
-    numbers, others = [n for n, *_ in averaged], [n for n, *_ in shared]
+    numbers, others = [n for n, *_ in averaged], [n for n in names if n in {*(x for x, *_ in shared), *(x for x, *_ in chose)}]
     lines, grouped = [], f".groupby({by!r})" if by else ""
     if numbers:
         lines.append(f"print(df{grouped}[{numbers!r}].describe().T)")

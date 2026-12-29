@@ -83,6 +83,18 @@ def kind(about: str, answers: list[str], cases: int = 0) -> tuple[str, bool] | N
     return None
 
 
+# KoboToolbox and ODK write where each interview was held as _gps_latitude, which is somebody's door; Qualtrics has a guess, LocationLatitude.
+_THE_DOOR = re.compile(r"\bgps\b.*\b(lat|lon|lng|long)(itude)?\b", re.I)
+_ABOUT_WHERE = re.compile(r"\blocation (latitude|longitude)\b", re.I)
+
+
+def place(about: str) -> tuple[str, bool] | None:
+    """What a number tells of where somebody was, and whether that alone would do."""
+    if _THE_DOOR.search(about):
+        return "where they were, to the door", True
+    return ("roughly where they were", False) if _ABOUT_WHERE.search(about) else None
+
+
 def born(about: str) -> bool:
     return bool(_BORN.search(about)) and not _NOT_A_PERSON.search(about)
 
