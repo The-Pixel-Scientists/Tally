@@ -2130,6 +2130,7 @@ def told_in_the_gaps(files, meta: dict, group: str, outcome: list[str]) -> bool:
 
 
 A_FEW_OF_THEM = 3000
+_BY_THE_HOUR = re.compile(r"(?<![a-z])(?:block|flight|flying|airborne|journey|travel(?:ling)?|driving) (?:time|duration)(?![a-z])", re.I)          # 1:24 of these is an hour and 24 minutes
 
 
 def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | None:
@@ -2169,12 +2170,15 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
         if since := _since(files, meta, v):
             return since
         like = max(clock, key=clock.get)
-        if amounts.HOW_LONG_IT_WAS.search(label.replace("_", " ")) and (lengths := amounts.as_a_length(clock)):
+        if amounts.how_long(clock, label) and (lengths := amounts.as_a_length(clock)):
             like = max(lengths, key=lengths.get)
             first, second = (int(x) for x in like.split(":"))
             one = lambda unit, small: {"becomes": free_name(f"{v['name'][:52]}_{unit}", [x["name"] for x in meta["variables"]]),
                                        "fix": {"op": "clock_hours", "vars": [v["name"]], "unit": unit}, "fix_label": f"They are {unit} and {small}"}
-            return {"kind": "how_long_it_was", "variable": v["name"], **one("minutes", "seconds"), "or": one("hours", "minutes"),
+            ways = [one("minutes", "seconds"), one("hours", "minutes")]
+            if _BY_THE_HOUR.search(label.replace("_", " ")):
+                ways.reverse()
+            return {"kind": "how_long_it_was", "variable": v["name"], **ways[0], "or": ways[1],
                     "text": f"{label} is held as words, so there is no average or trend of it. {like} may be {first} minutes and {second} seconds, or {first} hours and {second} minutes, and the file does not say which. Choose one, and it is a number."}
         return {"kind": "clock_hours", "variable": v["name"], "becomes": free_name(f"{v['name'][:52]}_hours", [x["name"] for x in meta["variables"]]),
                 "text": f"{label} is a time of day, held as words, so there is no average or trend of it. As hours after midnight it is a number: {like} is {f'{clock[like]:.2f}'.rstrip('0').rstrip('.')}.",

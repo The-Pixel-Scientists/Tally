@@ -366,7 +366,7 @@ def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
         return m[1], lambda x: f"{fig(x)}{unit}"
     if unit in _AFTER_IT:
         return m[1], lambda x: f"{fig(x)}\u00a0{unit}"
-    if re.match(r"% ?[A-Za-z]", label) and not label.endswith("?"):          # % sold
+    if re.match(r"% ?[A-Za-z]", label) and not label.endswith("?") or re.search(r"[A-Za-z)] ?%$", label):          # % sold, and Attendance %
         return label, lambda x: f"{fig(x)}%"
     return label, fig
 

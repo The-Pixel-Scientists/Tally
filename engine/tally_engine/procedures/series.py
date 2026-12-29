@@ -72,12 +72,13 @@ def in_order(slots) -> str:
     return f"df.sort_values({by[0]!r}).dropna(subset={[name] + by!r})[{name!r}]" if by else f"df[{name!r}].dropna()"
 
 
-def file_order(res, ctx, slots) -> None:
+def file_order(res, ctx, slots, evenly: bool = True) -> None:
     """Say so when no variable gave the time order: the cases were taken
     as periods in the order they stand in the file (#193), which on a
-    survey of people is no time order at all."""
+    survey of people is no time order at all. evenly: whether the method
+    takes the periods to be as far apart as one another."""
     by_the_file(res, ctx, slots)
-    gaps_in_time(res, ctx, slots)
+    gaps_in_time(res, ctx, slots, evenly)
     if not slots["time"]:
         res.notice(f"Taken in the order of the cases in the file, as no variable gave the time order: case 1 is period 1, and so on. "
                    f"If {ctx.short(slots['series'][0])} is not one value a period in that order, choose the variable that dates each case under Time order.", "warn")
@@ -300,11 +301,37 @@ def _between(times: pd.Series, step: pd.Timedelta) -> list[pd.Timestamp]:
     return [a + step * k for a, b in zip(times, times[1:]) for k in range(1, round((b - a) / step))]
 
 
-def gaps_in_time(res, ctx, slots) -> None:
+def unevenly_apart(when: pd.Series) -> str | None:
+    """What to say of readings that keep no step, or of numbers such as years
+    where a few are left out. None where they are as far apart as one another."""
+    dated = pd.api.types.is_datetime64_any_dtype(when)
+    if not dated and not pd.api.types.is_numeric_dtype(when):
+        return None
+    at = pd.Series(when.dropna().unique()).sort_values(ignore_index=True)
+    apart = at.diff().dropna().dt.total_seconds() / 86400 if dated else at.astype("float64").diff().dropna()
+    if len(apart) < 8:
+        return None
+    usual, near, far = apart.quantile([0.5, 0.1, 0.9])
+    if far >= 3 * near:
+        unit, size = ("days", 1) if usual >= 1 else ("hours", 1 / 24) if usual >= 1 / 24 else ("minutes", 1 / 1440)
+        said = lambda x: (n := f"{x / size:,.0f}" if x >= size else f"{x / size:.1g}") + f" {unit.removesuffix('s') if n == '1' else unit}"
+        span = f": a tenth of them came within {said(near)} of the last, and a tenth after {said(far)} or more" if dated else ""
+        return (f"The readings are not evenly apart{span}. Each is taken as one step after the last, so a long gap counts as a short one."
+                + (" For one figure a week or a month, make groups of the dates and aggregate, both under Data." if dated else ""))
+    times = apart / usual
+    if not dated and (n := int((times.round() - 1).clip(lower=0).sum())) and (times - times.round()).abs().max() < 0.01:
+        return f"{n:,} step{'s' if n != 1 else ''} between the first and the last {'have' if n != 1 else 'has'} no figure in the file. Those either side of a gap are taken as next to one another, so a season may slip."
+    return None
+
+
+def gaps_in_time(res, ctx, slots, evenly: bool = True) -> None:
     """Say so when periods are left out: the ones either side are read as
     next to one another, and every season after them slips."""
     for name in slots["time"]:
-        found = left_out(ctx.frame([name, slots["series"][0]])[name])
+        when = ctx.frame([name, slots["series"][0]])[name]
+        found = left_out(when)
+        if evenly and not found and (said := unevenly_apart(when)):
+            res.notice(said, "warn")
         if found and found[1]:
             unit, n = found[0], len(found[1])
             if unit in THROUGH_THE_DAY:
@@ -405,9 +432,9 @@ def future_labels(labels: list[str], h: int) -> list[str]:
             return [write(dates.iloc[-1] + step * (i + 1)) for i in range(h)]
         return [f"+{i + 1}" for i in range(h)]
     try:
-        last = float(labels[-1])
-        step = last - float(labels[-2])
-        return [f"{last + step * (i + 1):g}" for i in range(h)]
+        at = [float(x) for x in labels]
+        step = float(np.median(np.diff(at)))                      # the last gap is not what most are, where a night had cloud
+        return [f"{round(at[-1] + step * (i + 1), 4):.12g}" for i in range(h)]
     except ValueError:
         return [f"+{i + 1}" for i in range(h)]
 

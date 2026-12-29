@@ -1517,7 +1517,16 @@ _DAY_AND_MONTH = re.compile(rf"\s*(\d{{1,2}})(?:st|nd|rd|th)?[- ]{_MONTH}\s*", r
 _DAY_SLASH_MONTH = re.compile(r"\s*(\d{1,2})[/.](\d{1,2})\s*")                 # 01/03, and only under a heading that says it is a date: marks are written so too
 _AND_THE_TIME = re.compile(r"^\s*(\S.*?),?\s+(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\s*$")
 _SAYS_WHEN_IT_WAS = re.compile(r"(?<![a-z])(?:date|day|when|on|visited|seen|dob)(?![a-z])", re.I)
+_A_DAY_IN_FULL = re.compile(r"(0[1-9]|[12]\d|3[01])/(0[1-9]|1[0-2])")
 _LONG_GAP = 60          # days with nothing in them, after which a list of dates may be said to begin
+
+
+def _as_a_day(answers) -> bool:
+    """25/03 and 02/04, each part of two figures and a month such as 03 among
+    them, whatever the heading: marks are not written so. 08/09 and 09/10 are
+    years that run from one to the next."""
+    said = [_A_DAY_IN_FULL.fullmatch(str(a).strip()) for a in answers]
+    return len(said) >= 5 and all(said) and any(m[2] < "10" for m in said) and any(m[1] > "12" for m in said) and not all(int(m[2]) == int(m[1]) + 1 for m in said)
 
 
 def span_of(when: pd.Series) -> str:
@@ -1542,7 +1551,7 @@ def days_of_no_year(s: pd.Series, latest: int | None = None, today: dt.date | No
             return None
         made = {x: day + pd.Timedelta(hours=int(m[2]), minutes=int(m[3]), seconds=int(m[4] or 0)) for (x, m), day in zip(parts.items(), found[0])}
         return pd.to_datetime(s.astype("object").map(made)), found[1]
-    if len(have) < 3 or not (form := _DAY_AND_MONTH if _DAY_AND_MONTH.fullmatch(str(have.iloc[0])) else _DAY_SLASH_MONTH if _DAY_SLASH_MONTH.fullmatch(str(have.iloc[0])) and _SAYS_WHEN_IT_WAS.search(str(s.name or "").replace("_", " ")) else None):
+    if len(have) < 3 or not (form := _DAY_AND_MONTH if _DAY_AND_MONTH.fullmatch(str(have.iloc[0])) else _DAY_SLASH_MONTH if _DAY_SLASH_MONTH.fullmatch(str(have.iloc[0])) and (_SAYS_WHEN_IT_WAS.search(str(s.name or "").replace("_", " ")) or _as_a_day(have.unique())) else None):
         return None
     read, turned = {}, form is _DAY_SLASH_MONTH and any((m := form.fullmatch(str(x))) and int(m[2]) > 12 for x in have.unique())          # 01/13 has its month first
     for said in have.unique():

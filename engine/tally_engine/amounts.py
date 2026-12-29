@@ -512,6 +512,19 @@ def _worked(answers: list[str]):
 
 
 HOW_LONG_IT_WAS = re.compile(r"(?<![a-z])(duration|length|running time|run ?time|elapsed|took|time taken|(?:track|song|lap|film|call|session) (?:time|length))(?![a-z])", re.I)
+_SPENT_ON = re.compile(r"(?<![a-z])(?:block|flight|flying|airborne|journey|travel(?:ling)?|driving|cooking|playing|waiting|wait|queue(?:ing)?) time(?![a-z])", re.I)
+
+
+def how_long(answers, label: str) -> bool:
+    """Whether 0:52 and 1:24 are how long something took, and no time of day:
+    the heading says so, or some have 0 for the hour, none is as late as ten
+    and none is written 09:05. A flight at 07:15 and 18:40 is when it left."""
+    said = [str(a).strip() for a in answers]
+    at = [int(m[1]) if (m := _MINUTES.match(a)) else None for a in said]
+    if len(at) < FEWEST or None in at or _A_MOMENT.search(label.replace("_", " ")):
+        return False
+    said_so = label.replace("_", " ")
+    return bool(HOW_LONG_IT_WAS.search(said_so)) or max(at) < 10 and (bool(_SPENT_ON.search(said_so)) or 0 in at and not any(re.match(r"0\d:", a) for a in said))
 
 
 def as_a_length(answers) -> dict[str, float]:
