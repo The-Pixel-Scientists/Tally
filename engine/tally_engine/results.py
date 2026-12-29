@@ -356,6 +356,27 @@ _AFTER_IT = frozenset("kr Fr zł Kč Ft ₽ ₴ лв lei грн руб CHF SEK N
 _ITS_UNIT = re.compile(r"(.*\S) \(([^()]{1,12})\)")
 
 
+_MINUTES = frozenset(("minutes", "mins", "min"))
+_PACES = frozenset(("min/km", "mins/km", "min/mile", "mins/mile", "min/mi", "min/100m"))
+
+
+def _minutes_and_seconds(said: str, x, pace: bool = False) -> str | None:
+    """5.75 minutes is 5 min 45 s, and nobody should take it for 5:75. None
+    for a figure with no part of a minute in it, or that is not one."""
+    m = re.fullmatch(r"([-+\u2212]?)(\d[\d,]*\.\d+)", said)
+    if not m:
+        return None
+    much = float(m[2].replace(",", ""))
+    if isinstance(x, (int, float, np.number)) and abs(abs(float(x)) - much) <= 0.5 * 10.0 ** -len(m[2].split(".")[1]) + 1e-9:
+        much = abs(float(x))                            # before it was rounded
+    if much < 1 / 6 and not pace:
+        return f"{m[1]}{fmt_num(much * 60, 1)}\u00a0s"
+    whole, left = divmod(math.floor(much * 60 + 0.5), 60)
+    if pace:
+        return f"{m[1]}{whole:,}:{left:02d}"
+    return m[1] + "\u00a0".join([*([f"{whole:,}\u00a0min"] if whole else []), *([f"{left}\u00a0s"] if left or not whole else [])])
+
+
 def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
     """A measure as an everyday sentence has it, and how its figures are
     said: "Takings (£)" and 865.49 are Takings and £865.49."""
@@ -365,6 +386,10 @@ def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
         return m[1], lambda x: re.sub(r"^([-\u2212]?)", rf"\g<1>{unit}", fig(x), count=1)
     if unit in _AGAINST_IT:
         return m[1], lambda x: f"{fig(x)}{unit}"
+    if unit in _MINUTES:
+        return m[1], lambda x: _minutes_and_seconds(fig(x), x) or f"{fig(x)}\u00a0{unit}"
+    if unit in _PACES:
+        return m[1], lambda x: f"{_minutes_and_seconds(fig(x), x, True) or fig(x)}\u00a0{unit}"
     if unit in _AFTER_IT:
         return m[1], lambda x: f"{fig(x)}\u00a0{unit}"
     if re.match(r"% ?[A-Za-z]", label) and not label.endswith("?") or re.search(r"[A-Za-z)] ?%$", label):          # % sold, and Attendance %
@@ -434,7 +459,9 @@ ONE = re.compile(r"(?<!, )(?<![\d,.\u2013-])\b1 (case|period)s\b")
 
 def once_averaged(text: str) -> str:
     """A file of averages has "Mean of Weight" in it, and the mean of that is said once."""
-    return re.sub(r"\b([Mm]ean of |On average, )(?:Mean of )+", r"\1", text) if "Mean of " in text else text
+    if "Mean of " in text:
+        text = re.sub(r"\b([Mm]ean of |On average, )(?:Mean of )+", r"\1", text)
+    return re.sub(r"\bOn average, (?=(?:Average|Mean|Avg) \w)", "", text) if "On average, " in text else text
 
 
 def just_one(text: str) -> str:
