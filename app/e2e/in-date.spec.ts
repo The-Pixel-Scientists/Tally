@@ -77,3 +77,30 @@ test('the contracts that end in the next three months, and which they are', asyn
   await expect(page.getByText(/6 of the 40 cases \(15%\) say “Yes” to Ends from /)).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Supplier' })).toBeVisible();
 });
+
+test('who was done lately enough from the day it was last done, by one press and by the Change menu', async ({ page }) => {
+  const day = (away: number) => new Date(Date.now() + away * 86_400_000).toISOString().slice(0, 10);
+  const rows = Array.from({ length: 40 }, (_, i) => `${i + 1} Mill Lane,${['North', 'South'][i % 2]},${i % 10 === 9 ? '' : day(-20 * i - 1)}`);
+  await open(page, 'e2e boilers', ['Address,Area,Last service', ...rows]);
+  await page.getByRole('button', { name: /^Describe my data/ }).click();
+  await add(page, 0, /^(?!Every variable).*Last service/);
+  await page.getByRole('button', { name: /^Look at/ }).click();
+  await expect(page.getByText(/Last service is the day something was last done\..* 4 have no date, and are counted as not done/)).toBeVisible();
+  await page.getByRole('button', { name: 'See which were in the last 12 months' }).click();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: 'Run Frequencies' }).click();
+  await expect(page.getByText(/45\.0% of the 40 cases with an answer have “Yes” for Last service in the 12 months to/)).toBeVisible();
+
+  await page.keyboard.press('Control+1');
+  await page.getByRole('button', { name: /^Change/ }).click();
+  await page.getByRole('menuitem', { name: /^Variables/ }).click();
+  await page.getByRole('menuitem', { name: 'What is in date, or was done lately' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /^Add/ }).first().click();
+  await page.getByRole('option', { name: /Last service/ }).first().click();
+  await page.keyboard.press('Escape');
+  await dialog.getByRole('radio', { name: 'The day it was last done' }).check();
+  await dialog.getByRole('radio', { name: '6 months' }).check();
+  await dialog.getByRole('button', { name: 'Make a yes or no' }).click();
+  await expect(page.getByText(/made: whether each was done in the 6 months to .* 4 cases with no date are left out/)).toBeVisible();
+});

@@ -165,6 +165,11 @@ With one date, such as when each MOT is due or each contract ends, it also offer
 which run out in the next three months. In a register of contracts, what they cost a year
 is added up with the ones that have ended left out, if you say so.
 
+Where the date is when something was last done, such as a service, a DBS check or a
+donor's last gift, Tally offers to see which were in the last twelve months, or three
+years, and then lists the ones that are due again. The same is under Change, as What is
+in date, or was done lately.
+
 ### Stock to order again, and anything else with a limit
 
 Where what is in stock stands beside its reorder level, or a speed beside the limit on
