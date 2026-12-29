@@ -17,7 +17,7 @@ from statsmodels.stats.oneway import anova_oneway
 from .. import survey
 from ..datasets import Problem, missing_mask
 from ..models import holm
-from ..ratings import ends_in_words
+from ..ratings import WOULD_RECOMMEND, ends_in_words
 from ..results import Result, bar_chart, chance, col, dot_chart, fmt_n, fmt_num, fmt_p, listed, significant, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 from .compare import weighted_test
@@ -39,6 +39,12 @@ def sides(codes: list[float], count: str) -> tuple[list[float], list[float]]:
 
 def from_nought_to_ten(codes: list[float]) -> bool:
     return codes[0] == 0 and codes[-1] == 10 and all(c.is_integer() for c in codes)
+
+
+def asked_to_recommend(said: str, codes: list[float], labels: list[str]) -> bool:
+    """How likely are you to recommend us, with 60 answers and nobody who said
+    0: a Net Promoter Score all the same, unless a label says it began at 1."""
+    return bool(WOULD_RECOMMEND.search(said.replace("_", " "))) and ends_in_words(said) in (None, (0, 10)) and codes[0] >= 0 and 9 <= codes[-1] <= 10 and all(c.is_integer() for c in codes) and labels[0] == f"{codes[0]:g}"
 
 
 def in_words(side: list[float], said: dict[float, str]) -> str:
@@ -112,7 +118,7 @@ def net_score(ctx, slots, o):
         if len(codes) < 2:
             res.notice(f"Everyone gave the same answer to {ctx.short(name)}, and it has no labels to say what else they could have said, so it is left out.", "warn")
             continue
-        count = o["count"] if o["count"] != "auto" else "promoters" if from_nought_to_ten(codes) else "middle"
+        count = o["count"] if o["count"] != "auto" else "promoters" if from_nought_to_ten(codes) or asked_to_recommend(f"{name} {ctx.label(name)}", codes, labels) else "middle"
         if count == "promoters" and not from_nought_to_ten(codes):
             if codes[0] < 0 or codes[-1] > 10 or codes[-1] < 9:
                 raise Problem(f"{ctx.short(name)} has answers from {codes[0]:g} to {codes[-1]:g}, and a Net Promoter Score is for a question from 0 to 10. Choose another way to count, or leave it out.")

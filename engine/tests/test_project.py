@@ -338,6 +338,8 @@ def test_the_changes_in_a_project_are_checked_on_the_way_in(client, tmp_path):
 
 # Figures that are found by searching, and are now found more closely than the first Tally found them.
 CLOSER = {"mixed": 1e-4, "regression_ordinal": 1e-4}
+# What the first Tally had wrong: it was too sure of few clusters and few studies, and of gaps it had filled (test_freedom.py).
+TOO_SURE = {"gee": {"se", "stat", "p", "lo", "hi"}, "mixed": {"p", "lo", "hi"}, "meta_analysis": {"lo", "hi", "z", "p", "pi_lo", "pi_hi"}, "multiple_imputation": {"mean", "est", "b", "se", "stat", "df", "p", "lo", "hi", "fmi"}}
 
 
 def test_a_project_the_first_tally_saved_opens_and_gives_the_same_figures(client):
@@ -357,5 +359,5 @@ def test_a_project_the_first_tally_saved_opens_and_gives_the_same_figures(client
             assert len(rows) == len(b["rows"]), (was["procedure"], b.get("title"))
             for before, after in zip(b["rows"], rows):
                 for k, v in before.items():
-                    if isinstance(v, (int, float)) and not k.startswith("_"):
+                    if isinstance(v, (int, float)) and not k.startswith("_") and k not in TOO_SURE.get(was["procedure"], ()):
                         assert after[k] == pytest.approx(v, rel=CLOSER.get(was["procedure"], 1e-5), abs=1e-9), (was["procedure"], b.get("title"), k)

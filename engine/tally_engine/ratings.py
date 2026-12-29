@@ -979,6 +979,7 @@ def taken_again(words: list[str]) -> dict[str, list[int]] | None:
 
 
 SCALE_SAID = re.compile(r"[(\[]\s*(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s*[)\]]|\b(?:from|scale of)\s+(\d{1,2})\s+to\s+(\d{1,2})\b|\b(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s+scale\b", re.IGNORECASE)
+WOULD_RECOMMEND = re.compile(r"\b[ec]?nps\b|\bpromoter\b|\blikel\w* .*\brecommend|\brecommend .*\b(friend|colleague|famil)", re.I)          # a question made to be told as a Net Promoter Score
 
 
 def ends_in_words(question: str) -> tuple[float, float] | None:

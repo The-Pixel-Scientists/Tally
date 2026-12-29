@@ -36,7 +36,7 @@ from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem, a_questions_mark, code_key
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
 from .occasions import a_score_each, one_time_only
-from .ratings import as_asked, ends_in_words, grades, in_bands, in_order
+from .ratings import WOULD_RECOMMEND, as_asked, ends_in_words, grades, in_bands, in_order
 from .ratings import months as ratings_months
 from .ratings import one_question as said_of_one_question
 from .worded import names_for, number_and_word, yes_and_how_many
@@ -306,12 +306,11 @@ def maybe_nought_to_ten(v: dict) -> bool:
 
 
 _WHAT_FOLLOWS = re.compile(r"\b(prices?|takings|sales|sold|revenue|turnover|quantity|demand)\b", re.I)          # more often what is to be explained than what explains it
-_WOULD_RECOMMEND = re.compile(r"\b[ec]?nps\b|\bpromoter\b|\blikel\w* .*\brecommend|\brecommend .*\b(friend|colleague|famil)", re.I)
 
 
 def would_recommend(v: dict) -> bool:
     """eNPS, or How likely are you to recommend us: a question made to be told as a Net Promoter Score."""
-    return bool(_WOULD_RECOMMEND.search(f"{v['name']} {v.get('label') or ''}".replace("_", " "))) and (from_nought_to_ten(v) or maybe_nought_to_ten(v))
+    return bool(WOULD_RECOMMEND.search(f"{v['name']} {v.get('label') or ''}".replace("_", " "))) and (from_nought_to_ten(v) or maybe_nought_to_ten(v))
 
 
 def groups_in(v: dict) -> int:
