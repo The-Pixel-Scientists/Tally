@@ -574,7 +574,7 @@ def compared(ctx, res, by: str, held: dict, called: dict, times: list[str], char
             alone = len({(r["question"], r["answer"]) for r in shown}) == 1
             top = next((r for r in sure if r in mine), None)
             words = f"{named(top)} changed {'more in one group than the other' if two else 'by different amounts in the groups'}" if top else "No clear difference between the groups"
-            res.chart(told(dot_chart(f"Change from {times[0]} to {times[1]} in each group of {title}" + ("" if share else ", means"),
+            res.chart(told(dot_chart(f"Change from {times[0]} to {times[1]} in each group" + ("" if share else ", means"),
                                      [{"label": r["group"] if alone else f"{r['question']}{f' ({r['answer']})' if share else ''}: {r['group']}", "est": r["change"], "lo": r["lo"], "hi": r["hi"]} for r in shown],
                                      x_label="Change" + (", in percentage points" if share else ""), decimals=1 if share else 2, ref={"value": 0, "label": "No change"}),
                            words,
@@ -592,7 +592,7 @@ def compared(ctx, res, by: str, held: dict, called: dict, times: list[str], char
         Opt("follow", "In a rating, follow", "select", "mean", (("mean", "The mean answer"), ("share", "The share of high answers"), ("each", "Every answer"))),
         Opt("chart", "Chart of the changes", "check", True),
     ],
-    about="One table with a line for each question: the first time, the second, the change with its 95% interval, how many people went up, stayed and went down, and whether it is more than chance would easily give. A rating and a number are followed by their means, and a choice by each answer. For the same people twice; Change between waves is for different people each time.",
+    about="One table with a line for each question: the first time, the second, the change with its 95% interval, how many people went up, stayed and went down, and whether it is more than chance would easily give. A rating and a number are followed by their means, and a choice by each answer. With groups to compare, it says whether one changed more than another. For the same people twice; Change between waves is for different people each time.",
 )
 def paired_change(ctx, slots, o):
     first, second = slots["first"], slots["second"]

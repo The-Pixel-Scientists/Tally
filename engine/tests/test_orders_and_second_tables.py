@@ -95,3 +95,32 @@ def test_a_price_keeps_its_pence(tmp_path, written, places):
     df, known, _ = read_upload(str(tmp_path / "p.csv"), "p.csv")
     assert df["Price"].sum() == pytest.approx(sum(float(x.strip('"£').replace(',', '') or 0) for x in written))
     assert build_variables(df, known)[1]["decimals"] == places
+
+
+def till(n=300, count=True):
+    """A row for each thing sold, with the order's number and time on each."""
+    rng, rows = np.random.default_rng(2), []
+    for order in range(n):
+        for _ in range(int(rng.integers(1, 4))):
+            item = int(rng.integers(5))
+            rows.append({"Order No.": f"#{1000 + order}", "Time": f"{8 + order % 9:02d}:{order % 60:02d}", "Item": ["Tea", "Latte", "Cake", "Soup", "Mug"][item], **({"Qty": 1} if count else {}), "Price": [2.4, 3.5, 3.8, 5.9, 9.5][item]})
+    return pd.DataFrame(rows)
+
+
+@pytest.mark.parametrize("count", [True, False])
+def test_two_of_one_thing_in_an_order_are_no_mistake(files, count):
+    d = till(count=count)
+    assert d.duplicated().sum() > 20
+    meta = files.adopt("till", d, {}, {"kind": "upload"})
+    found = [f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "duplicate_cases"]
+    if count:
+        assert "two of the same thing in one order" in found[0]["detail"] and not found[0].get("fix")
+    else:
+        assert not found
+
+
+def test_an_export_with_its_orders_twice_over_is_still_told_of(files):
+    d = till().drop_duplicates()
+    meta = files.adopt("till", pd.concat([d, d.iloc[:60]], ignore_index=True), {}, {"kind": "upload"})
+    found = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "duplicate_cases")
+    assert found["cases"] == 60 and "may have been entered or exported twice" in found["detail"]

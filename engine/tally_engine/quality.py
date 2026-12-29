@@ -42,7 +42,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 49
+RULES = 50
 LEVELS = ("fix", "look", "note")
 SHOWN = 5            # cases named for one variable, to be gone to
 LISTED = 12          # variables named in one finding; the rest are counted
@@ -545,6 +545,32 @@ def _by_the_item(df: Columns, variables: list[dict]) -> bool:
     return on_the_first_row(lambda n: (col := df.one(n)).mask(missing_mask(col, info[n])), list(info), len(df)) is not None
 
 
+_ORDER = re.compile(r"(?:.*\b)?(?:order|invoice|receipt|basket|transaction|bill|ticket|sale|booking|till)s?(?: *(?:no\.?|num(?:ber)?|id|ref(?:erence)?|code|#))?", re.I)
+_HOW_MANY = re.compile(r"\b(qty|quantity|units|no\.? of items|items)\b", re.I)
+
+
+def _lines_of_orders(df: Columns, variables: list[dict], copies: np.ndarray) -> tuple[bool, bool]:
+    """Whether each row is a line of an order, with the order's number on
+    each, so that two the same may be two of the same thing; and whether how
+    many of it were bought is there, so that they would more often be one
+    line. An export that holds its orders twice over is no such file."""
+    called = {v["name"]: str(v.get("label") or v["name"]).replace("_", " ") for v in variables}
+    for v in variables:
+        if v["type"] not in ("text", "number") or not _ORDER.fullmatch(called[v["name"]].strip()) or v["type"] == "number" and df.one(v["name"]).mod(1).any():
+            continue
+        order = df.one(v["name"])
+        if order.isna().any() or not 0.2 * len(order) <= order.nunique() <= 0.95 * len(order):
+            continue
+        again = np.zeros(len(order), dtype=int)
+        again[copies] = 1
+        each = pd.DataFrame({"again": again}).groupby(order.to_numpy())["again"].agg(["sum", "size"])
+        several = each[(each["sum"] > 0) & (each["size"] - each["sum"] > 1)]             # of several things, one or more there again
+        if len(several) and (several["sum"] >= several["size"] - several["sum"]).mean() >= 0.5:
+            return False, False
+        return True, any(_HOW_MANY.search(c) for c in called.values())
+    return False, False
+
+
 def _where(col: pd.Series, answers: list) -> list[int]:
     """The first few cases that hold one of these answers, counted from 0."""
     return np.flatnonzero(col.isin(answers).to_numpy(dtype=bool, na_value=False))[:SHOWN].tolist() if answers else []
@@ -560,15 +586,18 @@ def _cases(df: Columns, variables: list[dict]) -> list[dict]:
     dup, empty = len(copies), len(blanks)
     if dup and _by_the_item(df, variables):             # two mugs in one order are two mugs
         dup = 0
+    in_an_order, counted = _lines_of_orders(df, variables, copies) if dup else (False, False)
+    if in_an_order and not counted:
+        dup = 0
     # Where a fifth of the cases or more repeat, repeats are what the file is (a few questions, many people), not a fault.
     if dup and dup / n <= 0.2:
         # Two people cannot share an identifier, or a measure that takes a different value for nearly everyone, by chance;
         # two people can well give the same answers to a handful of questions. Only the first is safe to delete in one go.
-        sure = bool(ids) or any(v["type"] != "text" and df.one(v["name"]).nunique() >= 0.5 * n for v in variables)
+        sure = not in_an_order and (bool(ids) or any(v["type"] != "text" and df.one(v["name"]).nunique() >= 0.5 * n for v in variables))
         out.append(_finding(
             "duplicate_cases", "look", "Cases that are exact copies",
             f"{_n(dup, 'case')} {'is' if dup == 1 else 'are'} identical to an earlier case on every variable. "
-            + ("That usually means the same record was entered or exported twice." if sure else "The same record may have been entered or exported twice, though in a file with few variables two people can simply have given the same answers."),
+            + ("That usually means the same record was entered or exported twice." if sure else "They may be two of the same thing in one order, or one line entered twice." if in_an_order else "The same record may have been entered or exported twice, though in a file with few variables two people can simply have given the same answers."),
             cases=dup, fix={"label": "Delete the copy" if dup == 1 else f"Delete the {dup:,} copies, keeping one of each", "op": "clean_cases", "args": {"what": "duplicates"}} if sure else None, at=copies))
     items = []
     for v in ids:

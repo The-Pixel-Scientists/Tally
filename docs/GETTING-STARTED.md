@@ -427,7 +427,9 @@ file**. The dialog says what will happen before it does.
   brings each person's second answers in beside the first, and the labels say
   which is which: “How sure are you? (before)” and “How sure are you? (after)”.
   In Basic, Analyse then starts with **See how each person changed**. In Expert,
-  choose **Change for each person**.
+  choose **Change for each person**. To see whether the people on the course
+  changed more than those still waiting, give it the variable that says who is
+  who under **Groups of people to compare**.
 
 **Its variables, beside these** is for more about the same people. Where
 the other file has hardly a question in common with this one and mostly the same
@@ -467,7 +469,8 @@ Six that survey work often asks for:
   since the last wave, and by more than chance would easily give.
 - [Change for each person](guide/compare-groups.md#change-for-each-person) does
   the same where the same people answered twice, as before and after a course,
-  and counts how many went up, stayed and went down.
+  and counts how many went up, stayed and went down. Give it groups, and it says
+  whether one changed more than another.
 - [Equivalence tests](guide/compare-groups.md) say whether two averages are close
   enough to count as the same, which finding no difference does not show.
 

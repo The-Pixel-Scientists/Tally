@@ -355,3 +355,66 @@ def test_the_guide_warns_of_each_question_and_not_of_all_as_one(files):
     from tally_engine import chooser as guide
     meta = files.adopt("twice", twice(), RATED, {"kind": "upload"})
     assert guide.cautions(files, meta, "repeated", {"measures": FIRST + SECOND}) == []
+
+
+def by_group():
+    r = np.random.default_rng(8)
+    d = twice()
+    d["had"] = np.where(np.arange(len(d)) % 2, 1.0, 2.0)
+    d["school"] = [["Ash", "Beech", "Cedar"][i] for i in r.integers(0, 3, len(d))]
+    d.loc[d.had == 1, "h_after"] += 3
+    return d
+
+
+HAD = {**RATED, "had": {"measure": "nominal", "label": "What they had", "values": {"1": "The course", "2": "Waiting list"}}}
+
+
+def test_the_change_is_compared_between_two_groups(study):
+    d = by_group()
+    out = study(d, known=HAD).run("paired_change", {}, first=FIRST, second=SECOND, by=["had"])
+    means, shares, each = out.table("How much each group's mean"), out.table("How much each group's share"), out.table("Means at the two times")
+    assert [c["label"] for c in means["columns"][1:4]] == ["The course", "Waiting list", "Difference"]
+    moved = {n: d[f"{n}_after"] - d[f"{n}_before"] for n in ("use", "q", "h")}
+    tests = {n: stats.ttest_ind(m[d.had == 1], m[d.had == 2], equal_var=False) for n, m in moved.items()}
+    for row, n, unit in ((shares["rows"][0], "use", 100), (means["rows"][0], "q", 1), (means["rows"][1], "h", 1)):
+        close(row["g0"], unit * moved[n][d.had == 1].mean()); close(row["diff"], unit * (moved[n][d.had == 1].mean() - moved[n][d.had == 2].mean()))
+        ci = tests[n].confidence_interval()
+        close(row["lo"], unit * ci.low); close(row["hi"], unit * ci.high)
+    for row, p in zip([shares["rows"][0], *means["rows"]], holm([tests[n].pvalue for n in ("use", "q", "h")])):
+        close(row["p"], p)
+    assert means["rows"][1]["differs"] == "Yes" and means["rows"][0]["differs"] == "Not clearly"
+    row, m = each["rows"][2], moved["h"][d.had == 1]
+    assert row["group"] == "The course" and [row[k] for k in ("up", "same", "down", "n")] == [(m > 0).sum(), (m == 0).sum(), (m < 0).sum(), len(m)]
+    text = " ".join(b["text"] for b in out.result["blocks"] if b.get("text"))
+    assert "unless people were put in one or another by chance" in text and "in “The course”" in text
+
+
+def test_the_change_is_compared_between_several_groups(study):
+    d = by_group()
+    out = study(d, known=HAD).run("paired_change", {}, first=["h_before"], second=["h_after"], by=["school"]).table("How much each group's mean")
+    assert [c["label"] for c in out["columns"]] == ["Question", "Ash", "Beech", "Cedar", "p", "Differs"]
+    from statsmodels.stats.oneway import anova_oneway
+    m = d.h_after - d.h_before
+    close(out["rows"][0]["p"], anova_oneway([m[d.school == s].to_numpy() for s in ("Ash", "Beech", "Cedar")], use_var="unequal", welch_correction=True).pvalue)
+
+
+def test_groups_that_cannot_be_compared_are_said(study):
+    d = by_group().assign(all=1.0, many=np.arange(len(twice())) % 9 + 1.0)
+    d["one"] = np.where(np.arange(len(d)) == 0, 2.0, 1.0)
+    s = study(d, known=HAD)
+    go = lambda by: s.run("paired_change", {}, first=["h_before"], second=["h_after"], by=[by])
+    with pytest.raises(Problem, match="only one group"):
+        go("all")
+    with pytest.raises(Problem, match="compares up to 8"):
+        go("many")
+    with pytest.raises(Problem, match="as well as the groups"):
+        go("h_after")
+    row = go("one").table("How much each group's mean")["rows"][0]
+    assert row["p"] is None or np.isnan(row["p"])
+
+
+def test_the_guide_compares_the_change_between_groups(files):
+    from tally_engine import chooser as guide
+    meta = files.adopt("twice", by_group(), HAD, {"kind": "upload"})
+    got = guide.suggest_tried(files, meta, "repeated", {"measures": FIRST + SECOND, "groups": ["had"]})
+    assert got[0]["procedure"] == "paired_change" and got[0]["slots"]["by"] == ["had"] and "between the groups of What they had" in got[0]["why"]
