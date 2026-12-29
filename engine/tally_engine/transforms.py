@@ -2364,6 +2364,9 @@ def time_between(meta, df, o):
     unit, so_far = str(o.get("unit") or "days"), str(o.get("open") or "so_far") != "leave"
     if unit not in SPANS:
         raise Problem("The time can be in minutes, hours, days, weeks, months or years.")
+    whole = str(o.get("days") or "between") if unit == "days" else "between"
+    if whole not in ("between", "all", "weekdays"):
+        raise Problem("Days can be counted between the two dates, with both of them, or as weekdays only.")
     a, b = (pd.to_datetime(df[n], errors="coerce") for n in (start, end))
     timed = any((x.dropna() != x.dropna().dt.normalize()).any() for x in (a, b))
     by_clock = unit in ("minutes", "hours")
@@ -2387,7 +2390,8 @@ def time_between(meta, df, o):
             return _name(asked, set(df.columns) | set(info))
         return next(x for x in (stem, *(f"{stem}{i}" for i in range(2, 10_000))) if x.lower() not in taken)
 
-    long, over = named(o.get("into"), f"{unit}_to_{end}"[:60]), named(o.get("into_event"), f"{end[:50]}_yet") if so_far else None
+    off = whole != "between" and dated.time_off(*(info[n].get("label") or n for n in (start, end)))
+    long, over = named(o.get("into"), "days_off" if off else f"{unit}_to_{end}"[:60]), named(o.get("into_event"), f"{end[:50]}_yet") if so_far else None
     if long == over:
         raise Problem("Give the two new variables different names.")
     came = b.notna() & ~(b > last) if o.get("until") and so_far else b.notna()
@@ -2397,18 +2401,28 @@ def time_between(meta, df, o):
     late = dated.against_a_target(label(start), label(end))         # early is below 0, and no slip in the dates
     back = spent < 0 if not late else pd.Series(False, index=spent.index)
     spent = spent.mask(back)
+    if whole == "all":
+        spent = spent + 1
+    elif whole == "weekdays":
+        known_ = spent.notna()
+        spent[known_] = np.busday_count(a[known_].to_numpy().astype("datetime64[D]"), counted_to[known_].to_numpy().astype("datetime64[D]") + np.timedelta64(1, "D")).astype("float64")
     if unit != "days":
         spent = spent.round(2)
     out, known = df.copy(), {}
     out[long] = spent.astype("float64")
-    known[long] = {"label": clean_name(f"{unit.capitalize()} after {label(start)}" if late else f"Time from {label(start)} to {label(end)} ({unit})", 400), "measure": "scale", "decimals": 0 if unit == "days" else 2}
+    said = ("Weekdays" if whole == "weekdays" else "Every day") + f" from {label(start)} to {label(end)}, both counted"
+    known[long] = {"label": clean_name(f"Days off ({'weekdays' if whole == 'weekdays' else 'every day'})" if off else said if whole != "between" else f"{unit.capitalize()} after {label(start)}" if late else f"Time from {label(start)} to {label(end)} ({unit})", 400), "measure": "scale", "decimals": 0 if unit == "days" else 2}
     if over:
         out[over] = came.astype("float64").where(a.notna() | b.notna())
         known[over] = {"label": clean_name(f"{label(end)}: has it come?", 400), "values": {"1": "Yes", "0": "Not yet"}, "measure": "nominal"}
     if not spent.notna().any():
         raise Problem(f"{end} is before {start} for every case. Swap the two dates round.")
     waiting = int((~came & a.notna() & ~back).sum())
-    say = [f"{long} made: the {unit} from {start} to {end}, {_figure(spent.min())} to {_figure(spent.max())}."]
+    say = [f"{long} made: the {'weekdays' if whole == 'weekdays' else unit} from {start} to {end}{', both counted' if whole != 'between' else ''}, {_figure(spent.min())} to {_figure(spent.max())}."]
+    if whole == "weekdays":
+        say.append("Public holidays that fall on a weekday are counted too, as Tally does not know which they are where you are.")
+    elif whole == "between" and unit == "days" and dated.time_off(label(start), label(end)) and (none := int((spent == 0).sum())):
+        say.append(f"{_cases(none)} {'has' if none == 1 else 'have'} the same day for both, and so 0 days. To count that as a day off, undo this and choose to count the first day and the last.")
     if late:
         say.append(f"{_cases(int((spent > 0).sum()))} came after it, and {int((spent < 0).sum()):,} before it, as numbers below 0.")
     if waiting and over:
@@ -2534,10 +2548,11 @@ def _between_times(meta, df, o, start: str, end: str):
     spent = spent.round(2)
     out = df.copy()
     taken = {t.lower() for t in [*df.columns, *info]}
-    stem = f"{unit}_to_{end}"[:60]
+    label = lambda n: info[n].get("label") or n
+    worked = dated.who_worked([label(n) for n in info]) if dated.a_shift(label(start), label(end)) else ""          # hours to be added up, for each of them
+    stem = f"{unit}_{worked}" if worked else f"{unit}_to_{end}"[:60]
     long = _name(o["into"], set(df.columns) | set(info)) if o.get("into") else next(x for x in (stem, *(f"{stem}{i}" for i in range(2, 10_000))) if x.lower() not in taken)
     out[long] = spent
-    label = lambda n: info[n].get("label") or n
     say = [f"{long} made: the {unit} from {start} to {end}, {_figure(spent.min())} to {_figure(spent.max())}."]
     if halves := int((turned == "half").sum()):
         say.append(f"{_cases(halves)} {'has' if halves == 1 else 'have'} no am or pm and {'ends' if halves == 1 else 'end'} earlier on the clock than {'it starts' if halves == 1 else 'they start'}, as 9:00 to 5:30 does, so the shorter time between the two was taken.")
@@ -2547,7 +2562,7 @@ def _between_times(meta, df, o, start: str, end: str):
         say.append(f"{_cases(nights)} {'ends' if nights == 1 else 'end'} earlier on the clock than {'it starts' if nights == 1 else 'they start'}, so {'it is' if nights == 1 else 'they are'} taken to end the next day.")
     if lost := sum(int((read[n].isna() & df[n].notna()).sum()) for n in (start, end)):
         say.append(f"{_plural(lost, 'answer')} could not be read as a time of day.")
-    return {"df": out, "known": {long: {"label": clean_name(f"Time from {label(start)} to {label(end)} ({unit})", 400), "measure": "scale", "decimals": 0 if unit == "minutes" and (spent.dropna() % 1 == 0).all() else 2}}, "say": " ".join(say)}
+    return {"df": out, "known": {long: {"label": clean_name(f"{unit.capitalize()} {worked} ({label(start)} to {label(end)})" if worked else f"Time from {label(start)} to {label(end)} ({unit})", 400), "measure": "scale", "decimals": 0 if unit == "minutes" and (spent.dropna() % 1 == 0).all() else 2}}, "say": " ".join(say)}
 
 
 def _figure(x: float) -> str:

@@ -170,7 +170,7 @@ export const CHANGES: Change[] = [
     title: msg('Time between two dates or times'),
     group: 'Variables',
     about: msg('Works out how long it was from one date to another, such as from when a case was opened to when it was closed, and which cases are not there yet. Two times of day, such as 09:05 and 5:30 pm, give the hours between them, or the minutes where most are under an hour.'),
-    start: { unit: 'days', open: 'so_far' },
+    start: { unit: 'days', days: 'between', open: 'so_far' },
     fields: [
       { kind: 'vars', id: 'start', label: msg('From'), min: 1, max: 1, types: ['date', 'text'] },
       { kind: 'vars', id: 'end', label: msg('To'), min: 0, max: 1, types: ['date', 'text'], hint: msg('Leave it empty for how long ago each was, such as a length of service.') },
@@ -189,6 +189,17 @@ export const CHANGES: Change[] = [
       },
       {
         kind: 'choice',
+        id: 'days',
+        label: msg('Which days'),
+        when: (v) => one(v, 'unit') === 'days' && many(v, 'end').length > 0,
+        options: [
+          { value: 'between', label: msg('From one to the other'), hint: msg('Monday to Wednesday is 2 days.') },
+          { value: 'all', label: msg('The first and the last as well'), hint: msg('Monday to Wednesday is 3 days, as for time off or a hire.') },
+          { value: 'weekdays', label: msg('Weekdays only, the first and the last as well'), hint: msg('Friday to Monday is 2 days. Public holidays are counted too.') },
+        ],
+      },
+      {
+        kind: 'choice',
         id: 'open',
         label: msg('A case with no second date'),
         options: [
@@ -199,7 +210,7 @@ export const CHANGES: Change[] = [
       { kind: 'text', id: 'until', label: msg('Count up to'), hint: msg('The day the file was made, such as 2025-06-30. Left empty, it is the last date in either variable, or today where there is only one.'), when: (v) => one(v, 'open') !== 'leave' },
       { kind: 'text', id: 'into', label: msg('New variable'), hint: msg('Left empty, it is named after the second date, such as days_to_closed.'), name: true },
     ],
-    body: (v) => ({ start: one(v, 'start'), end: one(v, 'end'), unit: one(v, 'unit'), open: one(v, 'open'), ...(one(v, 'open') !== 'leave' && text(v, 'until') ? { until: text(v, 'until') } : {}), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) }),
+    body: (v) => ({ start: one(v, 'start'), end: one(v, 'end'), unit: one(v, 'unit'), ...(one(v, 'unit') === 'days' && one(v, 'days') !== 'between' ? { days: one(v, 'days') } : {}), open: one(v, 'open'), ...(one(v, 'open') !== 'leave' && text(v, 'until') ? { until: text(v, 'until') } : {}), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) }),
     verb: msg('Work it out'),
   },
   {

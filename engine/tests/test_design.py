@@ -338,6 +338,7 @@ def test_every_weighted_analysis_runs_with_a_design_and_none_loses_it(sd):
         "multiple_response": ({"counted": "5"}, {"vars": ["q1", "q2", "q3"], "by": ["gender"]}),
         "summary_table": ({}, {"vars": ["age", "income", "q1", "satisfied"], "by": ["gender"]}),
         "question_grid": ({"ci": True, "compare": "both"}, {"vars": ["q1", "q2", "q3"], "by": ["gender"]}),
+        "yes_share": ({"target": 60}, {"vars": ["satisfied", "event"], "by": ["gender"]}),
         "net_score": ({}, {"vars": ["q1", "q2", "q3"], "by": ["gender"]}),
         "careless": ({"run": 3}, {"vars": ["q1", "q2", "q3"], "time": ["age"]}),
         "wave_change": ({}, {"vars": ["q1", "q2", "score1"], "by": ["worry"]}),

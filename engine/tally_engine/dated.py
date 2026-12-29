@@ -33,6 +33,40 @@ def against_a_target(start: str, end: str) -> bool:
     return bool(_A_TARGET.search(start.replace("_", " ")) and not _A_TARGET.search(end.replace("_", " ")))
 
 
+_TIME_OFF = re.compile(r"(?<![a-z])(days? off|off (work|sick|school)|absen(t|ces?)|sick(ness)?|(annual |sick |parental |maternity |paternity |study )?leave|holidays?|vacation)(?![a-z])", re.I)
+
+
+_VOLUNTEERS = re.compile(r"\W*(volunteers?|helpers?)( ?(name|id|no|number|code))?\W*", re.I)
+_WORKERS = re.compile(r"\W*((name of )?(employee|staff( member)?|member of staff|worker|colleague|carer|tutor|driver|cleaner|contractor|freelancer|consultant|engineer|technician|trainer|guard|temp|fee earner))s?( ?(name|id|no|number|code))?\W*", re.I)
+_A_SHIFT = [re.compile(rf"\W*((shift|work|time|clock(ed)?|sign(ed)?)[ -]?)?({ends})( (work|shift|time|at))?\W*", re.I) for ends in (r"start(ed)?|in|from|began|arrived?", r"finish(ed)?|end(ed)?|out|to|until|left")]
+
+
+def who_worked(headings: list[str]) -> str:
+    """What the hours in a log of who was there are: "volunteered" or "worked", and "" in any other file."""
+    said = [h.replace("_", " ") for h in headings]
+    return "volunteered" if any(_VOLUNTEERS.fullmatch(h) for h in said) else "worked" if any(_WORKERS.fullmatch(h) for h in said) else ""
+
+
+def a_shift(start: str, end: str) -> bool:
+    """Whether two headings are when somebody began and stopped work: Start and Finish, Clock in and Clock out."""
+    return all(way.fullmatch(x.replace("_", " ")) for way, x in zip(_A_SHIFT, (start, end)))
+
+
+def time_off(start: str, end: str) -> bool:
+    """Whether two dates are the first and the last day of time off, by their headings: Absence start, Last day off."""
+    return all(_TIME_OFF.search(x.replace("_", " ")) for x in (start, end))
+
+
+def days_of_time_off(start: str, end: str, first: pd.Series, last: pd.Series) -> str:
+    """How days off are counted: "weekdays" where hardly any begins or ends on
+    a Saturday or a Sunday, "all" where they do, and "" for any other two dates.
+    Both ends count either way: somebody off on Monday alone was off for a day."""
+    if not time_off(start, end):
+        return ""
+    days = pd.concat([first, last]).dropna()
+    return "weekdays" if len(days) and (days.dt.dayofweek < 5).mean() >= 0.95 else "all"
+
+
 def month_number(said) -> float:
     """1 to 12 of 3, 3.0, Mar or March."""
     if isinstance(said, str):

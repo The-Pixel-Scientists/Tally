@@ -154,6 +154,23 @@
    "Mean answer by gen/5/total"
   ]
  },
+ "yes_share": {
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$gender <- factor(df$gender)\nd <- df[df$satisfied %in% c(0, 1), ]; yes <- d$satisfied %in% c(1)\nprint(c(yes = sum(yes), n = length(yes))); print(prop.test(sum(yes), length(yes), correct = FALSE)[c(\"estimate\", \"conf.int\")])  # Wilson's interval\nt <- table(yes, d$gender); print(100 * prop.table(t, 2), digits = 7); print(chisq.test(t, correct = FALSE)$p.value)\nd <- df[df$event %in% c(0, 1), ]; yes <- d$event %in% c(1)\nprint(c(yes = sum(yes), n = length(yes))); print(prop.test(sum(yes), length(yes), correct = FALSE)[c(\"estimate\", \"conf.int\")])  # Wilson's interval\nt <- table(yes, d$gender); print(100 * prop.table(t, 2), digits = 7); print(chisq.test(t, correct = FALSE)$p.value)\n\n# Not in these lines: Holm's correction of p for the number of questions.\n",
+  "said": "yes   n \n175 600 \n$estimate\n           p \n0.2916666667 \n\n$conf.int\n[1] 0.2567143926 0.3292696494\nattr(,\"conf.level\")\n[1] 0.95\n\n       \nyes            1        2\n  FALSE 77.00348 65.17572\n  TRUE  22.99652 34.82428\n[1] 0.001452369927\nyes   n \n483 600 \n$estimate\n    p \n0.805 \n\n$conf.int\n[1] 0.7713990929 0.8347202695\nattr(,\"conf.level\")\n[1] 0.95\n\n       \nyes            1        2\n  FALSE 23.34495 15.97444\n  TRUE  76.65505 84.02556\n[1] 0.02283116345\n",
+  "held": [
+   "Share answering “1/0/hi",
+   "Share answering “1/0/lo",
+   "Share answering “1/0/pct",
+   "Share answering “1/1/hi",
+   "Share answering “1/1/lo",
+   "Share answering “1/1/pct",
+   "The share in each /0/g0",
+   "The share in each /0/g1",
+   "The share in each /1/g0",
+   "The share in each /1/g1",
+   "The share in each /1/p"
+  ]
+ },
  "net_score": {
   "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$gender <- factor(df$gender)\n# 100 for a high answer, -100 for a low one and nought between: the mean is the net score\ndf$net <- with(df, ifelse(is.na(q1), NA, 100 * (q1 %in% c(4, 5)) - 100 * (q1 %in% c(1, 2))))\nprint(100 * prop.table(table(df$net)), digits = 7); print(t.test(df$net))\nprint(100 * prop.table(table(df$net, df$gender), 2), digits = 7); print(tapply(df$net, df$gender, function(x) t.test(x)[c(\"estimate\", \"conf.int\")]))\nprint(oneway.test(net ~ gender, df))  # Welch's\ndf$net <- with(df, ifelse(is.na(q2), NA, 100 * (q2 %in% c(4, 5)) - 100 * (q2 %in% c(1, 2))))\nprint(100 * prop.table(table(df$net)), digits = 7); print(t.test(df$net))\nprint(100 * prop.table(table(df$net, df$gender), 2), digits = 7); print(tapply(df$net, df$gender, function(x) t.test(x)[c(\"estimate\", \"conf.int\")]))\nprint(oneway.test(net ~ gender, df))  # Welch's\ndf$net <- with(df, ifelse(is.na(q3), NA, 100 * (q3 %in% c(4, 5)) - 100 * (q3 %in% c(1, 2))))\nprint(100 * prop.table(table(df$net)), digits = 7); print(t.test(df$net))\nprint(100 * prop.table(table(df$net, df$gender), 2), digits = 7); print(tapply(df$net, df$gender, function(x) t.test(x)[c(\"estimate\", \"conf.int\")]))\nprint(oneway.test(net ~ gender, df))  # Welch's\ndf$net <- with(df, ifelse(is.na(q4), NA, 100 * (q4 %in% c(4, 5)) - 100 * (q4 %in% c(1, 2))))\nprint(100 * prop.table(table(df$net)), digits = 7); print(t.test(df$net))\nprint(100 * prop.table(table(df$net, df$gender), 2), digits = 7); print(tapply(df$net, df$gender, function(x) t.test(x)[c(\"estimate\", \"conf.int\")]))\nprint(oneway.test(net ~ gender, df))  # Welch's\ndf$net <- with(df, ifelse(is.na(q5), NA, 100 * (q5 %in% c(4, 5)) - 100 * (q5 %in% c(1, 2))))\nprint(100 * prop.table(table(df$net)), digits = 7); print(t.test(df$net))\nprint(100 * prop.table(table(df$net, df$gender), 2), digits = 7); print(tapply(df$net, df$gender, function(x) t.test(x)[c(\"estimate\", \"conf.int\")]))\nprint(oneway.test(net ~ gender, df))  # Welch's\ndf$net <- with(df, ifelse(is.na(q6), NA, 100 * (q6 %in% c(4, 5)) - 100 * (q6 %in% c(1, 2))))\nprint(100 * prop.table(table(df$net)), digits = 7); print(t.test(df$net))\nprint(100 * prop.table(table(df$net, df$gender), 2), digits = 7); print(tapply(df$net, df$gender, function(x) t.test(x)[c(\"estimate\", \"conf.int\")]))\nprint(oneway.test(net ~ gender, df))  # Welch's\n\n# Not in these lines: Holm's correction of p for the number of questions.\n",
   "said": "\n    -100        0      100 \n29.66667 39.16667 31.16667 \n\n\tOne Sample t-test\n\ndata:  df$net\nt = 0.47077587, df = 599, p-value = 0.6379722\nalternative hypothesis: true mean is not equal to 0\n95 percent confidence interval:\n -4.75753904  7.75753904\nsample estimates:\nmean of x \n      1.5 \n\n      \n              1        2\n  -100 33.10105 26.51757\n  0    38.32753 39.93610\n  100  28.57143 33.54633\n$`1`\n$`1`$estimate\n   mean of x \n-4.529616725 \n\n$`1`$conf.int\n[1] -13.654532293   4.595298844\nattr(,\"conf.level\")\n[1] 0.95\n\n\n$`2`\n$`2`$estimate\n  mean of x \n7.028753994 \n\n$`2`$conf.int\n[1] -1.568743301 15.626251288\nattr(,\"conf.level\")\n[1] 0.95\n\n\n\n\tOne-way analysis of means (not assuming equal variances)\n\ndata:  net and gender\nF = 3.291759, num df = 1.00000, denom df = 591.75978, p-value = 0.07013465\n\n\n    -100        0      100 \n31.66667 34.50000 33.83333 \n\n\tOne Sample t-test\n\ndata:  df$net\nt = 0.65545148, df = 599, p-value = 0.5124288\nalternative hypothesis: true mean is not equal to 0\n95 percent confidence interval:\n -4.325326487  8.658659821\nsample estimates:\n  mean of x \n2.166666667 \n\n      \n              1        2\n  -100 34.14634 29.39297\n  0    32.40418 36.42173\n  100  33.44948 34.18530\n$`1`\n$`1`$estimate\n    mean of x \n-0.6968641115 \n\n$`1`$conf.int\n[1] -10.265523678   8.871795455\nattr(,\"conf.level\")\n[1] 0.95\n\n\n$`2`\n$`2`$estimate\n  mean of x \n4.792332268 \n\n$`2`$conf.int\n[1] -4.073658805 13.658323342\nattr(,\"conf.level\")\n[1] 0.95\n\n\n\n\tOne-way analysis of means (not assuming equal variances)\n\ndata:  net and gender\nF = 0.68577983, num df = 1.00000, denom df = 589.59981, p-value = 0.4079386\n\n\n    -100        0      100 \n33.55932 36.94915 29.49153 \n\n\tOne Sample t-test\n\ndata:  df$net\nt = -1.2449217, df = 589, p-value = 0.2136556\nalternative hypothesis: true mean is not equal to 0\n95 percent confidence interval:\n -10.485189365   2.349596145\nsample estimates:\n  mean of x \n-4.06779661 \n\n      \n              1        2\n  -100 36.17021 31.16883\n  0    38.65248 35.38961\n  100  25.17730 33.44156\n$`1`\n$`1`$estimate\n  mean of x \n-10.9929078 \n\n$`1`$conf.int\n[1] -20.099331734  -1.886483869\nattr(,\"conf.level\")\n[1] 0.95\n\n\n$`2`\n$`2`$estimate\n  mean of x \n2.272727273 \n\n$`2`$conf.int\n[1] -6.750708016 11.296162562\nattr(,\"conf.level\")\n[1] 0.95\n\n\n\n\tOne-way analysis of means (not assuming equal variances)\n\ndata:  net and gender\nF = 4.1473986, num df = 1.00000, denom df = 586.34933, p-value = 0.0421473\n\n\n    -100        0      100 \n33.16667 33.33333 33.50000 \n\n\tOne Sample t-test\n\ndata:  df$net\nt = 0.099917465, df = 599, p-value = 0.9204433\nalternative hypothesis: true mean is not equal to 0\n95 percent confidence interval:\n -6.218515093  6.885181760\nsample estimates:\n   mean of x \n0.3333333333 \n\n      \n              1        2\n  -100 34.84321 31.62939\n  0    33.10105 33.54633\n  100  32.05575 34.82428\n$`1`\n$`1`$estimate\n   mean of x \n-2.787456446 \n\n$`1`$conf.int\n[1] -12.301477400   6.726564508\nattr(,\"conf.level\")\n[1] 0.95\n\n\n$`2`\n$`2`$estimate\n  mean of x \n3.194888179 \n\n$`2`$conf.int\n[1] -5.878812464 12.268588822\nattr(,\"conf.level\")\n[1] 0.95\n\n\n\n\tOne-way analysis of means (not assuming equal variances)\n\ndata:  net and gender\nF = 0.80188113, num df = 1.00000, denom df = 593.13546, p-value = 0.3708948\n\n\n-100    0  100 \n35.0 34.5 30.5 \n\n\tOne Sample t-test\n\ndata:  df$net\nt = -1.3629429, df = 599, p-value = 0.1734126\nalternative hypothesis: true mean is not equal to 0\n95 percent confidence interval:\n -10.984274138   1.984274138\nsample estimates:\nmean of x \n     -4.5 \n\n      \n              1        2\n  -100 36.23693 33.86581\n  0    35.19164 33.86581\n  100  28.57143 32.26837\n$`1`\n$`1`$estimate\n   mean of x \n-7.665505226 \n\n$`1`$conf.int\n[1] -16.992559784   1.661549331\nattr(,\"conf.level\")\n[1] 0.95\n\n\n$`2`\n$`2`$estimate\n   mean of x \n-1.597444089 \n\n$`2`$conf.int\n[1] -10.654518670   7.459630491\nattr(,\"conf.level\")\n[1] 0.95\n\n\n\n\tOne-way analysis of means (not assuming equal variances)\n\ndata:  net and gender\nF = 0.84368523, num df = 1.00000, denom df = 594.86824, p-value = 0.3587172\n\n\n    -100        0      100 \n33.66667 33.00000 33.33333 \n\n\tOne Sample t-test\n\ndata:  df$net\nt = -0.0996686, df = 599, p-value = 0.9206408\nalternative hypothesis: true mean is not equal to 0\n95 percent confidence interval:\n -6.901541230  6.234874563\nsample estimates:\n    mean of x \n-0.3333333333 \n\n      \n              1        2\n  -100 34.14634 33.22684\n  0    33.10105 32.90735\n  100  32.75261 33.86581\n$`1`\n$`1`$estimate\n   mean of x \n-1.393728223 \n\n$`1`$conf.int\n[1] -10.911896829   8.124440383\nattr(,\"conf.level\")\n[1] 0.95\n\n\n$`2`\n$`2`$estimate\n   mean of x \n0.6389776358 \n\n$`2`$conf.int\n[1] -8.484974692  9.762929964\nattr(,\"conf.level\")\n[1] 0.95\n\n\n\n\tOne-way analysis of means (not assuming equal variances)\n\ndata:  net and gender\nF = 0.092050592, num df = 1.00000, denom df = 593.66223, p-value = 0.7616926\n\n",
@@ -1417,6 +1434,11 @@
    "Model/0/p",
    "Model/1/p"
   ]
+ },
+ "how_many_at_a_time": {
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\nbegan <- as.Date(df$came)\nended <- as.Date(df$went)\nkeep <- !is.na(began) & !(!is.na(ended) & ended < began)\nat <- function(day, who) sum(who & began <= day & (is.na(ended) | ended > day), na.rm = TRUE)\nends <- pmin(seq(as.Date(\"2024-02-01\"), by = \"month\", length.out = 29) - 1, as.Date(\"2026-05-26\"))\nprint(data.frame(day = ends, there = sapply(seq_along(ends), function(i) at(ends[i], keep))))\nfor (g in sort(unique(df$gender))) print(sapply(seq_along(ends), function(i) at(ends[i], keep & df$gender %in% g)))\n",
+  "said": "          day there\n1  2024-01-31    61\n2  2024-02-29   115\n3  2024-03-31   170\n4  2024-04-30   199\n5  2024-05-31   219\n6  2024-06-30   236\n7  2024-07-31   251\n8  2024-08-31   269\n9  2024-09-30   281\n10 2024-10-31   292\n11 2024-11-30   302\n12 2024-12-31   311\n13 2025-01-31   317\n14 2025-02-28   325\n15 2025-03-31   332\n16 2025-04-30   339\n17 2025-05-31   331\n18 2025-06-30   316\n19 2025-07-31   297\n20 2025-08-31   280\n21 2025-09-30   264\n22 2025-10-31   250\n23 2025-11-30   240\n24 2025-12-31   229\n25 2026-01-31   219\n26 2026-02-28   211\n27 2026-03-31   205\n28 2026-04-30   203\n29 2026-05-26   200\n [1]  35  65  84  96 107 119 127 136 137 141 149 152 154 156 160 162 158 151 144 132 124 116 110 105  99  96  94  93  93\n [1]  26  50  86 103 112 117 124 133 144 151 153 159 163 169 172 177 173 165 153 148 140 134 130 124 120 115 111 110 107\n",
+  "held": []
  },
  "control_chart": {
   "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[order(df$when), ]\ndf <- df[complete.cases(df[c(\"value\", \"when\")]), ]\ne <- df$value\ni <- 1:600\nv <- e[i]\nmiddle <- mean(v)\nsd <- mean(abs(diff(v))) / 1.128\nprint(data.frame(figure = v, middle, lower = middle - 3 * sd, upper = middle + 3 * sd), digits = 7)\n",
@@ -3350,6 +3372,56 @@
    "Shares in each wav/0/hi",
    "Shares in each wav/0/lo",
    "Shares in each wav/0/p"
+  ]
+ },
+ "how many at a time, by the year": {
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\nbegan <- as.Date(df$came)\nended <- as.Date(df$went)\nkeep <- !is.na(began) & !(!is.na(ended) & ended < began)\nat <- function(day, who) sum(who & began <= day & (is.na(ended) | ended > day), na.rm = TRUE)\nends <- pmin(seq(as.Date(\"2025-01-01\"), by = \"year\", length.out = 3) - 1, as.Date(\"2026-05-26\"))\nprint(data.frame(day = ends, there = sapply(seq_along(ends), function(i) at(ends[i], keep))))\nthere <- sapply(seq_along(ends), function(i) at(ends[i], keep)); went <- sapply(format(ends, \"%Y\"), function(y) sum(keep & format(ended, \"%Y\") %in% y & ended <= max(ends)))\nprint(100 * went / ((c(0, head(there, -1)) + there) / 2), digits = 7)  # turnover\n",
+  "said": "         day there\n1 2024-12-31   311\n2 2025-12-31   229\n3 2026-05-26   200\n    2024     2025     2026 \n99.67846 80.00000 13.51981 \n",
+  "held": [
+   "How many at the en/0/rate"
+  ]
+ },
+ "how many at a time, all still there": {
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\nbegan <- as.Date(df$came)\nended <- as.Date(rep(NA, nrow(df)))\nkeep <- !is.na(began) & !(!is.na(ended) & ended < began)\nat <- function(day, who) sum(who & began <= day & (is.na(ended) | ended > day), na.rm = TRUE)\nends <- pmin(seq(as.Date(\"2024-04-01\"), by = \"quarter\", length.out = 6) - 1, as.Date(\"2025-05-14\"))\nprint(data.frame(day = ends, there = sapply(seq_along(ends), function(i) at(ends[i], keep))))\n",
+  "said": "         day there\n1 2024-03-31   182\n2 2024-06-30   282\n3 2024-09-30   374\n4 2024-12-31   466\n5 2025-03-31   556\n6 2025-05-14   600\n",
+  "held": []
+ },
+ "the share of yes in groups": {
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$region <- factor(df$region)\nd <- df[df$satisfied %in% c(0, 1), ]; yes <- d$satisfied %in% c(1)\nprint(c(yes = sum(yes), n = length(yes))); print(prop.test(sum(yes), length(yes), correct = FALSE)[c(\"estimate\", \"conf.int\")])  # Wilson's interval\nt <- table(yes, d$region); print(100 * prop.table(t, 2), digits = 7); print(chisq.test(t, correct = FALSE)$p.value)\nd <- df[df$event %in% c(0, 1), ]; yes <- d$event %in% c(1)\nprint(c(yes = sum(yes), n = length(yes))); print(prop.test(sum(yes), length(yes), correct = FALSE)[c(\"estimate\", \"conf.int\")])  # Wilson's interval\nt <- table(yes, d$region); print(100 * prop.table(t, 2), digits = 7); print(chisq.test(t, correct = FALSE)$p.value)\n\n# Not in these lines: Holm's correction of p for the number of questions.\n",
+  "said": "yes   n \n175 600 \n$estimate\n           p \n0.2916666667 \n\n$conf.int\n[1] 0.2567143926 0.3292696494\nattr(,\"conf.level\")\n[1] 0.95\n\n       \nyes            1        2        3        4\n  FALSE 72.25434 71.05263 67.51592 72.88136\n  TRUE  27.74566 28.94737 32.48408 27.11864\n[1] 0.7413936043\nyes   n \n483 600 \n$estimate\n    p \n0.805 \n\n$conf.int\n[1] 0.7713990929 0.8347202695\nattr(,\"conf.level\")\n[1] 0.95\n\n       \nyes            1        2        3        4\n  FALSE 26.58960 12.50000 17.83439 20.33898\n  TRUE  73.41040 87.50000 82.16561 79.66102\n[1] 0.01400439979\n",
+  "held": [
+   "Share answering “1/0/hi",
+   "Share answering “1/0/lo",
+   "Share answering “1/0/pct",
+   "Share answering “1/1/hi",
+   "Share answering “1/1/lo",
+   "Share answering “1/1/pct",
+   "The share in each /0/g0",
+   "The share in each /0/g1",
+   "The share in each /0/g2",
+   "The share in each /0/g3",
+   "The share in each /0/p",
+   "The share in each /1/g0",
+   "The share in each /1/g1",
+   "The share in each /1/g2",
+   "The share in each /1/g3"
+  ]
+ },
+ "the share of yes in groups, weighted": {
+  "r": "library(survey)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[which(df$wt > 0), ]  # cases without a weight are left out\noptions(survey.lonely.psu = \"adjust\")\ndf$gender <- factor(df$gender)\ndesign <- svydesign(ids = ~1, strata = ~region, weights = ~wt, data = df, nest = TRUE)\nd <- subset(update(design, yes_ = satisfied %in% c(1)), satisfied %in% c(0, 1)); p <- svyciprop(~yes_, d, df = degf(d)); print(p, digits = 7); print(attr(p, \"ci\"), digits = 7)\nprint(svyby(~yes_, ~gender, d, svymean), digits = 7); print(svychisq(~yes_ + gender, d))\nd <- subset(update(design, yes_ = event %in% c(1)), event %in% c(0, 1)); p <- svyciprop(~yes_, d, df = degf(d)); print(p, digits = 7); print(attr(p, \"ci\"), digits = 7)\nprint(svyby(~yes_, ~gender, d, svymean), digits = 7); print(svychisq(~yes_ + gender, d))\n\n# Not in these lines: Holm's correction of p for the number of questions.\n",
+  "said": "                    2.5%   97.5%\nyes_ 0.3074457 0.2664003 0.35178\n     2.5%     97.5% \n0.2664003 0.3517826 \n  gender yes_FALSE  yes_TRUE se.yes_FALSE se.yes_TRUE\n1      1 0.7390504 0.2609496   0.03087608  0.03087608\n2      2 0.6483544 0.3516456   0.03059181  0.03059181\n\n\tPearson's X^2: Rao & Scott adjustment\n\ndata:  svychisq(~yes_ + gender, d)\nF = 4.2496797, ndf = 1, ddf = 596, p-value = 0.03969084\n\n                    2.5%   97.5%\nyes_ 0.8018238 0.7626231 0.83594\n     2.5%     97.5% \n0.7626231 0.8359435 \n  gender yes_FALSE  yes_TRUE se.yes_FALSE se.yes_TRUE\n1      1 0.2451456 0.7548544   0.02943289  0.02943289\n2      2 0.1535263 0.8464737   0.02279789  0.02279789\n\n\tPearson's X^2: Rao & Scott adjustment\n\ndata:  svychisq(~yes_ + gender, d)\nF = 6.1538096, ndf = 1, ddf = 596, p-value = 0.01338782\n\n",
+  "held": [
+   "Share answering “1/0/hi",
+   "Share answering “1/0/lo",
+   "Share answering “1/0/pct",
+   "Share answering “1/1/hi",
+   "Share answering “1/1/lo",
+   "Share answering “1/1/pct",
+   "The share in each /0/g0",
+   "The share in each /0/g1",
+   "The share in each /0/p",
+   "The share in each /1/g0",
+   "The share in each /1/g1"
   ]
  },
  "the same people twice, by high answers": {

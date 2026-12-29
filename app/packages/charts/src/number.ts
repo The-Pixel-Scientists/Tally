@@ -47,3 +47,7 @@ export const figure = (v: number, d: number): string => commas(fixed(v, d));
 
 /** A moment as 2024-09-02, with its clock where it has one. */
 export const isoDay = (d: Date): string => d.toISOString().slice(0, 16).replace('T', ' ').replace(' 00:00', '');
+
+/** The places for a figure on a line: at least one, as a line is often of averages drawn beside whole numbers, but none where all of it is counts. */
+export const tipDecimals = (c: { decimals: number; series: { values: (number | null)[] }[] }): number =>
+  c.decimals === 0 && c.series.every((s) => s.values.every((v) => v === null || Number.isInteger(v))) ? 0 : Math.max(1, c.decimals);

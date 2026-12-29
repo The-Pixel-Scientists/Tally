@@ -33,7 +33,7 @@ from collections import OrderedDict
 from . import amounts, beginnings, counted, dated, studies, worked_out
 from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
-from .datasets import Problem, a_questions_mark, code_key
+from .datasets import Problem, a_questions_mark, code_key, text_key
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
 from .occasions import a_score_each, again_and_again, one_time_only
 from .ratings import WOULD_RECOMMEND, as_asked, ends_in_words, grades, in_bands, in_order, in_steps_of_a_grade
@@ -472,6 +472,7 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             who_stayed(found, files, meta)
         if goal in ("describe", "groups"):
             what_is_ticked(found, files, meta)
+            yes_or_no_to_each(found, files, meta, goal, slots)
         if goal in ("groups", "relate"):
             by_rank_first(found, files, meta, goal, slots)
         if goal == "relate":
@@ -698,7 +699,8 @@ def time_spent(v: dict, by: dict) -> bool:
     """Whether these are lengths of time by what they were spent on, as a
     timesheet has them: added up they say more than their average does."""
     said = lambda x: f"{x['name']} {x.get('label') or ''}".replace("_", " ")
-    return v["type"] == "number" and v.get("measure") == "scale" and bool(re.search(r"\b(hours|hrs|minutes|mins)\b", said(v), re.I) and _SPENT.search(said(v)) and _SPENT_ON.search(said(by)))
+    return v["type"] == "number" and v.get("measure") == "scale" and bool(re.search(r"\b(hours|hrs|minutes|mins)\b", said(v), re.I) and _SPENT.search(said(v)) and _SPENT_ON.search(said(by))
+                                                                                    or re.fullmatch(r"\W*(total )?(hours|hrs)\W*", str(v.get("label") or v["name"]), re.I) and dated.who_worked([str(by.get("label") or by["name"])]))
 
 
 def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
@@ -808,6 +810,9 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         same = {json.dumps(sorted((variables[n].get("values") or {}).items())) for n in rated}
         if len(rated) >= 3 and len(same) == 1 and same != {"[]"} and len(rated) == len(cat):
             add("question_grid", "These questions share the same answers, so one table and one chart can hold them all" + (f", with the groups of {label(by[0])} side by side." if by else "."), {"vars": rated, "by": by})
+        if stay := began_and_ended([variables[n] for n in vs]):
+            add("how_many_at_a_time", f"From the day each began and the day it ended, how many there were at the end of each month or year, and how many came and went{f', with the groups of {label(by[0])} side by side' if by and levels(by[0]) <= 8 else ''}.",
+                {"start": stay[:1], "end": stay[1:], "by": by if by and levels(by[0]) <= 8 else []})
         likely = [n for n in vs if from_nought_to_ten(variables[n])]
         if likely and len(likely) == len(vs):
             add("net_score", "Answers from 0 to 10 are often told as one number: the percentage who said 9 or 10 less the percentage who said 6 or below, as in the Net Promoter Score" + (f", here for each group of {label(by[0])}." if by else "."), {"vars": likely, "by": by})
@@ -1361,6 +1366,10 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             and (since := next((c for c in numbered if c["kind"] == "clock_hours" and c["fix"]["op"] == "time_between"), None) or _two_times(files, meta, variables, pair)):
         return [{**since, "goal": "describe", "fills": {"vars": [since["becomes"]]}}]          # how late each was, and not two times of day
     if goal == "describe" and (one := one_date_then_another(files, meta, variables, {"measures": slots.get("vars"), "groups": slots.get("by")})):
+        if stay := began_and_ended([variables[n] for n in dict.fromkeys(as_list(slots.get("vars"))) if n in variables]):
+            of = [variables[n].get("label") or n for n in stay]
+            one["kind"] = "how_long_instead"
+            one["text"] = f"With these two dates Tally counts how many there were at a time. To say how long each lasted instead, it can {one['fix_label'][0].lower()}{one['fix_label'][1:]}" + ("" if of[0] in one["fix_label"] else f", {of[0]} and {of[1]}") + "."
         return [one]
     if goal == "repeated" and (one := one_date_then_another(files, meta, variables, slots)):
         return [one]
@@ -1407,8 +1416,9 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered.append(one)
     if goal in ("groups", "predict") and not numbered and (one := blank_where_no(files, meta, goal, variables, slots)):
         numbered.append(one)
-    by_itself = goal == "describe" and as_list(slots.get("by"))[:1]           # each is set against the groups, and never against the rest
-    together = about_together(files, meta, names, sets=[[n, *by_itself] for n in as_list(slots.get("vars")) if n in variables and n not in by_itself] if by_itself and by_itself[0] in variables else None, series=goal == "series")
+    # Each is set against the groups, and never against the rest.
+    each, with_it = ("vars", as_list(slots.get("by"))[:1]) if goal == "describe" else ("outcome", as_list(slots.get("groups")) + as_list(slots.get("allow"))) if goal == "groups" else ("", [])
+    together = about_together(files, meta, names, sets=[[n, *with_it] for n in as_list(slots.get(each)) if n in variables and n not in with_it] if with_it and all(n in variables for n in with_it) else None, series=goal == "series")
     if goal == "describe" and (not (by := as_list(slots.get("by"))) or by[0] in variables and groups_in(variables[by[0]]) == int(meta.get("rows") or 0)):         # each is described by itself, and nothing is tested
         together = [c for c in together if c["kind"] == "long_ordered"]
     if set_against(files, meta, goal, slots):               # its rows are places and not people, and three of them are enough
@@ -1975,9 +1985,19 @@ def row_for_each_time(files, meta: dict, goal: str, variables: dict[str, dict], 
         return None
 
 
-_BEGAN = re.compile(r"(^|[^a-z])(created?|applied|application|arriv(ed|al)|open(ed)?|start(ed)?|beg[au]n|begins?|reported|received|raised|booked|ordered|admi(tted|ssion)|joined|hired|diagnos(ed|is)|submitted|logged|registered|sent|issued|referr(ed|al)|enrol(led|ment)?|entry|baseline|randomi[sz]ed|moved in|from)($|[^a-z])", re.I)
-_ENDED = re.compile(r"(^|[^a-z])(closed?|decided|decision|granted|depart(ed|ure)|withdrawn|end(ed)?|finish(ed)?|completed?|left|leaving|died|death|returned|resolved|delivered|dispatched|discharged?|paid|answered|fixed|cancelled|moved out|to)($|[^a-z])", re.I)
+_BEGAN = re.compile(r"(^|[^a-z])(created?|applied|application|arriv(ed|al)|open(ed)?|start(ed)?|beg[au]n|begins?|reported|received|raised|booked|ordered|admi(tted|ssion)|joined|hired|diagnos(ed|is)|submitted|logged|registered|sent|issued|referr(ed|al)|enrol(led|ment)?|entry|baseline|randomi[sz]ed|moved in|first day|from)($|[^a-z])", re.I)
+_ENDED = re.compile(r"(^|[^a-z])(closed?|decided|decision|granted|depart(ed|ure)|withdrawn|end(ed)?|finish(ed)?|completed?|left|leaving|died|death|returned|resolved|delivered|dispatched|discharged?|paid|answered|fixed|cancelled|moved out|last day|to)($|[^a-z])", re.I)
 _PLANNED = re.compile(r"(^|[^a-z])(due|deadline|target|planned|expected|estimated|scheduled|updated|modified|birth|dob|born)($|[^a-z])", re.I)
+
+
+def began_and_ended(variables: list[dict]) -> list[str]:
+    """The names of the day each began and the day it ended, in that order, where these two dates and nothing else say so."""
+    said = {v["name"]: re.sub(r"([a-z])([A-Z])", r"\1 \2", str(v.get("label") or v["name"]).replace("_", " ")) for v in variables}
+    if len(said) != 2 or any(v["type"] != "date" or _PLANNED.search(said[v["name"]]) for v in variables):
+        return []
+    first, last = ([n for n, s in said.items() if way.search(s)] for way in (_BEGAN, _ENDED))
+    first, last = [n for n in first if n not in last] or first, [n for n in last if n not in first] or last
+    return [first[0], last[0]] if len(first) == len(last) == 1 and first != last else []
 
 
 def two_dates(files, meta: dict, variables: dict[str, dict], slots: dict) -> list[dict]:
@@ -2936,6 +2956,42 @@ def same_choices(found: list[dict], files, meta: dict, slots: dict) -> None:
     found.insert(0, {**found[0], **first})
 
 
+STANDARD_ASKED = "If these have a standard to come up to, such as 90% for the checks of an audit, give it here. Leave it empty if there is none."
+
+
+def yes_or_no_to_each(found: list[dict], files, meta: dict, goal: str, slots: dict) -> None:
+    """The checks of an audit or an inspection, each a yes or a no: one table
+    with the share of each, before a table and a chart each. Not the boxes of
+    one tick all that apply question, which are counted together."""
+    from .procedures.standard import MOST, MOST_GROUPS, answers_and_none, the_yes_of
+
+    names = list(dict.fromkeys(as_list(slots.get("vars" if goal == "describe" else "outcome"))))
+    by = as_list(slots.get("by" if goal == "describe" else "groups"))
+    variables = {v["name"]: v for v in meta.get("variables", [])}
+    if not found or found[0]["procedure"] == "multiple_response" or not 3 <= len(names) <= MOST or len(by) > 1 or by and groups_in(variables[by[0]]) > MOST_GROUPS or as_list(slots.get("allow")) or any(n not in variables or variables[n]["type"] == "date" or not 1 <= groups_in(variables[n]) <= 4 for n in names):
+        return
+    if any(len(set(names) & set(s.get("vars") or [])) > 1 for s in meta.get("sets") or []):
+        return
+    try:
+        df = files.read_frame(meta, names)
+    except Exception:       # noqa: BLE001 — a table each says the same
+        return
+    words: set[str] = set()
+    for n in names:
+        labels = {str(k): str(w) for k, w in (variables[n].get("values") or {}).items()}
+        codes = {float(m) for m in variables[n].get("missing") or [] if isinstance(m, (int, float))}
+        words |= {text_key(labels.get(code_key(x), code_key(x))) for x in df[n].dropna().unique() if x not in codes}
+    words = answers_and_none(words)[0]
+    if len(words) != 2 or words == {"0", "1"} or len(the_yes_of(words)) != 1:
+        return
+    proc = load_all()["yes_share"]
+    others = f", with the groups of {variables[by[0]].get('label') or by[0]} side by side" if by else ""
+    first = {**found[0], "procedure": proc.id, "title": proc.title, "slots": {"vars": names, "by": by}, "options": {},
+             "why": f"These are all a yes or a no, so one table and one chart can hold them, with the share of yes to each{others}.", "ask": {"option": "target", "text": STANDARD_ASKED, "optional": True}}
+    first.pop("refused", None)
+    found.insert(0, first)
+
+
 def as_one_grid(files, meta: dict, variables: dict, slots: dict) -> list[dict]:
     """Ten questions answered from Strongly disagree to Strongly agree, as a
     form gives them: ten tables, where one would do once they are numbered."""
@@ -3891,11 +3947,11 @@ def case_number(v: dict, role_id: str, goal: str = "", beside: list[dict] = ()) 
 # lacks any. These take the variables of a slot one at a time, each with its own cases...
 ONE_AT_A_TIME = {
     **dict.fromkeys(("descriptives", "explore", "means", "ttest_one", "ttest_independent", "equivalence_independent", "anova_oneway", "chisquare_gof", "binomial_test", "runs_test", "normality",
-                     "mann_whitney", "kruskal_wallis", "median_test", "question_grid", "net_score", "wave_change", "bayes_ttest_one", "bayes_ttest_independent", "bayes_anova", "bayes_proportion"), ("vars",)),
+                     "mann_whitney", "kruskal_wallis", "median_test", "question_grid", "yes_share", "net_score", "wave_change", "bayes_ttest_one", "bayes_ttest_independent", "bayes_anova", "bayes_proportion"), ("vars",)),
     "crosstabs": ("rows", "cols"), "paired_change": ("first", "second"), "bayes_crosstab": ("rows",), "roc": ("tests",),
 }
 IN_PAIRS = {"correlations": "vars", "bayes_correlation": "vars"}                                    # ... these two at a time ...
-KEEP_GAPS = {"careless", "latent_class", "frequencies", "summary_table", "tables", "multiple_response", "missing_analysis", "multiple_imputation", "rake"}      # ... and these keep a case that lacks some
+KEEP_GAPS = {"how_many_at_a_time", "careless", "latent_class", "frequencies", "summary_table", "tables", "multiple_response", "missing_analysis", "multiple_imputation", "rake"}      # ... and these keep a case that lacks some
 MOST_SETS = 100
 
 

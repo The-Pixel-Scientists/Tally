@@ -16,7 +16,7 @@ Tally asks how you would like to choose your analyses:
 
 - **Basic** walks you from your question to the right test, a step at a time,
   and explains its choice.
-- **Expert** lists all 81 analyses, with every setting in view.
+- **Expert** lists all 83 analyses, with every setting in view.
 
 You can change this at any time in Preferences (Ctrl+,).
 
@@ -141,6 +141,14 @@ month, week, day of the week or hour. The groups keep their order and have their
 names, such as Mar 2025, and a month with nobody in it stays on the list. In Basic,
 choose the date itself, and Tally offers to group it.
 
+### How many there were at a time
+
+With a row for each member, member of staff, case or tenancy, and the day each
+began and ended, choose the two dates under **Describe my data**.
+[How many at a time](guide/time-series.md#how-many-at-a-time) counts how many there
+were at the end of each month, quarter or year, how many came and went, and the
+yearly turnover. In Basic it is offered as soon as the file has two such dates.
+
 ### How long something took
 
 Two dates, such as when a case was opened and when it was closed, hold a length of
@@ -151,6 +159,13 @@ seen a little early is below 0. A case with no second date yet is counted as
 far as the last date in the file, and a second variable says that it is not over.
 In Basic, choose the dates themselves under **Time until something happens**, and
 Tally offers to work it out.
+
+For time off, a hire or a stay, choose **The first and the last as well** under **Which
+days**, so that somebody off on Monday alone was off for one day. **Weekdays only** leaves
+out Saturdays and Sundays; it counts public holidays, as Tally does not know which they are
+where you are. The data check offers this for dates such as First day off and Last day
+off. In a log with a Volunteer or an Employee for each row, the time from Start to
+Finish is called hours volunteered or hours worked, and is added up for each of them.
 
 ### Ages from dates of birth
 
@@ -456,12 +471,15 @@ a long analysis.
 Expert can keep an analysis's options as a **preset**, to use again on any file.
 Mark one as the starting point and the analysis opens with it.
 
-Six that survey work often asks for:
+Seven that survey work often asks for:
 
 - [Summary table](guide/describe.md#summary-table) describes everyone in one
   table, averages and percentages together, with a column for each group.
 - [Question grid](guide/describe.md#question-grid) puts questions that share the
   same answers in one table and one chart.
+- [Share saying yes](guide/describe.md#share-saying-yes) puts the yes or no checks of
+  an audit or an inspection in one table, and says which come up to the standard
+  you set, such as 90%.
 - [Net score](guide/describe.md#net-score) gives the high answers less the low
   ones, such as a Net Promoter Score, with an interval and a test between groups.
 - [Crosstabs](guide/describe.md#crosstabs) can put letters under each figure to

@@ -13,6 +13,7 @@ The rest of this guide is in the [index](README.md).
 - With a weight on, means, percentages and their standard errors are design-based, as R's survey package works them out (`svymean`). The chi-square becomes the Rao-Scott corrected F test (`svychisq`).
 - Question grid needs questions with the same answers, labelled alike. An answer nobody gave keeps its place, so the middle of the scale does not move. Each question's p comes from the test Crosstabs or Means would give it, corrected by Holm's method because several questions are tested at once. The weighted figures are checked against R (`svymean`, `svyciprop`, `svychisq`, `regTermTest`).
 - Summary table gives a number its mean and standard deviation, or its median and quartiles when its skewness is past 1 in either direction, because a few cases far from the rest then pull the mean. An answer in order has a percentage for each point, or an average when it has more than 7. Each percentage is of the cases that answered that question. Each p is the one that One-way ANOVA, Kruskal-Wallis or Crosstabs would give, corrected by Holm's method because several things are compared. With a weight on, the percentages, means and medians are weighted and the counts are not; medians then have no test, because Kruskal-Wallis takes no weight. In a trial where chance decided who went in which group, choose **No test**: any difference there is chance's own. A question where people could choose several answers has a line for each answer, with how many chose it.
+- Share saying yes counts Yes, Met, Pass, Done, 1 and words like them as a yes, and leaves out N/A, Don't know and Not assessed, question by question. Each interval is Wilson's, or with a weight on the logit one that R's `svyciprop` gives. Set a standard and each question is **Met** at or above it, **Below** where the whole interval is under it, and **Too close to say** where the share is under it but the interval reaches it. Between groups, each question has the test that Crosstabs would give it, corrected by Holm's method over the questions.
 - Net score is the mean of a score of 100 for a high answer, -100 for a low one and nought for the rest, so its interval is that of a mean and its test between groups is Welch's, corrected by Holm's method over the questions. For a question from 0 to 10 the high answers are 9 and 10 and the low ones 0 to 6, as in the Net Promoter Score. For any other they are the ones above and below the middle of its answers. A question from 1 to 10 has no agreed net score of its own: choose how to count it. With a weight, both follow the design (`svymean`, `regTermTest`). All of it is checked against R.
 - Change between waves follows a rating by its high answers (those above the middle), a choice by each answer (or one of two) and a number by its mean, and tests the last wave against the one before it, or against the first. Without a weight the interval for a share is Newcombe's and its p comes from the test Crosstabs would give; a mean has Welch's t test. With a weight both come from the linearised standard error of the difference between the two waves, as R's `svycontrast` gives it. The ps are corrected by Holm's method for every figure in the result. A question the wave before did not ask is compared with the last wave that did, and the result says so; it also says when every case in a wave gave the same answer, which is how some files of many waves hold a question that was not asked. Waves held as words need a number in each to say their order, as “Wave 2” has. The waves are taken to be different people: to compare people with themselves, put their answers side by side and use a test for paired answers. To make a file of several waves, see [Adding another file](../GETTING-STARTED.md#adding-another-file-such-as-a-new-wave).
 - Tables with one question in Columns gives the table of the two questions. With several, each stands over its own answers as a banner, after a column for everyone who answered the question in the rows. Each question keeps its own cases: the people who skipped one are left out of its columns and not of the others, and the line **Base** says how many each column rests on. Letters compare the answers of one question, never answers to two different ones, since the same people are in both. A banner takes up to 8 questions and 60 columns, and up to 60 questions down the side. With small counts hidden, a total hidden beside one question is hidden beside them all, and row percentages are left out.
@@ -220,6 +221,25 @@ Its options:
 - **Compare the groups by**: “Their share of high answers” (to start with), “Their mean answer” or “Both”.
 - **The answers are places in an order, with 1 for first**: off to start with. For things people were asked to rank. The table then runs from the best placed to the worst, and none is added up as high or low.
 - **Charts**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Share saying yes
+
+*How many said yes to each of these, and does each come up to a standard?*
+
+One table with a line for each question: how many said yes, out of how many answered, the percentage and its 95% interval. Name a standard, such as 90%, and it says which questions come up to it. Answers such as N/A are left out question by question. With groups, a second table sets them side by side and says whether they differ.
+
+What goes in its boxes:
+
+- **Yes or no questions** (one to 100): any measure, numbers or text. Such as the checks of an audit, an inspection or a checklist.
+- **Compare groups** (optional): nominal or ordinal measures, numbers or text.
+
+Its options:
+
+- **Standard to come up to (%)**: a number from 0 to 100. Such as 90, where nine in ten should be a yes. Left empty, none is set.
+- **Order of the questions**: “As you listed them” (to start with), “The lowest share first” or “The highest share first”.
+- **Chart**: on to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 

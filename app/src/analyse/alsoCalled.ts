@@ -16,6 +16,8 @@ export const ALSO_CALLED: Record<string, string> = {
   multiple_response: msg('tick all that apply select all check all mrsets'),
   chart: msg('graph plot bar line scatter pie'),
   question_grid: msg('matrix battery Likert stacked bars'),
+  how_many_at_a_time: msg('headcount turnover churn retention caseload census occupancy membership open cases active stock running total joiners leavers'),
+  yes_share: msg('audit compliance standard target checklist inspection criteria pass rate percent yes proportion met'),
   net_score: msg('nps net promoter score recommend top box'),
   wave_change: msg('tracker trend over time'),
   paired_change: msg('before and after pre post evaluation outcomes repeated same people control group difference in differences'),

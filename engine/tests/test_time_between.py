@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from conftest import Study
-from tally_engine import quality, transforms
+from tally_engine import chooser, quality, transforms
 from tally_engine.chooser import cautions, suggest
 from tally_engine.datasets import Problem
 from tally_engine.transforms import apply
@@ -141,3 +141,59 @@ def test_a_break_is_taken_off_and_a_plan_is_not_added_to_what_happened(files):
     s = Study(files, pd.DataFrame(planned))
     names = list(files.read_frame(s.meta).columns)
     assert "Hours_worked" not in transforms.time_between(s.meta, files.read_frame(s.meta), {"shifts": [names[:2], names[2:]]})["df"]
+
+
+def absences(**more):
+    """Off on a Monday alone, from a Friday to the Monday after, for two weeks and until nobody knows when."""
+    first = pd.to_datetime(["2026-03-02", "2026-03-06", "2026-03-09", "2026-03-10", "2026-03-11", "2026-03-16"])
+    last = pd.to_datetime(["2026-03-02", "2026-03-09", "2026-03-20", "2026-03-12", None, "2026-03-17"])
+    return pd.DataFrame({"First day off": first, "Last day off": last, "Team": ["Shop", "Office"] * 3, **more})
+
+
+def test_time_off_counts_both_its_first_day_and_its_last(files):
+    meta = files.adopt("Absence", absences(), {}, {"kind": "upload"}, dates=True)
+    found = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "how_long_it_took")
+    assert found["fix"]["args"]["days"] == "weekdays" and "the first and the last with them" in found["detail"]
+    done = apply(files, meta["id"], "time_between", found["fix"]["args"])
+    off = files.read_frame(done["meta"])["days_off"]
+    assert off.tolist()[:4] == [1, 2, 10, 3] and pd.isna(off[4]) and off[5] == 2
+    assert "Public holidays" in done["say"]
+    v = next(v for v in done["meta"]["variables"] if v["name"] == "days_off")
+    assert v["label"] == "Days off (weekdays)" and chooser.adds_up(v)
+    first = chooser.suggest_tried(files, done["meta"], "describe", {"vars": ["days_off"], "by": ["Team"]})[0]
+    assert first["procedure"] == "means" and first["options"]["total"]
+
+
+def test_time_off_that_runs_over_weekends_counts_every_day(files):
+    df = pd.DataFrame({"Leave start": pd.date_range("2026-03-02", periods=14), "Leave end": pd.date_range("2026-03-04", periods=14) + pd.to_timedelta([i % 3 for i in range(14)], "D")})
+    meta = files.adopt("Leave", df, {}, {"kind": "upload"}, dates=True)
+    found = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "how_long_it_took")
+    assert found["fix"]["args"]["days"] == "all"
+    assert files.read_frame(apply(files, meta["id"], "time_between", found["fix"]["args"])["meta"])["days_off"].tolist()[:3] == [3, 4, 5]
+
+
+def test_days_as_they_were_are_still_from_one_to_the_other(files):
+    meta = files.adopt("Absence", absences(), {}, {"kind": "upload"}, dates=True)
+    names = [v["name"] for v in meta["variables"]][:2]
+    done = apply(files, meta["id"], "time_between", {"start": names[0], "end": names[1], "unit": "days", "open": "leave"})
+    assert files.read_frame(done["meta"])[f"days_to_{names[1]}"].tolist()[:2] == [0, 3]
+    assert "the same day for both, and so 0 days" in done["say"]
+    with pytest.raises(Problem, match="weekdays only"):
+        apply(files, meta["id"], "time_between", {"start": names[0], "end": names[1], "unit": "days", "days": "some"})
+
+
+@pytest.mark.parametrize("who, start, end, made", [("Volunteer", "Start", "Finish", "hours_volunteered"), ("Employee name", "Clock in", "Clock out", "hours_worked"), ("Runner", "Start", "Finish", "hours_to_Finish")])
+def test_the_hours_of_those_who_worked_are_to_be_added_up(files, who, start, end, made):
+    df = pd.DataFrame({who: ["Ann Lee", "Bo Khan", "Cy Roy"] * 8, start: ["09:00", "10:00", "13:30", "09:30"] * 6, end: ["12:00", "12:30", "17:00", "15:30"] * 6})
+    meta = files.adopt("Log", df, {}, {"kind": "upload"}, dates=True)
+    a, b, c = (v["name"] for v in meta["variables"])
+    meta = apply(files, meta["id"], "time_between", {"start": b, "end": c})["meta"]
+    assert meta["variables"][-1]["name"] == made
+    first = chooser.suggest_tried(files, meta, "describe", {"vars": [made], "by": [a]})[0]
+    assert bool(first["options"].get("total")) == (who != "Runner")
+
+
+def test_the_miles_of_each_trip_are_measured():
+    from tally_engine.datasets import guess_measure
+
+    assert guess_measure(pd.Series([2.0, 4, 6, 11] * 10), "number", 0, said="Travel (miles)") == "scale"
