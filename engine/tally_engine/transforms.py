@@ -2419,14 +2419,14 @@ def group_answers(meta, df, o):
         into = o.get("into") if len(names) == 1 else None
         name = _name(into, set(out.columns) | set(info)) if into else free_name(f"{n[:50]}_grouped", [*out.columns, *info])
         new = {k: codes.get(goes.get(k, called(n, k))) for k in listed[n]}
-        out[name] = there[n].map(lambda v: new.get(code_key(v)) if pd.notna(v) else None).astype("float64")
+        out[name] = there[n].map({v: new.get(code_key(v)) for v in there[n].dropna().unique()}).astype("float64")
         way = [c for k in listed[n] if (c := new[k])]
         still = info[n].get("measure") == "ordinal" and way == sorted(way)              # Never and Always put together is no longer an order
         label = clean_name(o.get("label") if len(names) == 1 else "", 400) or clean_name(f"{info[n].get('label') or n} (grouped)", 400)
         values = {str(c): t for t, c in codes.items() if c in way or len(names) > 1}
         known[name] = {"label": label, "values": values, "numbered": dict(values), "measure": "ordinal" if still else "nominal"}          # numbered: for the same change made on next month's file (later.py)
         made.append(name)
-        away = int(there[n].map(lambda v: pd.notna(v) and goes.get(code_key(v)) == "").sum())
+        away = int(there[n].isin([v for v in there[n].dropna().unique() if goes.get(code_key(v)) == ""]).sum())
         if away:
             said.append(f"{_plural(away, 'case')} {'is' if away == 1 else 'are'} left out of {name}.")
     together = [(t, sum(1 for k in {k for n in names for k in listed[n]} if goes.get(k) == t)) for t in dict.fromkeys(goes.values()) if t]
@@ -3014,7 +3014,8 @@ OPS = {
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 
 
-COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "as_dates", "tidy_text", "fill_down", "swap_dates", "date_groups", "time_between", "age", "first_part", "codes_for_people", "undilute"}
+COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "as_dates", "tidy_text", "fill_down", "swap_dates", "date_groups", "time_between", "age", "first_part", "codes_for_people", "undilute",
+              "make_groups", "group_answers", "on_time", "past_limit", "in_date", "ends_within", "overdue"}
 
 
 def _named(value) -> list[str]:
@@ -3056,6 +3057,7 @@ def narrow_change(files, meta: dict, op: str, o: dict, by: str | None = None) ->
         wanted = _named(o.get("vars")) + _named(o.get("var")) + _named(o.get("by")) + _named(o.get("into")) + _named(o.get("start")) + _named(o.get("end")) + [n for pair in (o["shifts"] if isinstance(o.get("shifts"), list) else []) for n in _named(pair)] + _named(o.get("into_event"))
         if op in ("bins", "standardise", "rank"):               # these go by the filter and the weight (_in_use)
             wanted += _safe_names((meta.get("filter") or {}).get("expr") or "") + _named(meta.get("weight"))
+        wanted += [n for k in ("due", "came", "within", "status", "limit") for n in _named(o.get(k))]
         if op == "undilute":
             wanted += [n for k in ("count", "dilution", "volume") for n in _named(o.get(k))]
     cols = [n for n in dict.fromkeys(wanted) if n in have] or [meta["variables"][0]["name"]]
