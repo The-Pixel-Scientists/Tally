@@ -2944,13 +2944,13 @@ STANDARD_ASKED = "If these have a standard to come up to, such as 90% for the ch
 def yes_or_no_to_each(found: list[dict], files, meta: dict, goal: str, slots: dict) -> None:
     """The checks of an audit or an inspection, each a yes or a no: one table
     with the share of each, before a table and a chart each. Not the boxes of
-    one tick all that apply question, which have a table of their own."""
+    one tick all that apply question, which are counted together."""
     from .procedures.standard import MOST, MOST_GROUPS, answers_and_none, the_yes_of
 
     names = list(dict.fromkeys(as_list(slots.get("vars" if goal == "describe" else "outcome"))))
     by = as_list(slots.get("by" if goal == "describe" else "groups"))
     variables = {v["name"]: v for v in meta.get("variables", [])}
-    if not found or not 3 <= len(names) <= MOST or len(by) > 1 or by and groups_in(variables[by[0]]) > MOST_GROUPS or as_list(slots.get("allow")) or any(n not in variables or variables[n]["type"] == "date" or not 1 <= groups_in(variables[n]) <= 4 for n in names):
+    if not found or found[0]["procedure"] == "multiple_response" or not 3 <= len(names) <= MOST or len(by) > 1 or by and groups_in(variables[by[0]]) > MOST_GROUPS or as_list(slots.get("allow")) or any(n not in variables or variables[n]["type"] == "date" or not 1 <= groups_in(variables[n]) <= 4 for n in names):
         return
     if any(len(set(names) & set(s.get("vars") or [])) > 1 for s in meta.get("sets") or []):
         return

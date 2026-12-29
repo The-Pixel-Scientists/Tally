@@ -35,6 +35,18 @@ export function toolsOwn(variables: Variable[]): Set<string> {
   return new Set(ITS_OWN.flatMap(([name, own]) => (variables.some((v) => name.test(v.name)) ? variables.filter((v) => own.test(v.name)).map((v) => v.name) : [])));
 }
 
+export const MOST_AT_ONCE = 60;
+const MOST_WORDS = 12; // more different answers than this are people's own words, or names
+
+/** The questions to follow from one wave to the next, for somebody who has not picked any: none of the case numbers, dates and comments. Empty where there are too many to go in together. */
+export function worthFollowing(variables: Variable[], sets: ResponseSet[], wave: string): string[] {
+  const own = toolsOwn(variables);
+  const all = variables.filter(
+    (v) => v.name !== wave && v.type !== 'date' && worthCounting(v) && !own.has(v.name) && !takenApart(v, variables, sets) && !A_NUMBER_FOR_EACH.test(v.name) && !A_NUMBER_FOR_EACH.test(v.label) && (v.type === 'number' || counted(v).distinct <= MOST_WORDS),
+  );
+  return all.length > MOST_AT_ONCE ? [] : all.map((v) => v.name);
+}
+
 export function worthCounting(v: Variable): boolean {
   const { valid, distinct } = counted(v);
   if (valid === 0 || (distinct === 1 && valid >= 3)) return false;

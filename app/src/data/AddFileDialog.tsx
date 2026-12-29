@@ -161,6 +161,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
     const next = nextToAdd.get(file.id);
     nextToAdd.delete(file.id);
     if (next) choose(next);
+    else if (others.length === 1) choose(others[0]!.id); // there is no other to mean
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

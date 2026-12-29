@@ -245,7 +245,8 @@ def wave_change(ctx, slots, o):
         given = ctx.levels(name, df[name][own])
         for g in (base, G - 1):                 # a file of many waves can hold a question not asked in one as everyone's No
             there = x[own & (group == g)]
-            if len(given) > 1 and len(there) >= SMALL_BASE and all(v == there[0] for v in there):
+            other = x[own & (group == (G - 1 if g == base else base))]
+            if len(given) > 1 and len(there) >= SMALL_BASE and all(v == there[0] for v in there) and np.mean([v == there[0] for v in other]) ** len(there) < 0.05:       # 98% and then all of them is no wonder
                 one_answer.append((name, g, there[0]))
         w_all = df[W].to_numpy(dtype="float64")
         kind, answers, more = followed(ctx, name, given, np.array([w_all[own & (x == c)].sum() for c in given]), o["follow"], in_words.get(name))

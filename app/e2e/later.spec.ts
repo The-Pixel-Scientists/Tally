@@ -76,9 +76,7 @@ test('two months put together have the same done to both, and the first question
   await page.keyboard.press('Control+2');
   await page.getByRole('button', { name: /^See what changed from March to April\b/ }).click();
   await expect(page.getByRole('button', { name: 'Remove wave' })).toBeVisible();
-  await page.getByRole('button', { name: 'Add a variable to Variables to describe' }).click();
-  await page.getByRole('option', { name: /Add all 3/ }).click();
-  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: /^Remove (?!wave)/ }).first()).toBeVisible(); // the questions are there already
   await page.getByRole('button', { name: 'Look at these variables' }).click();
   await page.getByRole('button', { name: 'Find the right test' }).click();
   await expect(page.getByRole('button', { name: /^Run / }).first()).toBeVisible();

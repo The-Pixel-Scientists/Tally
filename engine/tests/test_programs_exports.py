@@ -68,7 +68,7 @@ def test_boxes_to_tick_that_share_their_question_are_counted_together_first(file
         assert first["procedure"] == "multiple_response" and first["options"]["counted"] == "Yes" and first["slots"].get("by", []) == by and "“Which do you use?”" in first["why"] and len(df) == n
     # Three facts about people, each yes or no, are no question, and neither are two sexes.
     meta = files.adopt("b", df.copy(), {}, {"kind": "upload"})
-    assert chooser.suggest_tried(files, meta, "describe", {"vars": ["bus", "train", "bike"]})[0]["procedure"] == "frequencies"
+    assert chooser.suggest_tried(files, meta, "describe", {"vars": ["bus", "train", "bike"]})[0]["procedure"] == "yes_share"
     assert "multiple_response" not in [s["procedure"] for s in chooser.suggest_tried(files, meta, "groups", {"outcome": ["bus", "train", "bike"], "groups": ["age"]})]
 
 

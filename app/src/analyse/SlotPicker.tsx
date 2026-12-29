@@ -17,7 +17,7 @@ import { useSteady } from '../ui/useSteady.ts';
 import { inFolders } from '../data/folders.ts';
 import type { Folder } from '../data/folders.ts';
 import { fits, slotLimit } from './spec.ts';
-import { takenApart, toolsOwn, worthCounting } from './worthCounting.ts';
+import { MOST_AT_ONCE, takenApart, toolsOwn, worthCounting } from './worthCounting.ts';
 import { msg, plural, t, tr } from '../i18n/index.ts';
 
 const TYPE_WORDS = { number: msg('Number'), text: msg('Text'), date: msg('Date') } as const;
@@ -72,7 +72,6 @@ const Option = memo(function Option({ v, at, id, active, onReach, onAdd }: Optio
 
 const NO_SETS: ResponseSet[] = [];
 const TAKES_ALL = new Set(['vars']);
-const MOST_AT_ONCE = 60;
 
 export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], counting = false, chosen, onChange }: { slot: Slot; variables: Variable[]; /** The file's questions with a variable for each answer. */ sets?: ResponseSet[]; /** What the other slots hold. A question or folder that is all in use there is listed last. */ elsewhere?: string[]; /** Whether the answers are to be counted or averaged: then adding every variable leaves out what holds nothing to count. */ counting?: boolean; chosen: string[]; onChange: (names: string[]) => void }) {
   const measureWords = useMeasureWords();

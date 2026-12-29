@@ -69,7 +69,7 @@ def said_yes(ctx, names: list[str]) -> tuple[dict, dict, set[str], str]:
     words = {w: said for w, said in words.items() if w in given}
     yes = the_yes_of(set(words))
     if not yes:
-        raise Problem("None of the answers to these questions is a yes, so there is nothing to count. This is for questions answered Yes or No, Met or Not met, or 1 and 0."
+        raise Problem("No answer to these questions is a yes, so there is nothing to count. This is for questions answered Yes or No, Met or Not met, or 1 and 0."
                       + (f" These hold {in_a_line([f'“{w}”' for w in sorted(words.values())])}." if words else ""))
     for n, df in frames.items():
         if len(df) and not set(df["_said"]) & yes and len(set(df["_said"])) > 2:
@@ -120,7 +120,7 @@ def yes_share(ctx, slots, o):
         rows.append({"question": ctx.label(n), "yes": int(df["yes"].sum()), "n": len(df), "pct": pct, "lo": lo, "hi": hi, "_name": n,
                      "met": "" if target is None else "Met" if pct >= target - 1e-9 else "Below" if hi < target else CLOSE})
     if not rows:
-        raise Problem("None of these questions has an answer.")
+        raise Problem("Nobody answered any of these questions.")
     if o["order"] != "listed":
         rows.sort(key=lambda r: r["pct"], reverse=o["order"] == "high")
     if beside:

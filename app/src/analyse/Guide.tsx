@@ -29,6 +29,7 @@ import { OptionField } from './OptionField.tsx';
 import { defaults, missing, RECORDED, undecided } from './spec.ts';
 import { twiceOf } from './twiceOf.ts';
 import { waveOf } from './waveOf.ts';
+import { worthFollowing } from './worthCounting.ts';
 import { saysTheSame, SlotPicker } from './SlotPicker.tsx';
 import { ENGINE_LANGUAGE, fromEngine, locale, msg, t, tr } from '../i18n/index.ts';
 
@@ -185,7 +186,7 @@ function WaveCard() {
         label={count === 2 ? t('See what changed from {first} to {last}', { first, last }) : t('See what changed over the {n} waves, from {first} to {last}', { n: String(count), first, last })}
         about={t('Each question side by side, and whether the change is more than chance would easily give.')}
         on={chosen}
-        choose={() => setGuide({ step: 'variables', goal: 'describe', slots: chosen ? guide.slots : { by: [by] } })}
+        choose={() => setGuide({ step: 'variables', goal: 'describe', slots: chosen ? guide.slots : { vars: worthFollowing(file.variables, file.sets ?? [], by), by: [by] } })}
       />
     </div>
   );

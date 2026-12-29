@@ -97,7 +97,7 @@ def test_what_was_not_looked_at_is_no_answer():
 
 def test_what_is_no_yes_is_refused_in_words(files):
     meta = files.adopt("People", pd.DataFrame({"Sex": ["Male", "Female"] * 10, "Smokes": ["Yes", "No"] * 10, "Region": list("abcd") * 5}), {}, {"kind": "upload"}, dates=True)
-    with pytest.raises(Problem, match="None of the answers"):
+    with pytest.raises(Problem, match="No answer to these"):
         procedures.run("yes_share", {"slots": {"vars": ["Sex"]}}, files, meta)
     with pytest.raises(Problem, match="not a yes or no question"):
         procedures.run("yes_share", {"slots": {"vars": ["Smokes", "Region"]}}, files, meta)
