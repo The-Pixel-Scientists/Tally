@@ -112,6 +112,15 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "near miss;no harm|none;low harm|low|minor harm;moderate harm|moderate;severe harm|severe|major harm;death|died|fatal",
 )]
 
+# How far each got: whoever was interviewed was shortlisted first.
+STAGES = (
+    "applied|application|application received|applicant|sifted out;longlisted|long-listed|long listed|longlist;shortlisted|short-listed|short listed|shortlist;invited to interview;"
+    "interviewed|interview|first interview|1st interview;second interview|2nd interview|final interview;offered|offer|offer made|job offered|offered post;offer accepted|accepted|accepted offer;"
+    "appointed|hired|started|started work|in post|recruited",
+    "lead|enquiry|enquired|new lead|prospect;contacted;qualified|qualified lead;meeting|meeting held|demo|demo given|viewing|viewed;proposal|proposal sent|quoted|quote|quote sent;negotiation|negotiating|in negotiation;won|closed won|sold|signed|contract signed",
+    "invited;registered|signed up|enrolled|booked;attended|started;completed|finished",
+)
+
 # What runs in an order that says nothing of when, and that nobody would average.
 RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] for rank in (
     "red;amber|yellow|orange;green",
@@ -180,6 +189,7 @@ RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] fo
     "short;medium|med|average;long", "light;medium|med|moderate;heavy", "slow;medium|moderate|average;fast", "freezing;cold;cool;mild;warm;hot", "dry;damp|moist;wet", "early;mid|middle;late", "young;middle-aged|middle aged;old",
     "control|placebo|none|no dose|vehicle;low|low dose;medium|med|mid|medium dose|mid dose|middle dose;high|high dose",
     "new;not started|open|to do|todo|planned|backlog;in progress|started|under way|underway|ongoing|doing;on hold|waiting;resolved;completed|complete|done|finished|closed",
+    *STAGES,
     "micro|tiny;xxs|2xs;extra small|xs|x-small|very small;small|s;medium|m|medium-sized|mid-sized;large|l;extra large|xl|x-large|very large;xxl|2xl;xxxl|3xl|huge|giant",
 )]
 _LETTER = re.compile(r"^([a-gu])(\*{1,2}|[+-])?$")
@@ -907,6 +917,15 @@ def in_order(words) -> Order | None:
         return None
     spread = lambda some: tuple(w for s in some for w in groups[text_key(s)])
     return Order(spread(found.steps), spread(found.beside), found.rating, found.listed, found.ranked, found.best_first)
+
+
+def how_far(words) -> tuple[str, ...]:
+    """The stages these are, from the first to the last, where each is gone through to get to the next. Empty where they are not."""
+    order = in_order(words)
+    if order is None or order.beside or len(order.steps) < 3:
+        return ()
+    said = [text_key(w) for w in order.steps]
+    return order.steps if any(all(any(w in step.split("|") for step in line.split(";")) for w in said) for line in STAGES) else ()
 
 
 _HOW_HARD = re.compile(r"(?<![a-z])difficult(?:y|ies)(?![a-z])|\bhow (?:hard|difficult|tricky)\b", re.IGNORECASE)

@@ -148,6 +148,19 @@ Where an outcome is Attended, Did not attend or Cancelled, and the question is w
 did not attend, choose the outcome as it is. Before the test Tally offers a button
 for each answer, and one press makes that answer a yes or a no to compare.
 
+### How far each one got
+
+Where the answers are stages, such as Applied, Shortlisted, Interviewed and Appointed,
+whoever was appointed was shortlisted first. Tally offers to count everybody who got to
+a stage or past it, a yes or a no, so that the groups can be compared at each.
+
+### Who is in date
+
+A training matrix or a list of memberships has the day each one runs out. Choose those
+dates to describe, by team if you like, and Tally offers to work out which are in date
+today, for all of them at once. Where some have no date, you choose whether that is a no
+or is left out.
+
 ### Meter readings and mileage
 
 A meter only goes up, so its readings are not for adding together. Choose the reading,

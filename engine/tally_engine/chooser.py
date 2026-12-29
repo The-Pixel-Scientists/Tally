@@ -1542,10 +1542,20 @@ def one_answer(files, meta: dict, goal: str, variables: dict[str, dict], slots: 
     called = {g: str(values.get(code_key(g), g if isinstance(g, str) else code_key(g))).strip() for g in counts.index}
     none = [g for g in counts.index if ratings.no_answer(called[g])]
     given = [g for g in counts.index if g not in none]
-    if not 3 <= len(given) <= MOST_TO_ASK_OF or ratings.in_order([called[g] for g in given]) is not None or max(len(called[g]) for g in given) > 40:
-        return None
     what, taken = v.get("label") or n, [x["name"] for x in meta["variables"]]
     code = lambda g: g if isinstance(g, str) else float(g)
+    if len(given) == len(counts) and (stages := ratings.how_far([called[g] for g in given])):
+        ways, at = [], sorted(given, key=lambda g: stages.index(called[g]))
+        for i in range(1, len(at)):
+            said, last = called[at[i]], i == len(at) - 1
+            name = free_name(f"{n[:40]}_{re.sub(r'[^A-Za-z0-9]+', '_', said).strip('_')[:16]}", [*taken, *(w["becomes"] for w in ways)])
+            ways.append({"becomes": name, "fix_label": f"Got to “{said}”{'' if last else ' or further'}",
+                         "fix": {"op": "recode", "vars": [n], "into": [name], "labels": [f"{what}: {said}{'' if last else ' or further'}"],
+                                 "rules": [*({"from": code(g), "to": "Yes"} for g in at[i:]), {"from": "missing", "to": "missing"}, {"from": "else", "to": "No"}]}})
+        return {"kind": "how_far", "variable": n, "text": f"{what} is how far each one got, and whoever got to “{called[at[-1]]}” went through the stages before it. "
+                f"As it stands, those who went further are not among the {int(counts[at[1]]):,} under “{called[at[1]]}”. Tally can count everybody who got to a stage or past it.", **ways[0], "ways": ways[1:]}
+    if not 3 <= len(given) <= MOST_TO_ASK_OF or ratings.in_order([called[g] for g in given]) is not None or max(len(called[g]) for g in given) > 40:
+        return None
     ways = []
     for g in given:
         name = free_name(f"{n[:40]}_{re.sub(r'[^A-Za-z0-9]+', '_', called[g]).strip('_')[:16] or 'yes'}", [*taken, *(w["becomes"] for w in ways)])

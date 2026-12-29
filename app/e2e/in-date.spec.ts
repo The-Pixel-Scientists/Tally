@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// A training matrix, with the day each certificate runs out, and a job's
+// candidates by the stage each reached: what is asked of them is a yes or a no.
+
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+async function open(page: Page, name: string, lines: string[]) {
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
+  await page.goto('/');
+  await expect(page.getByText('Engine ready')).toBeVisible();
+  await page.locator('input[type=file]').first().setInputFiles({ name: `${name}.csv`, mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n')) });
+  await expect(page.getByRole('button', { name }).first()).toBeVisible();
+  await page.keyboard.press('Control+2');
+}
+
+async function add(page: Page, slot: number, option: RegExp) {
+  await page.getByRole('button', { name: /^Add (a variable|another)/ }).nth(slot).click();
+  await page.getByRole('option', { name: option }).first().click();
+  await page.keyboard.press('Escape');
+}
+
+test('who is in date for three courses, at one press', async ({ page }) => {
+  const day = (away: number) => new Date(Date.now() + away * 86_400_000).toISOString().slice(0, 10);
+  const rows = Array.from({ length: 40 }, (_, i) => `Staff ${i},${['Days', 'Nights'][i % 2]},${day(i % 4 === 0 ? -40 - i : 40 + i)},${i % 5 === 0 ? '' : day(i % 2 === 0 ? -40 - i : 40 + i)},${day(i % 10 === 0 ? -40 - i : 40 + i)}`);
+  await open(page, 'e2e training', ['Name,Team,Fire safety expires,First aid expires,Lifting expires', ...rows]);
+  await page.getByRole('button', { name: /^Describe my data/ }).click();
+  await add(page, 0, /Fire safety/);
+  await add(page, 0, /First aid/);
+  await add(page, 0, /Lifting/);
+  await page.getByRole('button', { name: /^Look at/ }).click();
+  await expect(page.getByText(/are the days things run out\..* 8 have no date/)).toBeVisible();
+  await page.getByRole('button', { name: 'Work out which are in date, with no date as a no' }).click();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: 'Run Share saying yes' }).click();
+  await expect(page.getByText(/“Yes” was most common for Lifting in date on .* \(90%\) and least for First aid in date on .* \(40%\)/)).toBeVisible();
+});
+
+test('everybody who got as far as being shortlisted, and not only those who stopped there', async ({ page }) => {
+  const rows = Array.from({ length: 80 }, (_, i) => `C${i},${['Female', 'Male'][i % 2]},${['Applied', 'Shortlisted', 'Appointed', 'Applied', 'Interviewed'][i % 5]}`);
+  await open(page, 'e2e recruitment', ['Candidate,Gender,Stage reached', ...rows]);
+  await page.getByRole('button', { name: /^Compare groups/ }).click();
+  await add(page, 0, /Stage reached/);
+  await add(page, 1, /Gender/);
+  await page.getByRole('button', { name: /^Look at/ }).click();
+  await page.getByRole('button', { name: 'Got to “Shortlisted” or further' }).click();
+  await expect(page.getByText('Stage reached: Shortlisted or further', { exact: true })).toBeVisible();
+});
