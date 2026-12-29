@@ -27,7 +27,10 @@ _ABOUT_THEM = re.compile(r"(^|[^a-z])(age|sex|gender|type|group|count|number of|
 _A_PLACE = re.compile(r"(^|[^a-z])(school|class|classroom|family|household|litter|pair|centre|center|site|clinic|hospital|ward|team|village|cluster|cage|city|town|area|region|country|branch|store)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)", re.I)
 A_TIME = re.compile(r"(^|[^a-z])(year|quarter|month|week|day|date|season|age)([^a-z]|$)", re.I)          # a year with four quarters is nobody who comes back
 WHO = re.compile(r"(^|[^a-z])(participant|person|patient|pupil|student|learner|candidate|trainee|service user|client|supporter|tenant|resident|delegate|attendee|member|subject|customer|employee|respondent|case|e-?mail|email address|taster|panell?ist|judge|donor|volunteer|child|player|athlete|runner|swimmer|cyclist|rower|golfer|animal|mouse|rat|plot|sample|specimen|pp|ppt|pt|subj)([^a-z]|$)", re.I)
-_NOT_PEOPLE = re.compile(r"(^|[^a-z])(case|animal|mouse|rat|plot|sample|specimen)([^a-z]|$)", re.I)
+# What several people each give a mark to, where one variable says which of them it was.
+_A_MARKER = re.compile(r"\b(reviewer|assessor|examiner|grader|scorer|marker|judge|rater|panel(l?ist| member)?)\b", re.I)
+_IS_MARKED = re.compile(r"\b(applications?|applicant|proposal|bid|tender|submission|entry|entrant|essay|script|abstract|contestant|dish|cake|design|poster)( ?(id|no|num|number|code|ref|name|title))?\W*$", re.I)
+_NOT_PEOPLE = re.compile(r"(^|[^a-z])(case|animal|mouse|rat|plot|sample|specimen|application|proposal|bid|tender|submission|entry|essay|script|abstract|dish|cake|design|poster)([^a-z]|$)", re.I)
 
 
 def each_row_was(df, ids: list[str]) -> str | None:
@@ -162,7 +165,8 @@ def their_rows(files, meta: dict, variables: dict[str, dict], names: list[str], 
     rows = int(meta.get("rows_in_file") or meta.get("rows") or 0)
     distinct = lambda v: (v.get("stats") or {}).get("distinct", 0)
     by = [*([group] if group else []), *kinds]
-    people = [n for n, v in variables.items() if n not in (*names, *by) and v["type"] != "date" and ENOUGH <= distinct(v) <= rows / 1.5 and (n == known_by(meta) or any(_A_PERSON.search(said) for said in (n.replace("_", " "), v.get("label") or "")) and not _ABOUT_THEM.search(n.replace("_", " ")))]
+    marked = any(_A_MARKER.search(n.replace("_", " ")) for n in variables)         # essays, each read by three examiners
+    people = [n for n, v in variables.items() if n not in (*names, *by) and v["type"] != "date" and ENOUGH <= distinct(v) <= rows / 1.5 and (n == known_by(meta) or any(_A_PERSON.search(said) or marked and _IS_MARKED.search(said) for said in (n.replace("_", " "), v.get("label") or "")) and not _ABOUT_THEM.search(n.replace("_", " ")))]
     if not ENOUGH < rows <= MOST_ROWS:
         return
     if group:

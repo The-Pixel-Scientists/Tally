@@ -1283,9 +1283,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             + (" “None” may be a real answer, as to “Which of these do you use?”: if it is, leave it." if any("none" in text_key(c).split() for f in blank_fix for c in f["codes"]) else ""),
             blanks, fix={"label": "Mark these as missing", "op": "missing_codes", "args": {"items": blank_fix}}))
     if as_text:
+        odd = sorted({w.strip() for i in as_text for w in i["_at"]} - {""})
+        why = f"because some cells hold {_list([_show(x) for x in odd])}" if 1 <= len(odd) <= 3 else "usually because a few cells hold a word or a stray character"
         out.append(_finding(
             "numbers_as_text", "fix", "Numbers stored as text",
-            f"{_n(len(as_text), 'variable')} {'is' if len(as_text) == 1 else 'are'} stored as text though {'its' if len(as_text) == 1 else 'their'} values are numbers, usually because a few cells hold a word or a stray character. Text cannot be averaged or used as a measure."
+            f"{_n(len(as_text), 'variable')} {'is' if len(as_text) == 1 else 'are'} stored as text though {'its' if len(as_text) == 1 else 'their'} values are numbers, {why}. Text cannot be averaged or used as a measure."
             + (f" Those that said {_list_or([_show(x) for x in much])} would be left out, and as they had many, an average would come out too low." if (much := sorted({w for i in as_text for w in i.pop('_much', [])})) else ""),
             as_text, fix={"label": "Read them as numbers" + ("" if all(i["note"] == ALL_NUMBERS or i["note"].startswith("with ") for i in as_text) else " (anything that is not a number becomes missing)"), "op": "as_numbers", "args": {"vars": [i["name"] for i in as_text]}}))
     if measured_in:

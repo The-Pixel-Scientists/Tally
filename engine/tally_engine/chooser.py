@@ -40,7 +40,7 @@ from .ratings import WOULD_RECOMMEND, as_asked, ends_in_words, grades, in_bands,
 from .ratings import months as ratings_months
 from .ratings import one_question as said_of_one_question
 from .worded import names_for, number_and_word, yes_and_how_many
-from .results import as_said, in_a_line, in_step
+from .results import as_said, fmt_num, in_a_line, in_step
 
 
 def _from_to(unit: str, first: str, last: str) -> str:
@@ -688,7 +688,9 @@ _TURNS = re.compile(r"\b(months?|weeks?|days?|weekdays?|quarters?|years?|terms?|
 
 def adds_up(v: dict) -> bool:
     """Whether the numbers of a variable are plainly amounts to add together."""
-    return v["type"] == "number" and v.get("measure") == "scale" and amounts_to_add(f"{v['name']}\n{v.get('label') or ''}")
+    from .meters import is_a_reading, was_used
+
+    return v["type"] == "number" and v.get("measure") == "scale" and was_used(v) or v["type"] == "number" and v.get("measure") == "scale" and amounts_to_add(f"{v['name']}\n{v.get('label') or ''}") and not is_a_reading(v)
 
 
 # What stands beside a budget, or beside another year's: named so, it says nothing of being added up by itself.
@@ -714,6 +716,9 @@ def time_spent(v: dict, by: dict) -> bool:
     said = lambda x: f"{x['name']} {x.get('label') or ''}".replace("_", " ")
     return v["type"] == "number" and v.get("measure") == "scale" and bool(re.search(r"\b(hours|hrs|minutes|mins)\b", said(v), re.I) and _SPENT.search(said(v)) and _SPENT_ON.search(said(by))
                                                                                     or re.fullmatch(r"\W*(total )?(hours|hrs)\W*", str(v.get("label") or v["name"]), re.I) and dated.who_worked([str(by.get("label") or by["name"])]))
+
+
+A_CHART_FOR_EACH = 12            # past this many groups, one table of them all before a chart for each
 
 
 def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
@@ -872,9 +877,13 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 out[-1]["title"] = "Totals and means"
                 if 1 < len(sums) == len(vs):    # budget beside actual is asked about for what each comes to, and not for whether departments differ
                     out.insert(0, out.pop())
+            many = num and not alone and not sums and len(by) == 1 and levels(by[0]) > A_CHART_FOR_EACH and levels(by[0]) != rows
+            if many:            # a histogram for each of thirty applications is a long way to scroll for which did best
+                ranked = kind(by[0]) == "nominal" and not _TURNS.search(f"{by[0]} {variables[by[0]].get('label') or ''}".replace("_", " "))
+                add("means", f"The average for each of the {levels(by[0])} groups of {label(by[0])}{', highest first' if ranked else ''}.", {"vars": num, "by": by}, {"order": "mean"} if ranked else None)
             if num and not alone:
                 add("explore", f"Averages, spread, box plots and histograms for each group of {label(by[0])}.", {"vars": num, "by": by})
-                if not sums and not alone:
+                if not sums and not many:
                     add("means", "A compact table of means and standard deviations by group.", {"vars": num, "by": by})
         else:
             if cat:
@@ -1361,6 +1370,10 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]                    # as it is, every mix of answers is an answer of its own
     if names and goal not in ("missing", "population", "structure") and (one := two_currencies(files, meta, variables, names)):
         return [one]
+    if goal in ("describe", "groups", "series") and not numbered and (one := counted_though_off(files, meta, goal, variables, slots)):
+        numbered.append(one)
+    if goal in ("describe", "groups", "series") and not numbered and (one := on_every_row(files, meta, goal, variables, slots)):
+        numbered.append(one)
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
     if goal == "describe" and len(dates) == 1 and as_list(slots.get("by")) == [dates[0]["variable"]] and (years := year_beside_year(variables, as_list(slots.get("vars")), dates[0])):
         dates = [{**dates[0], **years}]
@@ -1420,10 +1433,13 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]                    # a reading belongs to its minute; what was taken is added up by the day
     if goal == "series" and not numbered and at and variables.get(at[0], {}).get("type") != "date" and (one := _date_in_parts(files, meta)) and at[0] in one["fix"].values():
         return [one]                    # the year of four quarters, or the month of ten years, is only half of when it was
+    if goal in ("series", "describe", "groups", "relate", "predict", "repeated") and not numbered and (one := what_lies_between(files, meta, variables, slots)):
+        both = list(dict.fromkeys(as_list(slots.get("measures"))))
+        return [{**one, "goal": "describe", "fills": {"vars": [one["becomes"]]}} if goal == "repeated" and len(both) == 2 else one]
+    if goal in ("series", "describe", "groups", "relate", "predict") and not numbered and (one := only_climbs(files, meta, variables, slots)):
+        return [one] if goal == "series" else [*dates, one]
     if goal == "series" and not numbered and (one := several_a_period(files, meta, variables, slots)):
         return [one]
-    if goal in ("series", "describe", "groups", "relate", "predict") and not numbered and (one := only_climbs(files, meta, variables, slots)):
-        return [*dates, one]
     if goal in ("describe", "groups", "relate", "predict") and not numbered and (one := an_angle(files, meta, goal, variables, slots)):
         return [one]
     if goal in ("relate", "predict") and not numbered and (one := goes_up_in_multiples(files, meta, variables, slots)):
@@ -1535,6 +1551,75 @@ def one_answer(files, meta: dict, goal: str, variables: dict[str, dict], slots: 
                      "fix": {"op": "recode", "vars": [n], "into": [name], "labels": [f"{what}: {called[g]}"],
                              "rules": [*({"from": code(x), "to": "missing"} for x in none), {"from": code(g), "to": "Yes"}, {"from": "missing", "to": "missing"}, {"from": "else", "to": "No"}]}})
     return {"kind": "one_answer", "variable": n, "text": f"{what} has {len(given)} answers. If your question is about one of them, Tally can make it a yes or a no, and compare that.", **ways[0], "ways": ways[1:]}
+
+
+# A booking cancelled, a sale refunded, a claim turned down: its amount is still on the row.
+_IT_CAME_TO_NOTHING = re.compile(r"(?!.*\b(part(ly|ial(ly)?)?|not|never|un\w+|awaiting|pending)\b)(cancel\w*|void(ed)?|refund(ed)?|declined|rejected|refused|failed|withdrawn|no[- ]?show|returned|abandoned|lost|duplicated?|deleted|unsuccessful|turned down|written off|chargeback)\b.{0,25}", re.I)
+
+
+def counted_though_off(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Takings with the cancelled bookings among them: the money of a
+    booking that never happened is no takings. Only where amounts are added
+    up, and only where those rows have an amount like the rest."""
+    from .datasets import code_key
+
+    amounts_ = [n for n in as_list(slots.get({"describe": "vars", "groups": "outcome"}.get(goal, "series"))) if n in variables and variables[n]["type"] == "number"]
+    asked = {n for r in slots.values() for n in as_list(r)}
+    sums = all_that_add_up(variables, amounts_) if amounts_ else []
+    if not sums or meta.get("filter"):
+        return None
+    for v in variables.values():
+        distinct = (v.get("stats") or {}).get("distinct", 0)
+        if v["name"] in asked or v["type"] not in ("text", "number") or v.get("measure") == "scale" or not 2 <= distinct <= 15 or v["type"] == "number" and not v.get("values"):
+            continue
+        df = files.read_frame(meta, [v["name"], *sums])
+        said = {a: str((v.get("values") or {}).get(code_key(a), a)).strip() for a in df[v["name"]].dropna().unique()}
+        off = [a for a, words in said.items() if _IT_CAME_TO_NOTHING.fullmatch(words)]
+        here = df[v["name"]].isin(off)
+        n = sums[0]
+        x = df[n]
+        if not off or not 0 < here.mean() < 0.6 or not (x[here] > 0).mean() >= 0.5:         # as 0, or taken away again on a row of its own, it is in no total
+            continue
+        label, what, many = variables[n].get("label") or n, v.get("label") or v["name"], int(here.sum())
+        quoted = in_a_line([f"“{w}”" for w in dict.fromkeys(said[a] for a in off)], 3)
+        each = lambda a: f'{v["name"]} <> "{str(a).replace(chr(34), chr(34) * 2)}"' if v["type"] == "text" else f"{v['name']} <> {code_key(a)}"
+        expr = " and ".join(each(a) for a in off)
+        if df[v["name"]].isna().any():              # nothing said of a row is no word that it came to nothing
+            expr = f"({expr}) or missing({v['name']})"
+        money = as_said(label, lambda y: fmt_num(y, 0 if float(y).is_integer() else 2))[1](float(x[here].sum()))
+        return {"kind": "counted_though_off", "variable": v["name"], "fix": {"op": "select", "expr": expr}, "fix_label": f"Leave out the {many:,} that {'is' if many == 1 else 'are'} {quoted}" if len(quoted) <= 40 else "Leave them out",
+                "text": f"{many:,} of the {len(df):,} rows {'is' if many == 1 else 'are'} {quoted} under {what}, and {'its' if many == 1 else 'their'} {label if ' (' not in label else label[:label.rindex(' (')]} ({money} in all) would be counted with the rest. The rows left out stay in the file, and Select cases brings them back."}
+    return None
+
+
+def on_every_row(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """What an application asked for, on the row of each of the three people
+    who marked it (once_each.py): added up, it is counted three times."""
+    from .once_each import the_same_again
+    from .transforms import free_name
+
+    amounts_ = [n for n in as_list(slots.get({"describe": "vars", "groups": "outcome"}.get(goal, "series"))) if n in variables and variables[n]["type"] == "number"]
+    if int(meta.get("rows") or 0) > 500_000 or len(variables) > 300:
+        return None
+    for n in all_that_add_up(variables, amounts_) if amounts_ else []:
+        try:
+            found = the_same_again(list(variables.values()), n, lambda names: files.read_frame(meta, names))
+        except Exception:       # noqa: BLE001 — a caution must never stop the guide
+            return None
+        if not found:
+            continue
+        of, rows, things, added, once = found
+        label, whose = (variables[x].get("label") or x for x in (n, of))
+        bare, money = as_said(label, lambda y: fmt_num(y, 0 if float(y).is_integer() else 2))
+        split = [g for r in ("by", "groups", "allow") for g in as_list(slots.get(r)) if g in variables and g != of]
+        d = files.read_frame(meta, [of, *split]) if split else None
+        across = next((g for g in split if int(d.groupby(of, observed=True)[g].nunique().max()) > 1), None)
+        text = f"{bare} is the same on every row of each {whose}, so it reads as one figure for each. Added up as it stands it is counted once a row: {money(added)} over {rows:,} rows, where the {things:,} of them come to {money(once)}."
+        if across:
+            return {"kind": "on_every_row", "variable": n, "text": f"{text} The rows of one {whose} are in more than one group of {variables[across].get('label') or across}, so its figure is counted in each of them."}
+        into = free_name(f"{n[:50]}_once", list(variables))
+        return {"kind": "on_every_row", "variable": n, "becomes": into, "text": text, "fix": {"op": "once_for_each", "var": n, "by": of, "into": into}, "fix_label": f"Count it once for each {whose}" if len(whose) <= 30 else "Count it once for each"}
+    return None
 
 
 def not_a_group(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
@@ -1722,9 +1807,6 @@ def _plain(x: float) -> str:
     return f"{x:,.2f}".rstrip("0").rstrip(".")
 
 
-_A_METER = re.compile(r"(?<![a-z])(readings?|meter|odometer|mileage|mileometer|cumulative|cum|running total|total (so far|to date)|to date|so far|m3|kwh|counter|clocked)(?![a-z])", re.I)
-
-
 _AN_AMOUNT_GIVEN = re.compile(r"\b(dose|dosage|conc|concentration|dilution|titre|titer|[mnuµμ]?[mg]/(kg|m?l|l)|[nuµμm]m|mg|ug|µg|ng|moi|cfu|ppm|ppb|strength)\b", re.I)
 
 
@@ -1884,34 +1966,75 @@ def goes_up_in_multiples(files, meta: dict, variables: dict, slots: dict) -> dic
     return None
 
 
+def what_lies_between(files, meta: dict, variables: dict, slots: dict) -> dict | None:
+    """The mileage each journey began and ended at: what was driven is the
+    one less the other, and neither means anything by itself."""
+    from .meters import named_between, two_ends
+    from .transforms import free_name
+
+    asked = {n for r in ("vars", "outcome", "measures", "series") for n in as_list(slots.get(r))}
+    for first, last, what in two_ends(list(variables.values())):
+        if not asked & {first["name"], last["name"]}:
+            continue
+        label, a, b = named_between(what), *(v.get("label") or v["name"] for v in (first, last))
+        if any((v.get("label") or "") == label for v in variables.values()):
+            return None
+        d = files.read_frame(meta, [first["name"], last["name"]]).dropna()
+        went = d[last["name"]] - d[first["name"]]
+        if len(d) < 3 or (went >= 0).mean() < 0.9 or float(went.median()) > 0.5 * abs(float(d[first["name"]].median())):
+            continue
+        into, back = free_name(re.sub(r"\W+", "_", label).strip("_"), list(variables)), int((went < 0).sum())
+        rows = d.index[went > 0]
+        at = rows[0] if len(rows) else d.index[0]
+        role = next(r for r in ("vars", "outcome", "measures", "series") if {first["name"], last["name"]} & set(as_list(slots.get(r))))
+        kept = [n for n in as_list(slots.get(role)) if n not in (first["name"], last["name"])]
+        return {"kind": "between_two", "variable": last["name"], "becomes": into, "fills": {role: [into, *kept]},
+                "text": f"{a} and {b} are readings at the two ends, so neither says much by itself. What lies between them does: from {_plain(d[first['name']][at])} to {_plain(d[last['name']][at])} is {_plain(went[at])}."
+                        + (f" {back:,} case{' ends' if back == 1 else 's end'} below where {'it' if back == 1 else 'they'} began, and will have none." if back else ""),
+                "fix": {"op": "compute", "target": into, "expr": f"{last['name']} - {first['name']}", **({"if": f"{last['name']} >= {first['name']}"} if back else {}), "label": label},
+                "fix_label": f"Work out {'the distance' if label.startswith('Dist') else 'what was used'}"}
+    return None
+
+
 def only_climbs(files, meta: dict, variables: dict, slots: dict) -> dict | None:
-    """A meter reading, or a total to date: it only ever goes up, so its
-    average says nothing and any model of it finds a trend. What was used is
-    from one to the next. None unless a date goes along with it, one row for
-    each, as a list sorted by mileage climbs too."""
+    """A meter reading, or a total to date: it only ever goes up, so its sum
+    and its average say nothing and any model of it finds a trend. What was
+    used is from one to the next, of the same meter where there are several.
+    None unless a date goes along with it, one row for each, as a list sorted
+    by mileage climbs too."""
+    from .meters import A_METER, A_TOTAL, climbs, is_a_reading, named_since, said_of, since_last, was_used
     from .transforms import free_name
 
     told = [v for v in variables.values() if v["type"] == "date"]
     asked = [variables[n] for r in ("series", "vars", "outcome") for n in as_list(slots.get(r)) if n in variables and variables[n]["type"] == "number"]
-    readings = any(re.search(r"\breading", f"{v.get('label') or v['name']}".replace("_", " "), re.I) for v in told)
-    asked = [v for v in asked if readings and v.get("measure") == "scale" or _A_METER.search(f"{v.get('label') or ''} {v['name']}".replace("_", " "))]
+    readings = any(re.search(r"\breading|\bread (on|at)?\b", f"{v.get('label') or v['name']}".replace("_", " "), re.I) for v in told)
+    asked = [v for v in asked if v.get("measure") == "scale" and not was_used(v) and (readings or A_METER.search(said_of(v)) or A_TOTAL.search(said_of(v)))]
     if not asked or not told or int(meta.get("rows") or 0) > 100_000:
         return None
-    frame = files.read_frame(meta, [*{told[0]["name"], *(v["name"] for v in asked)}])
+    rows = int(meta.get("rows") or 0)
+    each = [v for v in variables.values() if v["type"] in ("text", "number") and v.get("measure") != "scale" and 2 <= (v.get("stats") or {}).get("distinct", 0) <= rows / 4]
+    each.sort(key=lambda v: (v["name"] not in as_list(slots.get("by")) + as_list(slots.get("groups")), -(v.get("stats") or {}).get("distinct", 0)))       # the one asked about, and then the finest
+    frame = files.read_frame(meta, list(dict.fromkeys([told[0]["name"], *(v["name"] for v in asked), *(v["name"] for v in each[:6])])))
     when = frame[told[0]["name"]]
-    if len(frame) < 8 or when.isna().any() or not when.is_unique or not (up := when.is_monotonic_increasing) and not when.is_monotonic_decreasing:
+    if len(frame) < 8 or when.isna().any():
         return None
     for v in asked:
-        x = frame[v["name"]].dropna()
-        if len(x) < 8 or x.nunique() < 0.8 * len(x) or not (x.is_monotonic_increasing if up else x.is_monotonic_decreasing):
+        x, surely, least = frame[v["name"]], is_a_reading(v), 4 if readings or A_METER.search(said_of(v)) else 10
+        of = next((w for w in (None, *each[:6]) if climbs(x, when, frame[w["name"]] if w else None, surely, least)), 0)
+        if of == 0:
             continue
+        went, _ = since_last(x, when, frame[of["name"]] if of else None)
         into, label = free_name(f"{v['name'][:50]}_since_last", list(variables)), v.get("label") or v["name"]
-        a, b = (x.iloc[0], x.iloc[1]) if up else (x.iloc[-1], x.iloc[-2])
+        at = went.first_valid_index()
+        called = named_since(label)
+        before, now, name = x[at] - went[at], x[at], of and str((of.get("values") or {}).get(code_key(frame[of["name"]][at]), frame[of["name"]][at]))
+        each_of = f" for each {of.get('label') or of['name']}" if of else ""
         return {"kind": "only_climbs", "variable": v["name"], "becomes": into,
                 **({"fills": {"time": [told[0]["name"]]}} if as_list(slots.get("series")) and not as_list(slots.get("time")) else {}),
-                "text": f"{label} only ever goes up, as a meter does, so its average says little and it always looks like a trend. How far it went from each reading to the next is what changes: from {_plain(a)} to {_plain(b)} is {_plain(b - a)}.",
-                "fix": {"op": "compute", "target": into, "expr": f"{v['name']} - lag({v['name']}{'' if up else ', -1'})", "label": f"{label} since the one before"},
-                "fix_label": f"Use the change in {label}"}
+                "text": f"{label} only ever goes up{each_of}, as {'a meter' if least == 4 and not re.search('cumulative|total|to date|so far', said_of(v), re.I) else 'a running total'} does, so its total and its average say little and it always looks like a trend. "
+                        f"How far it went from each reading to the next is what changes: from {_plain(before)} to {_plain(now)}{f' for “{name}”' if of else ''} is {_plain(now - before)}.",
+                "fix": {"op": "since_last", "var": v["name"], "time": told[0]["name"], **({"by": of["name"]} if of else {}), "into": into},
+                "fix_label": "Work out what was used" if " used " in f" {called.lower()}" else "Work out what was driven" if called.startswith("Driven") else f"Use the change in {label}"}
     return None
 
 
