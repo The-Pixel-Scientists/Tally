@@ -86,11 +86,11 @@ def told_together(ctx, res, d, df, w, beta, cov, outcome: str, n: int, *, dfe: f
     p = float(stats.f.sf(chi / q, q, dfe)) if dfe else float(stats.chi2.sf(chi, q))
     a, b = both.vars
     clear = significant(p)
-    test = f"F({q}, {int(dfe)}) = {fmt_num(chi / q)}" if dfe else f"χ²({q}) = {fmt_num(chi)}"
+    test = f"F({q}, {int(dfe) if float(dfe).is_integer() else f'{dfe:.1f}'}) = {fmt_num(chi / q)}" if dfe else f"χ²({q}) = {fmt_num(chi)}"
     alone = "" if clear else ", so without the two put together the model is simpler to read and says as much"
     out = {"p": p, "sentence": f" {d.short[a]} and {d.short[b]} {'worked together' if clear else 'did not clearly work together'} (interaction {test}, {fmt_p(p)}).",
            "plain": f"{'The effect of' if clear else 'There is no clear sign that the effect of'} {d.short[a]} depends on {d.short[b]}{alone}."}
-    res.table(f"Do {d.short[a]} and {d.short[b]} work together?", [col("what", "", "text"), col("stat", "F" if dfe else "Wald chi-square"), col("df1", "df1" if dfe else "df", "int"), *([col("df2", "df2", "int")] if dfe else []), col("p", "p", "p")],
+    res.table(f"Do {d.short[a]} and {d.short[b]} work together?", [col("what", "", "text"), col("stat", "F" if dfe else "Wald chi-square"), col("df1", "df1" if dfe else "df", "int"), *([col("df2", "df2", "int" if float(dfe).is_integer() else "num1")] if dfe else []), col("p", "p", "p")],
               [{"what": f"{d.short[a]} × {d.short[b]}", "stat": chi / q if dfe else chi, "df1": q, "df2": dfe, "p": p}],
               ["Whether the effect of one is the same at every level of the other. " + ("It is not, so read what the model expects of each combination, below, and not either one alone." if clear and level else f"It is not, so read {'the ' + ratio.lower() if ratio else 'the difference'} at each, below, and not one figure for all." if clear else "Nothing here says that it is not.")])
     foot, lines = _along_the_foot(ctx, d, (a, b))

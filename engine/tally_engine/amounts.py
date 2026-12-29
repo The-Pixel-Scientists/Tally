@@ -1324,6 +1324,11 @@ _SO_LATE = re.compile(r"^([+-]?)\s?(\d{1,3}(?:\.\d+)?)\s?(?:m|mins?|minutes?)?\s
 _ON_TIME = re.compile(r"(right |bang )?on ?time|no delay|rt|punctual", re.I)
 
 
+def _told_as_late(answers: list[str]) -> bool:
+    """On time and 5 min late under Arrived, or any other heading."""
+    return any(_ON_TIME.fullmatch(a) for a in answers) and any((m := _SO_LATE.match(a)) and m[3] for a in answers)
+
+
 def _so_late(answers: list[str], label: str):
     """On time, 12 late, +5 and 3 early, of a train: minutes, below 0 for early.
     Under Days late, days."""
@@ -1331,7 +1336,7 @@ def _so_late(answers: list[str], label: str):
     at_nought = [a for a in answers if _ON_TIME.fullmatch(a)]
     if len(found) < FEWEST or not (at_nought or any(a[-1] in "yYeEdD" for a in found)):
         return None
-    return found | dict.fromkeys(at_nought, 0.0), _asked_in(label) or "minutes"
+    return found | dict.fromkeys(at_nought, 0.0), _asked_in(label) or ("minutes" if _LATE.search(label) else "minutes late")
 
 
 # How an estate agent or an auctioneer has it: OIEO £250,000, Guide price £180,000
@@ -1735,7 +1740,7 @@ def as_written(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     if any(_BARE.match(a) for a in plain):
         ways = (*ways, lambda some: _in_the_headings(some, label), _flagged)
     for heading, way in ((_LATE, _so_late), (_CARRIED, _weeks_carried), (_A_MINUTE, _time_added), (_FULL_TIME, _full_time)):
-        if heading.search(label):
+        if heading.search(label) or way is _so_late and _told_as_late(plain):
             ways = ((lambda some: _so_late(some, label)) if way is _so_late else way, *ways)
     if _MILEAGE.search(label):
         ways = (lambda some: (far := _mileage(some)) and (far[0], "km") if re.search(r"\b(km|kms|kilomet\w+)\b", label, re.I) else _mileage(some), *ways)

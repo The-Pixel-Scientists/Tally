@@ -593,10 +593,10 @@ def mixed(c: Lines):
         c.use("glmmTMB")
         c.add(f"model <- glmmTMB({f}, df, family = nbinom2)")
     else:
-        c.use("lme4")
+        c.use("lmerTest" if fam == "gaussian" else "lme4")          # lme4 with degrees of freedom and p values
         c.add(f"model <- lmer({f}, df, REML = {'TRUE' if c.o['reml'] else 'FALSE'})" if fam == "gaussian" else
               f"model <- glmer({f}, df, family = {'binomial' if fam == 'logit' else 'poisson'}{'' if slope else ', nAGQ = 25'})")
-    c.add("print(summary(model))" + ("  # lme4 gives no p values with these" if fam == "gaussian" else ""), "" if fam == "gaussian" else f"print(exp({'fixef(model)$cond' if fam == 'negbin' else 'fixef(model)'}))  # {'odds' if fam == 'logit' else 'rate'} ratios")
+    c.add("print(summary(model))", "" if fam == "gaussian" else f"print(exp({'fixef(model)$cond' if fam == 'negbin' else 'fixef(model)'}))  # {'odds' if fam == 'logit' else 'rate'} ratios")
 
 
 @maker("gee")
@@ -608,7 +608,7 @@ def gee(c: Lines):
     c.complete(*c.slots["dependent"], *c.slots["covariates"], *c.slots["factors"], c.one("cluster"))
     c.add(f"df <- df[order(df${cluster}), ]", f"df${at} <- as.integer(factor(df${cluster}))",
           f"model <- geeglm({formula(name(c.one('dependent')), predictors(c))}, data = df, id = {at}, family = {dict(gaussian='gaussian', logit='binomial', poisson='poisson')[fam]}, corstr = \"{c.o['structure']}\")",
-          "print(summary(model))", "" if c.o["structure"] == "independence" else "# geepack estimates the correlation a little differently, so its last digits can differ")
+          "print(summary(model))", "# Tally's standard errors allow for how few clusters there are (Mancl and DeRouen), so they are a little larger", "" if c.o["structure"] == "independence" else "# geepack estimates the correlation a little differently, so its last digits can differ")
 
 
 # ---------------------------------------------------------------- without assumptions of spread
@@ -831,7 +831,8 @@ def survival(c: Lines):
 @maker("meta_analysis")
 def meta_analysis(c: Lines):
     c.use("metafor")
-    c.add(f"print(rma(yi = {name(c.one('effect'))}, sei = {name(c.one('se'))}, data = df, method = \"{dict(reml='REML', dl='DL', fixed='EE')[c.o['model']]}\"), digits = 6)")
+    few = ', test = "adhoc"' if c.o["few"] and c.o["model"] != "fixed" else ""
+    c.add(f"print(rma(yi = {name(c.one('effect'))}, sei = {name(c.one('se'))}, data = df, method = \"{dict(reml='REML', dl='DL', fixed='EE')[c.o['model']]}\"{few}), digits = 6)")
 
 
 @maker("cfa")

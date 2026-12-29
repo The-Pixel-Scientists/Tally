@@ -15,9 +15,9 @@ from ..counted import got_through
 from ..datasets import Problem
 from ..ratings import calendar, in_order, of_one_thing, side_by_side
 from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
-from ..results import Result, as_named, as_said, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, higher_or_lower, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
+from ..results import Result, all_said, as_named, as_said, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, higher_or_lower, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
-from .describe import describe_numbers, scale_words, small_base_notice, weights_note
+from .describe import as_sound, describe_numbers, scale_words, small_base_notice, weights_note
 
 CAT = ("nominal", "ordinal")
 MEASURE = ("scale", "ordinal")
@@ -272,6 +272,8 @@ def means(ctx, slots, o):
         res.table(f"{ctx.label(name)} by {' and '.join(ctx.short(b) for b in by)}", cols, rows, [weights_note(ctx, len(df), ctx.w(df) if ctx.weighted else None)])
         if steps:
             rows.append({"g0": "Total", **tot, "_total": True})
+        if len(by) == 1 and not o["total"] and not single and (said := as_sound(ctx, name, [(str(ctx.vlabel(by[0], k[0] if isinstance(k, tuple) else k)), g[name].to_numpy(dtype="float64")) for k, g in ctx.parts(df, by)])):
+            res.notice(said)
         # Whether the groups differ at all: for the table when it is asked for, and for what the chart may claim.
         levels = ctx.levels(by[0], df[by[0]])
         enough = len(levels) > 1 and (survey.design_df(ctx.w(df)) if ctx.weighted else len(df) - 1) >= len(levels)
@@ -530,11 +532,12 @@ def ttest_paired(ctx, slots, o):
     up, down = int((diff < 0).sum()), int((diff > 0).sum())
     first, second = ctx.short_pair(a, b)
     fig = in_step([da["sd"], db["sd"]], [da["mean"], db["mean"]])
+    (first, second), much = all_said([first, second], fig)
     if beside := side_by_side([ctx.short(a), ctx.short(b)]):          # nobody went from tea to coffee
-        averages = f"was {fig(da['mean'])} for {first} and {fig(db['mean'])} for {second}"
+        averages = f"was {much(da['mean'])} for {first} and {much(db['mean'])} for {second}"
     else:
         of, (was, now) = of_one_thing([first, second])
-        averages = f"{f'of {of} ' if of else ''}went from {of_which(fig(da['mean']), was)} to {of_which(fig(db['mean']), now)}"
+        averages = f"{f'of {of} ' if of else ''}went from {of_which(much(da['mean']), was)} to {of_which(much(db['mean']), now)}"
     res.plain(f"For the same {fmt_n(len(diff))} cases, the average {averages}: {higher_or_lower(first, second, up, down, len(diff) - up - down, beside)}. {chance(p, slight=abs(dz) < D_CUTS[0])}")
     if significant(p):
         res.sentence(f"{ctx.short(a)} (M = {fig(da['mean'])}, SD = {fig(da['sd'])}) was significantly {direction(da['mean'], db['mean'])} {ctx.short(b)} (M = {fig(db['mean'])}, SD = {fig(db['sd'])}), "
@@ -743,6 +746,8 @@ def anova_oneway(ctx, slots, o):
         if any(len(g) < 2 for g in groups):
             left_ones.add(name)
         df, levels, labels, groups = without_ones(ctx, res, df, by, levels, labels, groups)
+        if said := as_sound(ctx, name, [*zip(map(str, labels), groups)]):
+            res.notice(said)
         rows = group_table(ctx, df, name, by, ctx.weighted)
         res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error"), col("ci_lo", "95% CI from"), col("ci_hi", "to")], rows, [weights_note(ctx, len(df))])
         if not any(np.ptp(g) > 0 for g in groups):
@@ -1080,11 +1085,12 @@ def anova_repeated(ctx, slots, o):
     means = Y.mean(axis=0)
     fig = in_step(Y.std(axis=0, ddof=1), means)
     low, high = int(means.argmin()), int(means.argmax())
+    said, much = all_said(labels, fig)
     steady = {low, high} == {0, k - 1} or low == high       # otherwise it rose and fell, and the two ends say nothing of that
-    plain = (f"For the same {fmt_n(n)} cases, the average {f'of {of} ' if of else ''}went from {of_which(fig(means[0]), labels[0])} to {of_which(fig(means[-1]), labels[-1])}" + (f" across {k} occasions" if k > 2 else "") if steady else
-             f"For the same {fmt_n(n)} cases over {k} occasions, the average {f'of {of} ' if of else ''}was lowest at {fig(means[low])} ({labels[low]}) and highest at {fig(means[high])} ({labels[high]})")
+    plain = (f"For the same {fmt_n(n)} cases, the average {f'of {of} ' if of else ''}went from {of_which(much(means[0]), said[0])} to {of_which(much(means[-1]), said[-1])}" + (f" across {k} occasions" if k > 2 else "") if steady else
+             f"For the same {fmt_n(n)} cases over {k} occasions, the average {f'of {of} ' if of else ''}was lowest at {much(means[low])} ({said[low]}) and highest at {much(means[high])} ({said[high]})")
     if beside:
-        plain = f"For the same {fmt_n(n)} cases, the average was highest for {labels[high]} ({fig(means[high])}) and lowest for {labels[low]} ({fig(means[low])})" + (f", of the {k}" if k > 2 else "") if low != high else f"For the same {fmt_n(n)} cases, the average was {fig(means[0])} for each of the {k}"
+        plain = f"For the same {fmt_n(n)} cases, the average was highest for {said[high]} ({much(means[high])}) and lowest for {said[low]} ({much(means[low])})" + (f", of the {k}" if k > 2 else "") if low != high else f"For the same {fmt_n(n)} cases, the average was {much(means[0])} for each of the {k}"
     plain += f". {chance(p_time, 'change' if steady and not beside else 'difference')}"
     if bname:
         # over more occasions the groups may part in the middle, where the two ends do not show it
@@ -1092,10 +1098,10 @@ def anova_repeated(ctx, slots, o):
         least, most = sorted((min(grew, key=grew.get), max(grew, key=grew.get)), key=lambda l: abs(grew[l]))
         # ...so of three or more, the ends are given only where they part there as well
         ends = k == 2 or significant(oneway_anova(Y[:, -1] - Y[:, 0], groups)["p"])
-        by = lambda d: "no change" if fig(abs(d)) == fig(0.0) else f"{'up' if d > 0 else 'down'} {fig(abs(d))}"
+        by = lambda d: "no change" if much(abs(d)) == much(0.0) else f"{'up' if d > 0 else 'down'} {much(abs(d))}"
         plain += (f" {'How they compare was' if significant(p_int) else 'There is no clear sign that how they compare is'} not the same in every group of {ctx.short(bname)}." if beside else
                   f" There is no clear sign that the change differed between the groups of {ctx.short(bname)}." if not significant(p_int) else
-                  f" The change was not the same in every group of {ctx.short(bname)}" + (f": {by(grew[most])} for “{ctx.vlabel(bname, most)}” and {by(grew[least])} for “{ctx.vlabel(bname, least)}”{'' if k == 2 else f', from {labels[0]} to {labels[-1]}'}." if ends else "."))
+                  f" The change was not the same in every group of {ctx.short(bname)}" + (f": {by(grew[most])} for “{ctx.vlabel(bname, most)}” and {by(grew[least])} for “{ctx.vlabel(bname, least)}”{'' if k == 2 else f', from {said[0]} to {said[-1]}'}." if ends else "."))
     res.plain(plain)
     if o["posthoc"] and not bname and 2 < k <= 10:
         m = k * (k - 1) // 2

@@ -81,8 +81,8 @@ def test_a_mixed_model(files, people):
     at = [list(fit.fe_params.index).index(n) for n in fit.fe_params.index if ":" in n]
     b, V = fit.fe_params.to_numpy()[at], fit.cov_params().to_numpy()[np.ix_(at, at)]
     # statsmodels works its covariance out from the likelihood's curve; lme4 has 51.6134741, as here
-    assert the_test(tables)["stat"] == pytest.approx(51.6134741, rel=1e-6)
-    assert the_test(tables)["stat"] == pytest.approx(float(b @ np.linalg.solve(V, b)), rel=1e-2) and plain.endswith("being alike.") and "widest at “High”" in plain
+    assert the_test(tables)["stat"] * the_test(tables)["df1"] == pytest.approx(51.6134741, rel=1e-6)
+    assert the_test(tables)["stat"] * the_test(tables)["df1"] == pytest.approx(float(b @ np.linalg.solve(V, b)), rel=1e-2) and plain.endswith("being alike.") and "widest at “High”" in plain
     assert "lmer" not in out["code"] and ":C(arm" in out["code"].replace(" ", "")
 
 
@@ -116,10 +116,10 @@ def test_counts_and_their_exposure(files, people):
 def test_on_average_across_the_population(files, people):
     _, tables, plain = model(files, people, "gee", {"dependent": ["score"], "covariates": [], "factors": ["arm", "dose"], "cluster": ["ward"], "together": ["arm", "dose"]})
     at = people.sort_values("ward", kind="stable")
-    fit = smf.gee("score ~ C(arm, Treatment('Placebo')) * C(dose)", "ward", at, cov_struct=sm.cov_struct.Exchangeable()).fit(maxiter=100)
+    fit = smf.gee("score ~ C(arm, Treatment('Placebo')) * C(dose)", "ward", at, cov_struct=sm.cov_struct.Exchangeable()).fit(maxiter=100, cov_type="bias_reduced")
     both = [i for i, n in enumerate(fit.params.index) if ":" in n]
     b, V = fit.params.to_numpy()[both], fit.cov_params().to_numpy()[np.ix_(both, both)]
-    assert the_test(tables)["stat"] == pytest.approx(float(b @ np.linalg.solve(V, b)), rel=1e-6) and plain.endswith("being alike.")
+    assert the_test(tables)["stat"] == pytest.approx(float(b @ np.linalg.solve(V, b)) / len(both), rel=1e-6) and plain.endswith("being alike.")
 
 
 def test_how_soon_and_for_whom(files, people):

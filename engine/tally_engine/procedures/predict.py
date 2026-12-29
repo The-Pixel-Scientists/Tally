@@ -15,7 +15,7 @@ from scipy.special import expit
 from .. import survey
 from ..datasets import Problem
 from ..happened import control_of, told_of
-from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, left_by, must_leave_some, must_vary, roc_points, vif
+from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, freedom_together, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, left_by, must_leave_some, must_vary, roc_points, vif
 from ..results import Result, a_step, as_said, one_more, so_much_more, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, few_pct, fit_band, forest_chart, format_value, histogram, in_a_line, in_step, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, cut_short, procedure, short_decimal
 from .sketch import clustered, clustered_sketch, literal, target, terms
@@ -1136,12 +1136,13 @@ def mixed(ctx, slots, o):
     n = len(df)
     cov_re, resid_var = f.between, f.within
     beta, se = f.beta, np.sqrt(np.diag(f.cov))
-    rows = []
+    rows, free = [], f.freedom(np.eye(d.X.shape[1]))
     for j, name in enumerate(d.names):
-        z = beta[j] / se[j]
-        rows.append({"term": name, "b": beta[j], "se": se[j], "stat": z, "p": float(2 * stats.norm.sf(abs(z))), "lo": beta[j] - 1.959964 * se[j], "hi": beta[j] + 1.959964 * se[j]})
-    res.table("Fixed effects", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "z"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to")], rows, [reference_note(d), interaction_note(d), "p values use the normal distribution (Wald z)."])
-    pair = told_together(ctx, res, d, df, None, f.beta, f.cov, ctx.short(y_name), n, chart=o["chart"]) if together else None
+        t, half = beta[j] / se[j], float(stats.t.ppf(0.975, free[j])) * se[j]
+        rows.append({"term": name, "b": beta[j], "se": se[j], "stat": t, "df": float(free[j]), "p": float(2 * stats.t.sf(abs(t), free[j])), "lo": beta[j] - half, "hi": beta[j] + half})
+    res.table("Fixed effects", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t"), col("df", "df", "num1"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to")], rows, [reference_note(d), interaction_note(d), "The degrees of freedom are Satterthwaite's, which are few for what varies only from one cluster to the next."])
+    both = [t.cols for t in d.terms if t.kind == "interaction"][:1]
+    pair = told_together(ctx, res, d, df, None, f.beta, f.cov, ctx.short(y_name), n, dfe=freedom_together(f, np.eye(d.X.shape[1])[both[0]]), chart=o["chart"]) if together else None
     vrows = [{"part": "Between clusters: intercept", "var": float(cov_re[0, 0]), "sd": math.sqrt(max(cov_re[0, 0], 0))}]
     if slope:
         vrows.append({"part": f"Between clusters: effect of {ctx.short(slope, 30)}", "var": float(cov_re[1, 1]), "sd": math.sqrt(max(cov_re[1, 1], 0))})
@@ -1242,6 +1243,28 @@ def _mixed_ratios(ctx, res, df, y_name, covs, factors, cluster, slope, fam, o, t
 
 # ---------------------------------------------------------------- GEE
 
+def cluster_errors(model, beta: np.ndarray) -> np.ndarray:
+    """The covariance of a GEE's coefficients that holds whatever the working
+    correlation, with each cluster's part in its own fit taken back out
+    (Mancl and DeRouen 2001). Without that it is too small where clusters
+    are few: with 12 of them a 95% interval holds the truth 88 times in 100.
+    Theirs has the inverse of a matrix as wide as the cluster is large, and
+    this the same from one as wide as there are coefficients."""
+    p = len(beta)
+    parts, scores = [], []
+    for i, (y, X) in enumerate(zip(model.endog_li, model.exog_li)):
+        eta = X @ beta
+        mu = model.family.link.inverse(eta)
+        D = X * np.asarray(model.family.link.inverse_deriv(eta))[:, None]
+        VD, Vr = model.cov_struct.covariance_matrix_solve(mu, i, np.sqrt(model.family.variance(mu)), (D, y - mu))
+        parts.append(D.T @ VD)
+        scores.append(D.T @ Vr)
+    parts, scores = np.array(parts), np.array(scores)
+    bread = np.linalg.inv(parts.sum(axis=0))
+    own = np.array([np.linalg.lstsq(np.eye(p) - S @ bread, u, rcond=None)[0] for S, u in zip(parts, scores)])
+    return bread @ (own.T @ own) @ bread
+
+
 @procedure(
     "gee", "predict", "Generalised estimating equations", "Which things predict an outcome measured several times on the same people or within clusters, on average across the population?",
     slots=[Slot("dependent", "Outcome", measures=("scale", "ordinal", "nominal"))] + PREDICTORS + [Slot("cluster", "Person or cluster", measures=("nominal", "ordinal", "scale"), types=("number", "text")), TOGETHER],
@@ -1291,11 +1314,16 @@ def gee(ctx, slots, o):
             r = sm.GEE(y, d.X, groups=groups, family=family, cov_struct=struct).fit(maxiter=100)
         except ValueError:
             raise Problem("The model could not be fitted to these data. Try fewer predictors, or another kind of outcome.") from None
-    beta, se = np.asarray(r.params), np.asarray(r.bse)
+    beta = np.asarray(r.params)
     ratio = fam in ("logit", "poisson")
     if ratio:
         with naming_groups(ctx, df, y, factors, covs, ("0", "1") if fam == "logit" else None, together):
             check_settled(beta, np.asarray(r.cov_naive), d.X, NOUGHT if fam == "poisson" else SEPARATED)
+    try:
+        cov = cluster_errors(r.model, beta)
+    except np.linalg.LinAlgError:
+        cov = np.full((len(beta), len(beta)), np.nan)
+    se, free = np.sqrt(np.diag(cov)), max(n_groups - len(beta), 1)
     alike = getattr(struct, "dep_params", None)
     possible = o["structure"] == "independence" or alike is None or np.all(np.abs(alike) < 1)          # no correlation is past 1
     if not (possible and np.isfinite(beta).all() and np.isfinite(se).all()):
@@ -1304,8 +1332,8 @@ def gee(ctx, slots, o):
         res.notice("The model did not settle on one answer, so its figures are only near. Fewer predictors may help.", "warn")
     rows = []
     for j, name in enumerate(d.names):
-        z = beta[j] / se[j]
-        row = {"term": name, "b": beta[j], "se": se[j], "stat": z, "p": float(2 * stats.norm.sf(abs(z))), "lo": beta[j] - 1.959964 * se[j], "hi": beta[j] + 1.959964 * se[j]}
+        t, half = beta[j] / se[j], float(stats.t.ppf(0.975, free)) * se[j]
+        row = {"term": name, "b": beta[j], "se": se[j], "stat": t, "p": float(2 * stats.t.sf(abs(t), free)), "lo": beta[j] - half, "hi": beta[j] + half}
         if ratio and j > 0:
             row.update(ratios(name, row["b"], row["lo"], row["hi"]))
         rows.append(row)
@@ -1316,9 +1344,9 @@ def gee(ctx, slots, o):
     info.append({"what": "Scale", "value": float(r.scale)})
     res.table("Model", [col("what", "", "text"), col("value", "Value", "auto")], info)
     ratio_name = "Odds ratio" if fam == "logit" else "Rate ratio"
-    res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Robust std. error"), col("stat", "z"), col("p", "p", "p")] + ([col("exp", ratio_name), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if ratio else [col("lo", "95% CI from"), col("hi", "to")]), rows,
-              [reference_note(d), interaction_note(d), steps_note(d, rows, ratio_name) if ratio else "", "Standard errors are the robust (sandwich) ones, which hold even if the working correlation is wrong."])
-    pair = told_together(ctx, res, d, df, None, beta, np.asarray(r.cov_params()), f"“1” on {ctx.short(y_name, 40)}" if fam == "logit" else ctx.short(y_name), len(df), inverse=_FROM_ITS_SCALE.get(fam, np.exp), share=fam == "logit", chart=o["chart"]) if together else None
+    res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Robust std. error"), col("stat", "t"), col("p", "p", "p")] + ([col("exp", ratio_name), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if ratio else [col("lo", "95% CI from"), col("hi", "to")]), rows,
+              [reference_note(d), interaction_note(d), steps_note(d, rows, ratio_name) if ratio else "", f"Standard errors are the robust (sandwich) ones, which hold even if the working correlation is wrong, corrected for how few clusters there are (Mancl and DeRouen). Tests use t with {free:,} degrees of freedom, the clusters less the coefficients."])
+    pair = told_together(ctx, res, d, df, None, beta, cov, f"“1” on {ctx.short(y_name, 40)}" if fam == "logit" else ctx.short(y_name), len(df), dfe=free, inverse=_FROM_ITS_SCALE.get(fam, np.exp), share=fam == "logit", chart=o["chart"]) if together else None
     res.plain((pair["plain"] if pair else plain_link(rows, ctx.short(y_name), d=d, **({"odds_of": "1"} if fam == "logit" else {"times": True} if ratio else {}))) + alike_said(ctx, cluster))
     res.sentence(f"Allowing for cases in the same cluster of {ctx.short(cluster, 30)} being alike, " + effects_sentence(d, rows, exp=ratio)[0].lower() + effects_sentence(d, rows, exp=ratio)[1:] + (pair["sentence"] if pair else ""))
     if o["chart"] and d.p <= 41:
@@ -1326,7 +1354,7 @@ def gee(ctx, slots, o):
             res.chart(ratios_chart(d, rows, ratio_name, ctx.short(y_name), len(df)))
         else:
             res.chart(coefficient_chart(rows, ctx.short(y_name), len(df)) if together else effects_chart(d, rows, None, ctx.short(y_name), len(df)))
-    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r}).sort_values({cluster!r}, kind='stable')\nmodel = smf.gee('{y_name} ~ {terms(covs, factors, ctx.against, together=together)}', groups={cluster!r}, data=d, family=sm.families.{type(family).__name__}(), cov_struct=sm.cov_struct.{type(struct).__name__}({'grid=True' if o['structure'] == 'ar1' else ''})).fit(maxiter=200)\nprint(model.summary())\n"
+    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r}).sort_values({cluster!r}, kind='stable')\nmodel = smf.gee('{y_name} ~ {terms(covs, factors, ctx.against, together=together)}', groups={cluster!r}, data=d, family=sm.families.{type(family).__name__}(), cov_struct=sm.cov_struct.{type(struct).__name__}({'grid=True' if o['structure'] == 'ar1' else ''})).fit(maxiter=200, cov_type='bias_reduced')\nprint(model.summary())  # Tally's p values and intervals go by t with {free} degrees of freedom\n"
     return res
 
 

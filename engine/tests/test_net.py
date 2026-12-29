@@ -190,3 +190,12 @@ def test_ten_numbers_with_no_nought_may_still_be_from_nought_to_ten(study):
     for answers, about in (([1, 3, 5, 6, 7, 8, 9, 10], {"measure": "ordinal", "values": {"1": "Not at all", "10": "Very"}}), ([1, 3, 5, 6, 7, 8, 9, 10], {"measure": "ordinal", "label": "From 1 to 10, how likely?"}),
                            ([1, 2, 3, 4, 5], {"measure": "ordinal"}), ([1.5, 3, 5, 6, 7, 9], {"measure": "scale"}), ([1, 3, 5, 7, 10, 40], {"measure": "scale"}), ([1, 5, 6, 8, 9], {"measure": "nominal"})):
         assert offered(answers, **about) == [], (answers, about)
+
+
+def test_a_recommend_question_nobody_gave_nought_to_is_counted_alike(study):
+    """Ends taken from the answers would make it 7 to 10 less 2 to 5: another score altogether, by one person's answer."""
+    d = pd.DataFrame({"rec": np.resize([2.0, 5, 6, 7, 8, 9, 9, 10, 10, 10], 60)})
+    for label, good in (("How likely are you to recommend us to a friend?", 50), ("How was the food?", 70)):
+        out = study(d, known={"rec": {"label": label}}).run("net_score", vars=["rec"])
+        assert out.table("Net scores")["rows"][0]["good"] == pytest.approx(good)
+    assert study(d, known={"rec": {"label": "How likely are you to recommend us to a friend, from 1 to 10?"}}).run("net_score", vars=["rec"]).table("Net scores")["rows"][0]["good"] > 50

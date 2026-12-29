@@ -1324,3 +1324,18 @@ def test_expert_is_given_the_step_that_numbers_words(files):
     assert run("question_grid", {"slots": slots, "options": {}}, files, meta)["blocks"]
     teams = chooser.check_spec(files, meta, "question_grid", {"vars": ["team"], "by": []})
     assert not any(w["kind"] == "ratings_as_words" for w in teams), "teams have no order"
+
+
+def test_a_gift_left_blank_for_those_who_gave_none_can_be_counted_as_nought(files):
+    """Pack B brings in more replies of £10; the average gift alone would call Pack A the better."""
+    n = 200
+    yes = [i % 100 < (10 if i < 100 else 30) for i in range(n)]
+    d = pd.DataFrame({"Pack": ["A"] * 100 + ["B"] * 100, "Responded": np.where(yes, "Yes", "No"), "Gift": [(20.0 if i < 100 else 10.0) + i % 3 if y else np.nan for i, y in enumerate(yes)], "Age": np.arange(n) % 60 + 20.0})
+    s = Study(files, d)
+    slots = {"outcome": ["Gift"], "groups": ["Pack"]}
+    (found,) = [c for c in chooser.cautions(files, s.meta, "groups", slots) if c["kind"] == "blank_where_no"]
+    assert "all 160 cases where Responded is “No”" in found["text"] and "other 40" in found["text"]
+    made = files.read_frame(transforms.apply(files, s.meta["id"], found["fix"]["op"], found["fix"])["meta"])[found["fills"]["outcome"][0]]
+    assert made.notna().all() and made.groupby(d["Pack"]).mean()["B"] > made.groupby(d["Pack"]).mean()["A"]
+    some = Study(files, d.assign(Gift=d["Gift"].where(np.arange(n) % 7 > 0)))          # blank for some who did respond as well
+    assert not [c for c in chooser.cautions(files, some.meta, "groups", slots) if c["kind"] == "blank_where_no"]

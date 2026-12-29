@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -1084,6 +1085,21 @@ class MixedFit:
     between: np.ndarray     # the covariance of the random effects
     within: float           # the residual variance
     llf: float
+    freedom: Callable[[np.ndarray], np.ndarray]     # the degrees of freedom of each contrast of beta (a row each), by Satterthwaite's method
+
+
+def freedom_together(f: MixedFit, M: np.ndarray) -> float:
+    """The second degrees of freedom of an F test of several contrasts at
+    once (Fai and Cornelius 1996): that of the F whose average is the
+    average of the contrasts' own squared t's, once they are made
+    independent of each other."""
+    size, way = np.linalg.eigh(M @ f.cov @ M.T)
+    each = f.freedom(way.T[size > 1e-12 * size[-1]] @ M)
+    q = len(each)
+    if q == 1:
+        return float(each[0])
+    over = float(np.sum(each[each > 2] / (each[each > 2] - 2)))
+    return max(1.0, 2 * over / (over - q)) if over > q else 1.0
 
 
 def fit_mixed(y: np.ndarray, X: np.ndarray, codes: np.ndarray, slope: np.ndarray | None = None, reml: bool = True) -> MixedFit | None:
@@ -1194,7 +1210,38 @@ def fit_mixed(y: np.ndarray, X: np.ndarray, codes: np.ndarray, slope: np.ndarray
     logs = value + freedom * (1 + np.log(2 * np.pi * size ** 2 / freedom))
     if reml:
         logs += 2 * float(np.sum(np.log(np.abs(np.diag(R)))))
-    return MixedFit(back @ (plain + b * size), back @ inverse @ back.T * within, T @ L @ L.T @ T.T * within, within, -logs / 2)
+    return MixedFit(back @ (plain + b * size), back @ inverse @ back.T * within, T @ L @ L.T @ T.T * within, within, -logs / 2, satterthwaite(at, L[low], freedom, back))
+
+
+def satterthwaite(at, x: np.ndarray, freedom: int, back: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
+    """The degrees of freedom of a contrast of a mixed model's coefficients
+    (Satterthwaite 1946; Giesbrecht and Burns 1985): twice the square of its
+    variance over the variance of that, by how sharply the likelihood falls
+    away from the estimates. at, x: as fit_mixed has them, at its answer."""
+    turns = len(x)
+
+    def deviance(u):                            # of x and the log of the residual variance, which fit_mixed solves for
+        value, _, (_, _, _, rss) = at(u[:turns])
+        return value - freedom * np.log(rss) + freedom * u[turns] + rss * np.exp(-u[turns])
+
+    best = np.r_[x, np.log(at(x)[2][3] / freedom)]
+    h = np.r_[1e-3 * np.maximum(np.abs(x), 0.1), 1e-3]
+    step = np.diag(h)
+    H = np.array([[(deviance(best + a + b) - deviance(best + a - b) - deviance(best - a + b) + deviance(best - a - b)) / (4 * a.sum() * b.sum()) for b in step] for a in step])
+    size, way = np.linalg.eigh((H + H.T) / 2)
+    real = size > 1e-7 * size[-1]
+    spread = 2 * (way[:, real] / size[real]) @ way[:, real].T
+    ends = [[at(best[:turns] + s * e[:turns])[2][1] * np.exp(best[turns] + s * e[turns]) for s in (1, -1)] for e in step]
+    middle = at(x)[2][1] * np.exp(best[turns])
+
+    def of(contrasts: np.ndarray) -> np.ndarray:
+        M = np.atleast_2d(contrasts) @ back
+        v = np.einsum("ij,jk,ik->i", M, middle, M)
+        slopes = np.array([(np.einsum("ij,jk,ik->i", M, up, M) - np.einsum("ij,jk,ik->i", M, down, M)) / (2 * s) for (up, down), s in zip(ends, h)])
+        about = np.einsum("in,ij,jn->n", slopes, spread, slopes)
+        return np.clip(np.divide(2 * v ** 2, about, out=np.full(len(v), float(freedom)), where=about > 0), 1.0, float(freedom))
+
+    return of
 
 
 def mixed_predicted(f: MixedFit, y: np.ndarray, X: np.ndarray, codes: np.ndarray, slope: np.ndarray | None = None) -> np.ndarray:

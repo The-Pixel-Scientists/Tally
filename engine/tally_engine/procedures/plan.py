@@ -267,9 +267,11 @@ def power(ctx, slots, o):
 
 # ---------------------------------------------------------------- meta-analysis
 
-def meta(y: np.ndarray, v: np.ndarray, method: str = "reml") -> dict:
+def meta(y: np.ndarray, v: np.ndarray, method: str = "reml", few: bool = False) -> dict:
     """Pool study effects y with sampling variances v. method: fixed, dl
-    (DerSimonian-Laird) or reml."""
+    (DerSimonian-Laird) or reml. few: allow for how much the studies vary
+    being a guess from few of them (Hartung and Knapp 2001; Sidik and Jonkman
+    2002), with t in place of the normal and never a narrower standard error."""
     k = len(y)
     w = 1 / v
     mu_f = float(np.sum(w * y) / np.sum(w))
@@ -292,13 +294,17 @@ def meta(y: np.ndarray, v: np.ndarray, method: str = "reml") -> dict:
     wi = 1 / (v + tau2_used)
     est = float(np.sum(wi * y) / np.sum(wi))
     se = float(math.sqrt(1 / np.sum(wi)))
-    z = est / se
+    few = few and method != "fixed" and k > 2             # from two studies nothing can be said of how much they vary
+    if few:
+        se *= math.sqrt(max(1.0, float(np.sum(wi * (y - est) ** 2)) / (k - 1)))
+    away = stats.t(k - 1) if few else stats.norm
+    z, reach = est / se, float(away.ppf(0.975)) if few else 1.959964
     s2 = (k - 1) * np.sum(w) / (np.sum(w) ** 2 - np.sum(w ** 2)) if k > 1 else float("nan")
     i2 = 100 * tau2 / (tau2 + s2) if k > 1 and (tau2 + s2) > 0 else 0.0
-    out = {"k": k, "est": est, "se": se, "z": z, "p": float(2 * stats.norm.sf(abs(z))), "lo": est - 1.959964 * se, "hi": est + 1.959964 * se, "Q": Q, "Q_df": k - 1, "Q_p": float(stats.chi2.sf(Q, k - 1)) if k > 1 else None,
+    out = {"k": k, "est": est, "se": se, "z": z, "df": k - 1 if few else None, "p": float(2 * away.sf(abs(z))), "lo": est - reach * se, "hi": est + reach * se, "Q": Q, "Q_df": k - 1, "Q_p": float(stats.chi2.sf(Q, k - 1)) if k > 1 else None,
            "tau2": tau2, "tau": math.sqrt(tau2), "I2": float(i2), "H2": float((tau2 + s2) / s2) if k > 1 else None, "weights": wi / wi.sum() * 100}
     if method != "fixed" and k > 2:
-        half = 1.959964 * math.sqrt(tau2 + se * se)
+        half = reach * math.sqrt(tau2 + se * se)
         out.update(pi_lo=est - half, pi_hi=est + half)
     return out
 
@@ -324,6 +330,7 @@ def egger(y: np.ndarray, v: np.ndarray) -> dict | None:
     "meta_analysis", "plan", "Meta-analysis", "What do several studies say when put together?",
     slots=[Slot("effect", "Each study's effect size", measures=("scale",)), Slot("se", "Its standard error", measures=("scale",)), Slot("study", "Study name", measures=("nominal", "ordinal", "scale"), types=("text", "number", "date"), min=0)],
     options=[Opt("model", "Model", "select", "reml", (("reml", "Random effects (REML): studies estimate different true effects"), ("dl", "Random effects (DerSimonian-Laird)"), ("fixed", "Common effect: one true effect"))),
+             Opt("few", "Allow for how few studies there are (Hartung-Knapp)", "check", True, show_if={"model": ["reml", "dl"]}, hint="How much the studies differ is itself a guess, and a poor one from a handful. Without this the interval is too narrow"),
              Opt("exp", "The effects are logs of ratios (odds, risk or hazard ratios): show the ratios", "check", False), Opt("corr", "The effects are Fisher's z: show the correlations", "check", False), Opt("chart", "Forest and funnel plots", "check", True)],
     weights="ignored", split=False,
     about="One row per study. Pools the effects by inverse-variance weighting, measures how much the studies disagree (Q, I squared, tau squared) and checks the funnel plot for asymmetry.",
@@ -343,7 +350,7 @@ def meta_analysis(ctx, slots, o):
         raise Problem("This takes up to 2,000 studies.")
     labels = [str(ctx.vlabel(lab, v)) if not hasattr(v, "strftime") else v.strftime("%Y-%m-%d") for v in df[lab]] if lab else [f"Study {i + 1}" for i in range(k)]
     v = se ** 2
-    m = meta(y, v, o["model"])
+    m, plain_m = meta(y, v, o["model"], bool(o["few"])), meta(y, v, o["model"])
     if o["exp"] and max(float(np.max(np.abs(y) + 2 * se)), *(abs(m.get(x, 0.0)) for x in ("lo", "hi", "pi_lo", "pi_hi"))) > 700:
         raise Problem(f"{ctx.short(e_name)} is too large to be the log of a ratio. Turn off “show the ratios”, or take its log first with Compute a variable under Change.")
     if o["exp"] and o["corr"]:
@@ -356,12 +363,13 @@ def meta_analysis(ctx, slots, o):
     if not o["exp"] and named and "ratio" in named:
         res.notice(f"{ctx.short(e_name)} is on a scale of logs, where 0 is no difference. Tick “show the ratios” to have {named}s, where 1 is.")
     model_name = {"reml": "Random effects (REML)", "dl": "Random effects (DerSimonian-Laird)", "fixed": "Common effect"}[o["model"]]
-    prow = {"model": model_name, "est": tr(m["est"]), "lo": tr(m["lo"]), "hi": tr(m["hi"]), "z": m["z"], "p": m["p"]}
-    pcols = [col("model", "", "text"), col("est", f"Pooled {unit.lower()}"), col("lo", "95% CI from"), col("hi", "to"), col("z", "z"), col("p", "p", "p")]
+    prow = {"model": model_name, "est": tr(m["est"]), "lo": tr(m["lo"]), "hi": tr(m["hi"]), "z": m["z"], "df": m["df"], "p": m["p"]}
+    pcols = [col("model", "", "text"), col("est", f"Pooled {unit.lower()}"), col("lo", "95% CI from"), col("hi", "to"), *([col("z", "t"), col("df", "df", "int")] if m["df"] else [col("z", "z")]), col("p", "p", "p")]
     if "pi_lo" in m:
         prow.update(pi_lo=tr(m["pi_lo"]), pi_hi=tr(m["pi_hi"]))
         pcols += [col("pi_lo", "95% prediction interval from"), col("pi_hi", "to")]
-    res.table("Pooled result", pcols, [prow], ["The prediction interval is where the true effect of a new, similar study would be expected to fall." if "pi_lo" in m else "", "Standard error of the pooled log ratio: " + f"{m['se']:.4f}." if o["exp"] else f"Standard error = {m['se']:.4f}."])
+    res.table("Pooled result", pcols, [prow], ["The prediction interval is where the true effect of a new, similar study would be expected to fall." if "pi_lo" in m else "", "Standard error of the pooled log ratio: " + f"{m['se']:.4f}." if o["exp"] else f"Standard error = {m['se']:.4f}.",
+              f"The interval allows for how few studies there are (Hartung and Knapp), as one from {k} cannot say well how much studies differ. Without that it would be {fmt_num(tr(plain_m['lo']))} to {fmt_num(tr(plain_m['hi']))}." if m["df"] else ""])
     res.table("Do the studies agree?", [col("Q", "Q"), col("Q_df", "df", "int"), col("Q_p", "p", "p"), col("I2", "I squared", "pct"), col("tau2", "Tau squared", "num4"), col("tau", "Tau", "num4"), col("H2", "H squared")], [{kk: m[kk] for kk in ("Q", "Q_df", "Q_p", "I2", "tau2", "tau", "H2")}],
               ["I squared is the share of the variation between studies that is real disagreement, not chance: about 25% is low, 50% moderate, 75% high."])
     eg = egger(y, v)
@@ -372,7 +380,7 @@ def meta_analysis(ctx, slots, o):
     hetero = "low" if m["I2"] < 40 else "moderate" if m["I2"] < 60 else "substantial" if m["I2"] < 75 else "considerable"
     res.plain(f"Put together, the {fmt_n(k)} studies point to {'an' if unit[0] in 'AEIOU' else 'a'} {unit.lower()} of {fmt_num(tr(m['est']))}, and it could be anything from {fmt_num(tr(m['lo']))} to {fmt_num(tr(m['hi']))}. {chance(m['p'], 'effect')} "
               + ("The studies agree well with one another." if hetero == "low" else "The studies differ among themselves by more than chance would give." if significant(m["Q_p"]) else "The studies differ somewhat among themselves."))
-    res.sentence(f"Across {k} studies the pooled {unit.lower()} was {fmt_num(tr(m['est']))} (95% CI {fmt_num(tr(m['lo']))} to {fmt_num(tr(m['hi']))}), z = {fmt_num(m['z'])}, {fmt_p(m['p'])}"
+    res.sentence(f"Across {k} studies the pooled {unit.lower()} was {fmt_num(tr(m['est']))} (95% CI {fmt_num(tr(m['lo']))} to {fmt_num(tr(m['hi']))}), {'t(' + str(m['df']) + ')' if m['df'] else 'z'} = {fmt_num(m['z'])}, {fmt_p(m['p'])}"
                  f"{', a significant effect' if significant(m['p']) else ', not significant'}. Disagreement between studies was {hetero} (I² = {m['I2']:.0f}%, Q({m['Q_df']}) = {fmt_num(m['Q'])}, {fmt_p(m['Q_p'])}).")
     if o["chart"]:
         frows = [{"label": r["study"], "est": r["est"], "lo": r["lo"], "hi": r["hi"], "weight": r["w"]} for r in srows[:60]] + [{"label": f"Pooled: {model_name[0].lower() + model_name[1:]}", "est": tr(m["est"]), "lo": tr(m["lo"]), "hi": tr(m["hi"]), "summary": True}]
@@ -390,7 +398,9 @@ def meta_analysis(ctx, slots, o):
     tau = {"fixed": "", "dl": "w = 1 / v\nq = (w * (y - (w * y).sum() / w.sum()) ** 2).sum()\ntau2 = max(0, (q - len(y) + 1) / (w.sum() - (w ** 2).sum() / w.sum()))  # DerSimonian and Laird\n",
            "reml": "for _ in range(500):  # REML\n    w = 1 / (v + tau2)\n    pooled = (w * y).sum() / w.sum()\n    tau2 = max(0, (w ** 2 * ((y - pooled) ** 2 - v)).sum() / (w ** 2).sum() + 1 / w.sum())\n"}[o["model"]]
     res.code = ctx.code_intro([e_name, s_name]) + (f"d = df[[{e_name!r}, {s_name!r}]].dropna()\ny, v = d[{e_name!r}], d[{s_name!r}] ** 2\ntau2 = 0.0  # how much the true effects vary between studies\n{tau}"
-                                                   "w = 1 / (v + tau2)\nprint('pooled effect', (w * y).sum() / w.sum(), 'standard error', w.sum() ** -0.5, 'tau squared', tau2)\n") + ("print('as a ratio', np.exp((w * y).sum() / w.sum()))\n" if o["exp"] else "print('as a correlation', np.tanh((w * y).sum() / w.sum()))\n" if o["corr"] else "")
+                                                   "w = 1 / (v + tau2)\npooled = (w * y).sum() / w.sum()\nse = w.sum() ** -0.5\n"
+                                                   + ("se *= max(1, (w * (y - pooled) ** 2).sum() / (len(y) - 1)) ** 0.5  # Hartung and Knapp, and never narrower\n" if m["df"] else "")
+                                                   + "print('pooled effect', pooled, 'standard error', se, 'tau squared', tau2)\n") + ("print('as a ratio', np.exp((w * y).sum() / w.sum()))\n" if o["exp"] else "print('as a correlation', np.tanh((w * y).sum() / w.sum()))\n" if o["corr"] else "")
     return res
 
 

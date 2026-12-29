@@ -107,6 +107,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "getting worse|got worse|worsening|declining;staying the same|stayed the same|stable|no change|unchanged|the same|same;getting better|got better|improving|improved",
     "critical;serious;fair|stable;good",
     "dead;dying|nearly dead;poor;fair;good;excellent",
+    "near miss;no harm|none;low harm|low|minor harm;moderate harm|moderate;severe harm|severe|major harm;death|died|fatal",
 )]
 
 # What runs in an order that says nothing of when, and that nobody would average.
@@ -117,6 +118,9 @@ RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] fo
     "too long|too big|too large|too much|too many|too hard|too difficult|too fast|too high|too hot|too loud|too complicated|too late|too heavy|too thick",
     "basement|lower ground|lower ground floor;ground|ground floor|g;first|first floor|1st|1st floor;second|second floor|2nd|2nd floor;third|third floor|3rd|3rd floor;fourth|fourth floor|4th|4th floor;fifth|fifth floor|5th|5th floor;top|top floor|attic|loft",
     "uc|u;pg;12a|12;15;18;r18", "economy|standard;premium economy|economy plus;business|business class;first|first class",
+    "low;normal|optimal;elevated|raised|borderline|borderline high;high|abnormal;very high",
+    "mild;medium;hot;very hot|extra hot", "light;medium;dark;very dark|extra dark", "calm|still;breezy|light breeze|breeze;windy;very windy|gale|gales|stormy|storm", "egg|eggs;larva|larvae;pupa|pupae;adult|adults",
+    "easy;moderate|medium;hard|difficult|challenging;severe|strenuous|very severe",
     "blue;rare;medium rare|medium-rare;medium;medium well|medium-well;well done|well-done",
     "n;nne;ne;ene;e;ese;se;sse;s;ssw;sw;wsw;w;wnw;nw;nnw",
     "commended|highly commended|honourable mention;bronze;silver;gold;platinum;diamond",
@@ -424,6 +428,7 @@ _BY_LETTER_ALONE = (
     (re.compile(r"dafor", re.I), ("n", "absent", "r", "o", "f", "a", "d")),
     (re.compile(r"braun|blanquet", re.I), ("r", "+", "1", "2m", "2", "2a", "2b", "3", "4", "5")),
     (re.compile(r"(?<![a-z])ac?vpu(?![a-z])", re.I), ("a", "c", "v", "p", "u")),
+    (re.compile(r"(?<![a-z])(?:cefr?|levels?|english|language|fluency|proficiency|esol|ielts)(?![a-z])", re.I), ("a0", "pre-a1", "a1", "a1+", "a2", "a2+", "b1", "b1+", "b2", "b2+", "c1", "c1+", "c2")),
 )
 _THE_GOING = re.compile(r"(?<![a-z])(?:going|track condition|state of (?:the )?ground)(?![a-z])", re.I)
 _GOINGS = ("hard", "firm", "good to firm", "good", "good to yielding", "good to soft", "yielding", "yielding to soft", "soft", "soft to heavy", "heavy")
@@ -697,6 +702,8 @@ def _order(words: tuple[str, ...]) -> Order | None:
     steps = [w for w in words if w not in beside]
     if len(steps) < 2:
         return None
+    if (nil := [w for w in beside if text_key(w) == "nil"]) and (on_it := _named(sorted([*steps, *nil]))) and len(set(on_it.values())) == len(steps) + len(nil):          # Nil, Low, Moderate and High: none of it
+        beside, steps = tuple(w for w in beside if w not in nil), sorted([*steps, *nil])
     if len(steps) > 2 and all(m := [_PLACE.fullmatch(w.strip()) for w in steps]):            # 1st, 2nd and 3rd choice
         at = {w: int(x[1]) for w, x in zip(steps, m)}
         return Order(tuple(sorted(steps, key=at.get)), beside) if len(set(at.values())) == len(steps) else None
@@ -979,6 +986,7 @@ def taken_again(words: list[str]) -> dict[str, list[int]] | None:
 
 
 SCALE_SAID = re.compile(r"[(\[]\s*(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s*[)\]]|\b(?:from|scale of)\s+(\d{1,2})\s+to\s+(\d{1,2})\b|\b(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s+scale\b", re.IGNORECASE)
+WOULD_RECOMMEND = re.compile(r"\b[ec]?nps\b|\bpromoter\b|\blikel\w* .*\brecommend|\brecommend .*\b(friend|colleague|famil)", re.I)          # a question made to be told as a Net Promoter Score
 
 
 def ends_in_words(question: str) -> tuple[float, float] | None:

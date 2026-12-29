@@ -15,7 +15,7 @@ from .. import survey
 from ..happened import control_of, happened_of, told_of
 from ..datasets import Problem, code_key, missing_mask
 from ..ratings import ends_in_words, in_order
-from ..results import (Result, as_said, in_step, like_a_year, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, listed, rain_chart, rare_chart, yes_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
+from ..results import (Result, as_said, in_a_line, in_step, like_a_year, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, listed, rain_chart, rare_chart, yes_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure
 from .small import HIDE, STAR, hidden_in, hidden_in_banner, note as small_note, to_hide
 
@@ -444,6 +444,27 @@ STAT_COLS = [("n", "N", "int"), ("mean", "Mean", "num"), ("se", "Std. error", "n
              ("q1", "25th percentile", "num"), ("q3", "75th percentile", "num"), ("skew", "Skewness", "num"), ("kurtosis", "Kurtosis", "num")]
 
 
+_A_LEVEL = re.compile(r"\bL_?A?_?(eq|max|min|\d0)|noise|sound|loud|traffic", re.I)
+_IN_DB = re.compile(r"\bdb ?\(?a?\)?(?![a-z])|decibel", re.I)
+_OF_AN_EAR = re.compile(r"hearing|threshold|\bHL\b|gain|signal|insulation|reduction|difference|\bL_?A?_?(max|min|\d0)", re.I)          # and a peak is no level to add up
+
+
+def as_sound(ctx, name: str, sets: list[tuple[str, np.ndarray]]) -> str:
+    """Decibels do not add up as metres do: 50 and 70 together are 67, and
+    not 60. What each set of readings comes to by its energy, where that is
+    another figure than its mean; nothing for what is no level of noise."""
+    label = f"{ctx.label(name)} {name}".replace("_", " ")
+    if ctx.weighted or not _IN_DB.search(label) or not _A_LEVEL.search(label) or _OF_AN_EAR.search(label):
+        return ""
+    sets = [(what, y[~np.isnan(y)]) for what, y in sets]
+    sets = [(what, y) for what, y in sets if len(y) > 1 and 0 < y.min() and y.max() < 200]
+    came = [(what, float(10 * np.log10(np.mean(10 ** (y / 10)))), float(y.mean())) for what, y in sets]
+    if not came or len(came) > 12 or max(level - mean for _, level, mean in came) < 0.5:
+        return ""
+    return ("Noise adds up by its energy, so a loud reading counts for more than a mean gives it. Worked out that way, as noise reports do, and with each reading as long as the next, "
+            + in_a_line([f"{what} comes to {level:.1f} dB" for what, level, _ in came]) + ".")
+
+
 @procedure(
     "descriptives", "describe", "Descriptives", "What are the average and spread of these measures?",
     slots=[Slot("vars", "Variables", measures=("scale", "ordinal", "nominal"), max=None)],
@@ -525,6 +546,8 @@ def descriptives(ctx, slots, o):
                                    + (f" and {len(shown) - 6} more" if len(shown) > 6 else "") + ".",
                        n=max(r["n"] for r in shown)))
     names = slots["vars"]
+    if said := as_sound(ctx, names[0], [(as_said(ctx.short(names[0]))[0], ctx.frame([names[0]], numeric=[names[0]])[names[0]].to_numpy(dtype="float64"))]):
+        res.notice(said)
     res.code = ctx.code_intro(names) + (
         f"x = df[{names!r}]\nprint((x.mul(w, axis=0).sum() / x.notna().mul(w, axis=0).sum()).rename('weighted mean'))\n" if ctx.weighted else f"print(df[{names!r}].describe().T)\n")
     return res

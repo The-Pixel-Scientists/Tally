@@ -41,7 +41,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 44
+RULES = 45
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -56,6 +56,8 @@ NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "n/k", "n.k.", "n/r", "null", "no
 # Beside numbers, what says why there is none. As answers to a question they are answers, so they count for nothing elsewhere.
 _WHY_NO_FIGURE = re.compile(r"undetermined|indeterminate|errors?|err|invalid|void|insufficient( sample)?|qns|nss|lnr|wnl|rip|deceased|died|h[ae]+molysed|failed|lost|broken|spoil(t|ed)|not (done|tested|recorded|measured|taken|available|known|reported|collected|weighed|stated)|"
                             r"(unknown|unk)( ?\d{1,3})?|(no|non)[- ]?(response|reply|answer)|not (rated|answered|scored|given)|did not (answer|respond|reply)|didn'?t (answer|respond|reply)|left blank|unanswered|skipped|absent|refused|declined|dna|did not attend|pending|awaiting ?\w*|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|late|exc?|excused?|exempt|not (submitted|handed in|sat)|no show|abs|ill|sick|on leave|holiday|closed|shut|cancell?ed|postponed|abandoned|no (reading|sample|result|data|record)", re.I)
+# And of those, what says what became of the case.
+_WHAT_BECAME = re.compile(r"died|deceased|declined|withdrawn|withdrew|refused|rejected|failed|lost", re.I)
 # The marks official statistics put for a figure too small to show. Beside 0, 1 and 2, an x is one more answer.
 _KEPT_BACK = re.compile(r"\[[a-z]{1,4}\]|[cxzuks:~]|\*{1,2}|supp?(ressed)?|disclosive|confidential|not applicable", re.I)
 # In a count of birds or of plants: there, and nobody said how many.
@@ -72,6 +74,7 @@ WEIGHT_NAME = re.compile(r"(^|_)(wt|wgt|wght|weights?|weighting)($|_|\d)|^wt(mec
 WEIGHT_LABEL = re.compile(r"\b(survey|sampling|design|post-?\s?strat\w*|population|cross-?sectional|longitudinal|grossing|non-?response)\b[^.]*\bweight\b|\b(interview|sample|respondent)\s+weighting\b|\b(interview|sample)\s+weight\b|\bweight(ing)?\s+(factor|variable)\b", re.I)
 _ANY_WEIGHT = re.compile(r"_?([a-z_]*?)_?(?:wt|wgt|wght|weight)s?(?:_?\d*|_([a-z]+)_?\d*)$", re.I)
 _A_SURVEYS = re.compile(r"(an|d|p|ps|psp|pop\w*|proj|final|fin|per|person|ind\w*|hh|house\w*|asec|llcp|samp\w*|survey|svy|design|rim|rak\w*|cal\w*|resp\w*|post\w*|norm\w*|trim\w*|gross\w*|cross\w*|long\w*|non\w*|eq\w*|wave\w*|scal\w*|adj\w*|comb\w*|total|all|main|core|web|phone|uk|gb|us|national|adult\w*)$", re.I)
+_WEIGHED_WHEN = re.compile(r"\bweights? (at |on |in )?(before|after|now|then|baseline|start|end|week|day|month|visit)|\b(before|after|baseline|start(ing)?|initial|(week|day|month|visit) ?\d+) weight", re.I)          # Weight before the diet
 NOT_A_SURVEY_WEIGHT = re.compile(r"\bkg\b|kilo|\blbs?\b|pound|stone|gram|body|birth|baby|height|bmi|overweight|underweight|lost|gain|current|ideal|desired|self|['’]s\b", re.I)
 # How the sample was drawn, by the names such surveys give it: SDMVSTRA and SDMVPSU, vstrat and vpsu, stratum and psu.
 STRATA_NAME = re.compile(r"(^|_)(v?strat|strata|stratum|sdmvstra|sampstrat|ststr)($|_|\d)", re.I)
@@ -549,7 +552,8 @@ def _like_a_weight(var: dict, w: pd.Series, design: bool = False) -> bool:
     if not _named_a_weight(var):
         return False
     m = _ANY_WEIGHT.match(var["name"])
-    if WEIGHT_LABEL.search(label) or not m or _A_SURVEYS.match(m[1]) or _A_SURVEYS.match(m[2] or "") or design:
+    weighed_when = not WEIGHT_LABEL.search(label) and _WEIGHED_WHEN.search(f"{var['name']} {label}".replace("_", " "))
+    if not weighed_when and (WEIGHT_LABEL.search(label) or not m or _A_SURVEYS.match(m[1]) or _A_SURVEYS.match(m[2] or "") or design):
         return True
     w = w[w.notna()].to_numpy(dtype="float64")
     if not len(w):
@@ -794,7 +798,23 @@ def _said_instead(spell: list[str], cases: list[int], real_at: list[int], read: 
     """“died” for a few of the plants where the rest have 10.2cm: a word or
     two that come up again and again, and are no amount."""
     left = [i for i in real_at if spell[i] not in read]
+    if len(left) == 2 and len({cases[i] for i in real_at}) == 1:               # 1time, 2times, drugD and drugE, ten of each: the groups of an experiment
+        return set()
     return {spell[i] for i in left} if share >= 0.6 and len(left) <= 2 and all(cases[i] > 2 and not any(c.isdigit() for c in spell[i]) for i in left) else set()
+
+
+def words_that_tell(left: dict[str, int], out_of: int) -> list[str]:
+    """Declined and Withdrawn, for many of the grants where the rest have
+    £6,000: a word or three that say what became of those cases, which reading
+    the figures as numbers would lose. Not a rare one, nor one that says only why
+    there is no figure (TBC, abs, void).
+    left: how many cases have each answer that is no number."""
+    said: dict[str, list] = {}
+    for a, n in left.items():
+        if text_key(a) not in NO_ANSWER_TEXT:
+            said.setdefault(text_key(a), [" ".join(str(a).split()), 0])[1] += n
+    told = list(said.values())
+    return [a for a, _ in told] if 1 <= len(told) <= 3 and all(n > 2 and len(a) > 3 and not any(c.isdigit() for c in a) and (_WHAT_BECAME.fullmatch(a) or not _WHY_NO_FIGURE.fullmatch(a)) for a, n in told) and sum(n for _, n in told) >= 0.2 * out_of else []
 
 
 def numbers_as_text(meta: dict, var: dict, series: pd.Series) -> dict | None:
@@ -1032,19 +1052,21 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 left = [spell[i] for i in real_at if spell[i] not in read[0] and nums[i] is None]
                 like = max(as_read, key=lambda a: (not amounts.a_guess(a, about), not a.lstrip("£$€-").replace(",", "").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
                 measured_in.append({"name": name, "_like": like, "_read": read[0][like], "_unit": (read[1], float(np.median(list(read[0].values())))), "_about": about,
-                                    "note": (f", with {_list([_show(x) for x in noughts[:3]])} read as 0" if (noughts := sorted(set(free) | {spell[i] for i in real_at if keys[i] in ("none", "nil") and nums[i] == 0})) else "") + (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")
+                                    "note": (f", with {_list([_show(x) for x in noughts[:3]])} read as 0" if (noughts := sorted(set(free) | {spell[i] for i in real_at if keys[i] in ("none", "nil") and nums[i] == 0})) else "") + (f", with {_list([_show(x) for x in left[:4]])} missing" + (", and kept in a second variable" if words_that_tell({spell[i]: cases[i] for i in real_at if spell[i] in left}, real) else "") if left else "")
                                     + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x, about)]) else "")
                                     + (f", and pay by the hour as {_show(amounts.HOURS_IN_A_YEAR)} hours a year" if read[1] == "a year" and any(amounts.BY_THE_HOUR.search(x) for x in as_read) else "")
                                     + (f", and {_show(remarked[0])} as {_show(amounts.less_the_remark(remarked[0]))}" if (remarked := [x for x in as_read if x not in some and amounts.less_the_remark(x) != x]) else "")
                                     + (f", and {_show(bare[0])} with no unit as {_show(round(read[0][bare[0]], 2))}" if (bare := [spell[i] for i in real_at if nums[i] and spell[i] in read[0] and abs(read[0][spell[i]] - nums[i]) > 1e-9]) else "")})
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 2 if all(re.search(r"[£$€]", spell[i]) for i in real_at if nums[i]) else 3 if how_many or amounts.in_units_of_time(about) or "U" in free else 10)
-                                                or ok / real >= 0.5 and all(i in no_figure for i in real_at if nums[i] is None)):
+                                                or ok / real >= 0.5 and all(i in no_figure for i in real_at if nums[i] is None)
+                                                or ok / real >= 0.25 and ok >= 10 and all(re.search(r"[£$€]", spell[i]) for i in real_at if nums[i]) and words_that_tell({spell[i]: cases[i] for i in real_at if nums[i] is None}, real)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
                 nought = sorted(set(free) | {spell[i] for i in real_at if keys[i] in ("none", "nil") and nums[i] == 0})
                 zero = f"with {', '.join(_show(x) for x in nought)} read as 0" if nought else ""
                 money = sorted(set(amounts.currencies(spell).values()))
-                as_text.append({"name": name, "note": f"in {' and '.join(money)}, so a second variable will say which" if money else zero or ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''} ({_n(sum(cases[i] for i in range(len(spell)) if spell[i] in odd), 'case')}){', ' + zero if zero else ''}"})
+                told = words_that_tell({spell[i]: cases[i] for i in real_at if nums[i] is None}, real)
+                as_text.append({"name": name, "note": f"in {' and '.join(money)}, so a second variable will say which" if money else zero or ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''} ({_n(sum(cases[i] for i in range(len(spell)) if spell[i] in odd), 'case')}){', ' + zero if zero else ''}{', kept in a second variable' if told else ''}"})
             else:
                 if own_words([spell[i] for i in real_at], [cases[i] for i in real_at], (v.get("label") or name).replace("_", " ")) and not _is_id(v) and not made_from(meta, name):
                     written.append({"name": name, "note": f"{_n(real, 'answer')}, {len(real_at):,} of them different" if len(real_at) < real else f"{_n(real, 'answer')}, all different"})
@@ -1673,6 +1695,16 @@ def _numbered_groups(var: dict, col: pd.Series) -> bool:
     return (var.get("measure") == "nominal" or bool(_WHO_THEY_ARE.search(var["name"]))) and not re.search(r"__\d+$", var["name"]) and (held == {0, 1} or 2 <= len(held) <= 9 and held == set(range(1, len(held) + 1)))
 
 
+def _groups_in_columns(df: Columns, variables: list[dict]) -> list[dict]:
+    from . import side_by_side
+
+    found = side_by_side.finding(df.read, len(df), variables)
+    return [_finding(
+        "groups_in_columns", "look", "Each column looks like a group of its own", f"{side_by_side.said(found)} {side_by_side.WHAT_FOR} If each row is one person or thing measured more than once, leave it as it is.",
+        [{"name": n, "note": _n(size, "reading")} for n, size in found["sizes"].items()],
+        fix={"label": "Put the groups one under the other", "op": "restructure", "args": {"to": "groups", "vars": list(found["sizes"])}})] if found else []
+
+
 def _named_once(df: Columns, variables: list[dict]) -> list[dict]:
     """Groups named on their first row only, and a button that fills the rest in."""
     from .layout import on_the_first_row, written_once
@@ -1767,7 +1799,7 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     timed = kept if register is not None else [] if waiting else _over_time(df, variables)         # a row for each mark of a register tells nobody anything
     if added and timed and not {v["name"] for f in timed for v in f["vars"]} <= {v["name"] for f in added for v in f["vars"]}:
         timed = []                          # sales in each region and month can be counts to table and a series to draw
-    named = [] if waiting else _on_a_plate(df, variables) or _in_pairs(df, variables) or _a_row_for_each_thing(df, variables) or _on_its_side(df, variables) or _named_once(df, variables)
+    named = [] if waiting else _on_a_plate(df, variables) or _in_pairs(df, variables) or _a_row_for_each_thing(df, variables) or _on_its_side(df, variables) or _groups_in_columns(df, variables) or _named_once(df, variables)
     parts = [] if waiting or named else _sections(df, meta, variables)
     reckoned = [] if waiting else _worked_out(df, variables)
     apart = {v["name"] for f in reckoned if f["id"] == "diluted_counts" for v in f["vars"][:1]} | {v["name"] for f in added + named + kept for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap

@@ -415,3 +415,17 @@ def test_when_homes_were_built_and_how_they_are_rated():
         assert list(in_order(tuple(sorted(turn))).steps) == turn
     rated = grades(["D", "A", "G", "C"], "CURRENT_ENERGY_RATING")
     assert rated.steps == ("A", "C", "D", "G") and rated.best_first and grades(["D", "A", "G", "C"], "Team") is None
+
+
+@pytest.mark.parametrize("said", ["No harm,Low harm,Moderate harm,Severe harm,Death", "Normal,Elevated,High", "Mild,Medium,Hot", "Light,Medium,Dark", "Calm,Breezy,Windy", "Egg,Larva,Pupa,Adult", "Easy,Moderate,Hard,Severe",
+                                  "Nil,Low,Moderate,High", "None,Mild,Moderate,Severe", "Cold,Mild,Warm,Hot"])
+def test_more_words_that_run_in_an_order(said):
+    steps = said.split(",")
+    found = in_order(tuple(sorted(steps)))
+    assert found and list(found.steps) in (steps, steps[::-1]) and not found.beside
+
+
+def test_language_levels_under_a_heading_that_says_so():
+    levels = ["B1", "A1", "C1", "A2", "B2", "C2"]
+    assert ratings.grades(levels, "Level at start").steps == ("A1", "A2", "B1", "B2", "C1", "C2")
+    assert ratings.grades(levels, "Plot") is None

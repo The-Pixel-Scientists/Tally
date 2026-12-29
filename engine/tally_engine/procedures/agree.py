@@ -13,7 +13,7 @@ from scipy import stats
 
 from .. import ratings
 from ..datasets import Problem
-from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, heat_chart, in_a_line, scatter_chart, told
+from ..results import Result, all_said, bar_chart, col, fmt_n, fmt_num, fmt_p, heat_chart, in_a_line, scatter_chart, told
 from . import Opt, Slot, plain_code, procedure
 
 MOST = 30               # the most answers there can be
@@ -301,13 +301,14 @@ def _numbers(ctx, res: Result, names: list[str], o) -> None:
                    {"what": "Upper limit of agreement", "value": high, "lo": high - wide, "hi": high + wide}, {"what": "Std. deviation of the gaps", "value": sd}],
                   ["About 95 in 100 gaps lie between the two limits, if the gaps are spread like a bell curve (Bland and Altman)."])
         p = float(stats.ttest_1samp(d, 0).pvalue) if sd > 0 else 0.0
+        (first, second), much = all_said(shown)
         if sd == 0 and bias == 0:
-            text = f"{shown[0]} and {shown[1]} are the same for all {fmt_n(n)} cases."
+            text = f"{first} and {second} are the same for all {fmt_n(n)} cases."
         elif sd == 0:
-            text = f"{shown[0]} is {fmt_num(abs(bias))} {'higher' if bias > 0 else 'lower'} than {shown[1]} for every one of the {fmt_n(n)} cases."
+            text = f"{first} is {much(abs(bias))} {'higher' if bias > 0 else 'lower'} than {second} for every one of the {fmt_n(n)} cases."
         else:
-            text = (f"{shown[0]} read {fmt_num(abs(bias))} {'higher' if bias > 0 else 'lower'} than {shown[1]} on average. " if p < 0.05 else f"Neither {shown[0]} nor {shown[1]} read clearly higher than the other. ")
-            text += f"For about 95 in 100 cases, {shown[0]} would be between {_beside(low)} and {_beside(high)} {shown[1]}. Whether that is close enough is for you to judge."
+            text = (f"{first} read {much(abs(bias))} {'higher' if bias > 0 else 'lower'} than {second} on average. " if p < 0.05 else f"Neither {first} nor {second} read clearly higher than the other. ")
+            text += f"For about 95 in 100 cases, {first} would be between {_beside(low, much)} and {_beside(high, much)} {second}. Whether that is close enough is for you to judge."
         res.plain(text)
         res.sentence(f"The average gap between {shown[0]} and {shown[1]} was {fmt_num(bias)} (95% limits of agreement {fmt_num(low)} to {fmt_num(high)}, n = {n:,}). The intraclass correlation for agreement was {fmt_num(a1, 3)}{interval}, {level}.")
         if n >= 20 and sd > 0:
@@ -319,7 +320,7 @@ def _numbers(ctx, res: Result, names: list[str], o) -> None:
             flat = lambda name, y: {"name": name, "points": [[ends[0], y], [ends[1], y]]}
             res.chart(told(scatter_chart("The gap between the two against their average", middle, d, x_label=f"Average of {shown[0]} and {shown[1]}", y_label=f"{shown[0]} less {shown[1]}",
                                          lines=[flat("Average gap", bias), flat("Upper limit of agreement", high), flat("Lower limit of agreement", low)]),
-                           headline=f"{shown[0]} reads {fmt_num(abs(bias))} {'higher' if bias > 0 else 'lower'} on average, give or take {fmt_num(1.959964 * sd)}" if p < 0.05 else f"The two differ by up to about {fmt_num(max(abs(low), abs(high)))}, neither clearly higher",
+                           headline=f"{first} reads {much(abs(bias))} {'higher' if bias > 0 else 'lower'} on average, give or take {much(1.959964 * sd)}" if p < 0.05 else f"The two differ by up to about {much(max(abs(low), abs(high)))}, neither clearly higher",
                            description=f"A point for each of {n:,} cases: its average reading across, and {shown[0]} less {shown[1]} up. The average gap is {fmt_num(bias)}, with limits of agreement at {fmt_num(low)} and {fmt_num(high)}, and {int(((d < low) | (d > high)).sum()):,} cases lie outside them.", n=n))
     else:
         res.table("Each of them", [col("name", "", "text"), col("mean", "Mean"), col("sd", "Std. deviation"), col("off", "Above or below the average of all")],
@@ -363,8 +364,8 @@ def are_numbers(raters: list[dict]) -> bool:
     return marks or any(v.get("measure") == "scale" for v in raters)
 
 
-def _beside(gap: float) -> str:
-    return f"{fmt_num(abs(gap))} {'above' if gap >= 0 else 'below'}"
+def _beside(gap: float, much=fmt_num) -> str:
+    return f"{much(abs(gap))} {'above' if gap >= 0 else 'below'}"
 
 
 @procedure(

@@ -115,7 +115,7 @@ def look(df, variables: list[dict], meta: dict) -> dict | None:
         return None                     # a figure for each month or year is a series
     words = [said_as(v) for v in number]
     answers = [str(x) for x in keys.iloc[:, 0]] if len(beside) == 1 else []
-    if rated(words) or rated(answers) or yes_and_no(words) or yes_and_no(answers):
+    if of_each_sex(words, list(columns.values())) or rated(words) or rated(answers) or yes_and_no(words) or yes_and_no(answers):
         return {"kind": "side", "counts": names, "of": None}
     return None
 
@@ -171,6 +171,21 @@ def yes_and_no(words: list[str]) -> bool:
         return False
     a, b = sorted(said, key=len)
     return {a, b} == {"yes", "no"} or bool(re.fullmatch(rf"(?:not|no|non|never|did ?n[o']t|did not|un|without)[ -]?{re.escape(a)}", b))
+
+
+_THE_SEXES = ({"male", "female"}, {"men", "women"}, {"boys", "girls"}, {"m", "f"})
+
+
+def the_sexes(words: list[str]) -> bool:
+    return len(words) == 2 and {re.sub(r"^((?:fe)?male)s$", r"\1", w.strip().lower()) for w in words} in _THE_SEXES
+
+
+def of_each_sex(words: list[str], columns: list[pd.Series]) -> bool:
+    """Males and Females down a list of ages or places: how many of each. Not
+    how long they live or how tall they are, which hardly differ from one row
+    to the next."""
+    every = pd.concat(columns)
+    return the_sexes(words) and every.max() > 120 and every.max() > 3 * every.min()
 
 
 def _shares(columns: dict[str, pd.Series], counts: list[str], others: list[str]) -> set[str]:
@@ -260,8 +275,9 @@ def count_table(meta, df, o):
         if of:
             labels[str(len(names) + 1)] = "None of these"
             codes.append(float(len(names) + 1))
-        what = _name(o.get("what") or free_name("answer", ids), set(ids))
-        heading = clean_name(o.get("what") or "Answer", 200)
+        kind = "Sex" if len(names) == 2 and not of and the_sexes(list(labels.values())) else "Answer"
+        what = _name(o.get("what") or free_name(kind.lower(), ids), set(ids))
+        heading = clean_name(o.get("what") or kind, 200)
     count = free_name("count", [*ids, what])
     keep = [df[ids].assign(**{what: code, count: counts[c].to_numpy()}) for code, c in zip(codes, counts.columns)]
     long = pd.concat(keep).sort_index(kind="mergesort")

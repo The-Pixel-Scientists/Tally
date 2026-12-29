@@ -3,6 +3,7 @@ missing completely at random (Little's test), and multiple imputation."""
 
 from __future__ import annotations
 
+import inspect
 import math
 
 import numpy as np
@@ -186,6 +187,41 @@ def rubin(q: np.ndarray, u: np.ndarray, dfcom: float = math.inf) -> dict:
     return {"est": qbar, "ubar": ubar, "b": b, "t": t, "se": math.sqrt(t), "df": dfree, "lambda": lam, "fmi": fmi}
 
 
+def filled_in(X, m, seed, rounds=10):
+    """Rubin's normal model by chained regressions: each gap is drawn from what the other
+    variables predict. The coefficients and the spread are drawn first, once for all the
+    gaps of a variable, so that sets differ by as much as is not known."""
+    n, p = X.shape
+    gone, mid, sd = np.isnan(X), np.nanmean(X, axis=0), np.nanstd(X, axis=0)
+    Z = (X - mid) / sd
+    low, high = 2 * np.nanmin(Z, axis=0) - np.nanmax(Z, axis=0), 2 * np.nanmax(Z, axis=0) - np.nanmin(Z, axis=0)
+    gaps = {j: np.flatnonzero(gone[:, j]) for j in np.argsort(gone.sum(axis=0), kind="stable").tolist() if gone[:, j].any()}
+    sets = []
+    for i in range(m):
+        draw = np.random.default_rng([seed, i])
+        F = np.column_stack([np.where(gone, 0.0, Z), np.ones(n)])
+        G = F.T @ F
+        known = [j for j in range(p + 1) if j not in gaps]
+        for turn in range(rounds + 1):
+            for j, at in gaps.items():
+                # the first time round goes by what is there, and then by all the others
+                by = [k for k in (range(p + 1) if turn else known) if k != j]
+                there = F[at]
+                H = G - there.T @ there                     # sums and products of the cases that have an answer
+                size, way = np.linalg.eigh(H[np.ix_(by, by)])
+                real = size > 1e-8 * size[-1]               # one variable may repeat another
+                size, way, xy = size[real], way[:, real], H[by, j]
+                b = way @ (way.T @ xy / size)
+                s = np.sqrt(max(H[j, j] - xy @ b, 0.0) / draw.chisquare(max(n - len(at) - len(size), 1)))
+                b = b + s * way @ (draw.standard_normal(len(size)) / np.sqrt(size))
+                F[at, j] = np.clip(there[:, by] @ b + s * draw.standard_normal(len(at)), low[j], high[j])
+                G[j] = G[:, j] = F.T @ F[:, j]
+                if turn == 0:
+                    known.append(j)
+        sets.append(np.where(gone, F[:, :p] * sd + mid, X))
+    return sets
+
+
 @procedure(
     "multiple_imputation", "missing", "Multiple imputation", "Can the gaps be filled in a way that keeps the uncertainty honest?",
     slots=[Slot("vars", "Variables to fill and to fill from", measures=NUM, min=2, max=60, hint="Include anything that helps predict the gaps"),
@@ -197,9 +233,6 @@ def rubin(q: np.ndarray, u: np.ndarray, dfcom: float = math.inf) -> dict:
     about="Fills each gap several times by chained regressions, analyses every filled-in data set and pools the answers by Rubin's rules, so the standard errors allow for what was never observed.",
 )
 def multiple_imputation(ctx, slots, o):
-    from sklearn.experimental import enable_iterative_imputer  # noqa: F401
-    from sklearn.impute import IterativeImputer
-
     names = list(slots["vars"])
     dep = slots["dependent"][0] if slots["dependent"] else None
     if dep and dep not in names:
@@ -219,11 +252,7 @@ def multiple_imputation(ctx, slots, o):
     m, seed = int(o["m"]), int(o["seed"])
     if n * p * m > 40_000_000:
         raise Problem("That is too much to impute in one go. Use fewer variables or fewer imputed data sets.")
-    lo, hi = np.nanmin(X, axis=0), np.nanmax(X, axis=0)
-    completed = []
-    for i in range(m):
-        imp = IterativeImputer(sample_posterior=True, max_iter=10, random_state=seed * 1000 + i, min_value=lo - (hi - lo), max_value=hi + (hi - lo))
-        completed.append(imp.fit_transform(X))
+    completed = filled_in(X, m, seed)
     res.table("What was filled", [col("variable", "", "text"), col("missing", "Missing", "int"), col("pct", "% missing", "pct")], [{"variable": ctx.short(v, 50), "missing": int(miss[:, j].sum()), "pct": 100 * float(miss[:, j].mean())} for j, v in enumerate(names)],
               [f"{n:,} cases, {m} imputed data sets by chained regressions (seed {seed}). Each gap is drawn from what the other variables predict, with its uncertainty."])
     mrows = []
@@ -295,7 +324,6 @@ def multiple_imputation(ctx, slots, o):
         known["Imputation_"] = {"label": "Imputed data set number", "measure": "nominal"}
         known["Case_"] = {"label": "Row in the original file", "measure": "nominal"}
         res.new_file = {"name": f"{ctx.meta.get('name', 'File')} (imputed)", "frame": pd.concat(frames, ignore_index=True), "known": known}
-    res.code = ctx.code_intro(names) + (f"from sklearn.experimental import enable_iterative_imputer\nfrom sklearn.impute import IterativeImputer\nd = df[{names!r}].dropna(how='all')\nlow, high = d.min().to_numpy(), d.max().to_numpy()\n"
-                                        f"filled = [IterativeImputer(sample_posterior=True, random_state={seed * 1000} + i, min_value=2 * low - high, max_value=2 * high - low).fit_transform(d) for i in range({m})]\n"
-                                        "print(dict(zip(d.columns, np.mean([f.mean(axis=0) for f in filled], axis=0))))  # pooled means\n")
+    res.code = (ctx.code_intro(names) + f"\n{inspect.getsource(filled_in)}\n\nd = df[{names!r}].dropna(how='all')\n"
+                f"filled = filled_in(d.to_numpy(dtype='float64'), {m}, {seed})\nprint(dict(zip(d.columns, np.mean([f.mean(axis=0) for f in filled], axis=0))))  # pooled means\n")
     return res

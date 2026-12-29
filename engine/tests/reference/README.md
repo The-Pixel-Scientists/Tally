@@ -33,6 +33,8 @@ The figures the analyses are checked against, and the R script that worked them 
 - `make_effects_reference.R` and `effects_reference.json`: what each regression predicts across a
   measure, with its band (effects), and ranked distributions (`ecdf`), which `../test_every_chart.py`
   reads. Run on its own, like the design script.
+- `make_missing_reference.R` and `missing_reference.json`: gaps filled 500 times over by `mice`, by its normal
+  model, and pooled.
 - `make_net_reference.R` and `net_reference.json`: net scores as means of 100, 0 and -100 (base R's `t.test` and
   `oneway.test`, and survey), which `../test_net.py` reads. Run on its own, like the design script.
 - `make_predicted_reference.R` and `predicted_reference.json`: what the regressions say of each case (base R, MASS,
