@@ -15,10 +15,10 @@ import { plural, t } from '../i18n/index.ts';
 import { Icon } from '../ui/icons.tsx';
 import { boxesOf, groupsOf, wholeFormula } from './conditions.ts';
 
-const input = 'min-h-control rounded-md border border-edge bg-surface px-2.5 text-sm';
-const tick = 'mt-0.5 size-4 shrink-0 accent-(--color-accent)';
+export const input = 'min-h-control rounded-md border border-edge bg-surface px-2.5 text-sm';
+export const tick = 'mt-0.5 size-4 shrink-0 accent-(--color-accent)';
 /** Past this many answers there is a box to look for one. */
-const A_LONG_LIST = 12;
+export const A_LONG_LIST = 12;
 
 type By = 'answers' | 'range' | 'contains';
 const byOf = (box: PickedCases): By | null => (box.answers || box.leave ? 'answers' : box.contains !== undefined ? 'contains' : box.from !== undefined || box.to !== undefined ? 'range' : null);
@@ -130,8 +130,8 @@ function OneBox({ n, of, box, file, onChange, onRemove }: { n: number; of?: numb
     if (!engine || !v) return;
     let here = true;
     engine.choosing(file.id, { var: v.name }).then(
-      (a) => here && setSeen({ of: v.name, is: a ?? withoutCounts(v) }),
-      () => here && setSeen({ of: v.name, is: withoutCounts(v) }),
+      (a) => here && setSeen({ of: v.name, is: a ?? labelledAnswers(v) }),
+      () => here && setSeen({ of: v.name, is: labelledAnswers(v) }),
     );
     return () => {
       here = false;
@@ -208,7 +208,7 @@ function OneBox({ n, of, box, file, onChange, onRemove }: { n: number; of?: numb
 }
 
 /** The labelled answers, for an engine that counts nothing. */
-const withoutCounts = (v: Variable): Choosing => ({
+export const labelledAnswers = (v: Variable): Choosing => ({
   missing: 0,
   by: Object.keys(v.values).length ? 'answers' : v.type === 'text' ? 'contains' : 'range',
   ...(Object.keys(v.values).length ? { answers: Object.entries(v.values).map(([value, label]) => ({ value: v.type === 'number' ? Number(value) : value, label })) } : {}),
@@ -217,10 +217,13 @@ const withoutCounts = (v: Variable): Choosing => ({
 const ending = (value: string | number, v: Variable) =>
   v.type === 'date' ? new Date(`${value}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : Number(value).toLocaleString('en-GB', { maximumFractionDigits: 6, useGrouping: Math.abs(Number(value)) >= 3000 });
 
+/** An answer as it is read. */
+export const saidOf = (a: { value: string | number; label?: string | null }) => a.label || (a.value === '' ? t('Blank') : String(a.value));
+
 function Answers({ box, known, called, onChange }: { box: PickedCases; known: Choosing; called: string; onChange: (box: PickedCases) => void }) {
   const [look, setLook] = useState('');
   const answers = known.answers ?? [];
-  const said = (a: { value: string | number; label?: string | null }) => a.label || (a.value === '' ? t('Blank') : String(a.value));
+  const said = saidOf;
   const shown = look.trim() ? answers.filter((a) => said(a).toLowerCase().includes(look.trim().toLowerCase())) : answers;
   const on = (value: string | number) => (box.leave ? !box.leave.includes(value) : (box.answers ?? []).includes(value));
   const turn = (value: string | number, to: boolean) => {

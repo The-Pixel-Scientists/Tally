@@ -7,6 +7,7 @@
 import type { DataFile, Measure, VariableType } from '../engine/types.ts';
 import { msg, t, tr } from '../i18n/index.ts';
 import { formulaOfWorking, freeName, lackingOfWorking, nameOfWorking, workingOf } from './workings.ts';
+import { mergingOf, settled } from './merging.ts';
 import { boxesOf, groupsOf, lacking, wholeFormula } from './conditions.ts';
 
 export type Values = Record<string, string | string[]>;
@@ -26,7 +27,9 @@ export type Field =
   /** Groups to make, each with a name and conditions of its own. */
   | { kind: 'groups'; id: string; label: string }
   /** One variable from others, a step at a time. */
-  | { kind: 'working'; id: string; label: string };
+  | { kind: 'working'; id: string; label: string }
+  /** Answers of the first variable chosen in that field, put together under names. */
+  | { kind: 'merge'; id: string; label: string; of: string };
 
 export interface Change {
   op: string;
@@ -254,6 +257,19 @@ export const CHANGES: Change[] = [
       return { start: one(v, 'start'), ...(at ? { end: at } : on), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) };
     },
     verb: msg('Work it out'),
+  },
+  {
+    op: 'group_answers',
+    title: msg('Put answers together'),
+    group: 'Values',
+    about: msg('Puts several answers under one name, such as Agree and Strongly agree as Agree, or the smaller towns as Elsewhere. They go in a new variable; the answers as they were stay in the file.'),
+    fields: [
+      { kind: 'vars', id: 'vars', label: msg('Variable'), hint: msg('Several questions with the same answers can be done alike.'), min: 1, max: null, types: ['number', 'text'] },
+      { kind: 'merge', id: 'to', label: msg('Answers to put together'), of: 'vars' },
+      { kind: 'text', id: 'label', label: msg('What to call it'), hint: msg('Optional.'), when: (v) => many(v, 'vars').length === 1 },
+    ],
+    body: (v) => ({ vars: many(v, 'vars'), to: settled(mergingOf(text(v, 'to'))), ...(many(v, 'vars').length === 1 && text(v, 'label') ? { label: text(v, 'label') } : {}) }),
+    verb: msg('Put them together'),
   },
   {
     op: 'recode',
@@ -932,6 +948,7 @@ export function needs(field: Field, v: Values, file?: DataFile): string | null {
   if (field.kind === 'vars') return many(v, field.id).length < field.min ? (field.max === 1 ? t('Choose a variable for {field}.', { field: tr(field.label) }) : t('Choose at least one variable for {field}.', { field: tr(field.label) })) : null;
   if (field.kind === 'text' && field.required && !text(v, field.id)) return t('Fill in {field}.', { field: tr(field.label) });
   if (field.kind === 'cases') return one(v, 'by') === 'formula' ? (text(v, 'expr') ? null : t('Fill in {field}.', { field: tr(field.label) })) : lacking(boxesOf(text(v, field.id)), file);
+  if (field.kind === 'merge') return !many(v, field.of).length || settled(mergingOf(text(v, field.id))).length ? null : t('Tick the answers that belong together, and say what to call them.');
   if (field.kind === 'working') return lackingOfWorking(workingOf(text(v, field.id)));
   if (field.kind === 'groups') {
     const groups = groupsOf(text(v, field.id));

@@ -384,6 +384,17 @@ and filters**, **Select cases**.
 
 If you would sooner write a formula, **Type a formula instead** is in the same place.
 
+### Put answers together
+
+**Change**, **Values**, **Put answers together** lists the answers to a question, with how
+many gave each. Tick some, say what to call them and press **Put together**: Agree and
+Strongly agree as Agree, or the smaller towns as Elsewhere. **Leave out** takes the ticked
+ones out altogether. The rest stay as they are. Choose several questions with the same
+answers and they are all done alike.
+
+The grouped answers go in a new variable. If they still run in order, Tally still treats
+them as in order.
+
 ### Work one thing out from others
 
 **Change**, **Variables**, **Add, take away or divide** makes a new variable from ones you
@@ -434,7 +445,7 @@ desktop app. [The data itself](guide/reports.md#the-data-itself) and
 
 The **Change** menu holds the rest, under five headings: Variables, Values,
 Cases, Weights and filters, and Combine and reshape files. There you can compute
-a variable, make your own groups, recode values, make a scale from several questions, cut into bands,
+a variable, put answers together, make your own groups, recode values, make a scale from several questions, cut into bands,
 select or sort cases, weight cases (with a survey design if you have one), split
 the output by group, add another file, summarise by group and restructure.
 **Find anything** (Ctrl+K) opens any of them by its name. The menu can also

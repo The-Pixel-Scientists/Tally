@@ -129,3 +129,28 @@ test('one thing worked out from others, with no formula', async ({ page }) => {
   await page.getByRole('tab', { name: 'Variables' }).click();
   await expect(page.getByText('Age less 20, as a percentage of Age').first()).toBeVisible();
 });
+
+test('answers put together by ticking them, and the new variable is in sight', async ({ page }) => {
+  await open(page);
+  await page.setViewportSize({ width: 820, height: 700 });
+  await page.getByRole('button', { name: /^Change/ }).click();
+  await page.getByRole('menuitem', { name: /^Values/ }).click();
+  await page.getByRole('menuitem', { name: 'Put answers together' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Put answers together' });
+  await expect(dialog.getByText('Its answers are listed here once it is chosen.')).toBeVisible();
+  await dialog.getByRole('button', { name: /^Add a variable/ }).click();
+  await page.getByRole('option', { name: /^(?!Every variable).*Town/ }).click();
+  await page.keyboard.press('Escape');
+  await dialog.getByRole('button', { name: 'Put them together' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Tick the answers that belong together, and say what to call them.');
+  await dialog.getByRole('checkbox', { name: 'Leeds 20' }).check();
+  await dialog.getByRole('checkbox', { name: 'York 20' }).check();
+  await dialog.getByLabel('Call the ticked ones').fill('Yorkshire inland');
+  await dialog.getByRole('button', { name: 'Put together', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Leave York as it was' })).toBeVisible();
+  await fits(page);
+  await dialog.getByRole('button', { name: 'Put them together' }).click();
+  await expect(page.getByText('Town_grouped made: “Yorkshire inland” is 2 answers together.').first()).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: /Town_grouped/ })).toBeInViewport({ ratio: 0.9 });
+  await expect(page.getByRole('gridcell', { name: 'Yorkshire inland' }).first()).toBeInViewport();
+});

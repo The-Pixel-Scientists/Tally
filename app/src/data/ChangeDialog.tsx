@@ -18,6 +18,7 @@ import { SlotPicker } from '../analyse/SlotPicker.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { SUMMARIES, measuresOf, needs, rulesOf } from './changes.ts';
 import type { Change, Field, Rule, Summary, Values } from './changes.ts';
+import { MergeAnswers } from './MergeAnswers.tsx';
 import { WhatItIs, WorkOut } from './WorkOut.tsx';
 import { formulaOfWorking, workingOf } from './workings.ts';
 import { ChooseCases, HowMany, OwnGroups, conditionOf } from './ChooseCases.tsx';
@@ -159,6 +160,8 @@ function FieldInput({ field, file, values, set, id }: { field: Field; file: Data
       return <RulesInput rules={rulesOf(values)} onChange={(rules) => set(field.id, JSON.stringify(rules))} />;
     case 'cases':
       return <ChooseCases file={file} boxes={str} formula={String(values.expr ?? '')} by={String(values.by ?? '')} set={set} />;
+    case 'merge':
+      return <MergeAnswers merging={str} file={file} of={[values[field.of] ?? []].flat()[0]} onChange={(m) => set(field.id, m)} />;
     case 'working':
       return <WorkOut working={str} file={file} onChange={(working) => set(field.id, working)} />;
     case 'groups':

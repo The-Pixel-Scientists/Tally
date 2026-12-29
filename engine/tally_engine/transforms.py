@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from . import amounts, beginnings, cells, chosen, counted, dated, duck, expiry, first_row, later, meters, once_each, one_choice, opentext, personal, published, register, repeats, same_words, studies, survey, syntax, textfiles, ticks, waves, worked_out
-from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
+from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, json_value, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, or_more, past_limits, text_key, to_numbers, words_for_nought, words_that_tell
@@ -2382,6 +2382,57 @@ def in_date(meta, df, o):
     return {"df": out, "known": known, "say": say, "settled": {"on": on.date().isoformat()}}
 
 
+def group_answers(meta, df, o):
+    """Answers put together under one name: Strongly agree and Agree as
+    Agree, eleven small towns as Elsewhere. to: [{"from": [answers], "name"}],
+    where no name leaves them out. An answer that nobody spoke of stays as it
+    is, so that next month's new town is not lost. Several questions with the
+    same answers are done alike."""
+    info, names = _vars(meta), _need(meta, o.get("vars"))
+    if not names:
+        raise Problem("Choose the variable whose answers you want to put together.")
+    if dates := [n for n in names if info[n]["type"] == "date"]:
+        raise Problem(f"{dates[0]} holds dates. Group dates puts them together by the month, the quarter or the year.")
+    asked = [(list(g["from"]), clean_name(g.get("name"), 200)) for g in o.get("to") or [] if isinstance(g, dict) and isinstance(g.get("from"), list) and g["from"]]
+    if not asked:
+        raise Problem("Tick the answers to put together, and say what to call them.")
+    goes = {}
+    for answers, name in asked:
+        for a in answers:
+            if goes.setdefault(code_key(a), name) != name:
+                raise Problem(f"{code_key(a)} is to go in two places. Take it out of one of them.")
+    there, out, known, made, said = apply_missing(df, meta), df.copy(), {}, [], []
+    codes: dict[str, int] = {}                          # the same across all of them, so that one question can be set beside another
+    held = {n: [json_value(v) for v in sorted(there[n].dropna().unique(), key=lambda v: str(v).casefold() if isinstance(v, str) else v)] for n in names}
+    called = lambda n, a: (info[n].get("values") or {}).get(code_key(a)) or code_key(a)
+    if not any(code_key(a) in goes for n in names for a in held[n]):
+        raise Problem("No case has any of those answers.")
+    listed = {n: list(dict.fromkeys([*(k for k in (info[n].get("values") or {}) if k in {code_key(a) for a in held[n]}), *(code_key(a) for a in held[n])])) for n in names}
+    for n in names:
+        for k in listed[n]:
+            to = goes.get(k, called(n, k))
+            if to and to not in codes:
+                codes[to] = len(codes) + 1
+    if len(codes) > 200:
+        raise Problem(f"That leaves {len(codes):,} answers. Put more of them together.")
+    for i, n in enumerate(names):
+        into = o.get("into") if len(names) == 1 else None
+        name = _name(into, set(out.columns) | set(info)) if into else free_name(f"{n[:50]}_grouped", [*out.columns, *info])
+        new = {k: codes.get(goes.get(k, called(n, k))) for k in listed[n]}
+        out[name] = there[n].map(lambda v: new.get(code_key(v)) if pd.notna(v) else None).astype("float64")
+        way = [c for k in listed[n] if (c := new[k])]
+        still = info[n].get("measure") == "ordinal" and way == sorted(way)              # Never and Always put together is no longer an order
+        label = clean_name(o.get("label") if len(names) == 1 else "", 400) or clean_name(f"{info[n].get('label') or n} (grouped)", 400)
+        known[name] = {"label": label, "values": {str(c): t for t, c in codes.items() if c in way or len(names) > 1}, "measure": "ordinal" if still else "nominal"}
+        made.append(name)
+        away = int(there[n].map(lambda v: pd.notna(v) and goes.get(code_key(v)) == "").sum())
+        if away:
+            said.append(f"{_plural(away, 'case')} {'is' if away == 1 else 'are'} left out of {name}.")
+    together = [(t, sum(1 for k in {k for n in names for k in listed[n]} if goes.get(k) == t)) for t in dict.fromkeys(goes.values()) if t]
+    say = f"{_listed(made, 'and')} made" + (": " + ", ".join(f"“{t}” is {_plural(k, 'answer')} together" for t, k in together if k > 1)[:300] if any(k > 1 for _, k in together) else "") + "."
+    return {"df": out, "known": known, "say": " ".join([say, *said[:3]])}
+
+
 MOST_GROUPS = 20
 
 
@@ -2941,7 +2992,7 @@ OPS = {
     "one_choice": one_choice.one_choice,
     "undilute": worked_out.undilute,
     "attendance": register.attendance,
-    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "in_date": in_date, "ends_within": ends_within, "make_groups": make_groups, "on_time": on_time, "past_limit": past_limit, "overdue": overdue, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
+    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "in_date": in_date, "ends_within": ends_within, "make_groups": make_groups, "group_answers": group_answers, "on_time": on_time, "past_limit": past_limit, "overdue": overdue, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 
