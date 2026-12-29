@@ -694,7 +694,7 @@ def adds_up(v: dict) -> bool:
 
 
 # What stands beside a budget, or beside another year's: named so, it says nothing of being added up by itself.
-_BESIDE_AN_AMOUNT = re.compile(r"\b(actuals?|outturn|forecast|target|plan(ned)?|last year|this year|prior year|ytd|variance|(19|20)\d\d)\b", re.I)
+_BESIDE_AN_AMOUNT = re.compile(r"\b(actuals?|outturn|forecast|target|plan(ned)?|received|collected|banked|invoiced|billed|last year|this year|prior year|ytd|variance|(19|20)\d\d)\b", re.I)
 
 
 def all_that_add_up(variables: dict[str, dict], names: list[str], by: dict | None = None) -> list[str]:

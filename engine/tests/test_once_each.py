@@ -87,3 +87,9 @@ def test_thirty_applications_are_one_table_with_the_best_first(files):
 def test_what_a_stock_list_is_worth_is_added_up(files):
     s = Study(files, pd.DataFrame({"Item": [f"Thing {i}" for i in range(30)], "Category": ["Kitchen", "Office"] * 15, "Stock value": [3.5 + i for i in range(30)]}))
     assert chooser.suggest_tried(files, s.meta, "describe", {"vars": ["Stock_value"], "by": ["Category"]})[0]["options"]["total"] is True
+
+
+@pytest.mark.parametrize("heading, adds", [("Received (£)", True), ("Amount outstanding (£)", True), ("Hot meals", True), ("Packed lunches", True), ("Received", False), ("Meals per day", False), ("Date received", False), ("Cost per meal (£)", False)])
+def test_what_a_heading_says_is_added_up(heading, adds):
+    from tally_engine.textfiles import amounts_to_add
+    assert amounts_to_add(heading) is adds
