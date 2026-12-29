@@ -1411,6 +1411,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered.append(one)
     if goal in ("describe", "groups", "series") and not numbered and (one := on_every_row(files, meta, goal, variables, slots)):
         numbered.append(one)
+    if goal in ("describe", "groups") and not numbered and (one := against_the_key(files, meta, goal, variables, slots)):
+        return [one]
     if goal in ("describe", "groups") and not numbered and (one := still_in_date(files, meta, goal, variables, slots) or done_lately(files, meta, goal, variables, slots) or still_to_do(files, meta, goal, variables, slots)):
         return [one]
     if goal in ("describe", "groups", "repeated") and not numbered and (one := what_it_comes_to(files, meta, goal, variables, slots) or what_was_left(files, meta, goal, variables, slots)):
@@ -1724,6 +1726,37 @@ def on_every_row(files, meta: dict, goal: str, variables: dict[str, dict], slots
         into = free_name(f"{n[:50]}_once", list(variables))
         return {"kind": "on_every_row", "variable": n, "becomes": into, "text": text, "fix": {"op": "once_for_each", "var": n, "by": of, "into": into}, "fix_label": f"Count it once for each {whose}" if len(whose) <= 30 else "Count it once for each"}
     return None
+
+
+_THE_KEY = re.compile(r"(the )?(correct|right|true|expected|actual) (answers?|response|option|choice|key|label|diagnosis|class|category)|answer key|key|solution", re.I)
+_WHAT_WAS_SAID = re.compile(r"(the )?((given|chosen|selected|pupil'?s?|student'?s?|participant'?s?|candidate'?s?|their|your|my|predicted|submitted) )?(answers?|response|option|choice|guess|prediction|label|diagnosis|class|category)( (given|chosen|selected|submitted))?|predicted|guess|chose", re.I)
+
+
+def against_the_key(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """What was answered beside what was right: how many were right is what is
+    asked, and not how many said B."""
+    from .transforms import free_name
+
+    about = as_list(slots.get("outcome" if goal == "groups" else "vars"))
+    said = lambda n: " ".join(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(variables[n].get("label") or n)).replace("_", " ").split())
+    keys = [n for n in variables if _THE_KEY.fullmatch(said(n))]
+    if len(keys) != 1 or not about or not set(about) <= set(variables):
+        return None
+    given = [n for n in about if n not in keys] or [n for n in variables if n not in keys and _WHAT_WAS_SAID.fullmatch(said(n))]
+    if len(given) != 1 or not _WHAT_WAS_SAID.fullmatch(said(given[0])) or variables[given[0]]["type"] != variables[keys[0]]["type"] or variables[keys[0]]["type"] == "date":
+        return None
+    mine, key = given[0], keys[0]
+    d = files.read_frame(meta, [mine, key]).dropna()
+    if len(d) < 5 or not (set(d[mine].unique()) & set(d[key].unique())) or variables[mine].get("values") != variables[key].get("values"):
+        return None
+    right = int((d[mine] == d[key]).sum())
+    if not 0 < right < len(d):
+        return None
+    into, a, b = free_name("answered_right", list(variables)), said(mine), said(key)
+    return {"kind": "against_the_key", "variable": mine, "becomes": into,
+            "text": f"{b} is beside {a}, and the two are the same in {right:,} of {len(d):,}. Tally can make that a yes or a no for each, to count and to compare.",
+            "fix": {"op": "compute", "target": into, "expr": f"{mine} = {key}", "label": f"{a} was right"}, "fix_label": "Right, yes or no",
+            "fills": {r: list(dict.fromkeys(into if n in (mine, key) else n for n in as_list(v))) for r, v in slots.items() if {mine, key} & set(as_list(v))}}
 
 
 def done_lately(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:

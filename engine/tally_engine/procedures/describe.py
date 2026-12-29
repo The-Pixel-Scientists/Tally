@@ -512,6 +512,21 @@ def on_one_scale(labels: list[str], rows: list[dict]) -> bool:
 _NOT_BESIDE = re.compile(r"\b(age|year|height|weight|bmi|temperature|pulse|income|salary|price|distance|duration|minutes|hours|days)\b", re.I)
 
 
+def _not_the_same_cases(ctx, names: list[str], a: dict, b: dict) -> str:
+    """What 70 houses were put up for beside what the 45 sold so far went for:
+    two averages of different houses, so the ones with both are told too."""
+    few, many = sorted([a["n"], b["n"]])
+    if len(names) != 2 or few >= 0.95 * many or few < 2 or not (a["mean"] and b["mean"]) or not 1 / 3 < a["mean"] / b["mean"] < 3:
+        return "."
+    both = ctx.frame(names, numeric=names).dropna()
+    said = f", over {fmt_n(b['n'])}."
+    if len(both) < 2:
+        return said
+    means = [describe_numbers(both[n].to_numpy(), ctx.w(both) if ctx.weighted else None)["mean"] for n in names]
+    x, y = (as_said(r["variable"], in_step([r["sd"]], [r["mean"]]))[1](m) for r, m in zip((a, b), means))
+    return f"{said} Those are not all the same cases: of the {fmt_n(len(both))} with both, the averages were {x} and {y}."
+
+
 @procedure(
     "descriptives", "describe", "Descriptives", "What are the average and spread of these measures?",
     slots=[Slot("vars", "Variables", measures=("scale", "ordinal", "nominal"), max=None)],
@@ -577,7 +592,7 @@ def descriptives(ctx, slots, o):
         what, say = as_said(r["variable"], fig(r))
         told_as = f"{r['mean']:.0f}" if like_a_year(r["mean"]) and r["sd"] and r["sd"] >= 1 else say(r["mean"])          # in 2013, and not 2013.38
         res.plain(f"On average, {what} was {told_as}, over {fmt_n(r['n'])} cases with an answer.{_pulled(r, say)}"
-                  + (f" {as_said(others[0]['variable'])[0]} was {as_said(others[0]['variable'], fig(others[0]))[1](others[0]['mean'])}." if len(others) == 1 else f" The table {'has' if parts else 'and chart have'} the other {len(others)} too." if others else "")
+                  + (f" {as_said(others[0]['variable'])[0]} was {as_said(others[0]['variable'], fig(others[0]))[1](others[0]['mean'])}{_not_the_same_cases(ctx, slots['vars'], r, others[0])}" if len(others) == 1 else f" The table {'has' if parts else 'and chart have'} the other {len(others)} too." if others else "")
                   + (f" Added together, that is {as_said(r['variable'], lambda x: fmt_num(x, 0 if float(x).is_integer() else 2))[1](r['sum'])}." if "sum" in chosen and not others and r.get("sum") is not None else ""))
         res.sentence(f"{r['variable']} had a mean of {fig(r)(r['mean'])} (SD = {fig(r)(r['sd'])}, N = {fmt_n(r['n'])})" + (f". The table also covers {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''}." if len(rows) > 1 else "."))
     shown = [r for r in rows if r.get("ci_lo") is not None and math.isfinite(r["ci_lo"])]
