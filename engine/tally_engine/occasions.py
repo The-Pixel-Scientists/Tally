@@ -9,18 +9,18 @@ import re
 
 import pandas as pd
 
-from .ratings import asked_twice, text_key
+from .ratings import asked_twice, by_when, text_key
 
-_THING = r"(?:[ -]?(?:test|survey|course|intervention|programme|program|training|workshop|treatment|session|op|questionnaire|assessment))?"
+_THING = r"(?:[ -]?(?:(?:the|your|our|this) )?(?:test|survey|course|intervention|programme|program|training|workshop|treatment|session|op|questionnaire|assessment))?"
 # How a time is written, and its place among the others.
 _WORDS = [(rf"pre{_THING}|before{_THING}|baseline|base ?line|start|beginning|initial|entry|intake|admission|first|then", -1.0),
           (rf"mid{_THING}|middle|midpoint|midway|midline|during|halfway|interim", 0.5e6),
           (rf"post{_THING}|after{_THING}|end|endline|final|exit|discharge|last|now", 1e6),
-          (r"follow[ -]?up|fu", 2e6)]
-_COUNTED = r"(?P<unit>t|w|time|wave|week|wk|month|mth|day|session|visit|year|yr|round|occasion|follow[ -]?up)[ -]?(?P<n>\d{1,3})|(?P<n2>\d{1,3})[ -]?(?P<unit2>week|wk|month|mth|day|year|yr)s?(?: follow[ -]?up)?"
+          (r"follow[ -]?up|fu|later", 2e6)]
+_COUNTED = r"(?P<unit>t|w|time|wave|week|wk|month|mth|day|session|visit|year|yr|round|occasion|follow[ -]?up)[ -]?(?P<n>\d{1,3})|(?P<n2>\d{1,3})[ -]?(?P<unit2>week|wk|month|mth|day|year|yr)s?(?: (?:follow[ -]?up|later|on|after))?"
 _AT = "|".join(f"(?:{w})" for w, _ in _WORDS) + "|" + re.sub(r"\?P<\w+>", "?:", _COUNTED)
 _FIRST = re.compile(rf"(?P<at>{_AT})(?:\s*[:;,.\-–—)\]]\s*|\s+)(?P<of>.*\w.*)", re.I)
-_LAST = re.compile(rf"(?P<of>.*\w.*?)(?:\s*[:;,.\-–—(\[]\s*|\s+)(?P<at>{_AT})[)\]]?", re.I)
+_LAST = re.compile(rf"(?P<of>.*?\w.*?)(?:\s*[:;,.\-–—(\[]\s*|\s+)(?P<at>{_AT})[)\]]?", re.I)
 _MIDDLE = re.compile(rf"(?P<of>.*\w.*?)(?:\s*[:;,.\-–—(\[]\s*|\s+)(?P<at>{_AT})(?:\s*[:;,.\-–—)\]]\s*|\s+)(?P<rest>.*\w.*)", re.I)          # BP week 4 systolic
 
 
@@ -52,22 +52,55 @@ def _ways(variables: list[dict]):
                 yield said, shape, found
 
 
-def _in_full(names: list[str], found: list[tuple[str, str, str, str]]) -> dict | None:
+def _in_full(names: list[str], found: list[tuple[str, str, str, str]], fewest: int = 2) -> dict | None:
     turn, of = {key: _place(at) for key, at, _, _ in found}, {}
     for n, (key, _, question, _) in zip(names, found):
         if of.setdefault(question, {}).setdefault(key, n) != n:
             return None
     units = {u for u, _ in turn.values()} - {""}
-    if len(turn) < 2 or len(of) < 2 or len(units) > 1 or len({at for _, at in turn.values()}) < len(turn) or any(len(x) < len(turn) for x in of.values()):
+    if any(key[0].isdigit() for key in turn):           # after, and then 3 months later
+        turn = {key: (u, 0.0 if re.fullmatch(_WORDS[2][0], key, re.I) and key.startswith(("post", "after")) else at) for key, (u, at) in turn.items()}
+    if len(turn) < 2 or len(of) < fewest or len(units) > 1 or len({at for _, at in turn.values()}) < len(turn) or any(len(x) < len(turn) for x in of.values()):
         return None
     times, written = sorted(turn, key=lambda k: turn[k][1]), {key: at for key, at, _, _ in reversed(found)}
     return {"times": [written[k] for k in times], "of": {q: [x[k] for k in times] for q, x in of.items()}, "called": {q: asked for _, _, q, asked in reversed(found)}}
 
 
-def apart(variables: list[dict]) -> dict | None:
+_IN_BRACKETS = re.compile(r"(.*\S)\s*\(([^()]+)\)")
+
+
+def _dated(variables: list[dict], fewest: int) -> dict | None:
+    """As apart(), for questions that end with a day, a month or a year in
+    brackets, as each file put beside another is told by its name."""
+    found = [_IN_BRACKETS.fullmatch(_SAID[0](v).strip()) for v in variables]
+    if not found or not all(found):
+        return None
+    called, of = {}, {}
+    for v, m in zip(variables, found):
+        called.setdefault(text_key(m[1]), m[1])
+        if of.setdefault(text_key(m[1]), {}).setdefault(m[2], v["name"]) != v["name"]:
+            return None
+    times = by_when(list(dict.fromkeys(m[2] for m in found)))
+    if not times or len(of) < fewest or any(len(x) < len(times) for x in of.values()):
+        return None
+    return {"times": times, "of": {q: [x[t] for t in times] for q, x in of.items()}, "called": called}
+
+
+def apart(variables: list[dict], fewest: int = 2) -> dict | None:
     """{"times": [Start, End], "of": {I feel useful: [name, name]}} for two or
-    more questions, each asked at every one of the times, and else None."""
-    return next((whole for _, _, found in _ways(variables) if (whole := _in_full([v["name"] for v in variables], found))), None)
+    more questions, each asked at every one of the times, and else None. fewest: 1
+    where it is known to be one thing at several times."""
+    return next((whole for _, _, found in _ways(variables) if (whole := _in_full([v["name"] for v in variables], found, fewest))), None) or _dated(variables, fewest)
+
+
+def again_and_again(variables: list[dict]) -> list[list[str]] | None:
+    """Questions that were each asked at the same times, two or more: the
+    names for each time, the earliest first."""
+    if whole := apart(variables):
+        return [list(names) for names in zip(*whole["of"].values())]
+    if found := twice(variables):
+        return [[a for a, _ in found[0]], [b for _, b in found[0]]]
+    return None
 
 
 def twice(variables: list[dict]) -> tuple[list[tuple[str, str]], list[str], list[str]] | None:
@@ -128,12 +161,8 @@ def a_score_each(files, meta: dict, goal: str, variables: dict, names: list[str]
         return None
     times, questions = found["times"], list(found["of"].values())
     several = f"{'twice' if len(times) == 2 else f'{len(times)} times'}: {in_a_line(times)}."
-    if goal == "repeated" and len(times) == 2 and not _one_set_of_answers(these):
-        return None                     # a line for each: Change for each person
-    if goal == "repeated" and not _one_set_of_answers(these):                                    # height and weight, each taken twice
-        called = [found["called"][q] for q in found["of"]]
-        look = lambda i: {"goal": "repeated", "fills": {"measures": questions[i]}, "fix_label": f"Look at {called[i]} by itself"}
-        return {"kind": "asked_each_time", "text": f"These are {len(questions)} measures, each taken {several} As they are, the test would take all {len(these)} for times of one thing, and it can look at one measure at a time.", **look(0), "or": look(1)}
+    if goal == "repeated" and not _one_set_of_answers(these):
+        return None                     # height and weight, each taken twice, have a line each: Change for each person
     asked = f"These are {len(questions)} questions, each asked {several}"
     if goal == "scale":
         return {"kind": "asked_each_time", "text": f"{asked} Whether answers hang together is asked of one time by itself, as the same question asked twice is bound to go with itself.",
@@ -149,9 +178,7 @@ def a_score_each(files, meta: dict, goal: str, variables: dict, names: list[str]
         taken.add(into.lower())
         each.append({"into": into, "label": f"{time} score", "vars": [q[t] for q in questions], **({"reverse": [questions[i][t] for i in against]} if against else {})})
     return {"kind": "asked_each_time", "text": f"{asked} "
-            + ("Change for each person looks at each of them by itself. If they are all about one thing, there is one figure for it as well: averaging" if len(times) == 2
-               else f"As they are, the test would take all {len(these)} for times of one thing. Averaging")
-            + f" each person's answers gives one score for each time, and those can be compared."
+            + f"Change for each person looks at each of them by itself. If they are all about one thing, there is one figure for it as well: averaging each person's answers gives one score for each time, and those can be compared."
             + (f" {in_a_line(called)} {'runs' if len(called) == 1 else 'run'} against the rest, and would be turned round for the score." if called else "")
             + " To compare one question by itself, choose just that one, at each time.",
             "fix": {"op": "scale", "vars": [n for e in each for n in e["vars"]], "each": each}, "fix_label": "Make a score for each time", "fills": {"measures": [e["into"] for e in each]}}

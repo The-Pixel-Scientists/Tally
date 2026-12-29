@@ -83,6 +83,7 @@ CASES = {
     "the same people twice, every answer": ("paired_change", {"first": ["region"], "second": ["worry"]}, {"follow": "each"}, {}),
     "the same people twice, weighted": ("paired_change", {"first": [*ITEMS[:2], "score1"], "second": [*ITEMS[2:4], "score2"]}, {}, {"weight": "wt"}),
     "the same people twice, high answers weighted": ("paired_change", {"first": ITEMS[:1], "second": ITEMS[1:2]}, {"follow": "share"}, WEIGHTED),
+    "the same people three times": ("paired_change", {"first": [ITEMS[0], "score1"], "second": [ITEMS[1], "score2"], "later": [ITEMS[2], "score3"]}, {}, {}),
     "change in two groups": ("paired_change", {"first": [*ITEMS[:2], "score1"], "second": [*ITEMS[2:4], "score2"], "by": ["gender"]}, {}, {}),
     "change in two groups, by high answers": ("paired_change", {"first": ITEMS[:2], "second": ITEMS[2:4], "by": ["gender"]}, {"follow": "share"}, {}),
     "change in several groups": ("paired_change", {"first": [*ITEMS[:2], "score1"], "second": [*ITEMS[2:4], "score2"], "by": ["region"]}, {}, {}),

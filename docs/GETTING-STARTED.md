@@ -427,7 +427,9 @@ file**. The dialog says what will happen before it does.
   brings each person's second answers in beside the first, and the labels say
   which is which: “How sure are you? (before)” and “How sure are you? (after)”.
   In Basic, Analyse then starts with **See how each person changed**. In Expert,
-  choose **Change for each person**. To see whether the people on the course
+  choose **Change for each person**. A third file, from three months later say,
+  goes in beside them the same way, and each time is then held against the first,
+  so you can see whether the change lasted. To see whether the people on the course
   changed more than those still waiting, give it the variable that says who is
   who under **Groups of people to compare**.
 

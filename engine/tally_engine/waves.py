@@ -160,7 +160,7 @@ class _Pair:
             self.ask = None
             return
         words_here, words_there = (h.get("label") or "").strip(), (t.get("label") or "").strip()
-        reworded = bool(words_here and words_there and key(words_here) != key(words_there))
+        reworded = bool(words_here and words_there and key(words_here) != key(words_there) and key(TIME_SAID.sub("", words_here)) != key(words_there))
         if reworded or self.ask:
             ask = self.ask or {"must": False, "options": ["same", "apart"], "answers": []}
             self.ask = {"var": h["name"], "here": words_here, "there": words_there, "reworded": reworded, **ask}
@@ -627,6 +627,9 @@ def keyed(df: pd.DataFrame, names: list[str], loose: list[bool]) -> pd.DataFrame
     return pd.DataFrame({f"__key{i}": df[n].map(written, na_action="ignore").astype(object) if free else df[n] for i, (n, free) in enumerate(zip(names, loose))}, index=df.index)
 
 
+TIME_SAID = re.compile(r"\s*\([^()]+\)$")          # what beside() ends a label with
+
+
 def beside(meta: dict, other_meta: dict, o: dict, read) -> dict:
     """What "add its variables" brings, from the descriptions: the keys, the
     variables added and what each is called here. Those both files have are
@@ -668,9 +671,11 @@ def beside(meta: dict, other_meta: dict, o: dict, read) -> dict:
         this, that = (str((says or {}).get(k) or "").strip()[:60] for k in ("here", "there"))
         for c in add:
             mine = info.get(lower.get(c.there.lower(), "")) if c.name != c.there else None
-            if mine and (label := (mine.get("label") or "").strip()) and key(label) == key(known[c.name].get("label") or ""):
-                known[c.name]["label"] = f"{label} ({that or ending.strip('_') or ending})"
-                if this:
+            label, asked = ((v.get("label") or "").strip() for v in (mine or {}, known[c.name]))
+            timed = says and key(TIME_SAID.sub("", label)) == key(asked) != key(label)              # beside its answers from another time already
+            if label and (key(label) == key(asked) or timed):
+                known[c.name]["label"] = f"{asked} ({that or ending.strip('_') or ending})"
+                if this and not timed:
                     known[mine["name"]] = {**mine, "label": f"{label} ({this})"}
     return {"keys": keys, "there": list(pairs.values()), "loose": loosely(meta, other_meta, pairs, read), "add": add, "both": both, "idle": idle, "ending": ending, "known": known}
 

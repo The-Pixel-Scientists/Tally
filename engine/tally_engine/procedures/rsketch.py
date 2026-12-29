@@ -981,9 +981,9 @@ def wave_change(c: Lines):
 def paired_change(c: Lines):
     import pandas as pd
 
-    from .change import both_times, in_places, two_times
+    from .change import at_times, both_times, in_places
 
-    pairs, _, _ = two_times(c.ctx, c.slots["first"], c.slots["second"])
+    pairs = [(x["a"], x["b"]) for x in at_times(c.ctx, c.slots)[0]]
     by = c.slots["by"][0] if c.slots.get("by") else None
     held = {(a, b): both_times(c.ctx, a, b, by) for a, b in pairs}
     if any(got["respelt"] for got in held.values()):
@@ -1031,7 +1031,7 @@ def paired_change(c: Lines):
                 none = f" | {name(v)} %in% {vector(got['beside'])}" if got["beside"] else ""  # noqa: B023
                 return f"ifelse(is.na({name(v)}){none}, NA, 100 * ({name(v)} {f'== {value(codes[0])}' if len(codes) == 1 else f'%in% {vector(codes)}'}))"  # noqa: B023
             c.add((f"p <- c(p, with(df, follow({made(a)}, {made(b)}, {name(by)})))" if by else f"p <- c(p, with(df, follow({made(a)}, {made(b)})))" if c.weighted else f"p <- c(p, with(df, follow({made(a)}, {made(b)}, share = {'FALSE' if codes is None else 'TRUE'})))")
-                  + f"  # {' '.join(f'{c.ctx.short(a)}: {words}'.split())}")
+                  + f"  # {' '.join(f'{c.ctx.short(b)}: {words}'.split())}")
     c.add("print(p.adjust(p, \"holm\"), digits = 6)")
     c.unsaid.extend(["the intervals in each group"] if by else [])
     c.unsaid.append("how many went up, stayed and went down")

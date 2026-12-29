@@ -418,3 +418,42 @@ def test_the_guide_compares_the_change_between_groups(files):
     meta = files.adopt("twice", by_group(), HAD, {"kind": "upload"})
     got = guide.suggest_tried(files, meta, "repeated", {"measures": FIRST + SECOND, "groups": ["had"]})
     assert got[0]["procedure"] == "paired_change" and got[0]["slots"]["by"] == ["had"] and "between the groups of What they had" in got[0]["why"]
+
+
+def three_times():
+    r, d = np.random.default_rng(12), by_group()
+    for n, by in (("use", 0), ("q", 0), ("h", 2)):
+        d[f"{n}_later"] = (d[f"{n}_before"] + by + (r.integers(-1, 2, len(d)) if n != "use" else 0)).clip(*((1, 5) if n == "q" else (None, None)))
+    d.loc[:39, "h_later"] = np.nan
+    return d
+
+
+LATER = ["use_later", "q_later", "h_later"]
+
+
+def test_a_third_time_is_held_against_the_first(study):
+    d = three_times()
+    s = study(d, known=HAD | {f"{n}_later": RATED[f"{n}_after"] for n in ("q", "use")})
+    out = s.run("paired_change", {}, first=FIRST, second=SECOND, later=LATER)
+    means = out.table("Means at each time")
+    assert [c["label"] for c in means["columns"][:4]] == ["Question", "Time", "Before", "Then"]
+    assert [(r["question"], r["when"], r["n"]) for r in means["rows"]] == [("q", "After", len(d)), ("q", "Later", len(d)), ("h", "After", len(d)), ("h", "Later", len(d) - 40)]
+    lasted = s.run("paired_change", {}, first=["h_before"], second=["h_after"], later=["h_later"], by=[])
+    assert "For the same people, “h” went up by more than chance would easily give, both from Before to After and from Before to Later." in " ".join(b["text"] for b in lasted.result["blocks"] if b.get("text"))
+    alone = s.run("paired_change", {}, first=["h_before"], second=["h_later"]).table("Means")["rows"][0]
+    row = means["rows"][3]
+    for k in ("one", "two", "change", "lo", "hi"):
+        close(row[k], alone[k])
+    assert row["p"] > alone["p"] and "from Before to After" in " ".join(b["text"] for b in out.result["blocks"] if b.get("text")), "corrected for all six"
+    halves = s.run("paired_change", {}, first=FIRST, second=SECOND, later=LATER, by=["had"]).table("How much each group's mean")["rows"]
+    assert [r["question"] for r in halves] == ["q: After", "q: Later", "h: After", "h: Later"]
+    with pytest.raises(Problem, match="the same questions for every time"):
+        s.run("paired_change", {}, first=FIRST, second=SECOND, later=LATER[:2])
+    with pytest.raises(Problem, match="under more than one time"):
+        s.run("paired_change", {}, first=FIRST, second=SECOND, later=[*LATER[:2], "h_after"])
+
+
+def test_times_that_are_not_named_go_in_the_order_given(study):
+    d = three_times().rename(columns={"h_before": "a", "h_after": "b", "h_later": "c"})
+    out = study(d).run("paired_change", {}, first=["a"], second=["b"], later=["c"]).table("Means at each time")
+    assert [c["label"] for c in out["columns"][:4]] == ["Question", "Time", "First time", "Then"] and [r["when"] for r in out["rows"]] == ["Second time", "Third time"]
