@@ -1715,7 +1715,9 @@ def restructure(meta, df, o):
         return laid_out(meta, df, o)
     if o.get("to") == "days":
         return register.each_day(meta, df, o)
-    if (o.get("to") or "long") == "long":
+    if groups := o.get("to") == "groups":             # a column for each group: nobody is in two of them
+        o = {"index_name": "Group", "value_name": "Reading", "value_label": "Reading", "name": f"{meta['name']} (by group)", **o, "id": []}
+    if groups or (o.get("to") or "long") == "long":
         ids = _need(meta, o.get("id") or [])
         names = _need(meta, o.get("vars"))
         if len(names) < 2:
@@ -1743,10 +1745,12 @@ def restructure(meta, df, o):
             when = free_name("Date", [*ids, index_name, value_name])          # Tuesday of the week commencing 6 January is the 7th
             long[when], whens = pd.to_datetime(long[by[0]]).dt.normalize() + pd.to_timedelta(long["__which"].map(at), unit="D"), {when: "Date"}
         long = long[ids + [index_name, *(n for n in whens if n != index_name), value_name]]
+        if groups:
+            long = long[long[value_name].notna()].reset_index(drop=True)
         if ids:
             long = long.sort_values(ids + [index_name], kind="mergesort").reset_index(drop=True)
         known = {i: info[i] for i in ids}
-        known[index_name] = {"label": "Which measurement", "values": {str(i + 1): (info[n].get("label") or n) for i, n in enumerate(names)}, "measure": "nominal"}
+        known[index_name] = {"label": "Group" if groups else "Which measurement", "values": {str(i + 1): (info[n].get("label") or n) for i, n in enumerate(names)}, "measure": "nominal"}
         if years:
             known[index_name] = {"label": index_name, "measure": "scale"} if in_years else {**known[index_name], "label": index_name, "measure": "ordinal"}
         known |= {n: {"label": label, "measure": "scale"} for n, label in whens.items()}

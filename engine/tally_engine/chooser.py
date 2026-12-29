@@ -1181,6 +1181,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append(area)
     if goal not in ("missing", "population") and (one := a_row_for_each_pair(files, meta, variables)):
         return [one]
+    if goal in ("groups", "repeated", "relate") and (one := a_column_for_each_group(files, meta, variables)):
+        return [one]
     if one := same_twice(variables, roles, slots):
         return [one]                    # whatever else is true of it, the answer is known before it is asked
     if goal == "describe" and one_a_time(meta, slots):
@@ -1690,6 +1692,18 @@ def for_everybody(files, meta: dict, goal: str, names: list[str], grouped: list[
     expr = " and ".join(x for x in (published.only(kept, True) if kept else "", published.only(out, False) if out else "") if x)
     return {"kind": "for_everybody", "variable": next(iter(found)), "text": f"{said} The rows left out stay in the file, and Select cases brings them back.",
             "fix": {"op": "select", "expr": expr}, "fix_label": f"Keep only “{min(next(iter(kept.values())))}”" if len(kept) == 1 and not out else "Leave out the groups of countries" if set(out) <= countries and not kept and len(next(iter(out.values()))) > 1 else f"Leave out “{min(next(iter(out.values())))}”" if len(out) == 1 and not kept else "Keep only the rows wanted here"}
+
+
+def a_column_for_each_group(files, meta: dict, variables: dict[str, dict]) -> dict | None:
+    """Control in one column and Treated in the next, with nobody in both."""
+    from . import side_by_side
+
+    try:
+        found = side_by_side.finding(lambda names: files.read_frame(meta, names), int(meta.get("rows") or 0), list(variables.values()))
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    return {"kind": "groups_in_columns", "variable": next(iter(found["sizes"])), "goal": "groups", "fills": {"outcome": ["Reading"], "groups": ["Group"]}, "text": f"{side_by_side.said(found)} {side_by_side.WHAT_FOR}",
+            "fix": {"op": "restructure", "to": "groups", "vars": list(found["sizes"])}, "fix_label": "Put the groups one under the other"} if found else None
 
 
 def a_row_for_each_pair(files, meta: dict, variables: dict[str, dict]) -> dict | None:

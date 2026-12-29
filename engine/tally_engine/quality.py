@@ -41,7 +41,7 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 44
+RULES = 45
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -1673,6 +1673,16 @@ def _numbered_groups(var: dict, col: pd.Series) -> bool:
     return (var.get("measure") == "nominal" or bool(_WHO_THEY_ARE.search(var["name"]))) and not re.search(r"__\d+$", var["name"]) and (held == {0, 1} or 2 <= len(held) <= 9 and held == set(range(1, len(held) + 1)))
 
 
+def _groups_in_columns(df: Columns, variables: list[dict]) -> list[dict]:
+    from . import side_by_side
+
+    found = side_by_side.finding(df.read, len(df), variables)
+    return [_finding(
+        "groups_in_columns", "look", "Each column looks like a group of its own", f"{side_by_side.said(found)} {side_by_side.WHAT_FOR} If each row is one person or thing measured more than once, leave it as it is.",
+        [{"name": n, "note": _n(size, "reading")} for n, size in found["sizes"].items()],
+        fix={"label": "Put the groups one under the other", "op": "restructure", "args": {"to": "groups", "vars": list(found["sizes"])}})] if found else []
+
+
 def _named_once(df: Columns, variables: list[dict]) -> list[dict]:
     """Groups named on their first row only, and a button that fills the rest in."""
     from .layout import on_the_first_row, written_once
@@ -1767,7 +1777,7 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     timed = kept if register is not None else [] if waiting else _over_time(df, variables)         # a row for each mark of a register tells nobody anything
     if added and timed and not {v["name"] for f in timed for v in f["vars"]} <= {v["name"] for f in added for v in f["vars"]}:
         timed = []                          # sales in each region and month can be counts to table and a series to draw
-    named = [] if waiting else _on_a_plate(df, variables) or _in_pairs(df, variables) or _a_row_for_each_thing(df, variables) or _on_its_side(df, variables) or _named_once(df, variables)
+    named = [] if waiting else _on_a_plate(df, variables) or _in_pairs(df, variables) or _a_row_for_each_thing(df, variables) or _on_its_side(df, variables) or _groups_in_columns(df, variables) or _named_once(df, variables)
     parts = [] if waiting or named else _sections(df, meta, variables)
     reckoned = [] if waiting else _worked_out(df, variables)
     apart = {v["name"] for f in reckoned if f["id"] == "diluted_counts" for v in f["vars"][:1]} | {v["name"] for f in added + named + kept for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
