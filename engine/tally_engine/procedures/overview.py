@@ -79,7 +79,7 @@ def number_words(d: dict, middle: bool, decimals: int) -> str:
 
 def most_apart(ctx, t: dict, by: str, heads: list[str], n: int) -> dict:
     """The chart of the one thing that differs most between the groups."""
-    name, b, d = ctx.short(t["name"], 40), ctx.short(by, 30), t["drawn"]
+    name, b, d = ctx.short(t["name"], 40), ctx.short(by, 40), t["drawn"]
     sure = significant(t["p"])
     if "answers" in d:
         chart = bar_chart(f"{name}, by {b}", d["answers"], [{"name": h, "values": v} for h, v in zip(heads, d["values"])], x_label=name, y_label="% of each group", suffix="%", decimals=0, horizontal=len(d["answers"]) > 5)

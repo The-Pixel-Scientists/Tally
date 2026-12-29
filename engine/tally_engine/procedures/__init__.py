@@ -393,7 +393,7 @@ class Ctx:
         label reads the same as far as the cut, it keeps the part that tells
         them apart (issue #320)."""
         said = cut_apart(self.label(name), [self.label(n) for n in self.beside if n != name], limit)
-        if a_question(said) or self.asked_when and name in self.called:             # “After the course” was higher
+        if a_question(said) or a_question(self.label(name)) or self.asked_when and name in self.called:             # “After the course” was higher
             self.shared.setdefault("questions", set()).add(said)
         return said
 

@@ -306,7 +306,7 @@ def test_what_the_words_do_not_say_is_left_to_the_alphabet():
 
 def test_other_goes_after_the_steps_and_before_those_who_gave_no_answer():
     assert ratings.sort_words(["Gold", "Not known", "Other (please say)", "Silver", "Bronze"]) == ["Bronze", "Silver", "Gold", "Other (please say)", "Not known"]
-    assert ratings.sort_words(["Zebra", "Other", "Horse"]) == ["Horse", "Other", "Zebra"]
+    assert ratings.sort_words(["Zebra", "Other", "Horse"]) == ["Horse", "Zebra", "Other"]          # a reader looks for it at the end
 
 
 def test_compass_points_go_round_and_faces_from_sad_to_glad():
