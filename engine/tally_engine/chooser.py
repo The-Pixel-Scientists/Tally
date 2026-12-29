@@ -1534,7 +1534,7 @@ def not_a_group(files, meta: dict, variables: dict[str, dict], slots: dict) -> d
         name = free_name(f"{n[:52]}_compared", [x["name"] for x in meta["variables"]])
         together = rest_together({**meta, "variables": meta["variables"]}, v, counts.drop(none), few=FEW_IN_GROUP) if few and not none else {}
         return {"kind": "not_a_group", "variable": n, "text": " ".join(said), "becomes": name, "fix_label": f"Leave out {rest_of}",
-                "fix": {"op": "recode", "vars": [n], "into": [name], "labels": [f"{what} ({len(kept)} groups)"],
+                "fix": {"op": "recode", "vars": [n], "into": [name], "labels": [f"{what} ({'larger groups' if few else 'those who answered'})"],
                         "rules": [*({"from": g if isinstance(g, str) else float(g), "to": "missing"} for g in away), {"from": "else", "to": "copy"}]},
                 **({"or": together} if together else {})}
     return None
