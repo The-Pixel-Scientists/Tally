@@ -122,6 +122,7 @@ def compute(meta, df, o):
 
 
 # Functions that compare a case with all the others, and the change that does the same for the cases in use
+PASSING = "tally_moving_"         # names that variables pass through as they change places (syntax.rename)
 WHOLE_FILE = {"zscore": "Standardise", "rank": "Rank cases", "ntile": "Cut into bands"}
 
 
@@ -1079,6 +1080,8 @@ def edit_variable(meta, df, o):
     if new_name and new_name != n:
         new_name = _name(new_name, set(df.columns) - {n})
         var["name"] = new_name
+        if not n.startswith(PASSING):
+            var["called"] = [n, *(c for c in var.get("called") or [] if c not in (n, new_name))]
         if meta.get("weight") == n:
             meta["weight"] = new_name
         if meta.get("design"):
@@ -2731,12 +2734,32 @@ def apply(files, file_id: str, op: str, o: dict, by: str | None = None) -> dict:
     if op not in OPS and op != "later":
         raise Problem("There is no such change.", 404)
     with files.changing(file_id):       # one change at a time, each on what the last one left
-        return _apply(files, file_id, op, o, by)
+        meta = files.read_meta(file_id)
+        chosen, was = _chosen_by(meta)
+        out = _apply(files, meta, op, o if isinstance(o, dict) else {}, by)
+        if was and _chosen_by(out["meta"])[0] == chosen and (moved := _other_answers(was, out["meta"])):
+            out["say"] += f" The filter is still {chosen}, and {moved}, so check that it keeps the cases you want."
+        return out
 
 
-def _apply(files, file_id: str, op: str, o: dict, by: str | None) -> dict:
-    meta = files.read_meta(file_id)
-    o = o if isinstance(o, dict) else {}
+def _chosen_by(meta: dict) -> tuple[str, dict[str, dict]]:
+    """The filter, and what the numbers mean in each variable it goes by."""
+    expr = (meta.get("filter") or {}).get("expr") or ""
+    names = _safe_names(expr) if expr else ()
+    return expr, {v["name"]: dict(v["values"]) for v in meta["variables"] if v["name"] in names and v.get("values")}
+
+
+def _other_answers(was: dict[str, dict], meta: dict) -> str:
+    """The first number that stands for another of the same answers than it did."""
+    for v in meta["variables"]:
+        old, now = was.get(v["name"]) or {}, v.get("values") or {}
+        for code, word in old.items():
+            if code in now and now[code] != word and word in now.values() and now[code] in old.values():
+                return f"{code} in {v['name']} is now “{now[code]}” and was “{word}”"
+    return ""
+
+
+def _apply(files, meta: dict, op: str, o: dict, by: str | None) -> dict:
     if op == "syntax":
         needs_data = syntax.needs_data(syntax.read(o.get("text")))
     else:

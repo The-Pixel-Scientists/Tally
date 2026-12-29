@@ -370,7 +370,8 @@ in what is new**, look over what will happen, then choose **Add**.
 - Tally says what it could not do for the new cases, such as a weight, which has
   to be worked out again.
 - Your Report stays. Its results say the file has changed: choose **Run again**.
-  Two groups you chose to compare stay the same two, whatever their numbers are.
+  Two groups you chose to compare stay the same two, whatever their numbers are,
+  and a variable you have renamed since is still the one it was.
 - **Undo** puts the file back.
 
 Cases are matched by a time, an ID or anything else that differs for each

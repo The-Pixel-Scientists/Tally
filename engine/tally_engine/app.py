@@ -1032,6 +1032,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         if not item.get("procedure") or not isinstance(item.get("spec"), dict):
             raise Problem("This result does not say how it was made, so it cannot be run again.")
         started = time.monotonic()
+        item = fresh.by_its_names_now(item, meta)
         spec = later.with_new_answers(item["spec"], item.get("reading"), meta, item["procedure"])
         if step:
             spec = {**spec, **{part: {**(spec.get(part) or {}), **step[part]} for part in ("slots", "options") if part in step}}
@@ -1517,6 +1518,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                 raise Problem("There is no output to download yet, or all of it is left out of the report.")
             name = re.sub(r"[^A-Za-z0-9 ._()-]+", "_", meta["name"]).strip() or "output"
             if data.get("format") in ("py", "pyzip"):
+                items = [fresh.by_its_names_now(r, meta) for r in items]        # to run on the file as it is
                 title = re.sub(r"[^A-Za-z0-9 ._()-]+", "_", items[0].get("title") or "").strip() if only else ""
                 if data.get("format") == "pyzip":       # the script with the engine it runs on, to run anywhere
                     return send(files, replay.bundle(items, meta["name"], f"{name} {title or 'output'}"), "application/zip", f"{name} {title or 'output'}.zip", path)

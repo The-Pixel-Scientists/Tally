@@ -645,6 +645,8 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
             v["either_way"] = True
         if kind == "number" and k.get("signed") is True:         # the file has +1 beside -1, so -1 is an answer
             v["signed"] = True
+        if called := clean_called(k.get("called"), col):
+            v["called"] = called
         matched = clean_matched(k.get("matched")) if kind == "number" else None
         if matched:
             v["matched"] = matched
@@ -663,6 +665,12 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
     _named_by_its_number(out, [v for v in out if known.get(v["name"], {}).get("measure") not in MEASURES], df)
     _as_the_rest_of_them([v for v in out if known.get(v["name"], {}).get("measure") not in MEASURES])
     return out
+
+
+def clean_called(raw, name: str) -> list[str]:
+    """What a variable was called before, the last name first: a result made
+    then is still about it (fresh.py)."""
+    return list(dict.fromkeys(n for n in raw if isinstance(n, str) and n and n != name))[:20] if isinstance(raw, list) else []
 
 
 def clean_folder(raw) -> str:
