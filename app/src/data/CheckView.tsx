@@ -85,7 +85,10 @@ function Cases({ rows, name, onShow }: { rows: number[]; name?: string; onShow: 
   );
 }
 
-export function CheckView({ check, error, onShow }: { check: Check | null; error: string | null; onShow?: (row: number, name?: string) => void }) {
+/** Those put right by saying what a number stands for, which only the person can. */
+const TO_NAME = new Set(['codes_unnamed', 'unlabelled_values']);
+
+export function CheckView({ check, error, onShow, onName }: { check: Check | null; error: string | null; onShow?: (row: number, name?: string) => void; onName?: (name: string) => void }) {
   const remedy = useRemedy();
   const { mendAll } = useStore();
   const [mending, setMending] = useState(false);
@@ -141,6 +144,19 @@ export function CheckView({ check, error, onShow }: { check: Check | null; error
                     <li key={v.name} className="rounded-md bg-sunken px-2 py-0.5">
                       <span className="font-semibold">{v.name}</span> <span lang={ENGINE_LANGUAGE} className="text-muted">{v.note}</span>
                       {onShow && v.cases && v.cases.length > 0 && <Cases rows={v.cases} name={v.name} onShow={onShow} />}
+                      {onName && TO_NAME.has(f.id) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            pressed.current = true;
+                            onName(v.name);
+                          }}
+                          aria-label={t('Say what the numbers in {variable} mean', { variable: v.name })}
+                          className="ml-1.5 min-h-target text-accent underline underline-offset-2 hover:no-underline"
+                        >
+                          {t('Say what they mean')}
+                        </button>
+                      )}
                     </li>
                   ))}
                   {f.more > 0 && <li className="px-1 py-0.5 text-muted">{t('and {n} more', { n: f.more })}</li>}

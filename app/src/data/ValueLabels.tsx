@@ -2,7 +2,7 @@
 //
 // What each code means, one row a code: for one variable, or several at once.
 
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -32,9 +32,10 @@ export function rowsToLabel(variables: Variable[]): [string, string][] {
   return [...codes].sort((a, b) => Number(a) - Number(b) || 0).map((code) => [code, label(code)]);
 }
 
-export function ValueLabels({ values, onChange, numeric }: { values: [string, string][]; onChange: (values: [string, string][]) => void; numeric: boolean }) {
+export function ValueLabels({ values, onChange, numeric, start = false }: { values: [string, string][]; onChange: (values: [string, string][]) => void; numeric: boolean; /** Whether the keyboard starts here, at the first code with no words. */ start?: boolean }) {
   const rows = useRef<HTMLFieldSetElement>(null);
   const box = (i: number, at: 0 | 1) => rows.current?.querySelectorAll<HTMLInputElement>('input')[i * 2 + at];
+  const [first] = useState(() => (start ? values.findIndex(([, words]) => !words.trim()) : -1));
   /** A new row, with the keyboard in it. */
   const add = () => {
     flushSync(() => onChange([...values, ['', '']]));
@@ -57,7 +58,7 @@ export function ValueLabels({ values, onChange, numeric }: { values: [string, st
       {values.map(([code, words], i) => (
         <div key={i} className="flex items-center gap-2">
           <input aria-label={t('Value {n}', { n: i + 1 })} value={code} onChange={(e) => set(i, 0, e.target.value)} onKeyDown={(e) => enter(e, i, 0)} className={`${field} w-24 shrink-0`} inputMode={numeric ? 'decimal' : undefined} />
-          <input aria-label={t('Label for value {n}', { n: i + 1 })} value={words} onChange={(e) => set(i, 1, e.target.value)} onKeyDown={(e) => enter(e, i, 1)} className={`${field} w-full`} />
+          <input {...(i === first ? { 'data-autofocus': true } : {})} aria-label={t('Label for value {n}', { n: i + 1 })} value={words} onChange={(e) => set(i, 1, e.target.value)} onKeyDown={(e) => enter(e, i, 1)} className={`${field} w-full`} />
           <button
             type="button"
             onClick={() => onChange(values.filter((_, j) => j !== i))}
