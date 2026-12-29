@@ -543,7 +543,7 @@ function useCautions(goal: Goal): Caution[] | null {
 }
 
 // The finding of the data check that says the same as a caution of the guide's own.
-const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', order_in_a_cell: 'order_in_a_cell', two_readings: 'two_readings', number_and_word: 'number_and_word', on_a_plate: 'on_a_plate', a_row_each: 'a_row_each', a_register: 'a_register', one_choice: 'one_choice', in_pairs: 'in_pairs', groups_in_columns: 'groups_in_columns', for_everybody: 'for_everybody', period_dates: 'period_dates', years_typed: 'years_typed', no_answer_codes: 'no_answer_codes', order_unused: 'ratings_as_words', studies: 'studies', how_long_instead: 'how_long_it_took' };
+const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', order_in_a_cell: 'order_in_a_cell', two_readings: 'two_readings', number_and_word: 'number_and_word', on_a_plate: 'on_a_plate', a_row_each: 'a_row_each', a_register: 'a_register', one_choice: 'one_choice', in_pairs: 'in_pairs', groups_in_columns: 'groups_in_columns', for_everybody: 'for_everybody', period_dates: 'period_dates', years_typed: 'years_typed', no_answer_codes: 'no_answer_codes', order_unused: 'ratings_as_words', one_and_nought: 'yes_or_no_codes', studies: 'studies', how_long_instead: 'how_long_it_took' };
 
 const CAUTION_TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
@@ -590,6 +590,7 @@ const CAUTION_TITLES: Record<string, string> = {
   blank_where_no: msg('Empty where the answer was no'),
   ratings_as_words: msg('Ratings held as words'),
   order_unused: msg('Answers that have an order'),
+  one_and_nought: msg('A yes and a no, held as 1 and 0'),
   studies: msg('Studies that can be put together'),
   two_readings: msg('Two numbers in one answer'),
   clock_hours: msg('A time of day'),

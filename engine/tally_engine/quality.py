@@ -414,11 +414,20 @@ def _finding(kind: str, level: str, title: str, detail: str, items: list[dict] |
 _A_CODE = re.compile(r"\b(gender|sex|ethnic(ity)?|ethnic group|race|treatment|treat|trt|arm|condition|group|region|country|marital( status)?|status|education|qualification|employment|occupation|smok(er|ing)|tenure|religion|department|dept|category|type|role)$", re.I)
 # Typeform and many a database write No and Yes as 0 and 1. "Do you prefer tea or coffee?" may have either as its 1.
 _YES_OR_NO = re.compile(r"^\W*(?:q?\d+\w?\W+)?(?:do|does|did|have|has|had|are|is|was|were|will|would|can|could|should|may)\b\s+\w", re.I)
+# And so does one word for something that happened or did not: converted, survived, active.
+_IT_HAPPENED = re.compile(r"\W*(?:(?:has|ever|been|user|customer|patient|email) )?(?:converted|conversion|clicked|opened|subscribed|unsubscribed|purchased|bought|churn(?:ed)?|survived|died|deceased|renewed|attended|responded|completed|cancelled|canceled|returned"
+                          r"|refunded|passed|retained|defaulted|enrolled|consented|signed up|registered|donated|volunteered|promoted|selected|shortlisted|hired|appointed|active|eligible|disabled|pregnant|vaccinated|readmitted|relapsed|recovered|smoker|diabetic|diabetes|hypertension|retired|employed|married|voted|resolved|urgent)\W*", re.I)
 _ONE_OR_THE_OTHER = re.compile(r"\bor\b|\bwhich\b|/", re.I)
 _IN_A_RUN = re.compile(r"__\d+$")
 
 # What a thing or a person is called. "Job title" is not here: people word their own, and sorting them is worth doing.
 _CALLED = re.compile(r"(?<!job )(?<!role )(?<!post )title\b|(name|author|publisher|address|street|venue|countr(y|ie)|track|journal)s?\b", re.I)
+
+
+def says_whether(v: dict) -> bool:
+    """Whether a variable asks something with a yes or a no to it, by its heading."""
+    said = str(v.get("label") or v["name"]).replace("_", " ")
+    return bool(_IT_HAPPENED.fullmatch(said) or _YES_OR_NO.search(said) and not _ONE_OR_THE_OTHER.search(said))
 
 
 def _in_a_sentence(answer: str) -> bool:
@@ -1022,7 +1031,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 if not centred:
                     code_fix.append({"name": name, "codes": found})
             labels = v.get("values") or {}
-            if not labels and distinct in (2, 3) and _YES_OR_NO.search((v.get("label") or name).replace("_", " ")) and not _ONE_OR_THE_OTHER.search((v.get("label") or name).replace("_", " ")) \
+            if not labels and distinct in (2, 3) and says_whether(v) \
                     and {float(x) for x in s.unique()} - set(found) == {0, 1}:
                 yes_or_no.append({"name": name, "note": f"0 and 1, with {int((s == 1).sum()):,} of {have:,} saying 1"})
             elif not labels and 2 <= distinct <= 12 and have >= 3 * distinct and _A_CODE.search(name.replace("_", " ")) and not _IN_A_RUN.search(name):

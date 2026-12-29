@@ -1292,7 +1292,24 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     else:
         found = questions_quoted(judged(files, meta, goal, slots), meta)
     when = time_order(files, meta, slots) if goal == "series" and meta and not any(c["kind"] == "how_many_each" for c in found) else None
+    if goal in ("describe", "groups") and not found and (one := held_as_one_and_nought(meta, goal, slots)):
+        return [one]
     return [when, *found] if when else found
+
+
+def held_as_one_and_nought(meta: dict, goal: str, slots: dict) -> dict | None:
+    """Converted, held as 1 and 0: its results say that 13% answered “1”."""
+    from . import quality
+
+    variables = {v["name"]: v for v in (meta or {}).get("variables", [])}
+    asked = [n for r in (("vars", "by") if goal == "describe" else ("outcome", "groups")) for n in as_list(slots.get(r)) if n in variables]
+    one_and_nought = lambda v: v["type"] == "number" and not v.get("values") and (s := v.get("stats") or {}).get("distinct") == 2 and (s.get("min"), s.get("max")) == (0, 1)
+    names = [n for n in dict.fromkeys(asked) if one_and_nought(variables[n]) and quality.says_whether(variables[n])]
+    if not names:
+        return None
+    said, one = [variables[n].get("label") or n for n in names], len(names) == 1
+    return {"kind": "one_and_nought", "variable": names[0], "text": f"{in_a_line(said, 3)} {'holds' if one else 'hold'} 1 and 0, and a result would say how many answered “1”. Where 1 is yes, call them Yes and No.",
+            "fix": {"op": "variables", "vars": names, "values": {"0": "No", "1": "Yes"}, "measure": "nominal"}, "fix_label": "Call them Yes and No"}
 
 
 def questions_quoted(found: list[dict], meta: dict) -> list[dict]:
