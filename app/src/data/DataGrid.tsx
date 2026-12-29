@@ -232,6 +232,9 @@ export function DataGrid({ file, labels, place = null }: { file: DataFile; label
     return value == null ? '' : String(value);
   };
 
+  /** What was last typed that would not do, and where. Leaving the cell with it as it was says nothing twice. */
+  const refused = useRef('');
+
   /** Keeps what was typed and goes on: with across, to typing in the next cell. */
   async function save(text: string, then: [number, number] | null, across = false) {
     const [r, c] = active;
@@ -255,8 +258,20 @@ export function DataGrid({ file, labels, place = null }: { file: DataFile; label
       const ok = await transform(body, { quiet: was === '' });
       setSaving(false);
       if (now.current !== file.id) return; // another file has been opened since
-      if (ok) goOn();
-      else setEditing({ text });
+      if (ok) return goOn();
+      refused.current = `${r}:${c}:${text}`;
+      setEditing({ text });
+      if (v.type === 'number' && !Object.keys(v.values).length && !/^\s*=/.test(text))
+        say(t('{name} can hold words as well, but then it cannot be averaged.', { name: v.name }), 'neutral', {
+          action: {
+            label: t('Let it hold words'),
+            run: () => {
+              setEditing(null);
+              scroller.current?.focus({ preventScroll: true });
+              void transform({ ...body, words: true }).then((kept) => kept && goOn());
+            },
+          },
+        });
       return;
     }
     const key = `${r}:${c}`;
@@ -625,7 +640,7 @@ export function DataGrid({ file, labels, place = null }: { file: DataFile; label
                           whole={editing.whole}
                           numeric={v?.type === 'number'}
                           onKeyDown={editKeys}
-                          onBlur={(text) => void save(text, null)}
+                          onBlur={(text) => refused.current !== `${row.index}:${col.index}:${text}` && void save(text, null)}
                         />
                       ) : isNew(row.index, col.index) && sent === undefined ? null : loaded || sent !== undefined ? (
                         value === null ? (

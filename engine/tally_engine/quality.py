@@ -319,6 +319,11 @@ _VAGUE = {"lots", "loads", "many", "several", "plenty", "a few", "few", "some", 
 _SO_MANY = re.compile(r"\b[a-z]{2,}(?:s|ren|ple) (?:left|remaining|left over|over|spare|eaten|sold|found|seen|caught|used|taken|lost|broken|missing|returned|unsold)\b", re.I)          # Cakes left
 
 
+def can_be_none(label: str) -> bool:
+    """Whether "none" under this heading is nought: How many pets? and Tips."""
+    return any(x.search(label) for x in (HOW_MANY, _CAN_BE_NONE, _SO_MANY)) or a_count(label)
+
+
 def none_is_nought(answers, label: str) -> bool:
     """Whether "None" is how many, and not that nobody said: beside 1, 2 and
     3 or more, or under How many children?, where nobody has 0."""
@@ -1846,6 +1851,23 @@ def _headings_typed(df: Columns, variables: list[dict]) -> list[dict]:
         cases=1, fix={"label": "Use the first row as the names", "op": "first_row_names", "args": {}})]
 
 
+def _totals_typed(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
+    """A total typed under the cases of a file started empty. From a file it is left out as it is opened."""
+    from .layout import not_cases
+
+    if (meta.get("source") or {}).get("kind") != "blank" or not 3 < len(df) <= 5000 or len(variables) > 200:
+        return []
+    columns = [[None if x is None or x != x else str(x) if v["type"] == "date" else x for x in df.one(v["name"])] for v in variables]
+    at = not_cases([list(r) for r in zip(*columns)])[0]
+    if not at:
+        return []
+    one = len(at) == 1
+    return [_finding(
+        "totals_typed", "fix", "A total among the cases" if one else "Totals among the cases",
+        f"{_n(len(at), 'row')} only {'sums' if one else 'sum'} up the others. As {'a case it is' if one else 'cases they are'} counted with them, and every average and total is wrong. Tally adds up for you, so {'it' if one else 'they'} can go.",
+        cases=len(at), at=at, fix={"label": "Take it out" if one else "Take them out", "op": "delete_cases", "args": {"rows": [int(i) for i in at]}})]
+
+
 def _answer_key(df: Columns, variables: list[dict]) -> list[dict]:
     """The right answers to a quiz, kept as a row of it."""
     from . import quiz
@@ -1881,7 +1903,7 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     if added and timed and not {v["name"] for f in timed for v in f["vars"]} <= {v["name"] for f in added for v in f["vars"]}:
         timed = []                          # sales in each region and month can be counts to table and a series to draw
     named = [] if waiting else _on_a_plate(df, variables) or _in_pairs(df, variables) or _a_row_for_each_thing(df, variables) or _on_its_side(df, variables) or _groups_in_columns(df, variables) or _named_once(df, variables)
-    parts = [] if waiting or named else _sections(df, meta, variables)
+    parts = [] if waiting or named else _sections(df, meta, variables) or _totals_typed(df, meta, variables)
     reckoned = [] if waiting else _worked_out(df, variables)
     apart = {v["name"] for f in reckoned if f["id"] == "diluted_counts" for v in f["vars"][:1]} | {v["name"] for f in added + named + kept for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
     limits = [] if waiting else _at_the_limit(df, variables)

@@ -68,3 +68,19 @@ def test_a_few_days_typed_with_no_year_are_dates(days):
 @pytest.mark.parametrize("months", [["Apr 23", "May 24", "Jun 25"], ["23-Apr", "24-Apr", "25-May"], ["3 May", "4 May", "about then"], ["3 May"] * 4])
 def test_months_of_a_year_are_not_days(months):
     assert textfiles.days_of_no_year(pd.Series(months, name="Seen"), today=dt.date(2026, 12, 28)) is None
+
+
+def test_a_total_typed_at_the_foot_is_no_case(files):
+    meta = typed(files, [["Day", "Sold", "Takings"], ["Mon", "12", "£120.50"], ["Tue", "abt 15", "£98"], ["Wed", "", "closed"], ["Thu", "11", "£1,204"], ["Fri", "20", "£133.10"], ["Total", "58", "£1,555.60"]])
+    meta = transforms.apply(files, meta["id"], "first_row_names", {})["meta"]
+    findings = {f["id"]: f for f in quality.check(meta, files.read_frame(meta))["findings"]}
+    assert findings["totals_typed"]["at"] == [5]
+    assert "“abt 15” read as 15" in findings["typed_by_hand"]["vars"][0]["note"]
+    meta = transforms.apply(files, meta["id"], findings["totals_typed"]["fix"]["op"], findings["totals_typed"]["fix"]["args"])["meta"]
+    assert files.read_frame(meta)["Day"].tolist() == ["Mon", "Tue", "Wed", "Thu", "Fri"]
+    assert "totals_typed" not in {f["id"] for f in quality.check(meta, files.read_frame(meta))["findings"]}
+
+
+def test_a_plain_list_has_no_total(files):
+    meta = typed(files, [["Ann", "12"], ["Bob", "9"], ["Cat", "15"], ["Dee", "11"], ["Eve", "14"]])
+    assert "totals_typed" not in {f["id"] for f in quality.check(meta, files.read_frame(meta))["findings"]}

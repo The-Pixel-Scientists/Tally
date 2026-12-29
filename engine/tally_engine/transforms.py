@@ -1253,9 +1253,12 @@ def set_cells(meta, df, o):
     at: {"row", "column"}, both 0-based, with a value to type there or text,
     a block copied from a spreadsheet: what is past the last case or
     variable is added (cells.py). Or heading: {"column", "name"}, a name
-    typed over a column, which may be one still to be made."""
+    typed over a column, which may be one still to be made. words: the
+    variables typed into hold words from now on, their numbers with them."""
     if isinstance(o.get("heading"), dict):
         return _head(meta, df, o["heading"])
+    if o.get("words"):
+        return _in_words(meta, df, o)
     if isinstance(o.get("at"), dict):
         pasted = isinstance(o.get("text"), str)
         return cells.put(meta, df, o["at"], cells.cells_of(o["text"]) if pasted else [[str(o.get("value") or "")]], pasted)
@@ -1270,6 +1273,19 @@ def set_cells(meta, df, o):
             raise Problem("That cell is not in this file.")
         out.iloc[row, out.columns.get_loc(n)] = cells.read_value(info[n], e.get("value"))
     return {"df": out, "say": f"{len(edits)} value{'s' if len(edits) != 1 else ''} changed."}
+
+
+def _in_words(meta, df, o):
+    """A word typed where there were numbers, once the person has said that it belongs there."""
+    at, here = o.get("at"), list(df.columns)
+    typed = [here[at["column"]]] if isinstance(at, dict) and isinstance(at.get("column"), int) and 0 <= at["column"] < len(here) else [e.get("var") for e in o.get("cells") or [] if isinstance(e, dict)]
+    info, known = _vars(meta), {}
+    for n in dict.fromkeys(typed):
+        if n in info and info[n]["type"] == "number":
+            res = edit_variable(meta, df, {"name": n, "type": "text"})
+            df, known = res["df"], known | res["known"]
+    res = set_cells(meta, df, {k: v for k, v in o.items() if k != "words"})
+    return {**res, "known": known | (res.get("known") or {}), "say": f"{res['say']} {_listed(list(known), 'and')} now {'holds' if len(known) == 1 else 'hold'} words." if known else res["say"]}
 
 
 def delete_cases(meta, df, o):

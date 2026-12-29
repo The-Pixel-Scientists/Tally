@@ -126,6 +126,11 @@ describe('Changing values', () => {
     await user.type(box, 'old{Enter}');
     expect(await screen.findByText(/age holds numbers; “old” is not one/)).toBeTruthy();
     expect((within(grid).getByRole('textbox') as HTMLInputElement).value).toBe('old');
+    expect(screen.getByRole('button', { name: 'Let it hold words' })).toBeTruthy();
+    // Leaving the cell with the same word in it asks nothing again.
+    screen.getByRole('button', { name: 'Let it hold words' }).focus();
+    expect(screen.getAllByText(/age holds numbers; “old” is not one/)).toHaveLength(1);
+    within(grid).getByRole('textbox').focus();
 
     await user.keyboard('{Escape}');
     await user.keyboard('{Enter}');
@@ -133,6 +138,7 @@ describe('Changing values', () => {
     await user.clear(again);
     await user.type(again, '30{Enter}');
     await waitFor(() => expect(cellOf(1, 'age').textContent).toBe('30'));
+    expect(screen.queryByText(/age holds numbers/)).toBeNull();
     await user.click(screen.getAllByRole('button', { name: 'Undo' }).at(-1)!);
     await waitFor(() => expect(cellOf(1, 'age').textContent).toBe('23'));
   });

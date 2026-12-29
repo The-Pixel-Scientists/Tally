@@ -1917,7 +1917,7 @@ def roughly(answers, label: str) -> dict[str, float]:
         elif (m := _DECADE.match(said)) and re.search(r"\b(age[ds]?|old)\b", label):
             out[a] = float(m[2]) + {"early": 2, "late": 8}.get(m[1], 5)
     among = ranges and len(ranges) <= len(plain) / 2 and all({_number(x) for x in _BETWEEN.match(r).groups()} <= plain for r in ranges)          # 7-8 beside 7, 8 and 9
-    enough = 3 if signed or among or re.search(r"\bhow (many|much|long|often|far|old)\b|\bnumber of\b", label) or counted or often else 5
+    enough = 3 if signed or among or out and not over and all(_ABOUT.match(str(a).strip().lower()) for a in out) or re.search(r"\bhow (many|much|long|often|far|old)\b|\bnumber of\b", label) or counted or often else 5
     return out | over if out and len(plain) >= enough and len(ranges) <= len(plain) / 2 else {}
 
 

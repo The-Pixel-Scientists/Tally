@@ -1855,6 +1855,15 @@ def span_of(when: pd.Series) -> str:
     return f"{said(when.min())} to {said(when.max())}"
 
 
+def day_of_no_year(said: str) -> tuple[int, int] | None:
+    """The month and the day of 5 May, May 5 or 5/6, the day first in figures."""
+    for form in (_DAY_AND_MONTH, _MONTH_AND_DAY, _DAY_SLASH_MONTH):
+        if m := form.fullmatch(said):
+            month, day = m.groups() if form is _MONTH_AND_DAY else m.groups()[::-1]
+            return (int(month) if month.isdigit() else MONTHS.index(month.lower()) + 1), int(day)
+    return None
+
+
 def days_of_no_year(s: pd.Series, latest: int | None = None, today: dt.date | None = None, timed: bool = False) -> tuple[pd.Series, int] | None:
     """23-Apr, as Excel shows a date typed with no year: the dates, and the
     year of the last of them. Nothing says which it is, so it is the latest

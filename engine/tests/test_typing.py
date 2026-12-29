@@ -167,3 +167,35 @@ def test_the_same_question_twice_makes_two_names(client, new):
 def test_the_codes_found_are_there_to_be_labelled(client, new):
     put(client, new, 0, 0, text="2\n1\n2\n9\n")
     assert client.get(new).json()["file"]["variables"][0]["stats"]["few"] == [1, 2, 9]
+
+
+def test_numbers_as_people_type_them(client, new):
+    put(client, new, 0, 0, text="12\n9\n15")
+    client.post(f"{new}/transform", json={"op": "variable", "name": "var1", "label": "Weight (kg)"})
+    for typed, held_as in (("1,204", 1204), ("£5", 5), ("-£2.50", -2.5), ("12%", 12), ("12,5", 12.5), ("5 kg", 5), ("1 204.5", 1204.5), ("=2*(3+4)", 14), ("n/a", None), ("−3", -3)):
+        put(client, new, 1, 0, value=typed)
+        assert held(client, new)[1][1][0] == held_as, typed
+    for typed, why in (("5 lb", "is not one"), ("1/2", "is not one"), ("12.5.", "is not one"), ("=9**9**9", "is not one"), ("=1/0", "is not one"), ("=SUM(A1:A3)", "keeps no formulas"), ("none", "Type 0")):
+        assert why in put(client, new, 1, 0, status=400, value=typed)["error"], typed
+    client.post(f"{new}/transform", json={"op": "variable", "name": "var1", "label": "Tips"})
+    put(client, new, 1, 0, value="none")
+    assert held(client, new)[1][1][0] == 0
+
+
+def test_a_day_typed_with_no_year_goes_beside_the_others(client, new):
+    put(client, new, 0, 0, text="20/12/2025\n28/12/2025\n30/12/2025")
+    for typed, day in (("29 Dec", "2025-12-29"), ("5 Jan", "2026-01-05"), ("Jan 6", "2026-01-06"), ("31/12", "2025-12-31")):
+        put(client, new, 1, 0, value=typed)
+        assert str(held(client, new)[1][1][0]).startswith(day), typed
+    for typed in ("31/02", "closed", "12"):
+        put(client, new, 1, 0, status=400, value=typed)
+
+
+def test_a_column_of_numbers_can_be_let_hold_words(client, new):
+    put(client, new, 0, 0, text="12\n9.5\n15")
+    put(client, new, 1, 0, status=400, value="closed")
+    said = put(client, new, 1, 0, value="closed", words=True)["say"]
+    assert "var1 now holds words." in said and [r[0] for r in held(client, new)[1]] == ["12", "closed", "15"]
+    client.post(f"{new}/undo")
+    r = client.post(f"{new}/transform", json={"op": "cells", "words": True, "cells": [{"row": 0, "var": "var1", "value": "lots"}]})
+    assert r.status_code == 200 and [r[0] for r in held(client, new)[1]] == ["lots", "9.5", "15"]

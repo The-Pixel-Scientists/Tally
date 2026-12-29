@@ -5,15 +5,17 @@ of what is put in it, read as a file being opened is read."""
 
 from __future__ import annotations
 
+import ast
 import csv
 import io
+import operator
 import re
 
 import numpy as np
 import pandas as pd
 
-from . import textfiles
-from .datasets import Problem, answers_named, guess_measure, maybe_dates, name_and_label
+from . import amounts, textfiles
+from .datasets import Problem, answers_named, guess_measure, maybe_dates, name_and_label, text_key
 
 MOST_CELLS = 1_000_000              # more than this is a file, and is opened as one
 FURTHEST = 10_000                   # how far past the last case or variable a value may be typed
@@ -34,8 +36,8 @@ def read_value(var: dict, raw):
     if kind == "text":
         return str(raw)
     if kind == "date":
-        day = pd.to_datetime(words, errors="coerce", dayfirst=not re.match(r"^\d{4}-", words))
-        if pd.isna(day):
+        day = _with_no_year(words, var) or pd.to_datetime(words, errors="coerce", dayfirst=not re.match(r"^\d{4}-", words))
+        if pd.isna(day) or day.year < 1000:
             raise Problem(f"“{raw}” is not a date. Write it as 2026-12-08.")
         return day
     try:
@@ -47,7 +49,77 @@ def read_value(var: dict, raw):
     codes = [k for k, label in (var.get("values") or {}).items() if label.strip().casefold() == words.casefold()]
     if len(codes) == 1:
         return float(codes[0])
-    raise Problem(f"{var['name']} holds numbers; “{raw}” is not one.")
+    number = _as_people_type(words, f"{var['name']}\n{var.get('label') or ''}".replace("_", " "))
+    if number is None:
+        raise Problem(f"{var['name']} holds numbers; “{raw}” is not one.")
+    return number
+
+
+_PLUS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
+_SUM_OF_FIGURES = re.compile(r"=[\d\s.+*/()-]{1,100}")
+_FIGURE = re.compile(r"([-+]?) ?([£€$]?) ?([-+]?)(\d{1,3}(?:[, ]\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?|\.\d+) ?([£€$]|%|[a-z°µ][a-z°/²³.]*)?", re.I)
+
+
+def _worked_out(words: str) -> float | None:
+    """=12+3, typed as in a spreadsheet. Figures and the four signs alone."""
+    def value(part) -> float:
+        match part:
+            case ast.Constant(value=int() | float()):
+                return float(part.value)
+            case ast.BinOp() if type(part.op) in _PLUS:
+                return _PLUS[type(part.op)](value(part.left), value(part.right))
+            case ast.UnaryOp(op=ast.USub()):
+                return -value(part.operand)
+            case ast.UnaryOp(op=ast.UAdd()):
+                return value(part.operand)
+        raise ValueError
+    try:
+        got = value(ast.parse(words[1:].strip(), mode="eval").body)
+        return got if np.isfinite(got) else None
+    except (SyntaxError, ValueError, ArithmeticError, RecursionError):
+        return None
+
+
+def _as_people_type(words: str, label: str) -> float | None:
+    """1,204, £5, 12%, 12,5 and =2*3 as numbers, 5 kg where the heading says
+    kg, and n/a as nothing. None for what is no number."""
+    from .quality import NO_ANSWER_TEXT, can_be_none
+
+    if words.startswith("="):
+        if _SUM_OF_FIGURES.fullmatch(words):
+            return _worked_out(words)
+        raise Problem("Tally keeps no formulas in its cells. Averages and totals are under Analyse, and Change, Compute a variable works one variable out from others.")
+    if (said := text_key(words)) in ("none", "nil"):
+        if can_be_none(label):
+            return 0.0
+        raise Problem(f"Type 0 if “{words}” means nought, or leave the cell empty if there is no answer.")
+    if said in NO_ANSWER_TEXT:
+        return np.nan
+    m = _FIGURE.fullmatch(re.sub(r"[\s\u00a0\u202f]+", " ", amounts.with_signs(words)).replace("\u2212", "-"))
+    if not m or m[1] and m[3]:
+        return None
+    money, unit = m[2] or (m[5] if m[5] in ("£", "€", "$") else ""), m[5] if m[5] not in (None, "%", "£", "€", "$") else ""
+    if money and (told := re.search(r"[£€$]", label)) and told[0] != money or unit and not re.search(rf"(?<![a-z]){re.escape(unit)}(?![a-z])", label, re.I):
+        return None
+    figure = m[4]
+    figure = figure.replace(",", ".") if re.fullmatch(r"\d+,(?:\d{1,2}|\d{4,})", figure) else re.sub(r"[, ]", "", figure)
+    return -float(figure) if "-" in (m[1], m[3]) else float(figure)
+
+
+def _with_no_year(words: str, var: dict) -> pd.Timestamp | None:
+    """5 May or 5/6 beside dates that have a year: the one that is nearest to the latest of them."""
+    read = textfiles.day_of_no_year(words)
+    if not read:
+        return None
+    latest = pd.to_datetime((var.get("stats") or {}).get("max"), errors="coerce")
+    latest = pd.Timestamp.now().normalize() if latest is None or pd.isna(latest) else latest
+    days = []
+    for year in (latest.year - 1, latest.year, latest.year + 1):
+        try:
+            days.append(pd.Timestamp(year, *read))
+        except ValueError:                  # 29 February
+            continue
+    return min(days, key=lambda d: abs(d - latest), default=None)
 
 
 def cells_of(text: str) -> list[list[str]]:
