@@ -626,7 +626,7 @@ def test_a_few_long_waits_put_the_test_on_ranks_first_and_it_says_why(files, stu
     asked = lambda goal, **slots: chooser.suggest_tried(files, s.meta, goal, slots)
     first, second = asked("groups", outcome=["wait"], groups=["team"])[:2]
     assert (first["procedure"], second["procedure"]) == ("kruskal_wallis", "anova_oneway") and first["best"]
-    assert first["why"].startswith("For Wait, half the cases are at ") and "\u00a0hours or less, and the average is " in first["why"]
+    assert first["why"].startswith("For Wait, half the cases are at ") and "\u00a0min or less, and the average is " in first["why"]
     assert asked("groups", outcome=["wait"], groups=["two"])[0]["procedure"] == "mann_whitney"
     assert asked("groups", outcome=["steady"], groups=["team"])[0]["procedure"] == "anova_oneway"
     assert asked("groups", outcome=["apart"], groups=["team"])[0]["procedure"] == "anova_oneway", "one team far above the rest is a difference"

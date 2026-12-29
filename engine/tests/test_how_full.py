@@ -50,7 +50,7 @@ def test_bills_add_up(study):
 
 
 @pytest.mark.parametrize("count, of, is_it", [
-    ("Sessions absent", "Possible sessions", True), ("Ponds with newts", "Ponds surveyed", True), ("Seeds germinated", "Number of seeds sown", True), ("Infected plants", "Plants inspected", True), ("eggs_hatched", "eggs_laid", True), ("Hatched", "Eggs laid", True), ("Species", "Eggs laid", False),
+    ("Sessions absent", "Possible sessions", True), ("Ponds with newts", "Ponds surveyed", True), ("Seeds germinated", "Number of seeds sown", True), ("Infected plants", "Plants inspected", True), ("eggs_hatched", "eggs_laid", True), ("Hatched", "Eggs laid", True), ("Taken up", "Eggs laid", False), ("Species", "Eggs laid", False),
     ("Ponds with newts", "Fields surveyed", False), ("Ponds surveyed", "Ponds visited", False), ("Newts", "Ponds surveyed", False), ("Total sales", "All sales", False), ("Score", "Possible score", False)])
 def test_some_of_the_things_that_were_looked_at(count, of, is_it):
     from tally_engine.procedures.rate import some_of_those
@@ -69,3 +69,8 @@ def test_a_yes_and_a_no_say_of_what(files):
     s = Study(files, pd.DataFrame({"Premium": ["Y", "N"] * 20, "Set": ["A", "B"] * 20, "Sessions absent": [9, 3] * 20, "Possible sessions": [100, 120] * 20}))
     said = lambda by: next(b["text"] for b in run("rates", {"slots": {"events": ["Sessions_absent"], "base": ["Possible_sessions"], "by": [by]}, "options": {}}, files, s.meta)["blocks"] if b.get("plain"))
     assert said("Premium").startswith("“Y” for Premium had the higher rate of Sessions absent") and said("Set").startswith("“A” had the higher rate")
+
+
+def test_places_taken_up(files):
+    s = Study(files, pd.DataFrame({"Level": ["Beginner", "Advanced"] * 20, "Places": [10 + i % 9 for i in range(40)], "Taken up": [i % 10 for i in range(40)]}))
+    assert chooser.suggest_tried(files, s.meta, "groups", {"outcome": ["Taken_up"], "groups": ["Level"]})[0]["procedure"] == "rates"

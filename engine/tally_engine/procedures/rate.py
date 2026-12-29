@@ -30,7 +30,7 @@ GONE_THROUGH = re.compile(rf"^\s*(?:(?:number|no\.?|total|all|count)[ ]?(?:of)?[
 
 # How many there is room for, and those who took the room up: 14 booked of 16 places is 88% full
 ROOM_FOR = re.compile(r"^\s*(?:(?:number|no\.?|total|max(?:imum)?|full)[ ]?(?:of)?[ ]?)?(?:(?:class |room |venue |seating |event )?capacity|(?:class |course )?(?:places|seats|spaces|beds|pitches|rooms|desks|bays|slots|covers|tickets)(?: (?:available|offered|on offer|provided|for sale|in total))|(?:beds|seats|places|spaces|pitches))\s*$", re.I)
-TOOK_IT_UP = re.compile(r"^\s*(?:(?:number|no\.?|total|count)[ ]?(?:of)?[ ]?)?(?:(?:class |course |online )?(?:booked|bookings|attended|attendance|attendees|enrolled|enrolments?|occupied|filled|taken|sold|on roll|pupils|residents|delegates|sign[- ]?ups)|(?:places|seats|spaces|beds|pitches|rooms|desks|bays|slots|tickets) (?:booked|filled|taken|sold|occupied|used))\s*$", re.I)
+TOOK_IT_UP = re.compile(r"^\s*(?:(?:number|no\.?|total|count)[ ]?(?:of)?[ ]?)?(?:(?:class |course |online )?(?:booked|bookings|attended|attendance|attendees|enrolled|enrolments?|occupied|filled|taken(?: up)?|sold|on roll|pupils|residents|delegates|sign[- ]?ups)|(?:places|seats|spaces|beds|pitches|rooms|desks|bays|slots|tickets) (?:booked|filled|taken|sold|occupied|used))\s*$", re.I)
 
 
 # Whatever else was looked at or could have been, where the count is of the same: ponds with newts of the ponds surveyed
