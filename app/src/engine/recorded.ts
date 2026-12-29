@@ -345,6 +345,7 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       find(id);
       return [];
     },
+    choosing: async () => null,
     inUse: async () => null,
     shares: async (id) => {
       find(id);

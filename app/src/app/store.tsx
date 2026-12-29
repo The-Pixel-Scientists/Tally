@@ -225,7 +225,7 @@ function withNotes(words: string, file: DataFile): string {
 function opened(name: string, file: DataFile): string {
   const size = { name, cases: plural(file.rows, '{n} case', '{n} cases'), variables: plural(file.variables.length, '{n} variable', '{n} variables') };
   return withNotes(file.filter
-    ? t('Opened {name}: {cases} and {variables}. It came with a filter ({filter}), so analyses use only the cases that pass it.', { ...size, filter: file.filter.expr })
+    ? t('Opened {name}: {cases} and {variables}. It came with a filter ({filter}), so analyses use only the cases that pass it.', { ...size, filter: file.filter.words ?? file.filter.expr })
     : t('Opened {name}: {cases} and {variables}.', size), file);
 }
 

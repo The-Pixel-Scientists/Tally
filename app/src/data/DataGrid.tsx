@@ -28,6 +28,7 @@ import { VariableEditor } from './VariableEditor.tsx';
 import { useLongList } from './longList.ts';
 import { ariaSort, nextSort, SortMark } from '../ui/SortHeading.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
+import { IN_USE, orderOf } from './conditions.ts';
 import { t } from '../i18n/index.ts';
 
 const ROW = 30;
@@ -59,13 +60,16 @@ export interface Place {
   name?: string;
 }
 
-export function DataGrid({ file, labels, place = null }: { file: DataFile; labels: boolean; place?: Place | null }) {
+/** first: the cases in use come before those set aside. onFirst: told when another order takes its place. */
+export function DataGrid({ file, labels, place = null, first = false, onFirst, onFilter }: { file: DataFile; labels: boolean; place?: Place | null; first?: boolean; onFirst?: (first: boolean) => void; /** Asked from a heading: use only some of the cases, going by this variable. */ onFilter?: (name: string) => void }) {
   const { engine, say, transform, pasteTable, finding, setFinding, justStarted, setJustStarted } = useStore();
   const scroller = useRef<HTMLDivElement>(null);
   // Windows of the data, by page of rows and block of columns (tile).
   const [pages, setPages] = useState<Map<string, Cell[][]>>(new Map());
   // Each loaded row's case number in the file, so a sorted view shows and changes the right case.
   const [cases, setCases] = useState<Map<number, number[]>>(new Map());
+  /** The rows of each page that the filter sets aside. */
+  const [aside, setAside] = useState<Map<number, ReadonlySet<number>>>(new Map());
   // The order the cases are shown in (#154): a view only, which the engine works out.
   const [sort, setSort] = useState<Sort | null>(null);
   const asked = useRef(new Set<string>());
@@ -107,6 +111,7 @@ export function DataGrid({ file, labels, place = null }: { file: DataFile; label
     setTyped(new Map());
     setPages(new Map());
     setCases(new Map());
+    setAside(new Map());
     setLongest(new Map());
     toTop();
     scroller.current?.scrollTo({ left: 0 });
@@ -118,7 +123,14 @@ export function DataGrid({ file, labels, place = null }: { file: DataFile; label
     setJustStarted(null);
     scroller.current?.focus({ preventScroll: true });
   }, [justStarted, setJustStarted, file.id]);
-  const sortBy = sort ? cols.indexOf(sort.key) : -1;
+  const sortBy = orderOf(sort, file);
+  useEffect(() => setSort((s) => (first ? { key: IN_USE, dir: 'asc' } : s?.key === IN_USE ? null : s)), [first]);
+  const byUse = sort?.key === IN_USE;
+  const wasByUse = useRef(byUse);
+  useEffect(() => {
+    if (wasByUse.current && !byUse) onFirst?.(false);
+    wasByUse.current = byUse;
+  }, [byUse, onFirst]);
   // A sort by a variable the file no longer has is dropped.
   useEffect(() => {
     if (sort && sortBy < 0) setSort(null);
@@ -142,6 +154,7 @@ export function DataGrid({ file, labels, place = null }: { file: DataFile; label
   useEffect(() => {
     setPages(new Map());
     setCases(new Map());
+    setAside(new Map());
     asked.current = new Set();
   }, [sort]);
 
@@ -173,6 +186,7 @@ export function DataGrid({ file, labels, place = null }: { file: DataFile; label
           }
           if (sending.current.left === 0) setTyped((m) => (m.size ? new Map() : m));
           if (w.case) setCases((m) => new Map(m).set(page, w.case!));
+          setAside((m) => (w.aside?.length || m.get(page)?.size ? new Map(m).set(page, new Set(w.aside)) : m));
         },
         (error: unknown) => {
           asked.current.delete(key);
@@ -317,6 +331,7 @@ export function DataGrid({ file, labels, place = null }: { file: DataFile; label
 
   /** A block copied from a spreadsheet goes in from the active cell on. */
   async function paste(text: string) {
+    if (byUse) return void say(t('Put the cases back in file order first: take the tick off Those in use first.'));
     if (sort) return void say(t('Put the cases back in file order first: press the sorted heading until its arrow goes.'));
     setSaving(true);
     await sending.current.last;
@@ -561,6 +576,14 @@ export function DataGrid({ file, labels, place = null }: { file: DataFile; label
                         <ContextMenu.Item className={menuItem} onSelect={() => setSort({ key: v.name, dir: 'desc' })}>
                           {t('Sort descending')}
                         </ContextMenu.Item>
+                        {onFilter && (
+                          <ContextMenu.Item className={menuItem} onSelect={() => {
+                              chosen.current = true;
+                              onFilter(v.name);
+                            }}>
+                            {t('Filter by this…')}
+                          </ContextMenu.Item>
+                        )}
                         {sort && (
                           <ContextMenu.Item className={menuItem} onSelect={() => setSort(null)}>
                             {t('Back to file order')}
@@ -576,13 +599,14 @@ export function DataGrid({ file, labels, place = null }: { file: DataFile; label
           </div>
 
           {rows.map((row) => {
+            const left = row.index < file.rows && file.filter !== null && aside.get(Math.floor(row.index / PAGE))?.has(row.index % PAGE) === true;
             const loaded = cases.has(Math.floor(row.index / PAGE)) || loadedAt(row.index, virtualCols[0]?.index ?? 0);
             return (
               <div
                 key={row.index}
                 role="row"
                 aria-rowindex={row.index + 2}
-                className={cx('absolute left-0 flex border-b border-divider/70', row.index % 2 === 1 && 'bg-canvas/50')}
+                className={cx('absolute left-0 flex border-b border-divider/70', row.index % 2 === 1 && 'bg-canvas/50', left && 'text-muted')}
                 style={{ top: row.top + ROW + 1, height: ROW, width: total }}
               >
                 <div
@@ -597,7 +621,10 @@ export function DataGrid({ file, labels, place = null }: { file: DataFile; label
                       <span className="sr-only">{t('New case')}</span>
                   </>
                 ) : loaded ? (
-                  caseOf(row.index)
+                  <>
+                    <span className={left ? 'line-through' : undefined}>{caseOf(row.index)}</span>
+                    {left && <span className="sr-only">{t('set aside by the filter')}</span>}
+                  </>
                 ) : sort ? (
                   ''
                 ) : (

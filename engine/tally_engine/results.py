@@ -562,7 +562,7 @@ def context_words(c: dict | None) -> str:
     if c.get("base") == "asked":
         bits.append("percentages of everyone asked")
     if c.get("filter"):
-        bits.append(f"cases selected: {c['filter']}")
+        bits.append(f"cases selected: {c.get('filter_words') or c['filter']}")
     if c.get("within"):
         bits.append(f"only {c['within']}")
     if c.get("split"):

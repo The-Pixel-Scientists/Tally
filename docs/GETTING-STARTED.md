@@ -366,6 +366,35 @@ Press **Ctrl+F**, or choose **Find in the Data** from the Edit menu.
 - In **Variables**, the list is cut down to the variables whose name or label has
   what you type.
 
+### Use only some of the cases
+
+Right-click a heading and choose **Filter by this…**, or open **Change**, **Weights
+and filters**, **Select cases**.
+
+- Tick the answers whose cases you want. To leave a few out, press **Tick all** and
+  take those off.
+- For an amount, an age or a date, say where it starts, where it ends, or both.
+- **And another condition** goes by a second variable as well. As you go, the dialog
+  says how many cases are left.
+- The others stay in the file. In the table they are grey, with their numbers struck
+  through, and **Those in use first** puts them after the rest. Every result says which
+  cases it used.
+- Press the filter beside the file's name to change it, or its cross to use every case
+  again.
+
+If you would sooner write a formula, **Type a formula instead** is in the same place.
+
+### Groups of your own
+
+**Change**, **Variables**, **Make your own groups** puts cases in groups that you name,
+by what you tick: customers under 25 in the North, or contracts that are both long and
+dear. Each group has its conditions, chosen as above, with how many cases are like that.
+The rest can be a group as well or be left out. The groups go in a new variable, so you
+can count them, or compare them in **Analyse**.
+
+A case that fits two groups goes in the first. One with no age is not put in “under 25”
+or with the rest, as nobody knows which it is.
+
 ### Type or paste your data
 
 After the last case and the last variable there is always an empty one, marked
@@ -395,7 +424,7 @@ desktop app. [The data itself](guide/reports.md#the-data-itself) and
 
 The **Change** menu holds the rest, under five headings: Variables, Values,
 Cases, Weights and filters, and Combine and reshape files. There you can compute
-a variable, recode values, make a scale from several questions, cut into bands,
+a variable, make your own groups, recode values, make a scale from several questions, cut into bands,
 select or sort cases, weight cases (with a survey design if you have one), split
 the output by group, add another file, summarise by group and restructure.
 **Find anything** (Ctrl+K) opens any of them by its name. The menu can also

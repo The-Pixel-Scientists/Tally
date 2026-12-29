@@ -67,7 +67,7 @@ def test_a_new_answer_never_puts_another_number_in_an_old_ones_place(client, sur
     assert "North, Count" in was and "North, Count" not in now
     assert now["South, Count"] == was["South, Count"]
     assert before["mark"] != after["mark"]
-    assert after["made"]["in_words"] == "cases selected: region != 1"
+    assert after["made"]["in_words"] == "cases selected: Region is not “North”"
 
 
 TWO_MEASURES = {"procedure": "ttest_independent", "spec": {"slots": {"vars": ["q1", "income"], "by": ["gender"]}}}

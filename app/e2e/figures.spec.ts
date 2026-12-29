@@ -72,7 +72,7 @@ test('saving a project writes its figures, and running again changes them in pla
   expect(Object.keys(after.results)).toEqual(Object.keys(before.results));
   const id = Object.keys(before.results).find((k) => before.results[k] === counts)!;
   expect(after.results[id]!.tables['Gender']!.cells['Women']!['Count']).not.toBe('287');
-  expect(after.results[id]!.made.in_words).toContain('age >= 30');
+  expect(after.results[id]!.made.in_words).toContain('age is 30 or more');
   expect(Object.values(after.results[id]!.charts)[0]!.svg).not.toBe(chart!.svg);
 });
 

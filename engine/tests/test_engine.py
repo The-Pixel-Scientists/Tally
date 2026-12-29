@@ -478,10 +478,10 @@ def test_data_menu_changes_and_undo(client):
     client.post(url, json={"op": "recode", "vars": ["region"], "into": ["half"], "rules": [{"from": {"lo": 1, "hi": 2}, "to": 1}, {"from": "else", "to": 2}], "value_labels": {"1": "North or South", "2": "East or West"}}, headers=ME)
     client.post(url, json={"op": "variable", "name": "gender", "values": {"1": "Women", "2": "Men"}, "measure": "nominal", "label": "Gender"}, headers=ME)
     said = client.post(url, json={"op": "select", "expr": "older = 1"}, headers=ME).json()
-    assert "cases are in use" in said["say"] and said["file"]["filter"] == {"expr": "older = 1"}
+    assert "cases are in use" in said["say"] and said["file"]["filter"] == {"expr": "older = 1", "words": "Aged 50 or more is 1", "picked": [{"var": "older", "answers": [1]}]}
     client.post(url, json={"op": "weight", "var": "wt"}, headers=ME)
     result = client.post(f"/files/{f['id']}/run", json={"procedure": "crosstabs", "spec": {"slots": {"rows": ["half"], "cols": ["gender"]}}}, headers=ME).json()["result"]
-    assert result["context"] == {"weight": "wt", "filter": "older = 1", "split": []}
+    assert result["context"] == {"weight": "wt", "filter": "older = 1", "split": [], "filter_words": "Aged 50 or more is 1"}
     table = first(result, "table")
     assert {r["row"] for r in table["rows"]} >= {"North or South", "East or West"} and any(c["label"] == "Women" for c in table["columns"])
     client.post(url, json={"op": "delete_variables", "vars": ["half"]}, headers=ME)
@@ -1009,7 +1009,7 @@ def test_each_chart_says_its_finding_who_was_counted_and_where_it_came_from(clie
     assert many["headline"] == "score1 differed between the groups of region, highest for “4”" and many["footer"]["n"] == 600
     assert chart("ttest_independent", vars=["q1"], by=["gender"])["headline"] == "No clear difference in q1 between “1” and “2”"
     client.post(f"{url}/transform", json={"op": "select", "expr": "age >= 30"}, headers=ME)
-    assert chart("frequencies", vars=["region"])["subtitle"] == "weighted by wt; cases selected: age >= 30"
+    assert chart("frequencies", vars=["region"])["subtitle"] == "weighted by wt; cases selected: age is 30 or more"
 
 
 def test_relationships_and_models_say_their_findings_without_ranking_unlike_units(client):

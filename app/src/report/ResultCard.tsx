@@ -36,7 +36,7 @@ export function contextWords(c: ResultContext | undefined): string[] {
     words.push(`${t('weighted by {weight}', { weight: c.weight })}${design.length ? ` (${design.join(', ')})` : ''}`);
   }
   if (c.base === 'asked') words.push(t('percentages of everyone asked'));
-  if (c.filter) words.push(t('cases selected: {condition}', { condition: c.filter }));
+  if (c.filter) words.push(t('cases selected: {condition}', { condition: c.filter_words ?? c.filter }));
   if (c.split?.length) words.push(t('split by {names}', { names: c.split.join(', ') }));
   return words;
 }

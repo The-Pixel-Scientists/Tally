@@ -43,7 +43,7 @@ test('a filter turned on is said beside each result, and both are run again and 
   await engine('POST', `/files/${file.id}/transform`, { op: 'select', expr: 'age >= 30' });
   // The window reads its file again when it gets the focus.
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(counts.getByText('The file has changed since this was run: the filter is now age >= 30.')).toBeVisible();
+  await expect(counts.getByText('The file has changed since this was run: the filter is now: age is 30 or more.')).toBeVisible();
   await expect(page.getByText('2 results are out of date, because the file has changed since they were run.')).toBeVisible();
   await settled(page);
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
@@ -53,7 +53,7 @@ test('a filter turned on is said beside each result, and both are run again and 
   await page.getByRole('button', { name: 'Run all again' }).click();
   await expect(page.getByText('Ran 2 analyses again.')).toBeVisible();
   await expect(page.getByText(/ (is|are) out of date,/)).toBeHidden();
-  await expect(counts.getByText('cases selected: age >= 30').first()).toBeVisible();
+  await expect(counts.getByText('cases selected: age is 30 or more').first()).toBeVisible();
   await expect(counts.getByRole('cell', { name: '600' })).toHaveCount(0);
   await expect(counts).toBeFocused();
   await page.getByRole('button', { name: 'Undo', exact: true }).last().click();

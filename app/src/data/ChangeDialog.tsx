@@ -18,6 +18,7 @@ import { SlotPicker } from '../analyse/SlotPicker.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { SUMMARIES, measuresOf, needs, rulesOf } from './changes.ts';
 import type { Change, Field, Rule, Summary, Values } from './changes.ts';
+import { ChooseCases, HowMany, OwnGroups, conditionOf } from './ChooseCases.tsx';
 import { t, tr } from '../i18n/index.ts';
 
 const input = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm';
@@ -42,7 +43,7 @@ export function ChangeDialog({ change, file, onClose, goOn, onDone }: { change: 
   const [tried, setTried] = useState(false);
   const set = (key: string, value: string | string[]) => setValues((v) => ({ ...v, [key]: value }));
   const fields = change.fields.filter((f) => !f.when || f.when(values, file));
-  const missing = fields.filter((f) => needs(f, values));
+  const missing = fields.filter((f) => needs(f, values, file));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -75,6 +76,7 @@ export function ChangeDialog({ change, file, onClose, goOn, onDone }: { change: 
       wide
       actions={
         <>
+          {fields.some((f) => f.kind === 'cases') && <HowMany file={file} formula={conditionOf(values, file)} />}
           <Button onClick={onClose}>{t('Cancel')}</Button>
           <Button variant={change.danger ? 'danger' : 'primary'} type="submit" form={`${id}-form`} aria-disabled={saving || undefined}>
             {saving ? t('Working…') : tr(change.verb)}
@@ -88,7 +90,7 @@ export function ChangeDialog({ change, file, onClose, goOn, onDone }: { change: 
             <FieldInput field={f} file={file} values={values} set={set} id={`${id}-${f.id}`} />
             {tried && missing.includes(f) && (
               <p role="alert" className="rounded-md bg-warning-soft px-3 py-2 text-sm text-ink">
-                {needs(f, values)}
+                {needs(f, values, file)}
               </p>
             )}
           </div>
@@ -152,6 +154,10 @@ function FieldInput({ field, file, values, set, id }: { field: Field; file: Data
       );
     case 'rules':
       return <RulesInput rules={rulesOf(values)} onChange={(rules) => set(field.id, JSON.stringify(rules))} />;
+    case 'cases':
+      return <ChooseCases file={file} boxes={str} formula={String(values.expr ?? '')} by={String(values.by ?? '')} set={set} />;
+    case 'groups':
+      return <OwnGroups groups={str} file={file} onChange={(groups) => set(field.id, groups)} />;
     case 'measures':
       return <SummariesInput variables={file.variables} summaries={measuresOf(values, field.id)} onChange={(list) => set(field.id, JSON.stringify(list))} />;
   }

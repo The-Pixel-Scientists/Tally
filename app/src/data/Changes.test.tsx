@@ -69,7 +69,9 @@ describe('The changes', () => {
     const file = { weight: 'wt', design: null, base: 'asked', filter: { expr: 'age >= 18' }, split: ['region'] } as unknown as DataFile;
     expect(change('Weight cases').now!(file)).toEqual({ var: ['wt'], kind: 'survey', strata: [], cluster: [] });
     expect(change('Weight cases').now!({ ...file, design: { kind: 'frequency', strata: null, cluster: null } })).toMatchObject({ kind: 'frequency' });
-    expect(change('Select cases').now!(file)).toEqual({ expr: 'age >= 18' });
+    expect(change('Select cases').now!(file)).toEqual({ expr: 'age >= 18', by: 'formula' });
+    const picked = [{ var: 'age', from: 18 }];
+    expect(change('Select cases').now!({ ...file, filter: { expr: 'age >= 18', picked } })).toEqual({ expr: 'age >= 18', conditions: JSON.stringify(picked) });
     expect(change('Split the output').now!(file)).toEqual({ vars: ['region'] });
     expect(change('Base for percentages').now!(file)).toEqual({ base: 'asked' });
     expect(change('Weight cases').now!({ ...file, weight: null })).toEqual({});
@@ -129,7 +131,7 @@ describe('The changes', () => {
   });
 
   it('names every change once, and only engine changes', () => {
-    const ops = new Set(['compute', 'recode', 'autorecode', 'bins', 'standardise', 'rank', 'count', 'scale', 'dummies', 'sort', 'select', 'weight', 'split', 'variable', 'delete_variables', 'reorder', 'cells', 'delete_cases', 'add_case', 'sets', 'aggregate', 'restructure', 'fill_periods', 'missing_codes', 'clean_cases', 'as_numbers', 'tidy_text', 'split_answers', 'one_choice', 'swap_dates', 'split_pair', 'one_date', 'clock_hours', 'first_part', 'study_effects', 'date_groups', 'time_between', 'age', 'count_table', 'base', 'measures']);
+    const ops = new Set(['compute', 'recode', 'autorecode', 'bins', 'standardise', 'rank', 'count', 'scale', 'dummies', 'sort', 'select', 'weight', 'split', 'variable', 'delete_variables', 'reorder', 'cells', 'delete_cases', 'add_case', 'sets', 'aggregate', 'restructure', 'fill_periods', 'missing_codes', 'clean_cases', 'as_numbers', 'tidy_text', 'split_answers', 'one_choice', 'swap_dates', 'split_pair', 'one_date', 'clock_hours', 'first_part', 'study_effects', 'date_groups', 'time_between', 'age', 'count_table', 'base', 'measures', 'make_groups']);
     expect(CHANGES.every((c) => ops.has(c.op))).toBe(true);
     expect(new Set(CHANGES.map((c) => c.title)).size).toBe(CHANGES.length);
   });

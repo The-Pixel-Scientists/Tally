@@ -10,7 +10,9 @@ import { Icon } from '../ui/icons.tsx';
 import type { IconName } from '../ui/icons.tsx';
 import type { Check, DataFile } from '../engine/types.ts';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
+import { ChangeDialog } from './ChangeDialog.tsx';
 import { ChangeMenu } from './ChangeMenu.tsx';
+import { filterBy } from './changes.ts';
 import { CheckView, checkCount, useCheck, useRemedy } from './CheckView.tsx';
 import { DownloadMenu } from './DownloadMenu.tsx';
 import { DataGrid } from './DataGrid.tsx';
@@ -62,6 +64,9 @@ function useHeadingsTyped(file: DataFile, check: Check | null) {
 function OpenFile({ file }: { file: DataFile }) {
   const { transform, steps, unsaved, finding, setFinding, justStarted } = useStore();
   const [labels, setLabels] = useState(true);
+  /** Select cases is open, to start with this variable when it was asked for from a heading. */
+  const [filtering, setFiltering] = useState<{ by?: string } | null>(null);
+  const [first, setFirst] = useState(false); // the cases in use before those the filter sets aside
   const [tab, setTab] = useState('cases');
   // Find works in the cases and in the list of variables; asked for from another view, it goes to the cases.
   if (finding && tab !== 'cases' && tab !== 'variables') setTab('cases');
@@ -120,13 +125,19 @@ function OpenFile({ file }: { file: DataFile }) {
               </>
             )}
             <FileState icon="weight" label={t('Weight')} value={weightWords(file)} onClear={() => void transform({ op: 'weight', var: null })} clear={t('Turn off weighting')} />
-            <FileState icon="filter" label={t('Filter')} value={file.filter?.expr ?? null} onClear={() => void transform({ op: 'select', mode: 'all' })} clear={t('Clear filter')} />
+            <FileState icon="filter" label={t('Filter')} value={file.filter?.words ?? file.filter?.expr ?? null} onChange={() => setFiltering({})} change={t('Change the filter')} onClear={() => void transform({ op: 'select', mode: 'all' })} clear={t('Clear filter')} />
             <FileState icon="split" label={t('Split by')} value={file.split.length ? file.split.join(', ') : null} onClear={() => void transform({ op: 'split', vars: [] })} clear={t('Clear split by')} />
             <FileState icon="table" label={t('Percentages of')} value={file.base === 'asked' ? t('everyone asked') : null} onClear={() => void transform({ op: 'base', base: 'valid' })} clear={t('Base percentages on the cases with an answer')} />
           </>
         }
         actions={
           <div className="flex items-center gap-4">
+            {tab === 'cases' && file.filter && (
+              <label className="inline-flex min-h-control cursor-pointer items-center gap-2 text-sm">
+                <input type="checkbox" checked={first} onChange={(e) => setFirst(e.target.checked)} className="size-4 accent-(--color-accent)" />
+                {t('Those in use first')}
+              </label>
+            )}
             {tab === 'cases' && (
               <label className="inline-flex min-h-control cursor-pointer items-center gap-2 text-sm">
                 <input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} className="size-4 accent-(--color-accent)" />
@@ -164,7 +175,7 @@ function OpenFile({ file }: { file: DataFile }) {
       </WorkspaceHeader>
       <LaterNote file={file} />
       <Primitive.Content value="cases" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
-        <DataGrid file={file} labels={labels} place={place} />
+        <DataGrid file={file} labels={labels} place={place} first={first && file.filter !== null} onFirst={setFirst} onFilter={(by) => setFiltering({ by })} />
       </Primitive.Content>
       <Primitive.Content value="variables" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
         <VariablesView file={file} />
@@ -192,6 +203,7 @@ function OpenFile({ file }: { file: DataFile }) {
           />
         </Primitive.Content>
       )}
+      {filtering && <ChangeDialog change={filterBy(filtering.by)} file={file} onClose={() => setFiltering(null)} />}
     </Primitive.Root>
   );
 }
@@ -205,12 +217,21 @@ export function weightWords(file: DataFile): string | null {
   return parts.length ? `${file.weight} (${parts.join(', ')})` : file.weight;
 }
 
-function FileState({ icon, label, value, onClear, clear }: { icon: IconName; label: string; value: string | null; onClear: () => void; clear: string }) {
+/** onChange: pressing the words opens what they were set with. */
+function FileState({ icon, label, value, onClear, clear, onChange, change }: { icon: IconName; label: string; value: string | null; onClear: () => void; clear: string; onChange?: () => void; change?: string }) {
   if (!value) return null;
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-info-soft py-0.5 pr-1 pl-2 text-xs font-medium text-info">
       <Icon name={icon} className="size-3.5" />
-      {label} {value}
+      {onChange ? (
+        <button type="button" onClick={onChange} title={change} className="max-w-md truncate underline-offset-2 hover:underline">
+          {label}: {value}
+        </button>
+      ) : (
+        <span className="max-w-md truncate">
+          {label} {value}
+        </span>
+      )}
       <button type="button" onClick={onClear} className="inline-flex size-5 items-center justify-center rounded-full hover:bg-info/15">
         <Icon name="close" className="size-3" />
         <span className="sr-only">

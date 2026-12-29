@@ -575,11 +575,11 @@
   "weight": null,
   "slots": {
    "vars": [
-    "region"
+    "gender"
    ]
   },
   "options": {},
-  "checked_by": "engine/tests/test_describe.py::test_frequencies"
+  "checked_by": "engine/tests/test_chosen.py::test_a_result_and_the_file_say_it"
  },
  {
   "procedure": "friedman",
