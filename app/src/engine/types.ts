@@ -512,6 +512,8 @@ export interface LineUp {
   later?: { here: number; new: number; changed: number };
   /** The other file has more about these cases: the variable that says which is which, here and there. */
   beside?: { key: string; there: string };
+  /** Mostly the same people, asked the same questions again: what says who is who here and there, how many are in both, and of how many there. */
+  twice?: { key: string; there: string; matched: number; of: number };
   /** The other file's variables, and the keys that are in it under no name yet. */
   names?: { name: string; label: string }[];
   unnamed?: string[];

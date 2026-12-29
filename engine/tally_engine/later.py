@@ -879,6 +879,11 @@ class Together:
     other_df: pd.DataFrame
     note: str
 
+    @property
+    def beside_note(self) -> str:
+        """The same, where the other's answers go beside these and not below."""
+        return self.note.replace("made to the added cases too", "made to the added answers too")
+
     def read(self, meta: dict, names: list[str]) -> pd.DataFrame:
         return (self.other_df if meta is self.other else self.df)[names]
 
