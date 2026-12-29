@@ -234,6 +234,8 @@ for (const c of CASES) {
     // Charts are drawn as they come near the window, so bring each one there, as reading down would.
     for (const holder of await card.locator('.tally-chart').all()) await holder.scrollIntoViewIfNeeded();
     await expect(card.locator('svg[role=img]')).toHaveCount(charts);
+    // With something in it: the axes are lines and ticks, and a chart of them alone tells nobody anything.
+    for (const svg of await card.locator('svg[role=img]').all()) expect(await svg.locator('rect, circle, ellipse, polygon, path:not([transform]), path[transform][d*="A"], path[transform][d*="Z"]').count()).toBeGreaterThan(0);
 
     // Every result, charts included, meets WCAG 2.2 AA (#91).
     await settled(page);

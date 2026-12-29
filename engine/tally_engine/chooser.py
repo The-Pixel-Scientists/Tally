@@ -878,8 +878,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                     add("means", "A compact table of means and standard deviations by group.", {"vars": num, "by": by})
         else:
             if cat:
-                when = re.fullmatch(r".* \((month|week|quarter|year)\)", str(variables[cat[0]].get("label") or "")) if len(cat) == 1 else None
-                add("frequencies", f"How many there were each {when[1]}, and which had the most." if when else "These are groups, so counts and percentages describe them best.", {"vars": cat},
+                when = re.fullmatch(r".* \((month|week|quarter|year|month of the year|day of the week|hour of the day)\)", str(variables[cat[0]].get("label") or "")) if len(cat) == 1 else None
+                add("frequencies", f"How many there were {'by' if 'of the' in when[1] else 'each'} {when[1]}, and which had the most." if when else "These are groups, so counts and percentages describe them best.", {"vars": cat},
                     {"order": "count"} if any(variables[n]["type"] == "text" and kind(n) == "nominal" and levels(n) > 20 for n in cat) else None)
             if num:
                 sums = [] if weighted else all_that_add_up(variables, num)
@@ -1494,7 +1494,47 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                     **({"variable": many[1], **larger} if many and (larger := largest_kept(files, meta, proc, many[0], many[1], first["slots"])) else {})})
     elif goal == "groups" and (one := not_a_group(files, meta, variables, slots)):
         out.append(one)
+    elif not any(c["kind"] not in ("few_cases",) for c in out) and (one := one_answer(files, meta, goal, variables, slots)):
+        out.append(one)
     return out + empty
+
+
+MOST_TO_ASK_OF = 6
+
+
+def one_answer(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Attended, Did not attend, and Cancelled by either side: what is wanted
+    is who did not attend, a yes or a no. Which answer that is only the
+    person knows, so there is a press for each."""
+    from . import ratings
+    from .datasets import code_key, missing_mask
+    from .transforms import free_name
+
+    role, beside = {"groups": ("outcome", "groups"), "predict": ("outcome", "predictors"), "describe": ("vars", "by")}.get(goal, ("", ""))
+    about = as_list(slots.get(role))
+    if len(about) != 1 or not as_list(slots.get(beside)) or about[0] not in variables:
+        return None
+    n = about[0]
+    v = variables[n]
+    if v["type"] not in ("text", "number") or v.get("measure") != "nominal" or not 3 <= groups_in(v) <= MOST_TO_ASK_OF + 2 or v["type"] == "number" and not v.get("values"):
+        return None
+    s = files.read_frame(meta, [n])[n]
+    counts = s[s.notna() & ~missing_mask(s, v)].value_counts()
+    values = v.get("values") or {}
+    called = {g: str(values.get(code_key(g), g if isinstance(g, str) else code_key(g))).strip() for g in counts.index}
+    none = [g for g in counts.index if ratings.no_answer(called[g])]
+    given = [g for g in counts.index if g not in none]
+    if not 3 <= len(given) <= MOST_TO_ASK_OF or ratings.in_order([called[g] for g in given]) is not None or max(len(called[g]) for g in given) > 40:
+        return None
+    what, taken = v.get("label") or n, [x["name"] for x in meta["variables"]]
+    code = lambda g: g if isinstance(g, str) else float(g)
+    ways = []
+    for g in given:
+        name = free_name(f"{n[:40]}_{re.sub(r'[^A-Za-z0-9]+', '_', called[g]).strip('_')[:16] or 'yes'}", [*taken, *(w["becomes"] for w in ways)])
+        ways.append({"becomes": name, "fix_label": f"“{called[g]}”, yes or no",
+                     "fix": {"op": "recode", "vars": [n], "into": [name], "labels": [f"{what}: {called[g]}"],
+                             "rules": [*({"from": code(x), "to": "missing"} for x in none), {"from": code(g), "to": "Yes"}, {"from": "missing", "to": "missing"}, {"from": "else", "to": "No"}]}})
+    return {"kind": "one_answer", "variable": n, "text": f"{what} has {len(given)} answers. If your question is about one of them, Tally can make it a yes or a no, and compare that.", **ways[0], "ways": ways[1:]}
 
 
 def not_a_group(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
@@ -3888,6 +3928,9 @@ def an_angle(files, meta: dict, goal: str, variables: dict[str, dict], slots: di
 _BAD_NEWS = re.compile(r"\b(died?|dead|death|mortality|relapsed?|readmi\w+|fell|falls?|infect\w+|complications?|adverse|reoffend\w*|re-?arrest\w*|injur\w+|harm\w*|recurr\w+|failed|failure|smok\w+|symptoms?|pain)\b", re.I)
 
 
+_WHO_CAME = re.compile(r"\b(attend(ed|s|ance)?|came|turned up|show(ed)?( up)?|arrived|present|cancel\w*|rescheduled|rearranged)\b", re.I)
+
+
 def neither_yes_nor_no(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
     """Quit smoking: Yes, No, and Lost to follow up. Left as it is that is a
     third answer, with a share of its own and a test of three. The two usual
@@ -3908,6 +3951,8 @@ def neither_yes_nor_no(files, meta: dict, goal: str, variables: dict[str, dict],
         said = {code: answer_named(v, code).strip() for code in count.index}
         lost = [c for c in said if _NOT_KNOWN.fullmatch(said[c])]
         rest = [c for c in said if c not in lost]
+        if any(_WHO_CAME.search(said[c]) for c in rest):              # Attended, Cancelled, Did not attend: that is the answer, and not one that was lost
+            continue
         if not lost or len(rest) != 2 or (yes := the_yes([said[c] for c in rest])) is None:
             continue
         found.append((name, lost, rest[yes], rest[1 - yes], said, int(count[lost].sum()), len(s)))

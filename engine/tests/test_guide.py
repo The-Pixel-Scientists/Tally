@@ -470,7 +470,7 @@ def test_a_number_chosen_as_the_groups_is_cut_into_bands(files):
         assert c["kind"] == "needs_bands" and ("or" in c) is (slots.get("outcome", slots.get("vars")) == ["Score"])
         made = after(files, s.meta, c)
         now = {**slots, role: [c["becomes"]]}
-        assert kinds(Study(files, files.read_frame(made)), goal, now) == [] and "refused" not in chooser.suggest_tried(files, made, goal, now)[0], goal
+        assert kinds(Study(files, files.read_frame(made)), goal, now) in ([], ["one_answer"]) and "refused" not in chooser.suggest_tried(files, made, goal, now)[0], goal
         if "or" in c:
             assert chooser.suggest_tried(files, s.meta, c["or"]["goal"], c["or"]["fills"])[0]["procedure"] == "correlations"
     assert "ten years" in chooser.cautions(files, s.meta, "groups", {"outcome": ["Score"], "groups": ["Age"]})[0]["text"]
@@ -1446,3 +1446,35 @@ def test_a_group_of_two_among_many_is_told_of_and_a_small_trial_is_not(files, si
     s = Study(files, pd.DataFrame({"Site": [g for g, n in zip("ABC", sizes) for _ in range(n)], "Score": r.normal(50, 9, sum(sizes)).round(2)}))
     found = [c for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Score"], "groups": ["Site"]}) if c["kind"] == "not_a_group"]
     assert [c["text"].startswith(said) for c in found] == ([True] if said else [])
+
+
+def test_one_answer_of_four_becomes_a_yes_or_a_no(files):
+    r = np.random.default_rng(4)
+    out = r.choice(["Attended", "DNA", "Cancelled by patient", "Cancelled by clinic", "Not known"], 400, p=[0.6, 0.15, 0.12, 0.08, 0.05])
+    s = Study(files, pd.DataFrame({"Outcome": out, "Age": r.normal(50, 15, 400).round(0), "Clinic": r.choice(["Physio", "Podiatry", "Diabetes"], 400)}))
+    for goal, slots in (("groups", {"outcome": ["Outcome"], "groups": ["Clinic"]}), ("predict", {"outcome": ["Outcome"], "predictors": ["Age", "Clinic"]}), ("describe", {"vars": ["Outcome"], "by": ["Clinic"]})):
+        (one,) = chooser.cautions(s.files, s.meta, goal, slots)
+        assert one["kind"] == "one_answer" and "has 4 answers" in one["text"]
+        assert [w["fix_label"] for w in (one, *one["ways"])] == ["“Attended”, yes or no", "“DNA”, yes or no", "“Cancelled by clinic”, yes or no", "“Cancelled by patient”, yes or no"]
+    way = one["ways"][0]
+    s.meta = transforms.apply(s.files, s.meta["id"], way["fix"]["op"], {k: v for k, v in way["fix"].items() if k != "op"})["meta"]
+    made = next(v for v in s.meta["variables"] if v["name"] == way["becomes"])
+    held = s.files.read_frame(s.meta, [made["name"]])[made["name"]]
+    assert made["label"] == "Outcome: DNA" and (held == "Yes").sum() == (out == "DNA").sum() and held.isna().sum() == (out == "Not known").sum()
+    slots = {"outcome": [made["name"]], "predictors": ["Age", "Clinic"]}
+    assert not chooser.cautions(s.files, s.meta, "predict", slots)
+    assert "regression_logistic" in [x["procedure"] for x in chooser.suggest_tried(s.files, s.meta, "predict", slots)]
+
+
+@pytest.mark.parametrize("words", [["Never", "Sometimes", "Often", "Always"], ["Jan", "Feb", "Mar"], ["Yes", "No", "Don't know"], ["Red", "Blue"]])
+def test_answers_with_an_order_or_only_two_are_not_offered_one_at_a_time(files, words):
+    r = np.random.default_rng(5)
+    s = Study(files, pd.DataFrame({"Answer": r.choice(words, 300), "Site": r.choice(["North", "South"], 300)}))
+    assert "one_answer" not in [c["kind"] for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Answer"], "groups": ["Site"]})]
+
+
+def test_who_did_not_attend_is_known_well_enough(files):
+    """The guide said of Attended, Cancelled and Did not attend that nobody knew which of the first two the last one was."""
+    s = Study(files, pd.DataFrame({"Outcome": ["Attended", "Did not attend", "Attended", "Cancelled"] * 40, "Clinic": ["Physio", "Podiatry", "Diabetes", "Physio", "Podiatry"] * 32}))
+    (one,) = chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Outcome"], "groups": ["Clinic"]})
+    assert one["kind"] == "one_answer" and [w["fix_label"] for w in one["ways"]] == ["“Did not attend”, yes or no", "“Cancelled”, yes or no"]

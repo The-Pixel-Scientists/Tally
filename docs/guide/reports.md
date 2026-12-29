@@ -104,11 +104,14 @@ finding as you would write it up, then the tables and charts.
 | Word document | Headings as headings, tables as real tables and charts as pictures with their descriptions as alternative text. Ready to edit. |
 | PDF (desktop app) | Laid out to print or share, and tagged so a screen reader can follow it. Made by Typst inside Tally. A PDF is refused if a chart has no description. |
 | Excel workbook | One sheet for each result, its tables as cells. |
-| Slides | A 16:9 deck: a slide for each heading of your own, one for what each result found, and one for each chart and table, with short tables together and long ones split. A chart has its headline as the title, and its description and data in the speaker notes. It uses nothing that only PowerPoint has, so it opens the same in Keynote, Google Slides and LibreOffice. |
+| Slides | A 16:9 deck: a slide for each heading of your own, one for what each result found, and one for each chart and table, with short tables together, and long ones and long heat maps split. A chart has its headline as the title, and its description and data in the speaker notes. It uses nothing that only PowerPoint has, so it opens the same in Keynote, Google Slides and LibreOffice. |
 | Web page | One file that opens in any browser. Charts and colours follow the reader's light or dark setting, and print in light. |
 | Slide pictures | A zip of every chart as a 1920 by 1080 picture, numbered in the Report's order, with a text file of each picture's description to use as its alternative text. For a slide tool that does not open a deck. |
 | Figures for Quoin | Every number, table and chart by name, without the data, for a document that keeps up with your results. See [below](#figures-that-stay-up-to-date-in-a-document). |
 | Python script | A script that works every result out again from the data, using Tally's engine. **Python script with the engine** packs the two together to run anywhere. |
+
+In the desktop app, **Open** beside "Saved" opens the file in the program you
+use for that kind, such as Word.
 
 ### Figures that stay up to date in a document
 

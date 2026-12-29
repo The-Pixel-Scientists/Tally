@@ -425,7 +425,8 @@ def tree(ctx, slots, o):
     tcols = [col("node", "Rule", "text"), col("n", "N", "int"), col("pct", "% of cases", "pct")] + ([col("pred", "Predicted", "text"), col("share", "% in that category", "pct")] if classify else [col("pred_num", f"Mean of {ctx.short(y_name, 24)}")]) + [col("end", "End group", "text")]
     res.table("The tree", tcols, rows, ["Each indented row splits the row above it. Read down to an end group to get its rule."])
     imp = sorted(zip(model.feature_importances_, names), reverse=True)
-    res.table("Importance of each predictor", [col("variable", "", "text"), col("imp", "Importance", "pct")], [{"variable": nm, "imp": 100 * float(v_)} for v_, nm in imp if v_ > 0], ["Shares of the tree's total improvement; they add up to 100."])
+    if imp[0][0] > 0:              # a split can be made that improves on nothing
+        res.table("Importance of each predictor", [col("variable", "", "text"), col("imp", "Importance", "pct")], [{"variable": nm, "imp": 100 * float(v_)} for v_, nm in imp if v_ > 0], ["Shares of the tree's total improvement; they add up to 100."])
     folds = min(10, n // max(leaf, 1), n) if n >= 20 else 2
     folds = max(2, min(folds, 10, int(np.bincount(y).max()) if classify else 10))       # no more parts than cases in the largest category
     pred, pred_cv = model.predict(X), cross_val_predict(model, X, y, cv=folds)
@@ -456,10 +457,11 @@ def tree(ctx, slots, o):
                        f"its number of cases and its share of all {fmt_n(n)}. Each split is labelled with its rule, and the {int(t.n_leaves)} boxes at the bottom are the end groups.",
                        n=n))
     used = [(nm, 100 * float(v_)) for v_, nm in imp if v_ > 0]
-    res.chart(told(bar_chart("Importance of each predictor", [nm for nm, v_ in used][:15], [{"name": "Importance", "values": [v_ for nm, v_ in used][:15]}], suffix="%", horizontal=True, decimals=1),
-                   f"{used[0][0]} did most of the tree's work ({used[0][1]:.1f}%)" if used else "The tree made no splits",
-                   "Each predictor's share of the tree's total improvement, adding up to 100%: " + listed(used) + "." if used else "No predictor improved on a single group.",
-                   n=n))
+    if used:
+        res.chart(told(bar_chart("Importance of each predictor", [nm for nm, v_ in used][:15], [{"name": "Importance", "values": [v_ for nm, v_ in used][:15]}], suffix="%", horizontal=True, decimals=1),
+                       f"{used[0][0]} did most of the tree's work ({used[0][1]:.1f}%)",
+                       "Each predictor's share of the tree's total improvement, adding up to 100%: " + listed(used) + ".",
+                       n=n))
     res.code = ctx.code_intro([y_name] + covs + factors) + (f"from sklearn.tree import {'DecisionTreeClassifier' if classify else 'DecisionTreeRegressor'}, export_text\nd = df[{[y_name] + covs + factors!r}].dropna()\nX = pd.get_dummies(d[{covs + factors!r}], columns={factors!r})\n"
                                                              f"model = {'DecisionTreeClassifier' if classify else 'DecisionTreeRegressor'}(max_depth={int(o['depth'])}, min_samples_leaf={leaf}, random_state={int(o['seed'])}).fit(X, d[{y_name!r}])\nprint(export_text(model, feature_names=list(X.columns)))\n")
     return res

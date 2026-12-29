@@ -885,6 +885,11 @@ def test_a_forecast_with_a_season_nobody_named_is_the_same_on_every_computer(stu
     assert np.allclose(said[1:], said[0], rtol=0, atol=1e-10)
 
 
+def test_a_tree_that_tells_nothing_has_no_empty_chart_of_what_mattered(study):
+    out = study(pd.DataFrame({"y": ["a", "b"] * 60, "x": [1.0, 1.0, 2.0, 2.0] * 30})).run("tree", dependent=["y"], covariates=["x"])
+    assert not [t for t in [*out.tables(), *out.charts()] if "Importance" in t["title"]], "its splits improve on nothing"
+
+
 def test_a_tree_of_clusters_says_when_the_order_of_the_file_made_it(study):
     rng = np.random.default_rng(2)
     names = [f"q{i}" for i in range(4)]

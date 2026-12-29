@@ -1046,13 +1046,13 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame, known: dict[s
         hidden = book.merged.get(how["sheet_name"], ([], []))[1] if hasattr(book, "merged") else _hidden_rows(book, how["sheet_name"])
         return _settled(df, notes := _said_hidden(hidden, first, len(df), set())), [*looks, *notes]
     if hasattr(book, "merged"):             # an OpenDocument sheet
-        (merged, hidden), unanswered = book.merged.get(how["sheet_name"], ([], [])), []
+        (merged, hidden), unanswered, wrong = book.merged.get(how["sheet_name"], ([], [])), [], []
     elif book.engine == "calamine":
         merged = [(top + 1, bottom + 1, left + 1, right + 1) for (top, left), (bottom, right) in book.book.get_sheet_by_name(how["sheet_name"]).merged_cell_ranges or [] if bottom > top]
-        unanswered, hidden = [], _hidden_rows(book, how["sheet_name"])
+        unanswered, hidden, wrong = [], _hidden_rows(book, how["sheet_name"]), []
     else:
         with book.book[how["sheet_name"]]._get_source() as f:
-            merged, unanswered, hidden = layout.looks_in_sheet(f)
+            merged, unanswered, hidden, wrong = layout.looks_in_sheet(f)
     rows = df.astype(object).where(df.notna(), None).to_numpy(dtype=object).tolist()
     filled = layout.fill_merged(rows, merged, first + 1)
     names = list(df.columns)
@@ -1076,6 +1076,9 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame, known: dict[s
     unanswered = sum(row > first and row - first - 1 not in leave for row in unanswered)
     if unanswered:
         notes.append(f"{unanswered:,} formula{' has' if unanswered == 1 else 's have'} no answer saved in the file, so {'its cell is' if unanswered == 1 else 'their cells are'} empty here. Open it in the program it was made in, save it, and open it here again.")
+    if wrong := [what for row, what in wrong if first < row <= first + len(rows) + len(leave) and row - first - 1 not in leave]:
+        kinds = " and ".join(list(dict.fromkeys(wrong))[:3])
+        notes.append(f"{len(wrong):,} cell{' holds' if len(wrong) == 1 else 's hold'} an error from the spreadsheet ({kinds}), so {'it is' if len(wrong) == 1 else 'they are'} empty here.")
     notes += _said_hidden(hidden, first, len(rows) + len(leave), leave)
     notes += _as_shown(book, how["sheet_name"], df, known, first, frozenset(first + 1 + i for i in leave))
     if parts:
@@ -1239,6 +1242,9 @@ def _read_book(path: str, new: bool, merged, table: str | None, sheet: str | Non
                     more["notes"] = [parted.note(name, on), *more["notes"]]
                 else:
                     df, known, more["notes"] = _read_sheet(book, use)
+            if more.get("sheet") and not asked and (others := [name for name, shows, rows in _tops(book) if shows and rows and name != more["sheet"] and name not in {h["name"] for h in held} and name != "Variables"]):
+                named = [f"“{clean_name(n, 40)}”" for n in others]
+                more["notes"] = [*more["notes"], f"This is the sheet “{clean_name(more['sheet'], 40)}”. The workbook also has {_some_names(named)}, with no table of data in {'it' if len(named) == 1 else 'them'}."]
             more["notes"] = [*more["notes"], *textfiles.read_the_clock(df)]
             coded = [i for i in range(df.shape[1]) if not pd.api.types.is_numeric_dtype(df.dtypes.iloc[i]) and textfiles.typed_codes(df.iloc[:, i].dropna())]
             if coded:
@@ -1290,6 +1296,12 @@ def _tops(book) -> list[tuple[str, bool, list[list]]]:
     return [(name, shows, [[None if v == "" else v for v in r] for r in rows if any(v not in (None, "") for v in r)]) for name, shows, rows in found]
 
 
+def _only_words(rows: list[list]) -> bool:
+    """Whether a sheet holds sentences for somebody to read, one under another, and no table."""
+    said = [c for r in rows for c in r if c is not None]
+    return bool(said) and all(sum(c is not None for c in r) <= 1 for r in rows) and all(isinstance(c, str) for c in said) and sum(len(c) for c in said) / len(said) >= 20
+
+
 def _sheets(tops: list[tuple[str, bool, list[list]]]) -> list[dict]:
     """The sheets a person can choose from, all those alike first, each given as (name, whether it
     shows, its first rows with something in them). One with no row under its
@@ -1298,6 +1310,8 @@ def _sheets(tops: list[tuple[str, bool, list[list]]]) -> list[dict]:
     is not data."""
     tops = [t for t in tops if not (t[0] == "Variables" and t[2] and [h for h in t[2][0] if h is not None] == ABOUT_VARIABLES and any(o[0] == "Data" for o in tops))]
     full = [t for t in tops if len(t[2]) > 1] or [t for t in tops if t[2]]
+    if any(any(sum(c is not None for c in r) > 1 for r in rows) for _, _, rows in full):          # sentences in one column, beside a sheet with a table
+        full = [t for t in full if not _only_words(t[2])]
     seen, hidden = ([_offered(name, rows[textfiles.headings_at(rows)], about="" if shows else "Hidden in the workbook. ") for name, shows, rows in full if shows is want] for want in (True, False))
     if len(seen) == 1:
         return seen

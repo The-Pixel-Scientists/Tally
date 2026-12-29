@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const shell = vi.hoisted(() => ({ desktop: true, native: vi.fn(async (_svg: string, _scale: number, _frame?: { width: number; height: number }) => 'iVBORw0KGgo=') }));
 vi.mock('../shell/desktop.ts', () => ({ inDesktop: () => shell.desktop, svgToPngNative: shell.native }));
 
-import { overLines, svgToPng } from './exportImages.ts';
+import { chartPicture, forSlides, overLines, svgToPng } from './exportImages.ts';
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>';
 
@@ -37,6 +37,28 @@ describe('chart pictures', () => {
     shell.native.mockClear();
     await expect(svgToPng(SVG, 10, 10)).rejects.toBeDefined();
     expect(shell.native).not.toHaveBeenCalled();
+  });
+});
+
+describe('a tall chart on slides', () => {
+  const heat = (rows: number) => ({ kind: 'heat' as const, title: 'Answers', rows: Array.from({ length: rows }, (_, i) => `r${i}`), cols: ['a', 'b'], values: Array.from({ length: rows }, (_, i) => [i, -i]), min: -rows, max: rows, decimals: 0 });
+
+  it('goes over as many as it takes to be read, each in the colours of the whole', () => {
+    const parts = forSlides(heat(30)) as ReturnType<typeof heat>[];
+    expect(parts.map((p) => p.rows.length)).toEqual([10, 10, 10]);
+    expect(parts.flatMap((p) => p.rows)).toEqual(heat(30).rows);
+    expect(parts.flatMap((p) => p.values)).toEqual(heat(30).values);
+    expect(parts.every((p) => p.min === -30 && p.max === 30)).toBe(true);
+  });
+
+  it('keeps its rows flat, or each part would be as small as the whole', () => {
+    const [whole, part] = [chartPicture(heat(30))!, chartPicture(forSlides(heat(30))[0]!)!];
+    expect(part.height).toBeLessThan(whole.height / 2);
+  });
+
+  it('stays whole when it fits, or is a square of correlations', () => {
+    expect(forSlides(heat(16))).toHaveLength(1);
+    expect(forSlides({ ...heat(30), marks: 'circles' })).toHaveLength(1);
   });
 });
 

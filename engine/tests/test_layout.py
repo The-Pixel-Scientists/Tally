@@ -368,3 +368,35 @@ def test_what_percentage_of_the_whole_each_total_is_is_no_case(opened):
     assert layout.not_cases([*rows[1:], ["Percentage of total", 0.5, 0.5, 1]])[0] == [4, 5], "a share of one"
     assert layout.not_cases([*rows[1:], ["Percentage of total", 20, 30, 50]])[0] != [4, 5], "not those totals' shares"
     assert layout.not_cases([*rows[1:], ["Percy", 50, 50, 100]])[0] != [4, 5], "somebody"
+
+
+def test_a_workbook_saved_by_excel_with_a_gap_an_error_and_notes(tmp_path):
+    """#509: the empty row over the total was a case, #DIV/0! was a gap nobody was told of, and so was the other sheet."""
+    book = openpyxl.Workbook()
+    data = book.active
+    data.title = "Data"
+    for row in (["Clinic takings, 2026"], [], ["Day", "Site", "Takings", "Rate"], *([i + 1, "North" if i % 3 else "South", 400 + i * 1.5, 0.25] for i in range(40)), [], ["Total", None, sum(400 + i * 1.5 for i in range(40)), None]):
+        data.append(row)
+    for row in (7, 11):
+        data.cell(row, 4).value = "#DIV/0!"
+        data.cell(row, 4).data_type = "e"
+    notes = book.create_sheet("Notes")
+    notes["A1"], notes["A2"] = "Takings are net of refunds.", "Site codes changed in March 2026."
+    book.save(tmp_path / "takings.xlsx")
+    df, _, details = read_upload(str(tmp_path / "takings.xlsx"), "takings.xlsx")          # and there is nothing to choose
+    said = " ".join(details["notes"])
+    assert len(df) == 40 and df["Rate"].isna().sum() == 2
+    assert "2 cells hold an error from the spreadsheet (#DIV/0!), so they are empty here." in said
+    assert "This is the sheet “Data”. The workbook also has “Notes”, with no table of data in it." in said
+
+
+def test_a_sheet_of_names_beside_a_table_is_still_offered(tmp_path):
+    book = openpyxl.Workbook()
+    for row in (["Site", "Takings"], ["North", 4], ["South", 5], ["East", 7]):
+        book.active.append(row)
+    names = book.create_sheet("Sites")
+    for name in ("Site", "North", "South", "East"):
+        names.append([name])
+    book.save(tmp_path / "two.xlsx")
+    with pytest.raises(Problem, match="more than one table"):
+        read_upload(str(tmp_path / "two.xlsx"), "two.xlsx")

@@ -258,7 +258,14 @@ def left_out(heads: list, rows: list[list], first: int) -> tuple[set[int], list[
         gone |= set(of)
     kept = [i for i in range(len(rows)) if i not in gone]
     totals, under, said = not_cases([rows[i] for i in kept])
-    return gone | {kept[i] for i in (*totals, *under)}, notes + said_of([kept[i] for i in totals], said, first), units
+    spaces = set()                          # the empty row between the last case and the total under it, or between a total and what follows
+    for i in totals:
+        for step in (-1, 1):
+            j = i + step
+            while 0 <= j < len(kept) and all(blank(c) for c in rows[kept[j]]):
+                spaces.add(j)
+                j += step
+    return gone | {kept[i] for i in (*totals, *under, *spaces)}, notes + said_of([kept[i] for i in totals], said, first), units
 
 
 # What a row of units holds. "absent" in the row of somebody with no name is none of them.
@@ -429,12 +436,16 @@ _NO_ANSWER = re.compile(rb'<(?:\w+:)?c\s(?![^>]*\bt="str")[^>]*?\br="[A-Z]+(\d+)
 _HIDDEN = re.compile(rb'<(?:\w+:)?row\s(?=[^>]*?\bhidden="(?:1|true)")[^>]*?\br="(\d+)"')
 
 
-def looks_in_sheet(stream) -> tuple[list[tuple[int, int, int, int]], list[int], list[tuple[int, int]]]:
+_WRONG = re.compile(rb'<(?:\w+:)?c\s([^>]*\bt="e"[^>]*)>(?:(?!</(?:\w+:)?c>).)*?<(?:\w+:)?v>(#[^<]{1,20})<', re.S)
+_ITS_ROW = re.compile(rb'\br="[A-Z]+(\d+)"')
+
+
+def looks_in_sheet(stream) -> tuple[list[tuple[int, int, int, int]], list[int], list[tuple[int, int]], list[tuple[int, str]]]:
     """From the XML of an Excel sheet: the cells merged over more than one
     row, as (first row, last row, first column, last column) from 1, the
-    row of each formula that has no answer saved with it, and the rows that
-    are hidden, as (first, last)."""
-    merged, unanswered, hidden, held = [], [], [], b""
+    row of each formula that has no answer saved with it, the rows that are
+    hidden, as (first, last), and each cell with an error, as (row, #DIV/0!)."""
+    merged, unanswered, hidden, wrong, held = [], [], [], [], b""
     while True:
         more = stream.read(1 << 20)
         text = held + more
@@ -447,8 +458,10 @@ def looks_in_sheet(stream) -> tuple[list[tuple[int, int, int, int]], list[int], 
                 merged.append((int(b), int(d), _column(a), _column(c)))
         unanswered += [int(row) for row in _NO_ANSWER.findall(piece)]
         hidden += _hidden(piece)
+        if b't="e"' in piece:
+            wrong += [(int(row), what.decode("ascii", "replace")) for cell, what in _WRONG.findall(piece) if (row := _ITS_ROW.search(cell)) and (row := row[1])]
         if not more:
-            return merged, unanswered, hidden
+            return merged, unanswered, hidden, wrong
 
 
 def _hidden(xml: bytes) -> list[tuple[int, int]]:

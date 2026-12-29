@@ -209,6 +209,8 @@ def apply_docx(doc, theme: dict) -> None:
             para = doc.sections[0].header.paragraphs[0]
             shape = para.add_run().add_picture(io.BytesIO(logo["png"]), height=Cm(1.2))
             shape._inline.docPr.set("descr", logo["alt"])
+            for section in doc.sections:            # a logo as tall as this met the first line of the page (#509)
+                section.header_distance, section.top_margin = Cm(1), Cm(2.8)
 
 
 LOGO_H = 432_000            # a slide's logo is 1.2 cm high, as Word's is, in EMU

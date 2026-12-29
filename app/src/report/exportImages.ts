@@ -229,15 +229,29 @@ export function wholePicture(chart: Chart, width = WIDTH, theme: ChartTheme = li
   return { svg: new XMLSerializer().serializeToString(out), width: full, height: y };
 }
 
-/** PNG pictures of every chart in these results. A chart that cannot be drawn is left out; the export says "[Chart: title]" in its place. */
-export async function chartImages(results: Result[], theme: ChartTheme = lightTheme(), paper = '#ffffff'): Promise<Record<string, string>> {
+/** The rows of a tall chart that can be read from a slide. */
+const SLIDE_ROWS = 14;
+
+/** A long heat map a slide's worth of rows at a time, in the colours of the whole: thirty rows on one slide are too small for anyone to read (#509). */
+export function forSlides(chart: Chart): Chart[] {
+  if (chart.kind !== 'heat' || chart.marks === 'circles' || chart.rows.length <= SLIDE_ROWS + 2 || chart.rows.length <= chart.cols.length) return [chart];
+  const parts = Math.ceil(chart.rows.length / SLIDE_ROWS);
+  const cut = (n: number) => Math.round((n * chart.rows.length) / parts);
+  return Array.from({ length: parts }, (_, n) => ({ ...chart, flat: true, rows: chart.rows.slice(cut(n), cut(n + 1)), values: chart.values.slice(cut(n), cut(n + 1)) }));
+}
+
+/** PNG pictures of every chart in these results, a tall one for slides in parts: "result/block", then "result/block#2". A chart that cannot be drawn is left out; the export says "[Chart: title]" in its place. */
+export async function chartImages(results: Result[], theme: ChartTheme = lightTheme(), paper = '#ffffff', slides = false): Promise<Record<string, string>> {
   const images: Record<string, string> = {};
   for (const result of results) {
     for (const [i, block] of result.blocks.entries()) {
       if (block.type !== 'chart') continue;
       try {
-        const picture = chartPicture(shownChart(result, i, block.chart), theme, WIDTH, paper);
-        if (picture) images[`${result.id}/${i}`] = await svgToPng(picture.svg, picture.width, picture.height);
+        const chart = shownChart(result, i, block.chart);
+        for (const [n, part] of (slides ? forSlides(chart) : [chart]).entries()) {
+          const picture = chartPicture(part, theme, WIDTH, paper);
+          if (picture) images[`${result.id}/${i}${n ? `#${n + 1}` : ''}`] = await svgToPng(picture.svg, picture.width, picture.height);
+        }
       } catch {
         // Left out: the export marks where it would have gone.
       }
