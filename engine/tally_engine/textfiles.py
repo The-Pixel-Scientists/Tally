@@ -85,7 +85,32 @@ def padded(answers: pd.Series, heading="") -> bool:
     if len(answers) < 2 or not re.fullmatch(r"[0-9]{2,}" if _A_CODE.search(str(heading)) else r"[0-9]{4,}", str(answers.iloc[0]).strip()):         # most columns, told by one answer
         return False
     said = answers.astype(str).str.strip()
-    return bool(said.str.startswith("0").any()) and bool(said.str.fullmatch(r"[0-9]+").all()) and said.str.len().nunique() == 1 and not _a_dial(said, heading) and (said.nunique() > 1 or len(said.iloc[0]) > 5 and bool(said.iloc[0].strip("0")))            # one gauge's own number, 01646500
+    return bool(said.str.startswith("0").any()) and bool(said.str.fullmatch(r"[0-9]+").all()) and said.str.len().nunique() == 1 and not _a_dial(said, heading) and not (len(said.iloc[0]) in (6, 8) and _A_DATE.search(str(heading).replace("_", " ")) and in_six_or_eight(said.astype("int64")) is not None) and (said.nunique() > 1 or len(said.iloc[0]) > 5 and bool(said.iloc[0].strip("0")))            # one gauge's own number, 01646500
+
+
+_NUMBERED_PARTS = re.compile(r"(?<![a-z])(?:sections?|clauses?|versions?|rooms?|chapters?|paras?|paragraphs?|rules?|editions?|release|dewey|shelf ?mark|class ?mark|sic|nace|code|ref|refs|reference|outline|heading|step)(?![a-z])", re.I)
+
+
+def no_figures(said: pd.Series, heading, first: bool = False) -> str:
+    """What a column that reads as numbers holds in truth: samples called
+    72E4 and 93E10, which are no millions; codes such as 01.12; and
+    sections 3.1 to 3.10, whose last would be the first again. "" for
+    figures. first: from the first few rows, which may have no 3.10 yet."""
+    said = said[said.ne("")]
+    if not len(said):
+        return ""
+    one = said.iloc[0]
+    if re.fullmatch(r"\d+[eE]\d+", one) and said.str.fullmatch(r"\d+[eE]\d+").all() and said.nunique() > 1:
+        return f"codes such as {next(iter(two))}, and not numbers with an exponent" if len(two := said[said.str.fullmatch(r"[1-9]\d+[eE]\d+")]) else ""
+    if "." not in one and not said.str.contains(".", regex=False).any() or not said.str.fullmatch(r"\d{1,4}(?:\.\d+)?").all():
+        return ""
+    if (noughts := said[said.str.match(r"0\d+\.")]).size and said.str.len().nunique() == 1:
+        return f"codes such as {noughts.iloc[0]}, which would lose the 0 in front"
+    if _NUMBERED_PARTS.search(str(heading).replace("_", " ")) and not re.search(r"(?<![a-z])(?:price|cost|score|size|area|value)", str(heading), re.I):
+        ends = said[said.str.fullmatch(r"\d+\.\d*0")]
+        if first or len(ends) and said.str.replace(r"^\d+\.?", "", regex=True).str.len().nunique() > 1 and ends.str.fullmatch(r"\d+\.[1-9]0").any():
+            return f"numbers of parts such as {ends.iloc[0]}, which is not {float(ends.iloc[0]):g}" if len(ends) else "numbers of parts"
+    return ""
 
 
 def typed_codes(answers: pd.Series) -> bool:
@@ -818,24 +843,26 @@ def separator(open_: Callable, skip: int = 0, also: str = "") -> str:
     """What stands between the values: whichever of comma, semicolon, tab
     and bar splits the headings and gives most rows the same number of
     values, quotation marks minded. When none does the file has one column,
-    and a comma in it is only a comma. `also`: tried after those."""
-    best, chosen = (0, 0), ONE_COLUMN
+    and a comma in it is only a comma. Of two that do as well, the one that
+    splits the first row too: Case;Share over c1;8,2% is no title. `also`: tried after those."""
+    best, chosen = (0, 0, 0), ONE_COLUMN
     for sep in ",;\t|" + also:
         with open_() as f:
             rows = _rows(f, sep, skip)
-        rows = rows[headings_at(rows):] if rows else rows             # a title is one value, whatever stands between the rest
+        above = headings_at(rows) if rows else 0
+        rows = rows[above:]                                           # a title is one value, whatever stands between the rest
         if not rows or len(rows[0]) < 2:
             continue
         if len(rows) == 1:
-            score = (1, len(rows[0]))
+            score = (1, -above, len(rows[0]))
         else:
             wide, many = collections.Counter(len(r) for r in rows[1:]).most_common(1)[0]
             if wide < 2:
                 continue
-            score = (many / (len(rows) - 1), wide)
+            score = (many / (len(rows) - 1), -above, wide)
             if sep == " " and (score[0] < 1 or chosen != ONE_COLUMN):
                 continue
-        if score > best:
+        if chosen == ONE_COLUMN or score > best:
             best, chosen = score, sep
     return chosen
 
@@ -1015,6 +1042,12 @@ class Table:
         csv.writer(out, delimiter=self.sep, lineterminator="\n").writerows(rows)
         return out.getvalue()
 
+    def _names_like_figures(self, read: pd.DataFrame, among: list[str]) -> list[str]:
+        """Those of these columns whose first rows may be codes that happen to be numbers too."""
+        among = [c for c in among if read[c].min() >= 0]
+        may = lambda c, said: _NUMBERED_PARTS.search(str(c)) or any("e" in v or "E" in v or v[:1] == "0" and v[1:2].isdigit() for v in said if isinstance(v, str))
+        return [c for c, t in self._pass(among, dtype=str, nrows=LOOK).items() if may(c, t.tolist()) and no_figures(t[~t.isin(BLANKS + NONE)].dropna().str.strip(), c, first=True)] if among else []
+
     def _padded(self, read: pd.DataFrame) -> list[str]:
         """Those of these columns of numbers that may be codes with noughts
         in front. The first rows give the length they are all written to, and
@@ -1067,8 +1100,15 @@ class Table:
                 df[col] = s
         coded = self._padded(df[[c for c in names if c not in again + long and pd.api.types.is_numeric_dtype(df[c].dtype) and not pd.api.types.is_bool_dtype(df[c].dtype)]])
         aged = [c for c in names if c not in again + long + coded and SCHOOL_AGE.search(str(c)) and pd.api.types.is_float_dtype(df[c].dtype)]
-        if again or long or coded or aged:
-            text = self._pass(again + long + coded + aged, dtype=str)
+        named = self._names_like_figures(df, [c for c in names if c not in again + aged and pd.api.types.is_float_dtype(df[c].dtype)])
+        if again or long or coded or aged or named:
+            text = self._pass(list(dict.fromkeys(again + long + coded + aged + named)), dtype=str)
+            for col in named:
+                said = text[col].mask(text[col].isin(BLANKS + NONE) | text[col].str.strip().eq("")).str.strip()
+                if why := no_figures(said.dropna(), col):
+                    df[col] = said
+                    self.notes.append(f"“{col}” holds {why}, so it was kept as text.")
+                    coded, long = [c for c in coded if c != col], [c for c in long if c != col]
             for col in aged:                    # 8.10 of a reading age is eight years and ten months, and as a number it would be 8.1
                 if (said := text[col].dropna().str.strip()).str.fullmatch(r"\d{1,2}\.10").any() and said.str.fullmatch(r"\d{1,2}(\.(\d|10|11))?").all():
                     df[col] = text[col].str.strip()
@@ -1130,11 +1170,14 @@ class Table:
                     may.append(c)
         if not may:
             return
-        for first in ({"nrows": 2000}, {}):                      # most are known by their first figures
-            text = {c: t[~t.isin(BLANKS + NONE)].dropna().str.strip() for c, t in self._pass(may, dtype=str, **first).items()}
+        fits, blank = re.compile(r"\s*(?:[-+]?[1-9]\d{0,2}(?:\.\d{3})?|0)\s*").fullmatch, {*BLANKS, *NONE, ""}
+        few = self._pass(may, dtype=str, nrows=LOOK)                  # most are known by their first figures
+        may = [c for c in may if all(fits(v) for v in few[c].tolist() if isinstance(v, str) and v.strip() not in blank)]
+        if may:
+            text = {c: t[~t.isin(BLANKS + NONE)].dropna().str.strip() for c, t in self._pass(may, dtype=str).items()}
             may = [c for c in may if text[c].str.fullmatch(r"[-+]?[1-9]\d{0,2}(?:\.\d{3})?|0").all()]
-            if not may:
-                return
+        if not may:
+            return
         by, points = None, False
         for c, t in self._pass(None, dtype=str, nrows=2000).items():
             said = t[~t.isin(BLANKS + NONE)].dropna().str.strip()
@@ -1154,7 +1197,7 @@ class Table:
         has: there the figures below nought are answers, and no codes."""
         some = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c].dtype) and not pd.api.types.is_bool_dtype(df[c].dtype) and -10 < (least := df[c].min()) < 0 and float(least).is_integer()]
         for col, text in self._pass(some, dtype=str, nrows=2000).items() if some else ():
-            if text.str.match(r"\s*\+\d").any():
+            if any(isinstance(v, str) and v.lstrip()[:1] == "+" for v in text.tolist()):
                 self.known.setdefault(col, {})["signed"] = True
 
 
@@ -1489,9 +1532,11 @@ _YEAR_FIRST = rf"{_WEEKDAY}(\d{{4}})(?=[-/]|\.\d\d\.\d\d(?!\d))([-/.])(\d{{1,2}}
 _YEAR_LAST = rf"{_WEEKDAY}(\d{{1,2}})([/.-])(\d{{1,2}})\2(\d{{4}}|\d{{2}}),?{_TIME}\s*$"
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
-_IN_WORDS = rf"{_WEEKDAY}(\d{{1,2}})(?:st|nd|rd|th)?[-/. ]{_MONTH}[-/,. ]+(\d{{4}}|\d{{2}}){_TIME}\s*$"
-_MONTH_FIRST = rf"{_WEEKDAY}{_MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}}),?{_TIME}\s*$"
-DATE = re.compile(f"{_YEAR_FIRST.replace(chr(92) + '2', '[-/.]')}|{_YEAR_LAST.replace(chr(92) + '2', '[/.-]')}|{_IN_WORDS}|{_MONTH_FIRST}", re.I)
+# 17APR2025 as SAS writes it, and 17. April 2025, beside 17 April 2025 and 17-Apr-25
+_IN_WORDS = rf"{_WEEKDAY}(\d{{1,2}})(?:st|nd|rd|th)?(?:[-/ ]|\.\s?)?{_MONTH}[-/,. ]*(\d{{4}}|\d{{2}}){_TIME}\s*$"
+_AS_A_LOG = rf"{_WEEKDAY}{_MONTH}\s+(\d{{1,2}})\s+(\d{{1,2}}):(\d{{2}}):(\d{{2}})(?:\s+(?:[A-Z]{{3,4}}|[-+]\d{{4}}))?\s+(\d{{4}})\s*$"               # Thu Apr 17 13:48:41 2025, as a log has it
+_MONTH_FIRST = rf"{_WEEKDAY}{_MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}}),?{_TIME}(?:\s*\([A-Za-z ]+\))?\s*$"
+DATE = re.compile(f"{_YEAR_FIRST.replace(chr(92) + '2', '[-/.]')}|{_YEAR_LAST.replace(chr(92) + '2', '[/.-]')}|{_IN_WORDS}|{_MONTH_FIRST}|{_AS_A_LOG}", re.I)
 
 
 def whole_year(said: str) -> int:
@@ -1523,6 +1568,37 @@ def _years_last(got: pd.DataFrame, way: str) -> bool:
         if many == 1 and len(got) >= 3 * few and (last.iloc[0] == 1 or got[1].eq("-").all()):
             return False
     return way != "either" or bool(got[1].eq("/").all())
+
+
+def _closest(ways: list[pd.Series]) -> pd.Series | None:
+    """Of the ways that the same figures can be read as dates, the one that
+    puts them together: 240313 to 250417 are thirteen months as 2024 to 2025,
+    and thirty years with the day first. None where two do about as well."""
+    this = pd.Timestamp(dt.date.today()) + pd.Timedelta(days=730)
+    ways = [w.where(w <= this, w - pd.DateOffset(years=100)) if w.max() > this else w for w in ways if w.notna().all() and w.nunique() >= 3]
+    spans = sorted(((w.max() - w.min()).days, i) for i, w in enumerate(ways))
+    return ways[spans[0][1]] if len(spans) == 1 or len(spans) > 1 and 3 * spans[0][0] < spans[1][0] else None
+
+
+def _year_in_front(got: pd.DataFrame, clock: pd.DataFrame) -> pd.Series | None:
+    """24-03-13 and 25-04-17, where they are plainly March 2024 and April 2025. 1.2.10 is a heading's number."""
+    if got[1].eq(".").any() or not got[0].str.len().eq(2).all():
+        return None
+    year = lambda x: x.map(lambda y: str(whole_year(y)))
+    front = _made(year(got[0]), got[2], got[3], clock)
+    found = _closest([front, _made(year(got[3]), got[2], got[0], clock), _made(year(got[3]), got[0], got[2], clock)])
+    return found if found is not None and front.notna().all() and (found.dt.day == front.dt.day).all() else None
+
+
+def in_six_or_eight(have: pd.Series) -> pd.Series | None:
+    """17042025, 04172025, 250417 and 170425 under Date, whole numbers with
+    no nought in front, where only one way of reading them will do."""
+    low, high = have.min(), have.max()
+    if not (1_01_1900 <= low and high <= 31_12_2099 or 1_01_00 <= low and 54_789 < high <= 99_12_31):
+        return None
+    long = high > 99_12_31
+    said = have.astype("int64").astype("str").str.zfill(8 if long else 6)
+    return _closest([pd.to_datetime(said, format=f, errors="coerce") for f in (("%d%m%Y", "%m%d%Y") if long else ("%y%m%d", "%d%m%y", "%m%d%y"))])
 
 
 _AND_AGE = re.compile(r"(?<=\d)\s*\((?:aged? )?\d{1,3}\s?(?:y|yo|yrs?|years?)?(?: old)?\)\s*$", re.I)
@@ -1576,7 +1652,10 @@ def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
             return None, "both", []
         way = "month" if by_month else "day" if by_day else "either"
         if (short := got[got[3].str.len() == 2]).shape[0] and not _years_last(short, way):
-            return None, "", []
+            if len(short) < len(got) or (made := _year_in_front(got, clock(got, 4))) is None:
+                return None, "", []
+            out[got.index] = made
+            return (pd.to_datetime(s.astype("object").map(dict(zip(seen, out)))), "", []) if out.notna().all() else (None, "", [])
         day, month = (got[2], got[0]) if by_month else (got[0], got[2])
         out[got.index] = _made(got[3].map(lambda y: str(whole_year(y))), month, day, clock(got, 4))
     if left.any() and (got := parts(_IN_WORDS)) is not None:
@@ -1586,6 +1665,9 @@ def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
     if left.any() and (got := parts(_MONTH_FIRST)) is not None:
         month = got[0].str.lower().map({m: str(i + 1) for i, m in enumerate(MONTHS)})
         out[got.index] = _made(got[2], month, got[1], clock(got, 3))
+    if left.any() and (got := parts(_AS_A_LOG)) is not None:
+        month = got[0].str.lower().map({m: str(i + 1) for i, m in enumerate(MONTHS)})
+        out[got.index] = _made(got[5], month, got[1], pd.DataFrame({0: got[2], 1: got[3], 2: got[4], 3: pd.Series(None, index=got.index, dtype="str")}))
     if way == "either" and out[got_last].notna().sum() < out.notna().sum():
         way = "mixed"
     lost = seen[out.isna()].tolist()
@@ -1947,7 +2029,12 @@ def numbered_dates(name, s: pd.Series) -> pd.Series | None:
     said = bool(_A_DATE.search(str(name).replace("_", " "))) and "to date" not in str(name).replace("_", " ").lower()
     if low >= 1900_01_01 and high <= 2099_12_31 and (said or have.nunique() >= 10):
         got = pd.to_datetime(have.astype("int64").astype("str"), format="%Y%m%d", errors="coerce")
-        return got.reindex(s.index) if got.notna().all() else None
+        if got.notna().all():
+            return got.reindex(s.index)
+    if said and (got := in_six_or_eight(have)) is not None:
+        return got.astype("datetime64[ns]").reindex(s.index)
+    if low >= 1900_01_01 and high <= 2099_12_31 and (said or have.nunique() >= 10):
+        return None
     return (FIRST_DAY + pd.to_timedelta(have, unit="D")).reindex(s.index) if said and low >= 7_306 and high <= 54_789 else None      # 1920 to 2049
 
 
