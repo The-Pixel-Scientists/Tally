@@ -305,6 +305,7 @@ def maybe_nought_to_ten(v: dict) -> bool:
     return few[0] >= 0 and 9 <= few[-1] <= 10 and all(float(x).is_integer() for x in few) and not labels & {"1", f"{few[0]:g}"}
 
 
+_WHAT_CAME_IN = re.compile(r"\b(takings|revenue|turnover|box office|gross|receipts)\b", re.I)          # and the money comes of the tickets sold
 _WHAT_FOLLOWS = re.compile(r"\b(prices?|takings|sales|sold|revenue|turnover|quantity|demand)\b", re.I)          # more often what is to be explained than what explains it
 
 
@@ -954,7 +955,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 add("correlations", "Shows how closely the numbers rise and fall together, from -1 to 1, and whether that is more than chance would give.", {"vars": vs}, {"method": "pearson"})
                 add("correlations", "Spearman's rank correlation, for numbers that bunch at one end, or a relationship that is not a straight line.", {"vars": vs}, {"method": "spearman"})
             if len(vs) == 2 and not steady_groups:
-                by, what = vs[::-1] if _WHAT_FOLLOWS.search(label(vs[0])) and not _WHAT_FOLLOWS.search(label(vs[1])) else vs          # the price goes with the floor area, rather than the other way
+                follows = [2 if _WHAT_CAME_IN.search(label(n)) else 1 if _WHAT_FOLLOWS.search(label(n)) else 0 for n in vs]
+                by, what = vs[::-1] if follows[0] > follows[1] else vs          # the price goes with the floor area, rather than the other way
                 add("regression_linear", f"To say how much {label(what)} changes for each unit of {label(by)}, fit a regression line.", {"dependent": [what], "covariates": [by, *steady], "factors": []})
             if "ordinal" not in kinds and len(vs) <= 20:
                 add("bayes_correlation", f"{BAYES} no relationship.", {"vars": vs})
@@ -1256,6 +1258,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if goal == "series" and not numbered and (at := as_list(slots.get("time"))) and variables.get(at[0], {}).get("type") == "date" and (variables[at[0]].get("stats") or {}).get("distinct", 0) < int(meta.get("rows") or 0) \
             and not any(n in variables and adds_up(variables[n]) for n in as_list(slots.get("series"))) and (one := _date_in_parts(files, meta)) and "date" in one["fix"]:
         return [one]                    # a reading belongs to its minute; what was taken is added up by the day
+    if goal == "series" and not numbered and at and variables.get(at[0], {}).get("type") != "date" and (one := _date_in_parts(files, meta)) and at[0] in one["fix"].values():
+        return [one]                    # the year of four quarters, or the month of ten years, is only half of when it was
     if goal == "series" and not numbered and (one := several_a_period(files, meta, variables, slots)):
         return [one]
     if goal in ("series", "describe", "groups", "relate", "predict") and not numbered and (one := only_climbs(files, meta, variables, slots)):
@@ -1657,6 +1661,9 @@ def _date_in_parts(files, meta: dict) -> dict | None:
     if not parts:
         return None
     said = [variables[n].get("label") or n for n in parts.values()]
+    if "quarter" in parts:
+        return {"kind": "date_in_parts", "variable": parts["year"], "fills": {"time": free_name(dated.label(parts), variables)}, "fix": {"op": "one_date", **parts}, "fix_label": "Put them together",
+                "text": f"{said[0]} says the year and {said[1]} the quarter of it. Together, as in {dated.in_quarters(df[parts['year']], df[parts['quarter']]).dropna().iloc[0]}, they give the series its order, where either alone has several in one."}
     return {"kind": "date_in_parts", "variable": parts["year"], "fills": {"time": free_name(dated.label(parts), variables)}, "fix": {"op": "one_date", **parts}, "fix_label": "Make one date of them",
             "text": f"{' and '.join([', '.join(said[:-1]), said[-1]])} each hold a part of the date. As one date they give the series its order, and date its forecasts."}
 
@@ -2621,7 +2628,7 @@ def share_of(files, meta: dict, share: str, but: list[str]) -> tuple[str, str, i
 
 
 def _share_in(df, share: str, said: dict[str, str], every: int | None) -> tuple[str, str, int | None] | None:
-    from .procedures.rate import out_of
+    from .procedures.rate import MEASURED, out_of
 
     df = df[df[share].notna()]
     given = df[share].to_numpy(float)
@@ -2634,7 +2641,7 @@ def _share_in(df, share: str, said: dict[str, str], every: int | None) -> tuple[
         if n.min() <= 0 or not (every or _A_SHARE.search(said[share]) or out_of(said[whole])):
             continue
         for some, e in counts.items():
-            for times, near in held if some != whole else ():
+            for times, near in held if some != whole and not MEASURED.search(said[some]) else ():
                 if all((e[:at] <= n[:at]).all() and (abs(times * e[:at] / n[:at] - given[:at]) <= near).all() for at in (3, None)):
                     return some, whole, every
     return None

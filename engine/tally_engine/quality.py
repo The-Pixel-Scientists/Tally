@@ -1416,6 +1416,10 @@ def _date_in_parts(df: Columns, variables: list[dict]) -> list[dict]:
     if not found:
         return []
     names = [of[n] for n in found.values()]
+    if "quarter" in found:
+        return [_finding("date_in_parts", "note", "A date in parts",
+                         f"{names[0]} says the year and {names[1]} the quarter of it, so no variable says when each case was. Put together, they give the cases an order in time, for a trend or a chart.",
+                         [{"name": n, "note": f"the {part}"} for part, n in found.items()], fix={"label": "Put them together", "op": "one_date", "args": found})]
     return [_finding("date_in_parts", "note", "A date in parts",
                      f"{' and '.join([', '.join(names[:-1]), names[-1]])} each hold a part of the date, so no variable says when each case was. Put together, they give the cases an order in time, for a trend or a chart.",
                      [{"name": n, "note": f"the {part}"} for part, n in found.items()], fix={"label": "Make one date of them", "op": "one_date", "args": found})]

@@ -17,6 +17,13 @@ _A_MONTH = re.compile(r"\W*(month|mm|mon|mnth)s?( ?(no|num|number|name))?\W*(of 
 _A_DAY = re.compile(r"\W*(day|dd|dom|day ?of ?(the ?)?month|date)\W*(of (birth|death|survey|visit|interview|sale))?\W*", re.I)
 
 
+_A_QUARTER = re.compile(r"\W*(?:(?:financial|fiscal|calendar) )?(?:quarter|qtr|q)s?( ?(no|num|number))?\W*", re.I)
+_A_YEAR_OF_QUARTERS = re.compile(rf"{_A_YEAR.pattern}|\W*(?:(?:financial|fiscal|fin|tax) ?(?:year|yr)|fy)s?( ?(ending|end))?\W*", re.I)
+_SAID_YEAR = re.compile(r"(?:FY ?)?((?:1[89]|20)\d\d(?: ?[/–-] ?(?:\d\d)?\d\d)?)", re.I)          # 2024, 2024/25 and 2024-2025
+_SAID_QUARTER = re.compile(r"(?:q|qtr|quarter)? ?([1-4])", re.I)
+_BOTH = re.compile(rf"{_SAID_YEAR.pattern}[ _-]*q[1-4]|q[1-4][ _-]*{_SAID_YEAR.pattern}", re.I)
+
+
 _A_TARGET = re.compile(r"(?<![a-z])(due|deadline|targets?|planned|expected|estimated|scheduled|promised)(?![a-z])", re.I)
 
 
@@ -51,11 +58,34 @@ def parts(variables: list[dict], column) -> dict[str, str] | None:
         return None
     years = [v["name"] for v in variables if v["type"] == "number" and _A_YEAR.fullmatch(heading(v)) and _whole(column(v["name"]), 1600, 2199)]
     months = [v["name"] for v in variables if v["type"] in ("number", "text") and _A_MONTH.fullmatch(heading(v)) and column(v["name"]).notna().any() and column(v["name"]).dropna().map(month_number).notna().all()]
+    if not months:
+        return _quarters(variables, column, heading)
     if len(years) != 1 or len(months) != 1:
         return None
     days = [v["name"] for v in variables if v["type"] == "number" and _A_DAY.fullmatch(heading(v)) and _whole(column(v["name"]), 1, 31) and column(v["name"]).max() > 7]          # up to 7 it may be the day of the week
     found = {"year": years[0], "month": months[0], **({"day": days[0]} if len(days) == 1 else {})}
     return found if joined({k: column(n) for k, n in found.items()}).notna().sum() >= 0.95 * column(years[0]).notna().sum() else {k: found[k] for k in ("year", "month")}
+
+
+def _quarters(variables: list[dict], column, heading) -> dict[str, str] | None:
+    """2024/25 in one column and Q1 in the next: {"year": name, "quarter": name}."""
+    held = {"year": [v["name"] for v in variables if v["type"] in ("number", "text") and _A_YEAR_OF_QUARTERS.fullmatch(heading(v))],
+            "quarter": [v["name"] for v in variables if v["type"] in ("number", "text") and _A_QUARTER.fullmatch(heading(v))]}
+    if any(len(names) != 1 for names in held.values()):
+        return None
+    found = {k: names[0] for k, names in held.items()}
+    year, quarter = (column(n) for n in found.values())
+    both = year.notna() & quarter.notna()
+    if not both.any() or quarter[both].nunique() < 2 or in_quarters(year, quarter)[both].isna().any():
+        return None
+    there = lambda n: bool(said := [str(a).strip() for a in column(n).dropna().unique()[:200]]) and all(map(_BOTH.fullmatch, said))          # they are together already
+    return None if any(there(v["name"]) for v in variables if v["type"] == "text" and v["name"] not in found.values()) else found
+
+
+def in_quarters(year: pd.Series, quarter: pd.Series) -> pd.Series:
+    """2024/25 Q1 of the two. It stays in words, as a financial year begins in April in one place and in July or October in another."""
+    said = lambda s, shape: s.map({a: m[1] for a in s.dropna().unique() if (m := shape.fullmatch(f"{a:g}" if isinstance(a, (int, float)) else str(a).strip()))}).astype("string")
+    return (said(year, _SAID_YEAR) + " Q" + said(quarter, _SAID_QUARTER)).astype("str").where(year.notna() & quarter.notna())
 
 
 _A_TIME = re.compile(r"(^|[^a-z])(time|hours?|hrs?|clock|hh ?:? ?mm|started|start|taken)($|[^a-z])", re.I)
@@ -115,4 +145,4 @@ def joined(held: dict[str, pd.Series]) -> pd.Series:
 
 
 def label(found: dict[str, str]) -> str:
-    return "Date" if "day" in found else "Month"
+    return "Date" if "day" in found else "Year and quarter" if "quarter" in found else "Month"

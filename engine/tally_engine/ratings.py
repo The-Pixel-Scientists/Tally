@@ -218,11 +218,13 @@ _KIND = re.compile(rf"[£$€]|\bmiles?\b|\bkm\b|(?<![a-z])(?:{_MEASURED})\b")
 
 _FIGURES = {**{w: i for i, w in enumerate(("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"))}, "once": 1, "twice": 2}
 _FIGURE = re.compile(rf"(?:^|(?<=than )|(?<=least )|(?<=to ))(?:{'|'.join(_FIGURES)})\b(?! (?:a|every|per) )")          # Once a month says how often
+_ORDINAL = re.compile(r"(?<=\d)(?:st|nd|rd|th)\b")
 
 
 def _said(word: str) -> str:
     """An answer's own words, with the one in "less than a year" as a figure."""
     said = re.sub(r"\b(under|less than|over|more than|up to|at least|about) (?:a|an|one)\b(?= (?:year|month|week|day|hour|min))", r"\1 1", text_key(word))
+    said = _ORDINAL.sub("", said)            # 9th-25th, as a child's growth is given
     return _FIGURE.sub(lambda m: str(_FIGURES[m[0]]), said) if _FIGURE.search(said) else said
 
 

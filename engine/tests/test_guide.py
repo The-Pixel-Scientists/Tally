@@ -1372,3 +1372,20 @@ def test_a_line_is_drawn_through_figures_and_not_through_words(files, monkeypatc
     found = chooser.suggest_tried(files, s.meta, "series", {"series": ["n", "kind"], "time": ["when"]})
     assert [(x["procedure"], x["slots"]["show"]) for x in found] == [("chart", ["n"])]
     assert "chart" not in [x["procedure"] for x in chooser.suggest_tried(files, s.meta, "series", {"series": ["kind"], "time": ["when"]})]
+
+
+def test_tonnes_are_measured_and_are_no_count_of_things(files):
+    r = np.random.default_rng(3)
+    whole, share = r.normal(9000, 400, 40).round(), r.normal(0.42, 0.03, 40)
+    some = (whole * share).round()
+    for unit, first in (("tonnes", "anova_oneway"), ("bags", "rates")):
+        df = pd.DataFrame({"Council": ["A", "B", "C", "D"] * 10, f"Waste collected ({unit})": whole, f"Recycled ({unit})": some, "Recycling rate (%)": (100 * some / whole).round(1)})
+        meta = files.adopt("Waste", df, {}, {"kind": "upload"})
+        assert chooser.suggest_tried(files, meta, "groups", {"outcome": [meta["variables"][3]["name"]], "groups": ["Council"]})[0]["procedure"] == first
+
+
+def test_the_takings_come_of_the_tickets_sold(files):
+    r = np.random.default_rng(4)
+    meta = files.adopt("Shows", pd.DataFrame({"Sold": r.integers(100, 420, 50), "Box office": r.normal(5000, 900, 50).round()}), {}, {"kind": "upload"})
+    (line,) = [s for s in chooser.suggest(meta, "relate", {"vars": ["Sold", "Box_office"]}) if s["procedure"] == "regression_linear"]
+    assert line["slots"]["dependent"] == ["Box_office"]

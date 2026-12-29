@@ -92,3 +92,32 @@ def test_a_start_and_an_end_are_left_apart(kept):
     assert dated.moment(meta["variables"], lambda n: df[n]) is None
     with pytest.raises(Problem, match="does not hold dates"):
         transforms.apply(files, meta["id"], "one_date", {"date": "Start_time", "time": "End_time"})
+
+
+def by_quarter(year=lambda y: f"{y}/{str(y + 1)[2:]}", quarter=lambda q: f"Q{q}"):
+    rows = [(town, year(y), quarter(q), 100 + 3 * i + 9 * (q == 4) + (i * 7) % 5) for t, town in enumerate(("Ashby", "Borley")) for i, (y, q) in enumerate((y, q) for y in range(2019, 2026) for q in (1, 2, 3, 4))]
+    return pd.DataFrame(rows, columns=["Council", "Financial year", "Quarter", "Waste"])
+
+
+@pytest.mark.parametrize("year, quarter, first", [(lambda y: f"{y}/{str(y + 1)[2:]}", lambda q: f"Q{q}", "2019/20 Q1"), (int, int, "2019 Q1"), (lambda y: f"FY{y}", lambda q: f"Quarter {q}", "2019 Q1")])
+def test_a_year_and_a_quarter_are_put_together(kept, year, quarter, first):
+    files, meta = kept(by_quarter(year, quarter)[:28])
+    found = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["title"] == "A date in parts")
+    assert found["fix"]["args"] == {"year": "Financial_year", "quarter": "Quarter"}
+    (c,) = [c for c in chooser.cautions(files, meta, "series", {"series": ["Waste"], "time": ["Financial_year"]}) if c["kind"] == "date_in_parts"]
+    transforms.apply(files, meta["id"], c["fix"].pop("op"), c["fix"])
+    meta = files.read_meta(meta["id"])
+    when = c["fills"]["time"]
+    assert files.read_frame(meta)[when].tolist()[0] == first and not any(f["title"] == "A date in parts" for f in quality.check(meta, files.read_frame(meta))["findings"])
+    assert not chooser.cautions(files, meta, "series", {"series": ["Waste"], "time": [when]})
+    best = chooser.suggest_tried(files, meta, "series", {"series": ["Waste"], "time": [when]})[0]
+    assert best["procedure"] == "smoothing" and best["options"]["period"] == 4
+
+
+def test_questions_called_q_are_no_quarters(kept):
+    files, meta = kept(pd.DataFrame({"Year": [2024, 2025] * 6, "Q1": [1, 2, 3, 4] * 3, "Q2": [4, 3, 2, 1] * 3}))
+    df = files.read_frame(meta)
+    assert dated.parts(meta["variables"], lambda n: df[n]) is None
+    files, meta = kept(pd.DataFrame({"Year": [2024, 2025] * 6, "Quarter": ["Old Town", "Docks", "Market"] * 4}))
+    df = files.read_frame(meta)
+    assert dated.parts(meta["variables"], lambda n: df[n]) is None

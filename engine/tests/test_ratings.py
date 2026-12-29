@@ -429,3 +429,8 @@ def test_language_levels_under_a_heading_that_says_so():
     levels = ["B1", "A1", "C1", "A2", "B2", "C2"]
     assert ratings.grades(levels, "Level at start").steps == ("A1", "A2", "B1", "B2", "C1", "C2")
     assert ratings.grades(levels, "Plot") is None
+
+
+def test_growth_centiles_are_in_order():
+    said = ["<0.4th", "0.4th-2nd", "2nd-9th", "9th-25th", "25th-50th", "50th-75th", "75th-91st", "91st-98th", "98th-99.6th", ">99.6th"]
+    assert list(ratings.in_order(tuple(sorted(said))).steps) == said
