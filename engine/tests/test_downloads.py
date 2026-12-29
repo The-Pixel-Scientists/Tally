@@ -4,6 +4,7 @@ hand in Word and Excel on Windows, and in the PDF (issues #388, #394, #395)."""
 from __future__ import annotations
 
 import io
+import zipfile
 
 import numpy as np
 import pandas as pd
@@ -397,3 +398,31 @@ def test_the_names_in_the_rows_have_room_before_the_headings_do():
     heads = ["Donor", "N", "Adds up to", "Share of the whole", "Running share", "Mean", "Std. deviation", "Median", "Minimum", "Maximum"]
     wide = column_widths([heads, *[["Carla Nolan", "20", "550", "3.7%", "27.1%", "27.50", "27.60", "20.00", "5", "100"]] * 3], 468, 9)
     assert sum(wide) == pytest.approx(468) and wide[0] >= 9 * word_width("Carla Nolan")
+
+
+def opens(fmt: str, out: bytes) -> None:
+    """A download that its own program could open, with the picture sent for its chart in it."""
+    if fmt == "html":
+        assert b"data:image/png;base64," in out
+        return
+    with zipfile.ZipFile(io.BytesIO(out)) as z:
+        assert z.testzip() is None
+        assert fmt == "xlsx" or any(n.endswith(".png") for n in z.namelist()), f"no picture in the {fmt}"
+    {"docx": Document, "pptx": Presentation, "xlsx": load_workbook}.get(fmt, lambda x: None)(io.BytesIO(out))
+
+
+def test_a_report_with_a_picture_of_its_chart_downloads_as_everything(results):
+    """As the page sends it, with every chart drawn. Word failed for all of
+    them while the same report without its pictures was fine (#520)."""
+    words = lambda text: {"type": "sentence", "text": text}
+    mixed = {"id": "r1", "title": "Counts", "blocks": [words("Hello."), {"type": "chart", "chart": {"kind": "bar", "title": "T"}}, words("After."), {"type": "notice", "level": "info", "text": "Mind this."},
+                                                       {"type": "heading", "text": "More"}, {"type": "chart", "chart": {"kind": "bar", "title": "U"}}, words("The end.")]}
+    wide = {**mixed, "id": "r2", "blocks": [next(b for b in results["grid"]["blocks"] if b["type"] == "table"), *mixed["blocks"]]}
+    own = [{"id": "h", "kind": "heading", "text": "Mine"}, {"id": "n", "kind": "note", "text": "A note."}]
+    for items in ([mixed], [wide], [*results.values(), mixed], [mixed, *own, wide, *own]):
+        images = {f"{r['id']}/{i}": picture(*size) for r in items for (i, b), size in zip(((i, b) for i, b in enumerate(r.get("blocks") or []) if b["type"] == "chart"), [(1440, 900), (500, 1400)] * 9)}
+        assert images
+        for fmt in ("docx", "pptx", "xlsx", "html", "tex"):
+            opens(fmt, export.export(items, META, fmt, images, {}, theme=None)[0])
+    body = [p.text for p in word([mixed], {"r1/1": picture(1440, 900)}).paragraphs]
+    assert body.index("Hello.") < body.index("After.") < body.index("Mind this.") < body.index("The end.")

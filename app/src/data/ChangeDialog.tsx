@@ -20,6 +20,7 @@ import { SUMMARIES, measuresOf, needs, rulesOf } from './changes.ts';
 import type { Change, Field, Rule, Summary, Values } from './changes.ts';
 import { MergeAnswers } from './MergeAnswers.tsx';
 import { AnswersNow, WhatBands, WhatItIs, WorkOut } from './WorkOut.tsx';
+import { inAList } from './heading.ts';
 import { asName, formulaOfWorking, workingOf } from './workings.ts';
 import { ChooseCases, HowMany, OwnGroups, Ticks, conditionOf } from './ChooseCases.tsx';
 import { t, tr } from '../i18n/index.ts';
@@ -215,8 +216,7 @@ function SummariesInput({ variables, summaries, onChange }: { variables: Variabl
                 <option value="">{t('Choose a variable')}</option>
                 {variables.map((x) => (
                   <option key={x.name} value={x.name} disabled={x.type !== 'number' && SUMMARIES.find((s) => s.value === m.fn)?.numbers}>
-                    {x.name}
-                    {x.label ? ` (${x.label})` : ''}
+                    {inAList(x)}
                   </option>
                 ))}
               </select>

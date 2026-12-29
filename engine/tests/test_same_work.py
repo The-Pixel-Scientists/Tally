@@ -164,3 +164,63 @@ def test_a_spelling_chosen_one_month_is_the_one_the_next(shelf):  # noqa: F811
     assert set(frame(files, second)["Best"]) == {"The speaker", "Networking"} and here == {"The speaker", "Lunch"}
     apply(files, first, "merge", {"other": third, "how": "add_cases"})
     assert set(frame(files, first)["Best"]) == {"The speaker", "Lunch", "Networking"}
+
+
+def headed(files, i, name: str, words: str) -> tuple:
+    """A name typed over the heading of a variable, as in the table."""
+    return "cells", {"heading": {"column": [v["name"] for v in files.read_meta(i)["variables"]].index(name), "name": words}}
+
+
+@pytest.mark.parametrize("how", ["over the heading", "in the Variables view"])
+def test_what_goes_by_a_variable_renamed_since_goes_by_its_new_name(shelf, how):  # noqa: F811
+    """The next month came out unweighted and with a filter on nothing, and
+    not a word of it, where the new name was typed over a heading (#521)."""
+    files, opened = shelf
+    first, second, third = opened("October", month(80, 5)), opened("November", month(70, 6)), opened("December", month(60, 7))
+    change(files, first, ("split_answers", {"vars": ["Used"]}), ("select", {"mode": "filter", "expr": 'any(Age, "18-24", "65+")'}), ("weight", {"var": "Km"}), ("split", {"vars": ["Happy"]}))
+    one = files.read_meta(first)["sets"][0]["vars"][0]
+    for name, words, called in (("Age", "Age group", "Age_group"), ("Km", "How far", "How_far"), ("Happy", "Glad", "Glad"), (one, "First way", "First_way")):
+        change(files, first, headed(files, first, name, words) if how == "over the heading" else ("variable", {"name": name, "rename": called, "label": words if words != called else ""}))
+    change(files, first, ("compute", {"target": "Miles", "expr": "How_far / 1.609"}))
+    was = files.read_meta(first)
+    assert was["weight"] == "How_far" and was["filter"]["expr"] == 'any(Age_group, "18-24", "65+")' and was["split"] == ["Glad"] and "First_way" in was["sets"][0]["vars"]
+    for after, to in ((first, second), (second, third)):
+        said = apply(files, to, "same_work", {"other": after})["say"]
+        assert "could not be" not in said and "not weighted" not in said, said
+        now = files.read_meta(to)
+        assert (now["weight"], now["filter"], now["split"], [s["vars"] for s in now["sets"]]) == (was["weight"], was["filter"], was["split"], [s["vars"] for s in was["sets"]])
+        assert [(v["name"], v["label"]) for v in now["variables"]] == [(v["name"], v["label"]) for v in was["variables"]]
+        assert var(files, to, "Age_group")["label"] == "Age group"
+    result = run("descriptives", {"slots": {"vars": ["Miles"]}, "options": {}}, files, files.read_meta(second))
+    assert result["context"]["weight"] and result["context"]["filter"]
+
+
+def test_a_later_download_goes_by_the_new_heading_as_well(shelf):  # noqa: F811
+    files, opened = shelf
+    first, later_on = opened("Survey", people(60)), opened("Survey again", people(90))
+    change(files, first, ("weight", {"var": "Km"}), headed(files, first, "Km", "How far"), ("compute", {"target": "Miles", "expr": "How_far / 1.609"}))
+    apply(files, first, "later", {"other": later_on})
+    now = files.read_meta(first)
+    assert now["rows"] == 90 and now["weight"] == "How_far" and var(files, first, "How_far")["label"] == "How far"
+    got = frame(files, first)
+    assert (got["Miles"] - people(90)["Km"] / 1.609).abs().max() < 1e-9
+
+
+def test_a_heading_that_keeps_its_name_keeps_its_words(shelf):  # noqa: F811
+    """Only the words of it change, and those are done again too."""
+    files, opened = shelf
+    first, second = opened("October", month(80, 5).rename(columns={"Km": "How far?"})), opened("November", month(70, 6).rename(columns={"Km": "How far?"}))
+    name = next(v["name"] for v in files.read_meta(first)["variables"] if v["name"].startswith("How"))
+    change(files, first, headed(files, first, name, "How far!"))
+    said = apply(files, second, "same_work", {"other": first})["say"]
+    assert said == "The change made to October is made here too."
+    assert var(files, second, name)["label"] == var(files, first, name)["label"]
+
+
+def test_a_heading_already_there_is_told_of(shelf):  # noqa: F811
+    files, opened = shelf
+    first, second = opened("October", month(80, 5)), opened("November", month(70, 6).assign(Distance=1.0))
+    change(files, first, ("weight", {"var": "Happy"}), headed(files, first, "Km", "Distance"))
+    said = apply(files, second, "same_work", {"other": first})["say"]
+    assert "One could not be: “Km renamed Distance”" in said, said
+    assert sorted(frame(files, second)) == sorted([*month(70, 6), "Distance"]) and files.read_meta(second)["weight"] == "Happy"

@@ -164,6 +164,22 @@ def test_only_the_interface_may_call_from_a_web_view(guarded):
     assert "access-control-allow-origin" not in got.headers
 
 
+def test_the_window_may_read_an_error_nobody_planned_for(guarded, monkeypatch, capsys):
+    """An answer without the header for it cannot be read by the window,
+    which then says the engine stopped when it did not (#520)."""
+    def broken():
+        raise TypeError("a value from someone's data")
+
+    monkeypatch.setattr("tally_engine.app.load_all", broken)
+    for origin in ("tauri://localhost", "http://tauri.localhost"):
+        got = guarded.get("/catalogue", headers={"Origin": origin, "Authorization": f"Bearer {TOKEN}"})
+        assert got.status_code == 500 and got.json()["error"].startswith("Something went wrong working that out")
+        assert got.headers["access-control-allow-origin"] == origin
+    assert "access-control-allow-origin" not in guarded.get("/catalogue", headers={"Origin": "https://evil.example", "Authorization": f"Bearer {TOKEN}"}).headers
+    log = capsys.readouterr().out
+    assert "TypeError on GET /catalogue" in log and "someone's data" not in log
+
+
 # ---------------------------------------------------------------- the launch
 
 def test_the_launch_settings_are_checked():

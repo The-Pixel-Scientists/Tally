@@ -235,8 +235,6 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     for_groups = bygroup.Held()
     if token:
         app.add_middleware(Guard, token=token, port=port)
-    app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["*"], allow_headers=["Authorization", "Content-Type", "Content-Range"],
-                       expose_headers=["Content-Disposition", "X-File-Bytes", "X-Notes", "Range"])
 
     def files_for(_request: Request) -> Files:
         return the_files
@@ -279,6 +277,11 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
             asyncio.get_running_loop().run_in_executor(None, memory.give_back)
         return response
+
+    # Added last, so that it is outside all of the above: a window may read only an answer that says it may,
+    # and without this on an answer from crash() the app takes the engine to have stopped (#520)
+    app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["*"], allow_headers=["Authorization", "Content-Type", "Content-Range"],
+                       expose_headers=["Content-Disposition", "X-File-Bytes", "X-Notes", "Range"])
 
     async def body(request: Request) -> dict:
         """What the request sent. A route that waits for it (async def) runs

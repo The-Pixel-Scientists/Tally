@@ -52,14 +52,16 @@ def told(op: str, o: dict, df: pd.DataFrame | None, res: dict) -> dict | None:
     o = {k: v for k, v in o.items() if k != "op"} | res.get("settled", {})
     if op in AS_IT_STANDS and str(o.get("on") or "")[:10] == dt.date.today().isoformat():
         o["today"] = True               # and next month's list goes by its own day (same_work)
-    if op == "cells":                   # the variables typed into, and in how many cases
-        out = res.get("df")
+    if op == "cells":                   # the variables typed into, and in how many cases, or the name typed over a heading
+        out, labels = res.get("df"), res.get("settled", {}).get("labels")
+        if out is None and labels:
+            return {"vars": {}, "renamed": {}, "labels": labels}
         if df is None or out is None:
             return None
         before, after = list(df.columns), list(out.columns)
         renamed = {a: b for a, b in zip(before, after) if a != b and b not in before} if len(before) == len(after) else {}
         typed = {c: len(df) if len(out) < len(df) else int((~_alike(out[c].iloc[:len(df)], df[c])).sum()) for c in before if c in out.columns}
-        return {"vars": {c: n for c, n in typed.items() if n}, "renamed": renamed}
+        return {"vars": {c: n for c, n in typed.items() if n}, "renamed": renamed, **({"labels": labels} if labels else {})}
     if op == "sort_answers":
         return {"var": o.get("var"), "into": o.get("into")}
     try:
@@ -274,7 +276,7 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
     file's cases, where the other's are other people: a spelling chosen here
     is the one to go by there. today: what was overdue on the day it was
     asked here is what is overdue now in the other, a list of its own."""
-    from .transforms import OPS
+    from .transforms import OPS, edit_variable
 
     work = copy.deepcopy(other)
     df = files.read_frame(other).reset_index(drop=True)
@@ -303,9 +305,17 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
             continue
         if op == "cells":
             names = {a: b for a, b in (o.get("renamed") or {}).items() if a in out.df.columns}
-            out.df = out.df.rename(columns=names)
-            work["variables"] = [{**v, "name": names.get(v["name"], v["name"])} for v in work["variables"]]
-            out.rename(names)
+            labels = {n: x for n, x in (o.get("labels") or {}).items() if n in names.values() or n in out.df.columns}
+            try:                        # as a name given in the Variables view is, with the filter, the weight, the split and the sets that go by it (#521)
+                for a, b in names.items():
+                    out.df = edit_variable(work, out.df, {"name": a, "rename": b})["df"]
+                    out.rename({a: b})
+                for n, x in labels.items():
+                    edit_variable(work, out.df, {"name": n, "label": x})
+            except Problem:             # there is one of that name here already
+                out.sure = False
+                leave()
+                continue
             if typed := {names.get(n, n): k for n, k in (o.get("vars") or {}).items()}:
                 k = sum(typed.values())
                 out.left.append(f"{k:,} {'value' if k == 1 else 'values'} typed into {_names(list(typed))}")
@@ -350,7 +360,7 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
                     kept, was = _pair(pd.Series(_marks(res["df"].reset_index(drop=True), list(plain))), pd.Series(_marks(plain, list(plain))))
                     res["df"] = res["df"].reset_index(drop=True).assign(**{ROW: pd.Series(out.df[ROW].to_numpy()[was], index=kept)})
             elif op in ("autorecode", "bins", "group_answers"):
-                goes_by = lambda n: any(s.get("op") in BY_NUMBER and (_mentions(_said(s.get("o")), n) or _mentions(_said(s.get("o")), _name_now(after, n))) and not (s.get("op") == "variable" and set(s.get("o") or {}) <= {"name", "rename", "label", "folder"}) for s in after)  # noqa: B023
+                goes_by = lambda n: any(s.get("op") in BY_NUMBER and (_mentions(_said(s.get("o")), n) or _mentions(_said(s.get("o")), _name_now(after, n))) and not (s.get("op") == "variable" and set(s.get("o") or {}) <= {"name", "rename", "label", "folder"}) and not (s.get("op") == "cells" and not (s.get("o") or {}).get("vars")) for s in after)  # noqa: B023
                 res, said_how = _as_first(op, work, out.df, o, first, old, out, goes_by)
             else:
                 asked: list = []                    # what AUTORECODE in syntax wants to know, and nothing here says
@@ -853,6 +863,8 @@ def same_work(files, meta: dict, source: dict) -> dict:
     there = {v["name"]: v for v in now.meta["variables"]}
     for key in ("weight", "filter", "design"):
         meta[key] = now.meta.get(key)
+    if meta.get("weight") not in there:
+        meta["weight"] = None               # and it is said below
     meta["split"] = [n for n in source.get("split") or [] if n in there]
     if source.get("base"):
         meta["base"] = source["base"]

@@ -200,3 +200,18 @@ def test_a_condition_makes_a_yes_or_a_no(files, expr, answers, label):
     new = transforms.apply(files, s.meta["id"], "compute", {"target": "x", "expr": expr})["meta"]["variables"][-1]
     assert (new.get("values") or {}, new["label"]) == (answers, label)
     assert transforms.apply(files, s.meta["id"], "compute", {"target": "pay", "expr": "pay > 25000"})["meta"]["variables"][0].get("values") in (None, {}), "a variable that was there keeps what is said of it"
+
+
+def test_a_filter_that_no_longer_works_empties_nothing_and_says_so():
+    """A project saved with one (#521): the table came up grey and empty."""
+    variables = [{"name": "Which_room", "type": "text", "values": {}}]
+    said = chosen.as_said({"expr": 'any(Room, "Garden", "Harbour")'}, variables)
+    assert "no longer works, as there is no variable called Room" in said["words"] and "picked" not in said
+    assert "no longer works" not in chosen.as_said({"expr": 'any(Which_room, "Garden", "Harbour")'}, variables)["words"]
+    meta = {"id": "x", "rows": 5, "variables": variables, "filter": {"expr": 'Room = "Garden"'}}
+
+    class Shelf:
+        def read_frame(self, meta, names):
+            return pd.DataFrame({n: ["Garden"] * 5 for n in names})
+
+    assert list(chosen.order(Shelf(), meta, 1)) == [0, 1, 2, 3, 4]

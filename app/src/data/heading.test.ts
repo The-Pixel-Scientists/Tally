@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from 'vitest';
 
-import { headingOf } from './heading.ts';
+import { headingOf, inAList } from './heading.ts';
 
 it.each([
   ['Sign_ups', 'Sign-ups', 'Sign-ups'],
@@ -14,4 +14,17 @@ it.each([
 ])('puts %s, labelled %s, under %s in Basic', (name, label, shown) => {
   expect(headingOf({ name, label }, 'basic')).toBe(shown);
   expect(headingOf({ name, label }, 'expert')).toBe(name);
+});
+
+it.each([
+  ['Price', 'Price (£)', 'Price (£)'],
+  ['still_owed', 'Still owed (£)', 'Still owed (£)'],
+  ['Price_2', 'Price ($)', 'Price_2 (Price ($))'], // the second of two prices, so the name tells them apart
+  ['engagement', 'engagement (mean of 8 questions)', 'engagement (mean of 8 questions)'],
+  ['q1', 'How old are you?', 'q1 (How old are you?)'],
+  ['Town', 'Town', 'Town'],
+  ['Town', ' Town ', 'Town'],
+  ['age', '', 'age'],
+])('lists %s, labelled %s, as %s', (name, label, shown) => {
+  expect(inAList({ name, label })).toBe(shown);
 });

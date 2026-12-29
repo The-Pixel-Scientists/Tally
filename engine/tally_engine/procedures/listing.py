@@ -81,14 +81,14 @@ def how_to_list(files, meta: dict, name: str, by: list[str]) -> dict | None:
     else:
         whose = None
     late = step["op"] != "past_limit"
-    return {"procedure": "case_list", "many": k, "options": {"most": min(MOST_CASES, max(50, k)), **({"say": say} if say == "no" else {})},
+    return {"procedure": "case_list", "many": k, "made_by": step["op"], "options": {"most": min(MOST_CASES, max(50, k)), **({"say": say} if say == "no" else {})},
             "slots": {"vars": list(dict.fromkeys([*(n for n in (called, whose) if n), *by, *of])), "only": [name], "sort": of[:1] if late else by[:1]}}
 
 
 def offer(ctx, res: Result, name: str, by: list[str]) -> None:
     """A button under the count, for the list. Not where the file is split, as a list for each of its groups would follow one press."""
     if not ctx.group and (how := how_to_list(ctx.files, ctx.meta, name, by)):
-        how.pop("many")
+        del how["many"], how["made_by"]
         res.then("List the ones that are not" if how["options"].get("say") == "no" else "List which ones they are", run=how)
 
 

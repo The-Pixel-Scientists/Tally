@@ -34,12 +34,16 @@ def test_contracts_that_end_in_the_next_three_months_and_which(files):
     assert c["text"].startswith("End date is the day each comes to an end.") and c["fix_label"] == "Work out which are still running"
     k = int(d["End date"].between(TODAY, TODAY + pd.DateOffset(months=3)).sum())
     way = c["ways"][0]
-    assert way["fix_label"] == f"See the {k} that run out in the next 3 months" and way["fills"] == {"vars": ["End_date_soon"]}
+    assert way["fix_label"] == f"See the {k} that run out in the next 3 months" and way["fills"] == {"vars": ["End_date_soon"], "by": ["Category"]}
     out = transforms.apply(files, s.meta["id"], way["fix"]["op"], way["fix"])
     assert files.read_frame(out["meta"])["End_date_soon"].sum() == k and out["say"].startswith(f"End_date_soon made: {k} of 60 cases with a date run out from ")
     assert out["meta"]["variables"][-1]["label"].startswith("Ends from ")
-    listed = next(x for x in chooser.suggest_tried(files, out["meta"], "describe", {"vars": ["End_date_soon"]}) if x["procedure"] == "case_list")
-    assert listed["slots"] == {"vars": ["Contract_ref", "Supplier", "End_date"], "only": ["End_date_soon"], "sort": ["End_date"]}
+    assert way["goal"] == "describe"
+    found = chooser.suggest_tried(files, out["meta"], way["goal"], way["fills"])
+    listed = found[0]
+    assert listed["procedure"] == "case_list" and listed["best"] and [x["procedure"] for x in found if x["best"]] == ["case_list"], "the button said “See the ones”, so the list comes first"
+    assert found[1]["procedure"] == "crosstabs", "and how many is still there to ask for"
+    assert listed["slots"] == {"vars": ["Contract_ref", "Supplier", "Category", "End_date"], "only": ["End_date_soon"], "sort": ["End_date"]}
     made = transforms.apply(files, s.meta["id"], c["fix"]["op"], c["fix"])["meta"]
     name = c["fix"]["into"][0]
     assert next(v for v in made["variables"] if v["name"] == name)["label"].startswith("Still running on ")
@@ -48,6 +52,16 @@ def test_contracts_that_end_in_the_next_three_months_and_which(files):
     s.meta = made
     r = s.run("case_list", over["options"], **over["slots"])
     assert len(r.tables()[0]["rows"]) == 30 and "say “No” to Still running on " in r.sentences()[0]
+
+
+def test_the_ones_that_run_out_are_listed_from_a_comparison_too(files):
+    s = Study(files, contracts())
+    way = told(s, "groups", {"outcome": ["End_date"], "groups": ["Category"]}, "in_date")["ways"][0]
+    assert way["goal"] == "describe" and way["fills"] == {"vars": ["End_date_soon"], "by": ["Category"]}
+    made = transforms.apply(files, s.meta["id"], way["fix"]["op"], way["fix"])["meta"]
+    assert chooser.suggest_tried(files, made, way["goal"], way["fills"])[0]["procedure"] == "case_list"
+    compared = chooser.suggest_tried(files, made, "groups", {"outcome": ["End_date_soon"], "groups": ["Category"]})
+    assert compared[0]["procedure"] != "case_list", "somebody who asks how groups differ is still told that first"
 
 
 def test_all_to_come_and_all_gone(files):

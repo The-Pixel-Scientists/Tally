@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import { useStay } from '../app/stay.ts';
 import { useStore } from '../app/store.tsx';
+import { inAList } from '../data/heading.ts';
 import type { ExportFormat } from '../engine/client.ts';
 import { isResult } from '../engine/types.ts';
 import type { Group } from '../engine/types.ts';
@@ -239,7 +240,7 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
               <option value="">{t('Choose a variable')}</option>
               {variables.map((v) => (
                 <option key={v.name} value={v.name}>
-                  {mode === 'basic' ? called(v.name) : v.label ? `${v.name} (${v.label})` : v.name}
+                  {mode === 'basic' ? called(v.name) : inAList(v)}
                 </option>
               ))}
             </select>

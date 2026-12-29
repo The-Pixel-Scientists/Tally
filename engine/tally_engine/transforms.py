@@ -1257,8 +1257,9 @@ def _head(meta, df, o):
                 label = f"{label} ({unit})"                      # what it is in is still so, and results are said in it
         elif kept:
             label = kept
+        settled = {"labels": {name: label}}
         out = edit_variable(meta, df, {"name": old, "rename": name, "label": label})
-        return out if name != old else {"say": f"{old} keeps its name." if label == (kept or "") else f"{old} is now called {label}."}
+        return {**out, "settled": settled} if name != old else {"say": f"{old} keeps its name." if label == (kept or "") else f"{old} is now called {label}.", "settled": settled}
     out = cells.widened(df, at + 1)
     made = out.columns[at]
     more = " Your words are its label." if label else ""

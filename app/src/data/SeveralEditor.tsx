@@ -14,13 +14,13 @@ import { useStore } from '../app/store.tsx';
 import type { DataFile, Measure, Variable } from '../engine/types.ts';
 import { useRefused } from '../ui/Refused.tsx';
 import { useMeasureWords } from '../ui/icons.tsx';
+import { inAList } from './heading.ts';
 import { missingWords, parseMissing } from './missing.ts';
 import { ValueLabels, labelsOf, rowsToLabel } from './ValueLabels.tsx';
 import { parseCodes } from './VariableEditor.tsx';
 import { plural, t } from '../i18n/index.ts';
 
 const field = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm';
-const named = (v: Variable) => (v.label ? `${v.name}: ${v.label}` : v.name);
 
 export type LabelsFrom = 'keep' | 'like' | 'typed' | 'none';
 
@@ -134,7 +134,7 @@ export function SeveralEditor({ file, variables, start, onClose }: { file: DataF
               <select value={like} onChange={(e) => setLike(e.target.value)} className={field} aria-describedby={`${id}-like`}>
                 {givers.map((v) => (
                   <option key={v.name} value={v.name}>
-                    {named(v)}
+                    {inAList(v)}
                   </option>
                 ))}
               </select>

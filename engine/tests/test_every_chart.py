@@ -14,10 +14,13 @@ import pandas as pd
 import pytest
 from conftest import Study, data
 from test_compare import KNOWN
+from test_downloads import META, opens, picture
 
+from tally_engine import export
 from tally_engine.procedures import load_all, run as run_procedure
 
 CASES = json.loads((Path(__file__).resolve().parents[2] / "app" / "e2e" / "cases.json").read_text(encoding="utf-8"))
+PICTURE = picture(1440, 900)
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c["procedure"])
@@ -30,10 +33,16 @@ def test_every_analysis_has_a_chart(files, case):
     meta = Study(files, data(case["file"].removesuffix(".csv")), known=KNOWN if case["known"] else None, weight=case["weight"]).meta if case["file"] else None
     if case["procedure"] == "case_list":
         return                                      # the cases themselves, with nothing worked out from them to draw
-    charts = [b["chart"] for b in run_procedure(case["procedure"], {"slots": case["slots"], "options": options}, files, meta)["blocks"] if b["type"] == "chart"]
+    result = {**run_procedure(case["procedure"], {"slots": case["slots"], "options": options}, files, meta), "id": "r"}
+    charts = [b["chart"] for b in result["blocks"] if b["type"] == "chart"]
     assert charts, "no chart, with every option on"
     for c in charts:
         assert c.get("headline") and c.get("description"), f"{c['title']} says nothing about what it shows"
+    # And it downloads with its pictures in it, as either mode sends it: Word failed for 72 of these in Basic, and nothing here sent a picture (#520)
+    for item in (result, *export.for_basic([result])):
+        images = {f"r/{i}": PICTURE for i, b in enumerate(item["blocks"]) if b["type"] == "chart"}
+        for fmt in ("docx", "pptx") if item is result else ("docx", "pptx", "xlsx", "html", "tex"):
+            opens(fmt, export.export([item], META, fmt, images)[0])
 
 
 @pytest.fixture()
