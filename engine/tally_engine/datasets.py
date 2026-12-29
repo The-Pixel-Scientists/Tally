@@ -449,6 +449,8 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
     apart = distinct == len(valid) == 2 and not labelled and (valid.abs().max() > 10 or not whole) and not (whole and valid.max() - valid.min() == 1) and not (whole and valid.min() >= 1900 and valid.max() <= 2100)
     if distinct == 2 and not labelled and not whole and valid.min() >= 1 and _WAS_PAID.search(said.replace("_", " ")):
         return "scale"                  # 27.50 for the morning and 55.00 for the day, which are to be added up
+    if 1 <= distinct <= 2 and not labelled and whole and valid.min() > 1 and valid.max() >= 10 and valid.max() - valid.min() != 1 and textfiles.amounts_to_add(said) and not _CODED.search(said.replace("_", " ")):
+        return "scale"                  # parking fines of 50 and 70, and a wage of 2,100 every month
     if distinct <= 2 and not (apart and not _CODED.search(said.replace("_", " "))):               # the visitors of version A and of version B are numbers
         return "nominal"
     if whole and (valid.min() > 0 or valid.min() == 0 and re.search(r"[ _]type\s*$", said, re.I | re.M)) and any(_WHICH_ONE.fullmatch(line.strip()) or valid.max() > 25 and _OR_HOW_MANY.fullmatch(line.strip()) for line in said.replace("_", " ").splitlines()) \
@@ -602,25 +604,41 @@ def _as_the_rest_of_them(variables: list[dict]) -> None:
                 v["measure"] = "scale"
     # Inherent score from 1 to 25, and Residual score of which there are but eight different ones: one is no more a set of groups than the other
     plain = [v for v in variables if v["type"] == "number" and not v["values"]]
+    amounts = {less for v in plain if v["measure"] == "scale" for less in _less_a_word(v)}
     for v in plain:
-        if v["measure"] == "ordinal" and (v["stats"].get("max") or 0) > 5 and any(w["measure"] == "scale" and but_one_word(v, w) for w in plain):
+        if v["measure"] == "ordinal" and (v["stats"].get("max") or 0) > 5 and not amounts.isdisjoint(_less_a_word(v)):
             v["measure"] = "scale"
+
+
+def _less_a_word(v: dict) -> set[tuple]:
+    """A name of two words or more, with each of them left out in turn: Inherent score is "... score" and "inherent ..."."""
+    words = re.findall(r"\w+", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", v.get("label") or v["name"]).replace("_", " ").lower())
+    return {(*words[:i], None, *words[i + 1:]) for i in range(len(words))} if len(words) > 1 else set()
 
 
 def but_one_word(a: dict, b: dict) -> bool:
     """Whether two names are alike but for one word: Inherent score and Residual score, Score before and Score after."""
-    one, other = (re.findall(r"\w+", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", v.get("label") or v["name"]).replace("_", " ").lower()) for v in (a, b))
-    return len(one) == len(other) >= 2 and sum(x != y for x, y in zip(one, other)) == 1
+    return len(_less_a_word(a) & _less_a_word(b)) == 1
 
 
-def _named_by_its_number(variables: list[dict], asked: list[dict], df: pd.DataFrame) -> None:
+def _seen_together(variables: list[dict], known: dict, read: Callable) -> None:
+    """What only the whole file can say of a variable, once all of it is
+    described: that it is measured as others named like it are, or says which
+    of them. A file is described a few columns at a time, and those alike may
+    lie either side of the join. read(name) gives a variable's values."""
+    free = [v for v in variables if known.get(v["name"], {}).get("measure") not in MEASURES]
+    _named_by_its_number(variables, free, read)
+    _as_the_rest_of_them(free)
+
+
+def _named_by_its_number(variables: list[dict], asked: list[dict], read: Callable) -> None:
     """Preferred: 507, beside Sample 214, Sample 507 and Sample 839. It says
     which of those columns, by the number that a taster is given to go by."""
     for v in asked:
         if v["type"] != "number" or v["values"] or not 2 <= (v["stats"].get("distinct") or 0) <= 12 or not 100 <= (v["stats"].get("min") or 0) <= (v["stats"].get("max") or 0) < 1900:
             continue
         found = {}
-        for x in sorted(df[v["name"]].dropna().unique()):
+        for x in sorted(read(v["name"]).dropna().unique()):
             said = [w["label"] or w["name"] for w in variables if w is not v and re.search(rf"(?<!\d){x:g}(?!\d)", w["label"] or w["name"])]
             if x % 1 or len(said) != 1:
                 break
@@ -630,9 +648,10 @@ def _named_by_its_number(variables: list[dict], asked: list[dict], df: pd.DataFr
                 v["measure"], v["values"] = "nominal", found
 
 
-def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> list[dict]:
+def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None, *, part: bool = False) -> list[dict]:
     """The variables list for a frame, keeping what is already known about
-    each (label, value labels, missing codes, measure) and filling the rest."""
+    each (label, value labels, missing codes, measure) and filling the rest.
+    With `part` the frame is some columns of a file, and _seen_together is for whoever holds them all."""
     known = known or {}
     out = []
     for col in df.columns:
@@ -676,8 +695,8 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
             if isinstance(k.get("cuts"), list) and 0 < len(k["cuts"]) < 100 and all(isinstance(c, (int, float)) and np.isfinite(c) for c in k["cuts"]):
                 v["cuts"] = [float(c) for c in k["cuts"]]
         out.append(v)
-    _named_by_its_number(out, [v for v in out if known.get(v["name"], {}).get("measure") not in MEASURES], df)
-    _as_the_rest_of_them([v for v in out if known.get(v["name"], {}).get("measure") not in MEASURES])
+    if not part:
+        _seen_together(out, known, lambda n: df[n])
     return out
 
 
@@ -2144,10 +2163,11 @@ class Files:
                 raise Problem("The data changed while it was being saved. Try again.")
             frame = tidy_frame(got.reset_index(drop=True))
             del got
-            variables += build_variables(frame, info)
+            variables += build_variables(frame, info, part=True)
             arrays += pa.Table.from_pandas(frame, preserve_index=False, nthreads=None if len(frame) > 100_000 else 1).columns
             empties |= dict(frame.iloc[:0].items())
             del frame
+        _seen_together(variables, info, lambda n: arrays[columns.index(n)].to_pandas())
         table = pa.Table.from_arrays(arrays, names=list(columns))
         table = table.replace_schema_metadata(pa.Table.from_pandas(pd.DataFrame(empties), preserve_index=False).schema.metadata)
         meta["variables"] = variables
@@ -2281,7 +2301,7 @@ class Files:
                 part[n] = measured(s, n, info[n])
             frame = without_noise(tidy_frame(pd.DataFrame(part, index=index)), info)
             del part
-            variables += build_variables(frame, info)
+            variables += build_variables(frame, info, part=True)
             arrays += pa.Table.from_pandas(frame, preserve_index=False, nthreads=None if len(frame) > 100_000 else 1).columns
             empties |= dict(frame.iloc[:0].items())
             del frame
@@ -2297,6 +2317,7 @@ class Files:
                 arrays[at] = pa.Table.from_pandas(turned, preserve_index=False).column(0)
             else:
                 variables[at]["either_way"] = True
+        _seen_together(variables, info, lambda n: arrays[names.index(n)].to_pandas())
         notes = [*(df.notes if isinstance(df, Pieces) else (source or {}).get("notes") or []), *textfiles.date_notes(told)]
         named, held_sets, taken_sets = dict(zip(original, names)), [], set()
         for s in (source or {}).get("sets") or []:

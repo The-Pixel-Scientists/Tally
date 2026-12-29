@@ -30,7 +30,7 @@ import re
 import threading
 from collections import OrderedDict
 
-from . import amounts, beginnings, counted, dated, studies, worked_out
+from . import amounts, beginnings, counted, dated, made_of, studies, worked_out
 from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem, a_questions_mark, code_key, text_key
@@ -701,7 +701,12 @@ def all_that_add_up(variables: dict[str, dict], names: list[str], by: dict | Non
     """Those of these that can be added together: Budget, and Actual in the same money beside it."""
     said = lambda n: f"{n} {variables[n].get('label') or ''}".replace("_", " ")
     unit = lambda n: m[1] if (m := re.search(r"\(([^()]*)\)\s*$", str(variables[n].get("label") or ""))) else ""
-    plainly = {n for n in names if adds_up(variables[n]) or by and time_spent(variables[n], by)}
+    plainly = {n for n in names if adds_up(variables[n]) or by and time_spent(variables[n], by) or by is None and a_timesheet(variables, variables[n])}
+    quarters = [n for n in names if re.fullmatch(r"\W*(q|qtr|quarter ?)[1-4]( (actual|spend|spent))?\W*", re.sub(r"\([^()]*\)", "", str(variables[n].get("label") or n)), re.I)]
+    if len(quarters) > 1 and all(variables[n].get("measure") == "scale" and (variables[n].get("stats") or {}).get("max", 0) > 10 for n in quarters) and any(re.search(r"\bbudget\b", said(n), re.I) and adds_up(variables[n]) for n in variables):
+        plainly |= set(quarters)                    # what was spent in each quarter, beside the budget for the year; Q1 to Q4 are as often questions
+    if (both := made_of.in_and_out(list(variables.values()))) and both["in"] in names:
+        plainly.add(both["in"])                    # income beside what it cost is an event's, and not a person's
     units = {unit(n) for n in plainly}
     return [n for n in names if n in plainly or variables[n].get("measure") == "scale" and unit(n) in units and "%" not in said(n) and _BESIDE_AN_AMOUNT.search(said(n))]
 
@@ -716,6 +721,14 @@ def time_spent(v: dict, by: dict) -> bool:
     said = lambda x: f"{x['name']} {x.get('label') or ''}".replace("_", " ")
     return v["type"] == "number" and v.get("measure") == "scale" and bool(re.search(r"\b(hours|hrs|minutes|mins)\b", said(v), re.I) and _SPENT.search(said(v)) and _SPENT_ON.search(said(by))
                                                                                     or re.fullmatch(r"\W*(total )?(hours|hrs)\W*", str(v.get("label") or v["name"]), re.I) and dated.who_worked([str(by.get("label") or by["name"])]))
+
+
+def a_timesheet(variables: dict[str, dict], v: dict) -> bool:
+    """Whether a column of hours is a log of them: dated, with several rows
+    for each person or job. In a list of staff, a row each, Hours are those
+    of a contract."""
+    several = lambda w: 2 * (w.get("stats") or {}).get("distinct", 0) <= (w.get("stats") or {}).get("valid", 0)
+    return any(w["type"] == "date" for w in variables.values()) and any(several(w) and time_spent(v, w) for w in variables.values() if w is not v)
 
 
 A_CHART_FOR_EACH = 12            # past this many groups, one table of them all before a chart for each
@@ -1362,7 +1375,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]
     if goal in ("series", "groups", "relate", "predict", "describe") and (one := over_time(files, meta, goal, names)):
         return [one]
-    if names and goal not in ("missing", "population", "plan") and not set_against(files, meta, goal, slots) and (one := counted_up(files, meta)):
+    if names and goal not in ("missing", "population", "plan") and not set_against(files, meta, goal, slots) and (one := counted_up(files, meta, as_list(slots.get({"describe": "vars", "series": "series", "groups": "outcome"}.get(goal, ""))))):
         return [one]                    # what is said of a handful of rows would be wrong of the many they stand for
     if names and goal in ("describe", "groups", "relate", "predict", "series") and (one := for_everybody(files, meta, goal, names, [n for r in GROUP_ROLES for n in as_list(slots.get(r))])):
         return [one]                    # everybody twice over is no more cases
@@ -1376,8 +1389,16 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered.append(one)
     if goal in ("describe", "groups", "series") and not numbered and (one := on_every_row(files, meta, goal, variables, slots)):
         numbered.append(one)
-    if goal in ("describe", "groups") and not numbered and (one := still_in_date(files, meta, goal, variables, slots)):
+    if goal in ("describe", "groups") and not numbered and (one := still_in_date(files, meta, goal, variables, slots) or still_to_do(files, meta, goal, variables, slots)):
         return [one]
+    if goal in ("describe", "groups", "repeated") and not numbered and (one := what_it_comes_to(files, meta, goal, variables, slots) or what_was_left(files, meta, goal, variables, slots)):
+        numbered.append(one)
+    if goal in ("describe", "groups") and not numbered and (one := by_its_chance(files, meta, goal, variables, slots) or by_its_weight(files, meta, goal, variables, slots)):
+        numbered.append(one)
+    if goal in ("describe", "groups", "repeated") and not numbered and (one := against_its_limit(files, meta, goal, variables, slots)):
+        return [one]
+    if goal == "describe" and not numbered and (one := how_overdue(files, meta, variables, slots)):
+        numbered.append(one)
     if goal in ("describe", "groups") and not numbered and (one := large_and_small_alike(files, meta, goal, variables, slots)):
         numbered.append(one)
     if goal in ("describe", "groups", "predict") and not numbered and (one := part_time_pay(files, meta, goal, variables, slots)):
@@ -1588,10 +1609,12 @@ def counted_though_off(files, meta: dict, goal: str, variables: dict[str, dict],
     sums = all_that_add_up(variables, amounts_) if amounts_ else []
     if not sums or meta.get("filter"):
         return None
-    for v in variables.values():
-        distinct = (v.get("stats") or {}).get("distinct", 0)
-        if v["name"] in asked or v["type"] not in ("text", "number") or v.get("measure") == "scale" or not 2 <= distinct <= 15 or v["type"] == "number" and not v.get("values"):
-            continue
+    may = [v for v in variables.values() if v["name"] not in asked and v["type"] in ("text", "number") and v.get("measure") != "scale" and 2 <= (v.get("stats") or {}).get("distinct", 0) <= 15
+           and (v["type"] == "text" or any(_IT_CAME_TO_NOTHING.fullmatch(str(x).strip()) for x in (v.get("values") or {}).values()))]
+    if len(may) > 3:                # which of five hundred questions says so: the first of the rows tell, in one look
+        first = files.read_window(meta, [v["name"] for v in may], 0, 5000)
+        may = [v for v in may if v["type"] == "number" or any(_IT_CAME_TO_NOTHING.fullmatch(str(a).strip()) for a in first[v["name"]].dropna().unique())]
+    for v in may:
         df = files.read_frame(meta, [v["name"], *sums])
         said = {a: str((v.get("values") or {}).get(code_key(a), a)).strip() for a in df[v["name"]].dropna().unique()}
         off = [a for a, words in said.items() if _IT_CAME_TO_NOTHING.fullmatch(words)]
@@ -1677,6 +1700,206 @@ def still_in_date(files, meta: dict, goal: str, variables: dict[str, dict], slot
     return {"kind": "in_date", "variable": ends[0], "text": text, "fills": fills, "fix": fix, "fix_label": f"{label}, leaving out those with no date" if blank else label,
             **({"ways": [{"fix": {**fix, "blank": "no"}, "fix_label": f"{label}, with no date as a no"}]} if blank else {}),
             **({"or": {k: or_[k] for k in ("fix", "fix_label", "becomes")}} if or_ and "fix" in or_ and or_.get("becomes") else {})}
+
+
+def still_to_do(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """The day a task or a bill is due, beside whether it is done: which are
+    overdue today is what the list is kept for (todo.py)."""
+    from . import expiry, todo
+    from .transforms import free_name
+
+    role = "outcome" if goal == "groups" else "vars"
+    about = [n for n in as_list(slots.get(role)) if n in variables]
+    if len(about) != 1 or variables[about[0]]["type"] != "date" or expiry.runs_out(variables[about[0]]) or not todo.DUE.search(todo.said_of(variables[about[0]])) or any(str(v.get("label") or v["name"]).lower().startswith("overdue") for v in variables.values()):
+        return None
+    due, said = about[0], lambda n: variables[n].get("label") or n
+    if any(v["type"] == "date" and n != due and dated.against_a_target(said(due), said(n)) and not _BEGAN.search(said(n).replace("_", " ")) for n, v in variables.items()):              # the day each was done says more (came_by_its_day)
+        return None
+    found = []
+    for n, v in variables.items():
+        if n not in {x for r in slots.values() for x in as_list(r)} and v["type"] in ("text", "number") and (v.get("stats") or {}).get("distinct", 0) <= 101:
+            answers = files.read_frame(meta, [n])[n].dropna().unique().tolist()
+            if over := todo.finished(v, answers):
+                found.append((n, over))
+    if len(found) != 1:
+        return None
+    state, over = found[0]
+    now = dt.date.today()
+    d = files.read_frame(meta, [due, state])
+    done = d[state].isin(over)
+    late = (d[due].dt.date < now) & ~done
+    if d[due].notna().sum() < 5 or not late.any() or not ((d[due].dt.date >= now) | done).any():
+        return None
+    into = free_name("overdue", list(variables))
+    called = [str((variables[state].get("values") or {}).get(code_key(x), f"{x:g}" if isinstance(x, float) else x)) for x in over]
+    or_ = ungrouped(variables, due)
+    k = int(late.sum())
+    return {"kind": "overdue", "variable": due, "becomes": into, "fills": {role: [into]},
+            "text": f"{k:,} of these {len(d):,} {'has' if k == 1 else 'have'} a day before today under {said(due)}, and {'does' if k == 1 else 'do'} not say {' or '.join(f'“{x}”' for x in called[:3])}{' or the like' if len(called) > 3 else ''} under {said(state)}. Tally can make that a yes or a no for each, as things stand today.",
+            "fix": {"op": "overdue", "due": due, "status": state, "finished": over, "on": now.isoformat(), "into": into}, "fix_label": "See which are overdue",
+            **({"or": {k: or_[k] for k in ("fix", "fix_label", "becomes")}} if or_ and "fix" in or_ and or_.get("becomes") else {})}
+
+
+def what_it_comes_to(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Three tickets at £12.50: what the row comes to is the one times the other (made_of.py)."""
+    from .transforms import free_name
+
+    about = [n for n in as_list(slots.get("vars")) if n in variables]
+    found = made_of.so_many_at_so_much(list(variables.values())) if goal == "describe" and about else None
+    if not found or found["price"] not in about or set(about) - {found["many"], found["price"]}:
+        return None
+    many, price = found["many"], found["price"]
+    d = files.read_frame(meta, [many, price]).dropna()
+    if len(d) < 5 or d[price].min() < 0 or d[many].nunique() < 2:
+        return None
+    _, money = as_said(found["label"], lambda y: fmt_num(y, 0))
+    into = free_name(re.sub(r"\W+", "_", re.sub(r" \(.*", "", found["label"])), list(variables))
+    said = lambda n: variables[n].get("label") or n
+    return {"kind": "what_it_comes_to", "variable": price, "becomes": into, "fills": {"vars": [into]},
+            "text": f"An average of {made_of.bare(variables[price])} takes one of a thing for as much as a hundred. Each {made_of.bare(variables[price])} times its {made_of.bare(variables[many])} is what the row comes to, {money(float((d[many] * d[price]).sum()))} in all.",
+            "fix": {"op": "compute", "target": into, "expr": f"{many} * {price}", "label": found["label"]}, "fix_label": "Work out what each comes to"}
+
+
+def what_was_left(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """What each event took, and what it cost: the one less the other is what it was for."""
+    from .transforms import free_name
+
+    role = {"groups": "outcome", "repeated": "measures"}.get(goal, "vars")
+    about = [n for n in as_list(slots.get(role)) if n in variables]
+    found = made_of.in_and_out(list(variables.values())) if about else None
+    if not found or set(about) - {found["in"], found["out"]} or goal != "repeated" and about == [found["out"]]:
+        return None
+    a, b = found["in"], found["out"]
+    d = files.read_frame(meta, [a, b]).dropna()
+    if len(d) < 5 or d[[a, b]].min().min() < 0 or (d[a] < d[b]).mean() > 0.75:                # in hundreds, or by the head, if nearly all of them cost more
+        return None
+    left = d[a] - d[b]
+    _, money = as_said(found["label"], lambda y: fmt_num(y, 0))
+    total, lost = float(left.sum()), int((left < 0).sum())
+    into = free_name(re.sub(r"\W+", "_", re.sub(r" \(.*", "", found["label"])), list(variables))
+    return {"kind": "what_was_left", "variable": a, "becomes": into, "fills": {role: [into]} if goal != "repeated" else {"vars": [into]}, **({"goal": "describe"} if goal == "repeated" else {}),
+            "text": f"{made_of.bare(variables[a])} less {made_of.bare(variables[b])} is {money(total)} over these {len(d):,}"
+                    + (f", and {lost:,} of them cost more than {'it' if lost == 1 else 'they'} took" if lost else "") + ". Tally can work out what was left for each.",
+            "fix": {"op": "compute", "target": into, "expr": f"{a} - {b}", "label": found["label"]}, "fix_label": "Work out what was left"}
+
+
+def _within(label: str) -> str:
+    """A label as it goes on after another word: Value (£) in Expected value (£), and VAT as it was."""
+    return label[:1].lower() + label[1:] if label[1:2].islower() else label
+
+
+_CHANCE = re.compile(r"\b(probability|likelihood|chance|win rate|confidence)\b", re.I)
+_WORTH = re.compile(r"\b(value|amount|worth|cost|impact|exposure|revenue|fee|bid|ask(ed)?|budget)\b", re.I)
+
+
+def by_its_chance(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """What each sale or grant would bring in, beside how likely it is: all
+    of them added up is more than will come."""
+    from .transforms import free_name
+
+    about = [n for n in as_list(slots.get("outcome" if goal == "groups" else "vars")) if n in variables]
+    said = lambda n: str(variables[n].get("label") or n)
+    if len(about) != 1 or not (v := variables[about[0]])["type"] == "number" or v.get("measure") != "scale" or not _WORTH.search(said(about[0])) or not re.search("[£$€]", said(about[0])) \
+            or any(w["type"] == "number" and re.match(r"\W*(expected|weighted)\b", said(x), re.I) for x, w in variables.items()):
+        return None
+    n = about[0]
+    chances = [c for c, w in variables.items() if c != n and w["type"] == "number" and not w.get("values") and _CHANCE.search(said(c).replace("_", " ")) and not re.search(r"\b(level|interval)\b", said(c), re.I)]
+    if len(chances) != 1:
+        return None
+    c = chances[0]
+    d = files.read_frame(meta, [n, c]).dropna()
+    top = 1 if len(d) and d[c].max() <= 1 and (d[c] % 1 != 0).any() else 100 if "%" in said(c) else 0
+    if len(d) < 5 or not top or d[c].min() < 0 or d[c].max() > top or d[c].nunique() < 2 or d[n].min() < 0:
+        return None
+    label = said(n)
+    bare, money = as_said(label, lambda y: fmt_num(y, 0))
+    into = free_name(f"{n[:50]}_expected", list(variables))
+    return {"kind": "by_its_chance", "variable": n, "becomes": into,
+            "text": f"All of them come to {money(float(d[n].sum()))}, though not all of them will happen. Each taken by its {re.sub(r' ?[(]%[)]$', '', said(c))}, half of an amount that is 50% likely, they come to {money(float((d[n] * d[c]).sum() / top))}.",
+            "fix": {"op": "compute", "target": into, "expr": f"{n} * {c} / 100" if top == 100 else f"{n} * {c}", "label": f"Expected {_within(label)}"}, "fix_label": "Take each by how likely it is"}
+
+
+def by_its_weight(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Bids marked for quality, price and social value, where quality counts
+    for half: a weight for each criterion stands beside the scores."""
+    from .transforms import free_name
+
+    about = [n for n in as_list(slots.get("outcome" if goal == "groups" else "vars")) if n in variables]
+    said = lambda n: str(variables[n].get("label") or n).replace("_", " ")
+    if len(about) != 1 or meta.get("weight") or variables[about[0]]["type"] != "number" or not re.search(r"\b(scores?|marks?|points|ratings?)\b", said(about[0]), re.I) or re.search(r"\bweight", said(about[0]), re.I):
+        return None
+    n = about[0]
+    weights = [w for w, v in variables.items() if w != n and v["type"] == "number" and re.fullmatch(r"\W*(criteri(on|a) |question )?weight(ing|s)?( ?[(]?%[)]?)?\W*", said(w), re.I)]
+    of = [w for w, v in variables.items() if v["type"] == "text" and re.fullmatch(r"\W*(criteri(on|a)|questions?|sections?|categor(y|ies)|components?|elements?|dimensions?)( name)?\W*", said(w), re.I)]
+    if len(weights) != 1 or len(of) != 1 or any(re.search(r"\bweighted\b", said(w), re.I) for w in variables):
+        return None
+    w, of = weights[0], of[0]
+    d = files.read_frame(meta, [n, w, of]).dropna()
+    each = d.groupby(of, observed=True)[w]
+    if len(d) < 6 or not (each.nunique() == 1).all() or not 2 <= each.ngroups <= 30 or d[w].nunique() < 2 or d[w].min() < 0:
+        return None
+    counts = each.first()
+    total = float(counts.sum())
+    if not total > 0 or d[of].value_counts().nunique() != 1:                # every criterion marked as often as the next, or the average is of something else
+        return None
+    even = total / len(counts)
+    into = free_name(f"{n[:50]}_weighted", list(variables))
+    most, least = counts.idxmax(), counts.idxmin()
+    return {"kind": "by_its_weight", "variable": n, "becomes": into,
+            "text": f"{said(w)} says how much each {said(of)} counts: {fmt_num(100 * counts[most] / total, 0)}% for “{most}” and {fmt_num(100 * counts[least] / total, 0)}% for “{least}”. As they stand the scores all count the same. Tally can work out a weighted score, whose average is the weighted average.",
+            "fix": {"op": "compute", "target": into, "expr": f"{n} * {w} / {even:.10g}", "label": f"Weighted {_within(variables[n].get('label') or n)}"}, "fix_label": "Count each by its weight"}
+
+
+def against_its_limit(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """In stock, beside the level at which each is ordered again: which are
+    at it is what the list is kept for (limits.py)."""
+    from . import limits
+    from .transforms import free_name
+
+    role = {"groups": "outcome", "repeated": "measures"}.get(goal, "vars")
+    about = [n for n in as_list(slots.get(role)) if n in variables]
+    said = lambda n: re.sub(r" \([^()]{1,12}\)$", "", variables[n].get("label") or n)
+    tried = [(n, *found) for n in about if (found := limits.limit_of(variables[n], list(variables.values())))]
+    if len(tried) != 1 or set(about) - set(tried[0][:2]):
+        return None
+    n, limit, side = tried[0]
+    d = files.read_frame(meta, [n, limit]).dropna()
+    sign, how = limits.past_it(side, limits.said_of(variables[limit]))
+    if len(d) < 5:
+        return None
+    past = int({"<": d[n] < d[limit], "<=": d[n] <= d[limit], ">": d[n] > d[limit]}[sign].sum())
+    into = free_name(f"{n[:40]}_{how.replace(' ', '_')}_limit", list(variables))
+    if not past or past == len(d) or any(re.search(rf"\b{how} {re.escape(said(limit))}$", str(v.get("label") or ""), re.I) for v in variables.values()):               # none are, or it is made already
+        return None
+    fills = {"outcome": [into]} if goal == "groups" else {"vars": [into]}
+    return {"kind": "against_its_limit", "variable": n, "becomes": into, **({"goal": "describe"} if goal == "repeated" else {}), "fills": fills,
+            "text": f"{said(n)} has {said(limit)} beside it, and {past:,} of these {len(d):,} {'is' if past == 1 else 'are'} {how} it. An average does not show which. Tally can make that a yes or a no for each, to count, compare, or list only those.",
+            "fix": {"op": "past_limit", "var": n, "limit": limit, "how": how.replace(" ", "_"), "into": into}, "fix_label": f"See which are {how} it"}
+
+
+def how_overdue(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Money owed, with how many days late each bill is: added up for those
+    not yet due, up to 30 days, up to 60 and so on, as an aged debt report has it."""
+    from . import limits
+    from .transforms import free_name
+
+    about = [n for n in as_list(slots.get("vars")) if n in variables]
+    if as_list(slots.get("by")) or not 1 <= len(about) <= 2 or any(v.get("cuts") for v in variables.values()):
+        return None
+    number = [v for v in variables.values() if v["type"] == "number" and v.get("measure") == "scale"]
+    late = [v["name"] for v in number if limits.is_days_late(limits.said_of(v))]
+    owed = [v["name"] for v in number if limits.is_owed(limits.said_of(v))]
+    if len(late) != 1 or len(owed) != 1 or set(about) - {late[0], owed[0]}:
+        return None
+    days = files.read_frame(meta, late)[late[0]].dropna()
+    if len(days) < 10 or days.max() <= limits.AGES[1] or (days % 1 != 0).any():
+        return None
+    label = lambda n: re.sub(r" \([^()]{1,12}\)$", "", variables[n].get("label") or n)
+    cuts = [c for c in limits.AGES if c < days.max() and c >= days.min()]
+    into = free_name(f"{late[0][:50]}_banded", list(variables))
+    return {"kind": "how_overdue", "variable": owed[0], "fills": {"vars": owed, "by": [into]},
+            "text": f"{label(owed[0])} can be added up by how late it is: up to 30 days, 31 to 60 and so on. That is how a list of debts is mostly read.",
+            "fix": {"op": "bins", "var": late[0], "into": into, "method": "cutpoints", "cuts": cuts}, "fix_label": "Add it up by how late it is"}
 
 
 _PAID = re.compile(r"\b(salar(y|ies)|pay|wages?|earnings|remuneration)\b", re.I)
@@ -2317,9 +2540,10 @@ def two_currencies(files, meta: dict, variables: dict[str, dict], names: list[st
     return None
 
 
-def counted_up(files, meta: dict) -> dict | None:
+def counted_up(files, meta: dict, about: list[str] = []) -> dict | None:            # noqa: B006 — never changed
     """Rows that each stand for many cases, with the change that lays them
-    out so that a test counts the cases and not the rows."""
+    out so that a test counts the cases and not the rows. Not where the
+    counts are what it is about: votes are added up, and never weighted by themselves."""
     if meta.get("weight") or not 0 < int(meta.get("rows") or 0) <= counted.MOST_ROWS:
         return None
     from . import quality
@@ -2328,7 +2552,7 @@ def counted_up(files, meta: dict) -> dict | None:
         found = counted.finding(quality.Columns.of(files.read_frame(meta)), meta["variables"], meta)
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None
-    if not found:
+    if not found or found["fix"] and found["fix"]["args"].get("var") in about or about and set(about) <= set(found["names"]):
         return None
     out = {"kind": "counted_up", "text": found["detail"]}
     if found["fix"]:
@@ -4470,6 +4694,7 @@ def about_together(files, meta: dict, names: list[str], plain: bool = True, sets
         elif together < FEW_CASES and not a_list:
             found["few_cases"].append({"kind": "few_cases", "text": (f"Only {together:,} of the {rows:,} cases answer {all_of}, " if together < rows else f"There are only {together:,} cases, ") + ("so any test on them will be very uncertain." if together < VERY_FEW else "so only a large difference or a strong link would show.")})
     for said in found.values():
+        said = [c for i, c in enumerate(said) if c not in said[:i]]              # of 25 cases it is said once, however many things are asked about
         out += said[:MOST_SAID]
         if len(said) > MOST_SAID:
             out[-1]["text"] += f" The same goes for {len(said) - MOST_SAID} more of the choices here."

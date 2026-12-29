@@ -97,7 +97,7 @@ def how_many_at_a_time(ctx, slots, o):
     most = int(np.argmax(got["end"].to_numpy()))
 
     then = f"on {day(last)}" if cut else f"at the end of {heads[-1]}" if every != "day" else f"on {heads[-1]}"
-    res.plain(f"There were {here:,} {then}, the last date in the file. "
+    res.plain(f"There {'was 1' if here == 1 else f'were {here:,}' if here else 'were none'} {then}, the last date in the file. "
               + (f"The most at the end of any {every} was {int(got['end'].iloc[most]):,}, in {heads[most]}. " if len(got) > 2 and got["end"].iloc[most] > here else f"That is the most at the end of any {every}. " if len(got) > 2 else "")
               + (f"In all, {len(began):,} began and {int(ended.notna().sum()):,} ended." if stop else f"Nothing here says when any of them ended, so this only goes up: {len(began):,} began in all."))
     year_ago = last - pd.DateOffset(years=1)

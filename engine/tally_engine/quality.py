@@ -1639,8 +1639,11 @@ def _at_the_limit(df: Columns, variables: list[dict]) -> list[dict]:
     for at, v in enumerate(variables):
         if v["type"] != "text" or not 1 <= (v.get("stats") or {}).get("distinct", 0) <= 5:
             continue
-        sign = df.one(v["name"]).fillna("").astype(str).str.strip()
-        if not set(sign.unique()) <= _SIGNS or not (below := sign.eq("<")).any() or below.mean() > 0.9:
+        held = df.one(v["name"])
+        if not {str(x).strip() for x in held.dropna().unique()} <= _SIGNS:
+            continue
+        sign = held.fillna("").astype(str).str.strip()
+        if not (below := sign.eq("<")).any() or below.mean() > 0.9:
             continue
         near = sorted((f for f in figures if (f.get("stats") or {}).get("valid")), key=lambda f: (abs(variables.index(f) - at), variables.index(f) < at))[:1]
         if not near or abs(variables.index(near[0]) - at) > 3:
@@ -1870,7 +1873,11 @@ def _named_once(df: Columns, variables: list[dict]) -> list[dict]:
     info = {v["name"]: v for v in variables}
     read = lambda n: (col := df.one(n)).mask(missing_mask(col, info[n]))
     names = written_once(read, list(info), len(df))
-    if not names and (found := on_the_first_row(read, list(info), len(df))):
+    # Only a variable with gaps can be on the first rows alone: of a wide file's full ones, a few are enough to look at.
+    gaps = [n for n, v in info.items() if (v.get("stats") or {}).get("valid", 0) < len(df)]
+    full = [n for n in info if n not in set(gaps)]
+    worth = [n for n in info if n in {*list(info)[:3], *gaps, *full[:8]}]
+    if not names and len(gaps) > 1 and (found := on_the_first_row(read, worth, len(df))):
         key, once = found
         fill = [n for n in once if info[n]["type"] != "number" or _numbered_groups(info[n], read(n))]
         amounts_ = [n for n in once if n not in fill]

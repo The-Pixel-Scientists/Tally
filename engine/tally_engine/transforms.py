@@ -555,7 +555,7 @@ def bins(meta, df, o):
         if whole and not np.isinf(lo):              # nobody is 24 and a half here, so more than 24, up to 34 is 25 to 34
             labels[str(i + 1)] = f"{f(lo + 1)} or more" if np.isinf(hi) else f(hi) if hi == lo + 1 else f"{f(lo + 1)} to {f(hi)}"
             continue
-        labels[str(i + 1)] = f"{f(hi)} or less" if np.isinf(lo) else f"More than {f(lo)}" if np.isinf(hi) else f"More than {f(lo)}, up to {f(hi)}"
+        labels[str(i + 1)] = (f(hi) if whole and hi == x.min() else f"{f(hi)} or less") if np.isinf(lo) else f"More than {f(lo)}" if np.isinf(hi) else f"More than {f(lo)}, up to {f(hi)}"
     out = df.copy()
     out[name] = codes
     return {"df": out, "known": {name: {"label": f"{var.get('label') or n} (banded)", "values": labels, "measure": "ordinal", "cuts": [float(c) for c in edges[1:-1]]}}, "say": f"{name} made with {_plural(len(edges) - 1, 'band')}.{said}"}
@@ -2415,6 +2415,64 @@ def on_time(meta, df, o):
     return {"df": out, "known": known, "say": say, "settled": {"on": on.date().isoformat()}}
 
 
+def overdue(meta, df, o):
+    """What was due before the day given, or today, and is not done: a yes or
+    a no. finished: the answers of the status that mean it is."""
+    info = _vars(meta)
+    due, state = _one(meta, o.get("due"), "Choose the date each is due."), _one(meta, o.get("status"), "Choose what says whether each is done.")
+    if info[due]["type"] != "date":
+        raise Problem(f"{due} is not a date. Choose the date each is due.")
+    if info[state]["type"] == "date":
+        raise Problem(f"{state} is a date. To see which came by the day they were due, ask whether each was on time.")
+    over = o.get("finished")
+    if not isinstance(over, list) or not over:
+        raise Problem(f"Say which answers of {state} mean that a case is done.")
+    on = pd.to_datetime(str(o["on"]), errors="coerce", format="ISO8601") if o.get("on") else pd.Timestamp.now()
+    if pd.isna(on):
+        raise Problem("Give the day to look at as a date, such as 2025-06-30, or leave it empty for today.")
+    on = on.tz_localize(None).normalize()
+    when = pd.to_datetime(df[due], errors="coerce")
+    if not when.notna().any():
+        raise Problem(f"No case has a date in {due}.")
+    if info[state]["type"] == "number":
+        done = df[state].isin([_number(x, f"“{x}” is not a number, and {state} is one.") for x in over])
+    else:
+        done = df[state].map(text_key).isin({text_key(x) for x in over})
+    out, into = df.copy(), _name(o["into"], set(df.columns) | set(info)) if o.get("into") else free_name("overdue", [*df.columns, *info])
+    out[into] = ((when.dt.normalize() < on) & ~done.fillna(False).astype(bool)).astype("float64").where(when.notna())
+    k, n, left = int((out[into] == 1).sum()), int(when.notna().sum()), int(when.isna().sum())
+    say = f"{into} made: {k:,} of {_plural(n, 'case')} {'was' if k == 1 else 'were'} due before {_day(on)} and {'is' if k == 1 else 'are'} not done."
+    if left:
+        say += f" {_plural(left, 'case')} with no {info[due].get('label') or due} {'is' if left == 1 else 'are'} left out."
+    return {"df": out, "known": {into: {"label": f"Overdue on {_day(on)}", "values": {"1": "Yes", "0": "No"}, "measure": "nominal"}}, "say": say, "settled": {"on": on.date().isoformat()}}
+
+
+def past_limit(meta, df, o):
+    """Whether each is past the limit beside it, a yes or a no: stock at or
+    below its reorder level, a speed above the limit on that road."""
+    info = _vars(meta)
+    n, limit = _one(meta, o.get("var"), "Choose what was counted or measured."), _one(meta, o.get("limit"), "Choose the limit for each.")
+    if any(info[x]["type"] != "number" for x in (n, limit)):
+        raise Problem("Choose two numbers: what each has and the limit for it.")
+    if n == limit:
+        raise Problem("Choose two different numbers.")
+    how = o.get("how") or "above"
+    ways = {"above": lambda a, b: a > b, "at_or_above": lambda a, b: a >= b, "below": lambda a, b: a < b, "at_or_below": lambda a, b: a <= b}
+    if how not in ways:
+        raise Problem("Past a limit is above, at_or_above, below or at_or_below it.")
+    a, b = (df[x].mask(missing_mask(df[x], info[x])).astype("float64") for x in (n, limit))
+    both = a.notna() & b.notna()
+    if not both.any():
+        raise Problem(f"No case has both {n} and {limit}.")
+    out, into = df.copy(), _name(o["into"], set(df.columns) | set(info)) if o.get("into") else free_name(f"{n[:40]}_{how}_limit", [*df.columns, *info])
+    out[into] = ways[how](a, b).astype("float64").where(both)
+    bare = lambda x: re.sub(r" \([^()]{1,12}\)$", "", info[x].get("label") or x)
+    k, left = int((out[into] == 1).sum()), int((~both).sum())
+    said = f"{bare(n)} {how.replace('_', ' ')} {bare(limit)}"
+    say = f"{into} made: {k:,} of {_plural(int(both.sum()), 'case')} {'has' if k == 1 else 'have'} {said}." + (f" {_plural(left, 'case')} without both {'is' if left == 1 else 'are'} left out." if left else "")
+    return {"df": out, "known": {into: {"label": clean_name(said, 400), "values": {"1": "Yes", "0": "No"}, "measure": "nominal"}}, "say": say}
+
+
 def since_last(meta, df, o):
     """What was used between one reading of a meter and the next: how far
     each is above the one before it in time, of the same meter."""
@@ -2798,7 +2856,7 @@ OPS = {
     "one_choice": one_choice.one_choice,
     "undilute": worked_out.undilute,
     "attendance": register.attendance,
-    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "in_date": in_date, "on_time": on_time, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
+    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "in_date": in_date, "on_time": on_time, "past_limit": past_limit, "overdue": overdue, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 

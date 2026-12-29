@@ -54,3 +54,11 @@ def test_statuses_held_as_numbers(files):
     s = Study(files, d, known={"Status": {"values": {"1": "Confirmed", "2": "Cancelled"}, "measure": "nominal"}})
     (said,) = told(s)
     assert said["fix"]["expr"] == "Status <> 2"
+
+
+def test_a_wide_survey_is_not_read_a_question_at_a_time(files, monkeypatch):
+    """1,000 questions beside the amount took over three seconds, a file read for each."""
+    s = Study(files, bookings(["Confirmed", "Confirmed", "Cancelled"], **{f"Q{i}": ["Yes", "No", "Not sure"] * 20 for i in range(120)}))
+    reads, read = [], files.read_frame
+    monkeypatch.setattr(files, "read_frame", lambda *a, **k: (reads.append(a[1:]), read(*a, **k))[1])
+    assert told(s) and len(reads) < 30, len(reads)

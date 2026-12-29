@@ -37,8 +37,8 @@ def the_same_again(variables: list[dict], amount: str, read) -> tuple[str, int, 
              and (v.get("stats") or {}).get("distinct", 0) >= ENOUGH][:4]
     if not could:
         return None
-    df = read([v["name"] for v in variables])
     for of in could:
+        df = read([of, amount])
         d = df[df[of].notna() & df[amount].notna()]
         by = d.groupby(of, observed=True)
         size = by.size()
@@ -48,6 +48,8 @@ def the_same_again(variables: list[dict], amount: str, read) -> tuple[str, int, 
         one = by[amount].first()
         if one[again.index].nunique() < 3:           # £10 for every one of them says nothing of whose it is
             continue
+        df = read([v["name"] for v in variables])                # few files come this far
+        by = df[df[of].notna() & df[amount].notna()].groupby(of, observed=True)
         moves = [v for v in variables if v["name"] not in (of, amount) and bool((by[v["name"]].nunique(dropna=False) > 1).any())]
         if not moves or any(v["type"] == "date" or _IN_PARTS.search(_called(v)) for v in moves):         # the same row twice is for the data check to say
             continue

@@ -609,6 +609,13 @@ const CAUTION_TITLES: Record<string, string> = {
   large_and_small_alike: msg('Large and small count the same'),
   how_far: msg('How far each one got'),
   in_date: msg('Dates things run out on'),
+  against_its_limit: msg('A limit beside it'),
+  how_overdue: msg('How long it has been owed'),
+  overdue: msg('Due, and not done'),
+  what_it_comes_to: msg('So many, at so much each'),
+  what_was_left: msg('What came in, and what went out'),
+  by_its_chance: msg('Not all of it will happen'),
+  by_its_weight: msg('Some of these count for more'),
   on_every_row: msg('The same amount on several rows'),
   counted_though_off: msg('Amounts that came to nothing'),
   between_two: msg('The readings at the two ends'),
@@ -672,10 +679,10 @@ function Cautions({ goal, saidBelow = [], fits = true }: { goal: Goal; saidBelow
       {cautions.map((c) => (
         <Notice
           key={`${c.kind}:${c.variable ?? ''}`}
-          tone={['time_order', 'years_beside', 'how_long_instead', 'studies', 'row_for_each', 'how_many_each', 'one_answer'].includes(c.kind) ? 'info' : 'warning'}
+          tone={['time_order', 'years_beside', 'how_long_instead', 'studies', 'row_for_each', 'how_many_each', 'one_answer', 'against_its_limit', 'how_overdue', 'overdue', 'what_it_comes_to', 'what_was_left'].includes(c.kind) ? 'info' : 'warning'}
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'order_in_a_cell', 'several_a_period', 'answers_over_time', 'how_many_each', 'nothing_to_count', 'time_order', 'studies', 'row_for_each', 'years_beside', 'how_long_instead', 'one_answer'].includes(c.kind) && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {fits && !['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'order_in_a_cell', 'several_a_period', 'answers_over_time', 'how_many_each', 'nothing_to_count', 'time_order', 'studies', 'row_for_each', 'years_beside', 'how_long_instead', 'one_answer', 'against_its_limit', 'how_overdue', 'overdue', 'what_it_comes_to', 'what_was_left'].includes(c.kind) && t('You can still go on.')}
           {/* Beside the words, a button with a long name leaves them a strip an inch wide. */}
           {ways(c) && <div className="mt-2.5">{ways(c)}</div>}
         </Notice>

@@ -463,6 +463,8 @@ def _pulled(r: dict, fig) -> str:
     lean, sd, middle = (r.get(k) for k in ("skew", "sd", "median"))
     if any(x is None or not math.isfinite(x) for x in (lean, sd, middle)) or r["n"] < 20 or abs(lean) < 1.5 or abs(r["mean"] - middle) < 0.2 * sd or fig(middle) == fig(r["mean"]):
         return ""
+    if middle == r.get("min" if lean > 0 else "max"):               # a claim that most never made: nobody has less than nothing
+        return f" At least half the cases were {fig(middle)}, and {'a few high values pull the average up' if lean > 0 else 'a few low values pull the average down'}."
     return f" Half the cases were {fig(middle)} or {'less, as a few high values pull' if lean > 0 else 'more, as a few low values pull'} the average {'up' if lean > 0 else 'down'}."
 
 

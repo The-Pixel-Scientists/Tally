@@ -49,6 +49,9 @@ def test_a_score_before_and_a_score_after_are_measured_alike(files):
     d = pd.DataFrame({"Likelihood": [i % 5 + 1 for i in range(50)], "Inherent score": first, "Residual score": [max(1, min(8, x // 3)) for x in first]})
     s = Study(files, d)
     assert {v["name"]: v["measure"] for v in s.meta["variables"]} == {"Likelihood": "ordinal", "Inherent_score": "scale", "Residual_score": "scale"}
+    # and with other columns before them, so that the two are not read from the file together
+    wide = pd.concat([pd.DataFrame({f"Note {c}": [i * k + 0.5 for i in range(50)] for k, c in enumerate("abcdef", 1)}), d], axis=1)
+    assert [v["measure"] for v in files.adopt("Wide", wide, {}, {"kind": "upload"})["variables"]][-2:] == ["scale", "scale"]
     both = ["Inherent_score", "Residual_score"]
     assert chooser.suggest_tried(files, s.meta, "describe", {"vars": both})[0]["procedure"] == "descriptives"
     assert not chooser.cautions(files, s.meta, "repeated", {"measures": both}), "not a set of groups and a number"

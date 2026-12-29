@@ -161,6 +161,43 @@ dates to describe, by team if you like, and Tally offers to work out which are i
 today, for all of them at once. Where some have no date, you choose whether that is a no
 or is left out.
 
+### Stock to order again, and anything else with a limit
+
+Where what is in stock stands beside its reorder level, or a speed beside the limit on
+that road, the averages of the two say little. Choose the stock, and Tally says how many
+are at or below their level and makes that a yes or a no for each, to count, to compare
+by supplier or to list on its own with a filter.
+
+### Money owed, by how late it is
+
+A list of unpaid invoices with the days each is overdue can be added up in bands: not
+late yet, up to 30 days, 31 to 60 and so on. Choose the amount and press **Add it up by
+how late it is**.
+
+### What is overdue
+
+A list of tasks, bills or loans has the day each is due and whether it is done. Choose
+the due date, and Tally offers to work out which are overdue today: past the day, and
+not marked complete, paid or returned.
+
+### Sales or grants that may not happen
+
+Where each amount has a probability beside it, adding them all up says more than will
+come. Tally offers to take each by how likely it is, so that £10,000 at 50% counts as
+£5,000.
+
+### So many, at so much each
+
+A list of orders with a quantity and a price for each has the money in two parts, and so
+has a timesheet with an hourly rate or a stock list with a unit cost. Choose the price
+and Tally offers to work out what each row comes to, and says what that is in all. For
+income beside costs, it offers what was left.
+
+### Scores where some criteria count for more
+
+Bids and grant applications are often marked on several criteria, each with a weight.
+Tally offers a weighted score, so that the average for each bidder is the weighted one.
+
 ### Meter readings and mileage
 
 A meter only goes up, so its readings are not for adding together. Choose the reading,
