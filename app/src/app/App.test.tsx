@@ -476,6 +476,7 @@ describe('Tally', () => {
     await user.keyboard('{Escape}');
 
     expect(paste(document.body, 'just a sentence').defaultPrevented).toBe(false);
+    expect(await screen.findByText(/does not look like a table/)).toBeTruthy();
     expect(paste(document.body, table).defaultPrevented).toBe(true);
     expect(await screen.findByRole('heading', { name: 'Pasted data', level: 1 })).toBeTruthy();
     expect(screen.getByText(/2 cases and 2 variables/)).toBeTruthy();

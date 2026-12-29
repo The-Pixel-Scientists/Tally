@@ -376,10 +376,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
         if not name:
             raise Problem("Choose a file.")
-        if ext == "sps":
-            raise Problem("That is SPSS syntax, which goes with a data file. Open the data first, then choose Change, Use SPSS syntax.")
         if ext not in FILE_TYPES:
-            raise Problem(OPENS)
+            raise Problem(readers.not_opened(ext) or OPENS)
         if not isinstance(size, int) or size < 1:
             raise Problem("That file is empty. Choose another file.")
         if size > UPLOAD_LIMIT:

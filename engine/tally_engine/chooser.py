@@ -1232,6 +1232,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append(words)
             elif r["id"] in GROUP_ROLES and goal not in ("population", "missing") and not grouped and (hourly := by_the_hour(files, meta, variables[n])):
                 numbered.append(hourly)
+            elif r["id"] in GROUP_ROLES and (parts := parts_of_a_table(files, meta, variables[n])):
+                numbered.append(parts)
             elif said:
                 numbered.append(begins_with(files, meta, variables[n], r["id"]) or {"kind": "case_number", "variable": n, "text": said})
             elif r["id"] in GROUP_ROLES and grouped and goal == "groups" and (of_a_name := begins_with(files, meta, variables[n], r["id"], only=beginnings.NUMBERED)):
@@ -1442,6 +1444,30 @@ def the_order_of_it(files, meta: dict, variables: dict[str, dict], slots: dict) 
             return {"kind": "the_order_of_it", "variable": place, "text": f"{called(place)} is the order that {called(n)} puts them all in, so the two always go together, and finding that they do says nothing new." + ("" if enough else " Choose something else for one of the two."),
                     **({"fills": {role: rest}, "fix_label": f"Leave out {called(place)}"} if enough else {})}
     return None
+
+
+def parts_of_a_table(files, meta: dict, v: dict) -> dict | None:
+    """The first column of a table set out in parts: NORTH, and its wards
+    under it. Nobody shares a ward, and the part each is in is a group."""
+    from .layout import parts_above, section_rows
+    from .transforms import free_name, missing_mask
+
+    info = {x["name"]: x for x in meta["variables"]}
+    if v["type"] != "text" or v["name"] != next(iter(info)) or not 1 < len(info) <= 60 or not 4 < (meta.get("rows") or 0) <= 20_000:
+        return None
+    try:
+        df = files.read_frame(meta)
+        read = lambda n: df[n].mask(missing_mask(df[n], info[n]))
+        heads = section_rows(read, list(info), len(df))
+        at = heads or parts_above(read, list(info), len(df))
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    if len(at) < 2:
+        return None
+    label, names = v.get("label") or v["name"], [f"“{str(a).strip()}”" for a in df[v["name"]].iloc[at[:3]]]
+    return {"kind": "parts_of_a_table", "variable": v["name"], "becomes": free_name("Section", list(info)),
+            "text": f"In {label}, {in_a_line(names)}{' and more' if len(at) > 3 else ''} {'head the rows' if heads else 'are the totals of the rows'} below them, and are no cases of their own. Given to each of those rows in a variable, Section, they are groups to compare.",
+            "fix": {"op": "section_names", "var": v["name"]}, "fix_label": "Compare the parts of the table"}
 
 
 def begins_with(files, meta: dict, v: dict, role: str, only: str = "") -> dict | None:

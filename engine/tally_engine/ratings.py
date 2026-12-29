@@ -615,6 +615,21 @@ def _months_or_days(months: dict[str, float], days: dict[str, float]) -> dict[st
     return months if len(years) <= max(2, len({v % 12 for v in months.values()})) and max(years) - min(years) < len(years) else None
 
 
+_TERM = re.compile(r"^(autumn|aut|fall|michaelmas|mich|spring|spr|lent|summer|sum|trinity|easter)\.?(?: term)?(?: ?([12]))?$")
+_IN_THE_YEAR = {"autumn": 0, "aut": 0, "fall": 0, "michaelmas": 0, "mich": 0, "spring": 1, "spr": 1, "lent": 1, "summer": 2, "sum": 2, "trinity": 2, "easter": 2}
+
+
+def terms(words) -> dict[str, float] | None:
+    """The three terms of a school year, which begins in autumn, or their six
+    halves: Aut 1, Aut 2, Spr 1. None for anything else, the four seasons and
+    two of them among it."""
+    at = {w: _TERM.match(text_key(w)) for w in words}
+    if not at or not all(at.values()) or len({_IN_THE_YEAR[m[1]] for m in at.values()}) < 3 or len({bool(m[2]) for m in at.values()}) > 1:
+        return None
+    turn = {w: _IN_THE_YEAR[m[1]] + (int(m[2]) - 1) / 2 if m[2] else float(_IN_THE_YEAR[m[1]]) for w, m in at.items()}
+    return turn if len(set(turn.values())) == len({m[0] for m in at.values()}) else None
+
+
 def calendar(words) -> dict[str, float] | None:
     """Months, quarters, days of the week and the like by when they come,
     which the alphabet puts out of order: April before January."""
@@ -631,6 +646,8 @@ def calendar(words) -> dict[str, float] | None:
         at = {w: next((i for i, n in enumerate(names) if re.fullmatch(rf"{n}\.?", p)), None) for w, p in plain.items()}
         if None not in at.values():
             return {w: float(i) for w, i in at.items()}
+    if found := terms(words):
+        return found
     part = lambda said: ("am", "pm", "morning", "afternoon", "evening", "night").index(said)
     years = all_of(_YEARS, lambda m: int(m[1]) if int(m[2]) % 100 == (int(m[1]) + 1) % 100 else math.nan)
     if years and not any(map(math.isnan, years.values())):       # otherwise 2023-01 is a month
@@ -902,9 +919,9 @@ _PERIOD = re.compile(rf"(?:(?:\d{{1,2}}[-/ ])?{_MONTH}(?:[-/ ]'?\d{{2,4}})?|(?:w
 
 
 def one_after_another(words: list[str]) -> bool:
-    """1 Dec, 2 Dec and 3 Dec, or Week 1 and Week 2: words for when, whose
+    """1 Dec, 2 Dec and 3 Dec, Week 1 and Week 2, or Aut, Spr and Sum: words for when, whose
     order the words themselves give."""
-    return len(words) > 1 and all(_PERIOD.fullmatch(w.strip()) for w in words) and in_order(tuple(words)) is not None
+    return len(words) > 1 and (terms(words) is not None or all(_PERIOD.fullmatch(w.strip()) for w in words) and in_order(tuple(words)) is not None)
 
 
 _WHEN = re.compile(r"before|after|\bpre|\bpost|baseline|follow|start|begin|\bend|first|second|third|last|again|\bnow\b|\bthen\b|week|month|\bday|daily|year|hour|minute|morning|noon|evening|night|spring|summer|autumn|winter|visit(?!s\b|ors?\b)|wave|round|time|trial|session|"

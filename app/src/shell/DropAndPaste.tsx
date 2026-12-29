@@ -16,15 +16,25 @@ import { t } from '../i18n/index.ts';
 export function looksLikeTable(text: string): boolean {
   const lines = text.replace(/\r/g, '').split('\n').filter((l) => l.trim());
   if (lines.length < 2) return false;
-  const tabs = lines[0]!.split('\t').length;
-  if (tabs > 1) return lines.slice(1, 6).every((l) => l.split('\t').length > 1);
-  return lines[0]!.split(',').length > 1 && lines.slice(1, 6).every((l) => l.split(',').length > 1);
+  const [head, some] = [lines[0]!, lines.slice(1, 6)];
+  // From a spreadsheet, a file of commas or semicolons, or an assistant's table of | bars |.
+  for (const mark of ['\t', ',', ';', '|']) {
+    if (head.split(mark).length > 1 && some.every((l) => l.split(mark).length > 1)) return true;
+  }
+  if (some.length < 2) return false;
+  // From a PDF or a report, lined up with spaces: as many cells in every row.
+  const wide = head.trim().split(/\s{2,}/).length;
+  if (wide > 1 && some.every((l) => l.trim().split(/\s{2,}/).length === wide)) return true;
+  const words = head.trim().split(/\s+/).length;
+  if (words > 1 && some.every((l) => l.trim().split(/\s+/).length === words && /(^|\s)[£$€]?-?\d[\d.,]*%?(\s|$)/.test(l))) return true;
+  // One column of a spreadsheet.
+  return lines.every((l) => l.length <= 60 && !/[.!?:]$/.test(l.trim()));
 }
 
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
 export function DropAndPaste() {
-  const { engine, openSeveral, pasteTable } = useStore();
+  const { engine, openSeveral, pasteTable, say } = useStore();
   const [over, setOver] = useState(false);
   const depth = useRef(0);
 
@@ -34,13 +44,17 @@ export function DropAndPaste() {
     const onPaste = (e: ClipboardEvent) => {
       if (e.defaultPrevented || typing(e.target) || document.querySelector('[role=dialog]')) return;
       const text = e.clipboardData?.getData('text/plain') ?? '';
-      if (!looksLikeTable(text)) return;
+      if (!text.trim()) return;
+      if (!looksLikeTable(text)) {
+        say(t('What you pasted does not look like a table, so nothing was made of it. A table has a row of headings, and a row or more under it.'), 'danger');
+        return;
+      }
       e.preventDefault();
       void pasteTable(text);
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [engine, pasteTable]);
+  }, [engine, pasteTable, say]);
 
   // Drop files: the shell's paths in the desktop app, the browser's files otherwise.
   useEffect(() => {

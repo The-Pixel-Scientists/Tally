@@ -106,10 +106,18 @@ or 123. Tally reads what they show: the £ goes in the label, the percentage is 
 code keeps its noughts. Where only some cells of a column are shown as percentages, the
 numbers are left as they are.
 
+## A table you have copied
+
+Copy a table from a spreadsheet, a web page, a report or an assistant's answer, and
+press `Ctrl+V` (`⌘V` on a Mac) in Tally. It makes a file of it. The first row is the
+headings. A table drawn with `|` bars is read too.
+
 ## A sheet set out to be read
 
 Titles, notes and totals round a table are left out, and two rows of headings are put
-together: 2024 over Men and Women gives `2024: Men` and `2024: Women`. A region
+together: 2024 over Men and Women gives `2024: Men` and `2024: Women`, and Reading over
+Aut, Spr and Sum gives `Reading: Aut`, whether the answers are figures or words.
+Autumn, Spring and Summer are in the order of a school year. A region
 merged over the rows of its reps is given to each of them. A line at the
 foot that says how many there are, such as `Total members` and 14 under 14 rows, is not a
 case either. Tally says what it left out under Data check, in the last item.

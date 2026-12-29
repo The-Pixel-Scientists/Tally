@@ -350,7 +350,7 @@ def periods(variables: list[dict]) -> tuple[str, list[str]] | None:
     """Columns that hold one measure at different times, headed 2019, 2020 and
     so on, or by months, quarters, days, days of the week or times of day: (what each is, their
     names in turn)."""
-    from .ratings import _DAY_PART, DAYS, calendar, text_key
+    from .ratings import _DAY_PART, _TERM, DAYS, calendar, terms, text_key
     from .sheets import called
 
     for kind, at in (("Day", days(variables)), ("Time", clocks(variables))):
@@ -366,6 +366,9 @@ def periods(variables: list[dict]) -> tuple[str, list[str]] | None:
     shifts = {v["name"]: i for v in variables for i, day in enumerate(DAYS) if v["type"] == "text" and re.fullmatch(day, said(v).lower().rstrip("."))}      # a rota: E, L, N and Off
     if len(shifts) >= 5 and len(set(shifts.values())) == len(shifts) and 2 * len(shifts) > len(variables) - 2 and any((v.get("stats") or {}).get("distinct", 0) > 2 for v in variables if v["name"] in shifts):
         return "Weekday", sorted(shifts, key=shifts.get)
+    school = {v["name"]: said(v) for v in number if _TERM.match(text_key(said(v)))}                          # Autumn, Spring and Summer
+    if 2 * len(school) > len(number) and (turn := terms(list(school.values()))) and len(set(turn.values())) == len(school):
+        return "Term", sorted(school, key=lambda n: turn[school[n]])
     dated = {said(v): v["name"] for v in number if not v.get("values") and re.search(r"(19|20)\d\d|^[a-z]{3,9}$", said(v), re.I)}
     kind = called([n for n in dated if (called([n], ()) in ("Year", "Month", "Quarter"))], ()) if dated else None
     if kind not in ("Year", "Month", "Quarter"):
@@ -474,7 +477,7 @@ def for_all_of(answers) -> set[str]:
     """The answers that stand for all the others together: Persons beside Male
     and Female, All ages, Total, England among its counties and the United
     Kingdom among its nations."""
-    keys = {a: " ".join(str(a).split()).casefold() for a in answers}
+    keys = {a: " ".join(str(a).split()).casefold().rstrip(": ") for a in answers}
     held = set(keys.values())
     if places := several_countries(answers):
         return places if len(held) - len(places) > 1 else set()
@@ -493,6 +496,9 @@ def for_all_of(answers) -> set[str]:
 
 
 _YEARS = re.compile(r"year|time_?period", re.I)
+
+
+_TOTALS = re.compile(r"(?:(?:grand|overall) )?totals?:?", re.I)
 
 
 def everybody_too(read, variables: list[dict], names: list[str] | None = None) -> dict[str, set[str]]:
@@ -516,6 +522,10 @@ def everybody_too(read, variables: list[dict], names: list[str] | None = None) -
         return {}
     keys = [v["name"] for v in variables if v["type"] in ("text", "date") or v["type"] == "number" and (v.get("measure") in ("nominal", "ordinal") or _YEARS.search(v["name"]) and 1700 < ((v.get("stats") or {}).get("min") or 0) <= ((v.get("stats") or {}).get("max") or 0) < 2200)]
     df = read(keys)
+    foot = {n: said for n, said in found.items() if (is_all := df[n].isin(said)).sum() == 1 and is_all.iloc[-1] and _TOTALS.fullmatch(min(said).strip())
+            and any(m["name"] != n and m["name"] in df and df[m["name"]].isna().iloc[-1] and df[m["name"]].notna().mean() > 0.8 for m in words)}
+    if foot:                                                            # Grand total under the regions, and no rep beside it: the figures of an older month, or it would have gone when the file was opened
+        return foot
     df = df[[k for k in keys if df[k].notna().all() and df[k].nunique() > 1]]
     use: list[str] = [n for n in found if n in df]                      # as many of them as it takes to tell the rows apart
     use = [n for i, n in enumerate(use) if not any((df[n].isin(found[n]) == df[m].isin(found[m])).all() for m in use[:i])]          # a code beside each name

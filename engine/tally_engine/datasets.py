@@ -39,6 +39,7 @@ import unicodedata
 import secrets
 import tempfile
 import traceback
+import zipfile
 from dataclasses import dataclass, field
 from typing import Callable
 from pathlib import Path
@@ -1318,7 +1319,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
     were all there is."""
     ext = file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
     if ext not in FILE_TYPES:
-        raise Problem(OPENS)
+        raise Problem(readers.not_opened(ext) or OPENS)
     known: dict[str, dict] = {}
     details: dict = {"format": FILE_TYPES[ext]}
     sep = ""                                 # what parts its columns, in a text file
@@ -1412,6 +1413,8 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
         raise
     except readers.ReadError as e:
         raise Problem(str(e))
+    except zipfile.BadZipFile:
+        raise Problem(f"That {'workbook' if named in readers.BOOKS else 'file'} is damaged, or only part of it was copied or downloaded. Fetch it again. If it opens in the program it was made in, save a copy there and open that.")
     except Exception as e:  # a damaged or mislabelled file
         raise Problem(f"That file could not be read as {FILE_TYPES[named]}: {str(e)[:200]}")
     if df.shape[1] == 0:
@@ -1431,6 +1434,17 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
 NO_DATE = re.compile(r"\b(sort ?codes?|account (no|number)|sku|isbn|(part|serial|phone|telephone|mobile) (no|number)|version)\b", re.I)         # 30-12-45 is a branch of a bank
 
 
+def without_indents(s: pd.Series) -> pd.Series | None:
+    """The answers without the spaces that set some of them in under a heading,
+    as a table made to be read does with its wards. None where nothing is set
+    in, or where two answers differ in nothing else: the data check asks."""
+    words = s.astype("str")
+    if not words.str.contains(r"^\s|\s$").any():
+        return None
+    level = words.str.strip()
+    return level if level.nunique() == words.nunique() and not (level == "").any() else None
+
+
 def maybe_dates(df: pd.DataFrame, told: dict[str, dict] | None = None) -> pd.DataFrame:
     """Text columns that are plainly dates (2026-12-08, 08/12/2026) become
     dates. Only for typed files (CSV, Excel), which carry no types of their
@@ -1440,6 +1454,8 @@ def maybe_dates(df: pd.DataFrame, told: dict[str, dict] | None = None) -> pd.Dat
     for col in out.columns:
         s = out[col]
         kind = var_type(s)
+        if kind == "text" and (s.dtype != object or pd.api.types.infer_dtype(s, skipna=True) == "string") and (level := without_indents(s)) is not None:
+            s = out[col] = level
         if kind == "date" or NO_DATE.search(str(col).replace("_", " ")):
             continue
         if kind == "number":
