@@ -173,3 +173,16 @@ def test_a_rate_for_every_thousand_is_told_so(study):
     top = chooser.suggest_tried(s.files, s.meta, "groups", {"outcome": ["Rate"], "groups": ["Region"]})[0]
     assert (top["procedure"], top["slots"], top["options"]) == ("rates", {"events": ["Missed"], "base": ["Appointments"], "by": ["Region"]}, {"per": "1000"}) and "average of several rates" in top["why"]
     assert "per 1,000" in s.run("rates", top["options"], **top["slots"]).plain()[0]
+
+
+def test_orders_are_out_of_the_sessions(study):
+    """Orders can be what the late ones are out of, and beside sessions they are what some of those came to."""
+    days = pd.DataFrame({"Date": pd.date_range("2025-10-01", periods=12).repeat(2), "Variant": ["Old", "New"] * 12, "Sessions": range(400, 640, 10), "Orders": [16 + i % 5 + 6 * (i % 2) for i in range(24)]})
+    s = study(days)
+    assert first(s, "groups", outcome=["Orders"], groups=["Variant"]) == ("rates", {"events": ["Orders"], "base": ["Sessions"], "by": ["Variant"]})
+    assert first(s, "groups", outcome=["Sessions"], groups=["Variant"])[0] != "rates"
+    late = study(pd.DataFrame({"Depot": ["A", "B", "C"], "Orders": [410, 380, 505], "Late": [12, 30, 14]}))
+    assert first(late, "groups", outcome=["Late"], groups=["Depot"]) == ("rates", {"events": ["Late"], "base": ["Orders"], "by": ["Depot"]})
+    # and along the days they are added up, not averaged
+    (one,) = [c for c in chooser.cautions(s.files, s.meta, "series", {"series": ["Orders"], "time": ["Date"]}) if c["kind"] == "several_a_period"]
+    assert one["fix"]["measures"] == [{"var": "Orders", "fn": "sum"}]

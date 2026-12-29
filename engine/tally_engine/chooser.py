@@ -2476,6 +2476,11 @@ def do_they_agree(found: list[dict], files, meta: dict, goal: str, slots: dict) 
     found.insert(at, step)
 
 
+# Those who came or were sent something, and what some of them went on to do
+_CAME = re.compile(r"^\s*(?:(?:number|no\.?|total|count) ?(?:of)? ?)?(?:unique |web ?site |web |store )?(?:visitors|visits|sessions|users|impressions|page ?views|(?:e-?mails |letters |texts |leaflets )?(?:sent|delivered)|e-?mails|recipients|invited|contacted|footfall)\s*$", re.I)
+_WENT_ON = re.compile(r"^\s*(?:(?:number|no\.?|total|count) ?(?:of)? ?)?(?:orders|bookings|booked|leads|applications|appointments|opens|opened|calls|sign[- ]?ups|purchases|transactions)(?: (?:made|placed|taken))?\s*$", re.I)
+
+
 def set_against(files, meta: dict, goal: str, slots: dict) -> dict | None:
     """A count that was picked to be compared between groups, in a file that
     says out of how many: {"events", "base", "by"}. The biggest region has
@@ -2495,10 +2500,12 @@ def set_against(files, meta: dict, goal: str, slots: dict) -> dict | None:
         picked, by = given.get("outcome" if goal == "groups" else "vars") or [], given.get("groups" if goal == "groups" else "by") or []
     if goal in ("groups", "describe") and len(picked) == 1 == len(by) and by[0] in variables and variables[by[0]]["type"] != "date" and (parts := share_of(files, meta, picked[0], [*by, *steady])):
         return {"events": [parts[0]], "base": [parts[1]], "by": by, **({"within": steady} if steady else {})}
-    count = [n for n in picked if n in variables and not out_of(said(n))]
-    if len(by) != 1 or by[0] not in variables or len(count) != 1 or len(picked) > 2 or not counts_of(said(count[0])):
+    came = [n for n in variables if n not in (*by, *steady) and _CAME.search(said(n).replace("_", " "))]
+    went_on = [n for n in picked if n in variables and n not in came and came and _WENT_ON.search(said(n).replace("_", " "))]          # orders are out of the sessions, whatever is out of the orders
+    count = went_on or [n for n in picked if n in variables and not out_of(said(n))]
+    if len(by) != 1 or by[0] not in variables or len(count) != 1 or len(picked) > 2 or not went_on and not counts_of(said(count[0])):
         return None
-    of = [n for n in variables if n not in (*count, *by, *steady) and out_of(said(n))]
+    of = came if went_on else [n for n in variables if n not in (*count, *by, *steady) and out_of(said(n))]
     of = [n for n in picked if n in of] or ([] if len(picked) > 1 else of)
     if not of or variables[by[0]]["type"] == "date" or not _some_of(files, meta, count[0], of[0]):
         return None
