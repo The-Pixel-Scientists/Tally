@@ -979,7 +979,7 @@ def test_a_line_that_dips_and_comes_back_says_when(files):
 
     assert said(["1 Dec", "2 Dec", "3 Dec", "4 Dec"], [8.2, 4.9, 7.7, 10.3]) == ["Max rose from 8.20 on 1 Dec to 10.30 on 4 Dec. It was lowest on 2 Dec (4.90)."]
     assert said(["Week 9", "Week 10", "Week 11"], [3.0, 5.0, 9.0]) == ["Max rose from 3 in Week 9 to 9 in Week 11."]
-    assert said(["North", "South", "West"], [3.0, 5.0, 9.0]) == [], "places are in no order"
+    assert said(["North", "South", "West"], [3.0, 5.0, 9.0]) == ["Max was highest for “West” (9.00) and lowest for “North” (3.00)."], "places are in no order, so nothing rose"
 
 
 def test_answers_in_words_that_have_an_order_can_be_tested_in_it(files):
