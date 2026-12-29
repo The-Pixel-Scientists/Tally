@@ -13,7 +13,7 @@ async function open(page: Page) {
   await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
   await page.goto('/');
   await expect(page.getByText('Engine ready')).toBeVisible();
-  await page.locator('input[type=file]').first().setInputFiles({ name: 'e2e bookings.csv', mimeType: 'text/csv', buffer: Buffer.from(['Ref,Town,Age,Visited', ...rows].join('\n')) });
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'e2e visits to towns.csv', mimeType: 'text/csv', buffer: Buffer.from(['Ref,Town,Age,Visited', ...rows].join('\n')) });
   await page.keyboard.press('Control+1');
   await expect(page.getByRole('gridcell', { name: 'R100' })).toBeVisible();
 }
