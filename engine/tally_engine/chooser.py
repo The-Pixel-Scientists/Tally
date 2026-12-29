@@ -1199,12 +1199,14 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         short = 0 < min((((variables[n].get("stats") or {}).get("valid") or 0) for n in got["series"]), default=0) < 8
         figures = [n for n in got["series"] if variables[n]["type"] == "number"]              # there is no line through words
         line = figures and got["time"] and {"show": figures, "along": got["time"][:1], "colour": []}
+        # What was spent on each day of a statement is added up for each month, and not averaged
+        figure = "total" if line and variables[got["time"][0]]["type"] == "date" and all(adds_up(variables[n]) for n in figures) else "mean"
         if len(got["series"]) > 1:
             if line:
-                add("chart", "Draws a line for each on one chart, to see how they went beside one another. For a trend or a forecast of one of them, choose it alone.", line, {"kind": "line", "figure": "mean"})
+                add("chart", "Draws a line for each on one chart, to see how they went beside one another. For a trend or a forecast of one of them, choose it alone.", line, {"kind": "line", "figure": figure})
             return out
         if line and short:
-            add("chart", "A line shows how it went. There are too few periods here to work out a trend or a forecast from.", line, {"kind": "line", "figure": "mean"})
+            add("chart", "A line shows how it went. There are too few periods here to work out a trend or a forecast from.", line, {"kind": "line", "figure": figure})
         add("smoothing", "A forecast from the level, trend and season of the series, with little to decide.", base)
         if not short:
             add("control_chart", "Shows whether it has really changed, or only goes up and down as it always has. A control chart, as used for waiting times, falls or faults.", {**base, "base": []})
@@ -1212,7 +1214,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         add("autocorrelation", "Shows whether each value depends on the ones before, which guides an ARIMA model.", base)
         add("arima", "An ARIMA model, when you know the terms you want.", base)
         if line and not short:
-            add("chart", "Only the line itself, with no model behind it.", line, {"kind": "line", "figure": "mean"})
+            add("chart", "Only the line itself, with no model behind it.", line, {"kind": "line", "figure": figure})
     elif goal == "missing":
         vs = got["vars"]
         add("missing_analysis", "Counts what is missing, shows the patterns and tests whether the gaps are at random.", {"vars": vs})

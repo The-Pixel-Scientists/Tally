@@ -420,6 +420,20 @@ def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
     return label, fig
 
 
+_COMES_AND_GOES = re.compile(r"(net |transaction |payment )?(amounts?|values?|transactions?|payments?|money|total)( paid)?", re.I)
+
+
+def in_and_out(label: str, values, say: Callable) -> str:
+    """A bank statement has what came in and what went out in one column, and
+    the one less the other hides both. Not a profit or a change, whose minus
+    is no payment."""
+    m = _ITS_UNIT.fullmatch(label)
+    if not m or m[2] not in _BEFORE_IT or not _COMES_AND_GOES.fullmatch(m[1].strip()):
+        return ""
+    came, went = float(values[values > 0].sum()), -float(values[values < 0].sum())
+    return f": {say(came)} came in and {say(went)} went out" if came > 0 and went > 0 else ""
+
+
 def all_said(labels: list[str], fig: Callable = fmt_num) -> tuple[list[str], Callable]:
     """as_said for several measures told in one sentence: Week 0 (cm) and
     Week 6 (cm) are Week 0 and Week 6, and their figures are in cm. With

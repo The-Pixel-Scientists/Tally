@@ -15,7 +15,7 @@ from ..counted import got_through
 from ..datasets import Problem
 from ..ratings import MONTHS, calendar, in_order, of_one_thing, side_by_side
 from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
-from ..results import Result, all_said, as_named, as_said, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, higher_or_lower, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
+from ..results import Result, all_said, as_named, as_said, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, higher_or_lower, in_a_line, in_and_out, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
 from .periods import not_whole
 from .describe import as_sound, describe_numbers, scale_words, small_base_notice, weights_note
@@ -536,7 +536,7 @@ def means(ctx, slots, o):
             places = _decimals([r["sum"] for r in shown], ctx.label(name))
             what, say = as_said(ctx.short(name), lambda x: fmt_num(x, places))
             of = lambda r: f"{say(r['sum'])}{', ' + _share_of(r['share']) if shares else ''}"
-            res.plain(f"Added together, {what} comes to {say(whole)} over {fmt_n(tot['n'])} cases." + (f" The most is from {whose(most)} ({of(most)}) and the least from {whose(least)} ({of(least)})." if most["sum"] > least["sum"] and sum(r["sum"] == most["sum"] for r in shown) == 1 else ""))
+            res.plain(f"Added together, {what} comes to {say(whole)} over {fmt_n(tot['n'])} cases{in_and_out(ctx.short(name), df[name].astype('float64') * (ctx.w(df) if ctx.weighted else 1.0), say)}." + (f" The most is from {whose(most)} ({of(most)}) and the least from {whose(least)} ({of(least)})." if most["sum"] > least["sum"] and sum(r["sum"] == most["sum"] for r in shown) == 1 else ""))
         head = min(10, len(shown) // 3)
         if ranked and most["sum"] > least["sum"]:
             half = next(i for i, r in enumerate(shown, 1) if r["running"] >= 50 - 1e-9)
