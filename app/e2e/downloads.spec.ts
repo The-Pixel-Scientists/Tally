@@ -8,6 +8,8 @@ import { execFileSync } from 'node:child_process';
 
 import { expect, test } from '@playwright/test';
 
+import { TOKEN } from '../playwright.config.ts';
+
 test('a report with a chart downloads as Word, slides and Excel', async ({ page }, info) => {
   test.setTimeout(120_000);
   await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
@@ -41,4 +43,9 @@ test('a report with a chart downloads as Word, slides and Excel', async ({ page 
     expect(names).toContain('[Content_Types].xml');
     if (pictures) expect(names.some((n) => n.startsWith(pictures)), `the chart's picture in the ${ext}`).toBe(true);
   }
+  await page.evaluate(async (token) => {
+    const headers = { Authorization: `Bearer ${token}` };
+    const { files } = (await (await fetch('/engine/files', { headers })).json()) as { files: { id: string; name: string }[] };
+    for (const f of files.filter((x) => x.name === 'e2e downloads')) await fetch(`/engine/files/${f.id}`, { method: 'DELETE', headers });
+  }, TOKEN);
 });

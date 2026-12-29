@@ -24,7 +24,8 @@ const on = (page: Page, what: RegExp) => expect.poll(() => place(page)).toMatch(
 /** Press Tab until this has the keyboard, as a person would. */
 async function tabTo(page: Page, what: RegExp, key = 'Tab') {
   const passed: string[] = [];
-  for (let i = 0; i < 120; i++) {
+  // Only so that it ends: each file the other tests leave in the sidebar is two of these.
+  for (let i = 0; i < 300; i++) {
     const now = await place(page);
     if (what.test(now)) return;
     passed.push(now.slice(0, 40));
