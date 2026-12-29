@@ -19,6 +19,7 @@ _COUNTED = {"Minute": "min(?:ute)?s?", "Hour": "h(?:ou)?rs?", "Day": "days?", "W
 _KINDS = [("year", rf"{_YEAR}(?:[/-]\d\d)?"), ("quarter", rf"(?:q|quarter )[1-4](?:[ -]?{_YEAR})?|{_YEAR}[ -]?q[1-4]"),
           ("date", rf"\d{{1,2}}(?:st|nd|rd|th)?[ -]{_MONTH}(?:[ -]{_YEAR})?|\d{{4}}-\d\d-\d\d|\d\d?/\d\d?/\d{{4}}"),
           ("month", rf"{_MONTH}(?:[ '-]{{1,2}}(?:{_YEAR}|\d\d))?|{_YEAR}-(?:0[1-9]|1[0-2])"),
+          ("season", r"spring|summer|autumn|fall|winter"), ("term", r"(?:autumn|aut|fall|spring|spr|summer|sum)\.?(?: term)?(?: ?[12])?"),
           *((kind, rf"(?:{word})[ .]?\d{{1,3}}|\d{{1,3}} ?(?:{word})") for kind, word in _COUNTED.items())]              # Year in 2024 is not Year 3, so those that are counted have a capital
 _SHAPES = {kind: [re.compile(x, re.I) for x in (
     rf"(?P<of>.*?[^\W\d])[\s.:,;-]*\((?P<at>{at})\)(?P<unit>)",                                              # Sales (2023)
@@ -51,6 +52,8 @@ def _in_turn(kind: str, times: list[str]) -> dict[str, float] | None:
         turn = {t: float(t[-1]) for t in times}
     elif kind == "year" and all(len(t) == 4 for t in times):
         turn = {t: float(t) for t in times}
+    elif kind == "season":                       # with no winter they are the terms of a school
+        turn = {t: float(("spring", "summer", "autumn", "winter").index(t.lower().replace("fall", "autumn"))) for t in times} if len(times) == 4 else None
     else:
         turn = calendar(times)
     return turn if turn and len(set(turn.values())) == len(times) and not any(x != x for x in turn.values()) else None
@@ -89,6 +92,8 @@ def held(variables: list[dict]) -> dict | None:
         if kind == "year" and any(x.fullmatch(h) for of in found for x in [re.compile(rf"{re.escape(of)}[\W_]*(?!{_YEAR}$)\d+", re.I)] for h in heads.values()):
             return None                             # q_1904 among q_90 and q_2745 is the number of a question
         times = next(iter(found.values()))
+        if kind == "season" and not any(t.lower() == "winter" for t in times):
+            continue
         if any(set(at) != set(times) for at in found.values()) or not (turn := _in_turn(kind, list(times))):
             return None
         if 2 * len(found) * len(times) <= len([v for v in number if v.get("measure") == "scale" or v["name"] in {n for at in found.values() for n in at.values()}]):

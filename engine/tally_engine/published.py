@@ -350,7 +350,7 @@ def periods(variables: list[dict]) -> tuple[str, list[str]] | None:
     """Columns that hold one measure at different times, headed 2019, 2020 and
     so on, or by months, quarters, days, days of the week or times of day: (what each is, their
     names in turn)."""
-    from .ratings import _DAY_PART, DAYS, calendar, text_key
+    from .ratings import _DAY_PART, _TERM, DAYS, calendar, terms, text_key
     from .sheets import called
 
     for kind, at in (("Day", days(variables)), ("Time", clocks(variables))):
@@ -366,6 +366,9 @@ def periods(variables: list[dict]) -> tuple[str, list[str]] | None:
     shifts = {v["name"]: i for v in variables for i, day in enumerate(DAYS) if v["type"] == "text" and re.fullmatch(day, said(v).lower().rstrip("."))}      # a rota: E, L, N and Off
     if len(shifts) >= 5 and len(set(shifts.values())) == len(shifts) and 2 * len(shifts) > len(variables) - 2 and any((v.get("stats") or {}).get("distinct", 0) > 2 for v in variables if v["name"] in shifts):
         return "Weekday", sorted(shifts, key=shifts.get)
+    school = {v["name"]: said(v) for v in number if _TERM.match(text_key(said(v)))}                          # Autumn, Spring and Summer
+    if 2 * len(school) > len(number) and (turn := terms(list(school.values()))) and len(set(turn.values())) == len(school):
+        return "Term", sorted(school, key=lambda n: turn[school[n]])
     dated = {said(v): v["name"] for v in number if not v.get("values") and re.search(r"(19|20)\d\d|^[a-z]{3,9}$", said(v), re.I)}
     kind = called([n for n in dated if (called([n], ()) in ("Year", "Month", "Quarter"))], ()) if dated else None
     if kind not in ("Year", "Month", "Quarter"):

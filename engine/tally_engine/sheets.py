@@ -51,9 +51,11 @@ def _a_year(name: str) -> bool:
 def called(names: list[str], taken, one: str = "Sheet") -> str:
     """What the variable that says which sheet is called: Month where every
     sheet is named after one, and so on. one: what each is, a Sheet or a File."""
+    from .ratings import terms
+
     said = [" ".join(n.split()) for n in names]
     shapes = (("Month", _MONTH.fullmatch), ("Year", _a_year), ("Month", _MONTH_IN_FIGURES.fullmatch), ("Date", _DAY.fullmatch), ("Quarter", _QUARTER.fullmatch), ("Week", _WEEK.fullmatch))
-    kind = next((word for word, shape in shapes if all(shape(n) for n in said)), one)
+    kind = next((word for word, shape in shapes if all(shape(n) for n in said)), "Term" if terms(said) else one)
     have = {_plain(t) for t in taken}
     return next(n for n in (kind, one, f"From {one.lower()}", *(f"{one} {i}" for i in range(2, 10_000))) if _plain(n) not in have)
 

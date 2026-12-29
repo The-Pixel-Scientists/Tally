@@ -110,7 +110,8 @@ numbers are left as they are.
 
 Titles, notes and totals round a table are left out, and two rows of headings are put
 together: 2024 over Men and Women gives `2024: Men` and `2024: Women`, and Reading over
-Aut, Spr and Sum gives `Reading: Aut`, whether the answers are figures or words. A region
+Aut, Spr and Sum gives `Reading: Aut`, whether the answers are figures or words.
+Autumn, Spring and Summer are in the order of a school year. A region
 merged over the rows of its reps is given to each of them. A line at the
 foot that says how many there are, such as `Total members` and 14 under 14 rows, is not a
 case either. Tally says what it left out under Data check, in the last item.
