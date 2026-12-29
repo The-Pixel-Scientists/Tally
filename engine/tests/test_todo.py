@@ -105,3 +105,27 @@ def test_spending_by_quarter_is_added_up_beside_a_budget_and_question_one_is_not
     assert "add up to" in chooser.suggest_tried(files, s.meta, "describe", {"vars": asked, "by": ["Area"]})[0]["why"]
     s = Study(files, d.drop(columns="Budget"))
     assert "add up to" not in chooser.suggest_tried(files, s.meta, "describe", {"vars": asked, "by": ["Area"]})[0]["why"]
+
+
+def test_next_months_list_goes_by_its_own_day(files, monkeypatch):
+    """What was overdue in December, done again to January's list, is what is overdue in January."""
+    from tally_engine import later
+
+    class December(dt.date):
+        @classmethod
+        def today(cls):
+            return dt.date(2025, 12, 1)
+
+    rows = lambda days: pd.DataFrame({"Task": [f"T{i}" for i in range(20)], "Due date": pd.date_range("2025-11-20", periods=20), "Status": ["Done", "Open"] * 10})
+    first, second, third = (files.adopt(n, rows(0), {}, {"kind": "upload"})["id"] for n in ("December", "January", "Kept"))
+    with monkeypatch.context() as m:
+        m.setattr(later.dt, "date", December)
+        out = transforms.apply(files, first, "overdue", {"due": "Due_date", "status": "Status", "finished": ["Done"], "on": "2025-12-01", "into": "late"})
+    assert files.read_frame(out["meta"])["late"].sum() == 5 and out["meta"]["steps"][-1]["o"]["today"]
+    now = transforms.apply(files, second, "same_work", {"other": first})["meta"]
+    assert files.read_frame(now)["late"].sum() == 10
+    assert next(v for v in now["variables"] if v["name"] == "late")["label"] == f"Overdue on {TODAY.day} {TODAY:%b %Y}"
+    # a day somebody chose is that day, whatever the list
+    transforms.apply(files, first, "overdue", {"due": "Due_date", "status": "Status", "finished": ["Done"], "on": "2025-11-25", "into": "then"})
+    now = transforms.apply(files, third, "same_work", {"other": first})["meta"]
+    assert files.read_frame(now)["then"].sum() == 2 and next(v for v in now["variables"] if v["name"] == "then")["label"] == "Overdue on 25 Nov 2025"
