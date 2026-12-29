@@ -14,6 +14,7 @@ The rest of this guide is in the [index](README.md).
 - Question grid needs questions with the same answers, labelled alike. An answer nobody gave keeps its place, so the middle of the scale does not move. Each question's p comes from the test Crosstabs or Means would give it, corrected by Holm's method because several questions are tested at once. The weighted figures are checked against R (`svymean`, `svyciprop`, `svychisq`, `regTermTest`).
 - Summary table gives a number its mean and standard deviation, or its median and quartiles when its skewness is past 1 in either direction, because a few cases far from the rest then pull the mean. An answer in order has a percentage for each point, or an average when it has more than 7. Each percentage is of the cases that answered that question. Each p is the one that One-way ANOVA, Kruskal-Wallis or Crosstabs would give, corrected by Holm's method because several things are compared. With a weight on, the percentages, means and medians are weighted and the counts are not; medians then have no test, because Kruskal-Wallis takes no weight. In a trial where chance decided who went in which group, choose **No test**: any difference there is chance's own. A question where people could choose several answers has a line for each answer, with how many chose it.
 - Share saying yes counts Yes, Met, Pass, Done, 1 and words like them as a yes, and leaves out N/A, Don't know and Not assessed, question by question. Each interval is Wilson's, or with a weight on the logit one that R's `svyciprop` gives. Set a standard and each question is **Met** at or above it, **Below** where the whole interval is under it, and **Too close to say** where the share is under it but the interval reaches it. Between groups, each question has the test that Crosstabs would give it, corrected by Holm's method over the questions.
+- List of cases lists up to 500 cases as they are held, with their labels. Case is the row in the file. It takes no notice of a weight, and keeps to the file's filter. An assistant connected to Tally is told how many there are and never gets the list.
 - Net score is the mean of a score of 100 for a high answer, -100 for a low one and nought for the rest, so its interval is that of a mean and its test between groups is Welch's, corrected by Holm's method over the questions. For a question from 0 to 10 the high answers are 9 and 10 and the low ones 0 to 6, as in the Net Promoter Score. For any other they are the ones above and below the middle of its answers. A question from 1 to 10 has no agreed net score of its own: choose how to count it. With a weight, both follow the design (`svymean`, `regTermTest`). All of it is checked against R.
 - Change between waves follows a rating by its high answers (those above the middle), a choice by each answer (or one of two) and a number by its mean, and tests the last wave against the one before it, or against the first. Without a weight the interval for a share is Newcombe's and its p comes from the test Crosstabs would give; a mean has Welch's t test. With a weight both come from the linearised standard error of the difference between the two waves, as R's `svycontrast` gives it. The ps are corrected by Holm's method for every figure in the result. A question the wave before did not ask is compared with the last wave that did, and the result says so; it also says when every case in a wave gave the same answer, which is how some files of many waves hold a question that was not asked. Waves held as words need a number in each to say their order, as “Wave 2” has. The waves are taken to be different people: to compare people with themselves, put their answers side by side and use a test for paired answers. To make a file of several waves, see [Adding another file](../GETTING-STARTED.md#adding-another-file-such-as-a-new-wave).
 - Tables with one question in Columns gives the table of the two questions. With several, each stands over its own answers as a banner, after a column for everyone who answered the question in the rows. Each question keeps its own cases: the people who skipped one are left out of its columns and not of the others, and the line **Base** says how many each column rests on. Letters compare the answers of one question, never answers to two different ones, since the same people are in both. A banner takes up to 8 questions and 60 columns, and up to 60 questions down the side. With small counts hidden, a total hidden beside one question is hidden beside them all, and row percentages are left out.
@@ -242,6 +243,25 @@ Its options:
 - **Chart**: on to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### List of cases
+
+*Which ones are they?*
+
+Lists the cases themselves, a line for each: which tasks are overdue, which stock is due for reordering, which bills are owed the most. Name a yes or no variable to list only the ones that say yes, or set a filter for the file. Case is the row in the file, so any of them can be found again in Data. A connected assistant is never given this list.
+
+What goes in its boxes:
+
+- **What to show of each** (one to 12): any measure. Such as a name or a reference, and the figures or dates that matter.
+- **Only those that say yes to** (optional): any measure, numbers or text. Such as Overdue, or Due for reordering. Empty for every case.
+- **In the order of** (optional): any measure. Empty for the order they have in the file.
+
+Its options:
+
+- **Which comes first**: “The lowest, the earliest, or A” (to start with) or “The highest, the latest, or Z”.
+- **List at most**: a number from 1 to 500; 50 to start with. Up to 500.
+
+It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 
 ### Net score
 

@@ -365,6 +365,20 @@ def how_many_at_a_time(c: Lines):
         c.add(f"for (g in sort(unique(df${name(by)}))) print(sapply(seq_along(ends), function(i) at(ends[i], keep & df${name(by)} %in% g)))")
 
 
+@maker("case_list")
+def case_list(c: Lines):
+    from .listing import the_yeses
+
+    only, sort, names = c.one("only"), c.one("sort"), list(dict.fromkeys(c.slots["vars"]))
+    if only:
+        c.add(f"df <- df[df${name(only)} %in% {vector(sorted(the_yeses(c.ctx, only, c.ctx.frame([only], drop=False)[only])[0], key=str))}, ]")
+    if sort:
+        c.add(f"df <- df[order(df${name(sort)}{'' if c.o['order'] == 'up' else ', decreasing = TRUE'}), ]")
+        if c.ctx.var(sort)["type"] == "text":
+            c.unsaid.append("Room 2 going before Room 10")
+    c.add(f"print(head(df[{vector(names)}], {int(c.o['most'])}))")
+
+
 @maker("yes_share", survey=True)
 def yes_share(c: Lines):
     from .standard import said_yes

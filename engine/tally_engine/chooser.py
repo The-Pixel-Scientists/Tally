@@ -473,6 +473,7 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         if goal in ("describe", "groups"):
             what_is_ticked(found, files, meta)
             yes_or_no_to_each(found, files, meta, goal, slots)
+            which_ones(found, files, meta, goal, slots)
         if goal in ("groups", "relate"):
             by_rank_first(found, files, meta, goal, slots)
         if goal == "relate":
@@ -3643,6 +3644,23 @@ def yes_or_no_to_each(found: list[dict], files, meta: dict, goal: str, slots: di
              "why": f"These are all a yes or a no, so one table and one chart can hold them, with the share of yes to each{others}.", "ask": {"option": "target", "text": STANDARD_ASKED, "optional": True}}
     first.pop("refused", None)
     found.insert(0, first)
+
+
+def which_ones(found: list[dict], files, meta: dict, goal: str, slots: dict) -> None:
+    """How many are overdue or at their reorder level is half of it: somebody
+    then has to chase them, or order them, and asks which ones."""
+    from .procedures.listing import how_to_list
+
+    names, by = as_list(slots.get("vars" if goal == "describe" else "outcome")), as_list(slots.get("by" if goal == "describe" else "groups"))[:2]
+    try:
+        how = how_to_list(files, meta, names[0], by) if found and len(set(names)) == 1 else None
+    except Exception:       # noqa: BLE001 — how many there are still says something
+        return
+    if not how:
+        return
+    k, proc = how.pop("many"), load_all()["case_list"]
+    found.insert(1, {**{x: y for x, y in found[0].items() if x not in ("refused", "ask")}, **how, "title": proc.title, "best": False,
+                     "why": f"{'Names the one' if k == 1 else f'Lists the {k:,}, a line for each'}, so you can see which {'it is' if k == 1 else 'they are'}."})
 
 
 def as_one_grid(files, meta: dict, variables: dict, slots: dict) -> list[dict]:

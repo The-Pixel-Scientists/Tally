@@ -26,6 +26,7 @@ RUNS = {
     "chart": {"show": ["score1"], "along": ["region"], "colour": ["gender"]},
     "summary_table": {"vars": ["age", "income", "q1", "satisfied", "transport"], "by": ["region"]},
     "question_grid": ({"vars": ITEMS, "by": ["gender"]}, {"ci": True, "compare": "both"}),
+    "case_list": ({"vars": ["age", "gender"], "only": ["satisfied"], "sort": ["income"]}, {"order": "down"}),
     "yes_share": ({"vars": ["satisfied", "event"], "by": ["gender"]}, {"target": 60}),
     "net_score": ({"vars": ITEMS, "by": ["gender"]}, {"count": "two"}),
     "careless": ({"vars": ITEMS, "time": ["age"]}, {"run": 4, "fast": "half"}),

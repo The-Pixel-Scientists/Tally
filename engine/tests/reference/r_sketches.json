@@ -154,6 +154,11 @@
    "Mean answer by gen/5/total"
   ]
  },
+ "case_list": {
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[df$satisfied %in% c(1), ]\ndf <- df[order(df$income, decreasing = TRUE), ]\nprint(head(df[c(\"age\", \"gender\")], 50))\n",
+  "said": "    age gender\n519  61      1\n377  73      2\n425  59      1\n223  48      2\n584  51      2\n509  63      1\n364  67      2\n475  70      2\n94   NA      2\n130  77      2\n488  63      2\n385  64      2\n394  75      1\n335  52      1\n69   46      2\n259  74      2\n57   48      2\n115  79      2\n480  20      1\n117  42      2\n144  74      2\n9    65      1\n493  55      1\n440  78      1\n378  74      2\n512  76      2\n282  77      2\n102  69      2\n405  45      2\n492  69      1\n427  76      1\n234  27      2\n59   45      1\n571  46      2\n439  80      2\n40   76      2\n22   57      1\n267  59      2\n510  51      1\n392  71      2\n582  71      1\n466  54      1\n401  50      1\n423  64      1\n426  66      1\n573  79      1\n76   75      2\n60   76      1\n58   27      2\n367  73      1\n",
+  "held": []
+ },
  "yes_share": {
   "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$gender <- factor(df$gender)\nd <- df[df$satisfied %in% c(0, 1), ]; yes <- d$satisfied %in% c(1)\nprint(c(yes = sum(yes), n = length(yes))); print(prop.test(sum(yes), length(yes), correct = FALSE)[c(\"estimate\", \"conf.int\")])  # Wilson's interval\nt <- table(yes, d$gender); print(100 * prop.table(t, 2), digits = 7); print(chisq.test(t, correct = FALSE)$p.value)\nd <- df[df$event %in% c(0, 1), ]; yes <- d$event %in% c(1)\nprint(c(yes = sum(yes), n = length(yes))); print(prop.test(sum(yes), length(yes), correct = FALSE)[c(\"estimate\", \"conf.int\")])  # Wilson's interval\nt <- table(yes, d$gender); print(100 * prop.table(t, 2), digits = 7); print(chisq.test(t, correct = FALSE)$p.value)\n\n# Not in these lines: Holm's correction of p for the number of questions.\n",
   "said": "yes   n \n175 600 \n$estimate\n           p \n0.2916666667 \n\n$conf.int\n[1] 0.2567143926 0.3292696494\nattr(,\"conf.level\")\n[1] 0.95\n\n       \nyes            1        2\n  FALSE 77.00348 65.17572\n  TRUE  22.99652 34.82428\n[1] 0.001452369927\nyes   n \n483 600 \n$estimate\n    p \n0.805 \n\n$conf.int\n[1] 0.7713990929 0.8347202695\nattr(,\"conf.level\")\n[1] 0.95\n\n       \nyes            1        2\n  FALSE 23.34495 15.97444\n  TRUE  76.65505 84.02556\n[1] 0.02283116345\n",
@@ -3431,6 +3436,57 @@
   "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\nbegan <- as.Date(df$came)\nended <- as.Date(rep(NA, nrow(df)))\nkeep <- !is.na(began) & !(!is.na(ended) & ended < began)\nat <- function(day, who) sum(who & began <= day & (is.na(ended) | ended > day), na.rm = TRUE)\nends <- pmin(seq(as.Date(\"2024-04-01\"), by = \"quarter\", length.out = 6) - 1, as.Date(\"2025-05-14\"))\nprint(data.frame(day = ends, there = sapply(seq_along(ends), function(i) at(ends[i], keep))))\n",
   "said": "         day there\n1 2024-03-31   182\n2 2024-06-30   282\n3 2024-09-30   374\n4 2024-12-31   466\n5 2025-03-31   556\n6 2025-05-14   600\n",
   "held": []
+ },
+ "the ones that say yes, highest first": {
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[df$satisfied %in% c(1), ]\ndf <- df[order(df$score1, decreasing = TRUE), ]\nprint(head(df[c(\"age\", \"region\")], 12))\n",
+  "said": "    age region\n262  35      2\n60   76      4\n86   59      2\n552  30      2\n121  73      3\n512  76      4\n132  68      3\n440  78      4\n22   57      4\n231  69      2\n409  60      2\n491  63      2\n",
+  "held": []
+ },
+ "every case, by its words": {
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[order(df$region), ]\nprint(head(df[c(\"age\", \"score1\")], 50))\n",
+  "said": "    age score1\n4    49   40.0\n9    65   53.7\n12   NA   50.7\n15   25   62.4\n18   27   49.0\n27   63   54.1\n30   78   66.4\n33   49   75.3\n39   66   47.7\n50   33   52.9\n52   27   59.4\n53   30   43.7\n61   42   66.2\n62   18   52.1\n67   36   60.8\n72   72   69.3\n76   75   66.3\n79   63   60.2\n81   21   69.0\n85   31   61.4\n93   50   61.5\n95   38   60.1\n102  69   52.7\n105  34   44.0\n108  62   43.4\n109  31   61.5\n110  27   51.2\n114  73   67.6\n119  54   64.6\n120  80   75.9\n122  31   56.0\n137  77   52.9\n139  67   62.0\n140  24   70.3\n149  64   63.2\n151  32   52.9\n153  52   56.7\n154  71   69.9\n155  21   79.5\n156  75   57.1\n159  28   47.3\n161  62   61.3\n167  55   56.0\n169  28   61.0\n170  35   44.0\n172  80   50.9\n173  54   56.0\n174  39   55.7\n178  77   68.6\n183  52   59.5\n",
+  "held": [
+   "The cases/1/v1",
+   "The cases/10/v1",
+   "The cases/11/v1",
+   "The cases/12/v1",
+   "The cases/13/v1",
+   "The cases/14/v1",
+   "The cases/15/v1",
+   "The cases/16/v1",
+   "The cases/17/v1",
+   "The cases/19/v1",
+   "The cases/2/v1",
+   "The cases/20/v1",
+   "The cases/21/v1",
+   "The cases/22/v1",
+   "The cases/24/v1",
+   "The cases/25/v1",
+   "The cases/26/v1",
+   "The cases/27/v1",
+   "The cases/28/v1",
+   "The cases/29/v1",
+   "The cases/3/v1",
+   "The cases/31/v1",
+   "The cases/33/v1",
+   "The cases/34/v1",
+   "The cases/35/v1",
+   "The cases/36/v1",
+   "The cases/37/v1",
+   "The cases/38/v1",
+   "The cases/39/v1",
+   "The cases/40/v1",
+   "The cases/41/v1",
+   "The cases/45/v1",
+   "The cases/47/v1",
+   "The cases/48/v1",
+   "The cases/49/v1",
+   "The cases/5/v1",
+   "The cases/6/v1",
+   "The cases/7/v1",
+   "The cases/8/v1",
+   "The cases/9/v1"
+  ]
  },
  "the share of yes in groups": {
   "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$region <- factor(df$region)\nd <- df[df$satisfied %in% c(0, 1), ]; yes <- d$satisfied %in% c(1)\nprint(c(yes = sum(yes), n = length(yes))); print(prop.test(sum(yes), length(yes), correct = FALSE)[c(\"estimate\", \"conf.int\")])  # Wilson's interval\nt <- table(yes, d$region); print(100 * prop.table(t, 2), digits = 7); print(chisq.test(t, correct = FALSE)$p.value)\nd <- df[df$event %in% c(0, 1), ]; yes <- d$event %in% c(1)\nprint(c(yes = sum(yes), n = length(yes))); print(prop.test(sum(yes), length(yes), correct = FALSE)[c(\"estimate\", \"conf.int\")])  # Wilson's interval\nt <- table(yes, d$region); print(100 * prop.table(t, 2), digits = 7); print(chisq.test(t, correct = FALSE)$p.value)\n\n# Not in these lines: Holm's correction of p for the number of questions.\n",

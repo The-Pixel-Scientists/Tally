@@ -272,6 +272,29 @@
   "checked_by": "engine/tests/test_careless.py::test_the_study_file_is_counted_as_r_counts_it"
  },
  {
+  "procedure": "case_list",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "age",
+    "region"
+   ],
+   "only": [
+    "satisfied"
+   ],
+   "sort": [
+    "score1"
+   ]
+  },
+  "options": {
+   "order": "down",
+   "most": 500
+  },
+  "checked_by": "engine/tests/test_listing.py::test_the_ones_that_say_yes_in_the_order_asked"
+ },
+ {
   "procedure": "cfa",
   "file": "study.csv",
   "known": true,
