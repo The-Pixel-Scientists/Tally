@@ -55,3 +55,19 @@ def test_small_towns_together_and_a_new_one_stays(files):
 def test_what_cannot_be_done_is_said(files, o, why):
     with pytest.raises(Problem, match=why):
         made(study_of(files), **o)
+
+
+def test_next_month_has_the_same_numbers_for_the_same_answers(files):
+    """A town nobody had been in before takes the next number, and not that of a town that is missing this month."""
+    from conftest import Study
+
+    from tally_engine import later
+
+    done = Study(files, pd.DataFrame({"Town": ["Leeds", "York", "Hull"] * 6, "Age": [20.0, 45, 70] * 6}))
+    meta = transforms.apply(files, done.meta["id"], "group_answers", {"vars": ["Town"], "to": [{"from": ["Leeds", "York"], "name": "Inland"}]})["meta"]
+    meta = transforms.apply(files, meta["id"], "bins", {"var": "Age", "into": "age_band", "method": "cutpoints", "cuts": [39], "label": "Age band"})["meta"]
+    assert next(v for v in meta["variables"] if v["name"] == "Town_grouped")["values"] == {"1": "Hull", "2": "Inland"}
+    new = Study(files, pd.DataFrame({"Town": ["Leeds", "York", "Goole"] * 6, "Age": [20.0, 45, 70] * 6})).meta
+    got = later.same_work(files, new, files.read_meta(meta["id"]))
+    assert got["known"]["Town_grouped"]["values"] == {"2": "Inland", "3": "Goole"} and got["df"]["Town_grouped"].tolist()[:3] == [2, 2, 3]
+    assert got["known"]["age_band"]["label"] == "Age band"

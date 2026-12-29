@@ -2423,7 +2423,8 @@ def group_answers(meta, df, o):
         way = [c for k in listed[n] if (c := new[k])]
         still = info[n].get("measure") == "ordinal" and way == sorted(way)              # Never and Always put together is no longer an order
         label = clean_name(o.get("label") if len(names) == 1 else "", 400) or clean_name(f"{info[n].get('label') or n} (grouped)", 400)
-        known[name] = {"label": label, "values": {str(c): t for t, c in codes.items() if c in way or len(names) > 1}, "measure": "ordinal" if still else "nominal"}
+        values = {str(c): t for t, c in codes.items() if c in way or len(names) > 1}
+        known[name] = {"label": label, "values": values, "numbered": dict(values), "measure": "ordinal" if still else "nominal"}          # numbered: for the same change made on next month's file (later.py)
         made.append(name)
         away = int(there[n].map(lambda v: pd.notna(v) and goes.get(code_key(v)) == "").sum())
         if away:
