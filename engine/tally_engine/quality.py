@@ -42,8 +42,9 @@ from .worded import names_for, number_and_word
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 45
+RULES = 46
 LEVELS = ("fix", "look", "note")
+SHOWN = 5            # cases named for one variable, to be gone to
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
 FAR_OUT = 3.0        # times the middle half's spread beyond it: "far out" in Tukey's terms
@@ -310,7 +311,7 @@ def words_for_nought(answers, about: str = "") -> set[str]:
     return out
 
 
-_CAN_BE_NONE = re.compile(r"\b(down ?time|(lost|extra) (time|hours|minutes)|(time|hours|minutes|days) lost|over ?time|delays?|snow(fall)?|rain(fall)?|alcohol|arrears|savings|discounts?|deductions?|waste|wastage|scrap|leakage|spillage)\b", re.I)
+_CAN_BE_NONE = re.compile(r"\b(down ?time|(lost|extra) (time|hours|minutes)|(time|hours|minutes|days) lost|over ?time|delays?|snow(fall)?|rain(fall)?|alcohol|arrears|savings|discounts?|deductions?|waste|wastage|scrap|leakage|spillage|tips|donations?|donated|gift ?aid|bonus(es)?|commission|pocket money|fees?|fines|surcharges?|refunds?|debts?|dividends?|pledged?|amount raised|allowance)\b", re.I)
 
 
 # How much, for those who did not count. Beside figures they say that "none" is a figure too.
@@ -383,10 +384,12 @@ def _list(words: list[str]) -> str:
     return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
 
 
-def _finding(kind: str, level: str, title: str, detail: str, items: list[dict] | None = None, cases: int | None = None, fix: dict | None = None, ways: list[dict] | None = None) -> dict:
+def _finding(kind: str, level: str, title: str, detail: str, items: list[dict] | None = None, cases: int | None = None, fix: dict | None = None, ways: list[dict] | None = None, at=None) -> dict:
     items = items or []
     out = {"id": kind, "level": level, "title": title, "detail": detail,
            "vars": items[:LISTED], "more": max(0, len(items) - LISTED), "cases": cases}
+    if at is not None:          # the first few of the cases, to be gone to
+        out["at"] = [int(x) for x in at[:SHOWN]]
     if fix:
         out["fix"] = fix
     if ways:                    # one of these, which only the person can say
@@ -494,14 +497,14 @@ def empty_cases(df: pd.DataFrame, variables: list[dict]) -> pd.Series:
 
 # ---------------------------------------------------------------- the checks
 
-def _copies_and_blanks(table: Columns, variables: list[dict]) -> tuple[int, int]:
-    """How many cases repeat an earlier one on every variable, and how many
+def _copies_and_blanks(table: Columns, variables: list[dict]) -> tuple[np.ndarray, np.ndarray]:
+    """Which cases repeat an earlier one on every variable, and which
     have nothing in any variable but an identifier. A table read in batches
     is compared by a number worked from each case's values, batch after
     batch, so no two batches are ever held together; two different cases
     share such a number about once in a million million files."""
     if table.whole is not None:
-        return int(table.whole.duplicated(keep="first").sum()), int(empty_cases(table.whole, variables).sum())
+        return np.flatnonzero(table.whole.duplicated(keep="first")), np.flatnonzero(empty_cases(table.whole, variables))
     other = {v["name"] for v in variables if not _is_id(v)}
     key, blank = np.zeros(len(table), dtype="uint64"), np.ones(len(table), dtype=bool)
     for part in table.batches(table.columns):
@@ -510,7 +513,7 @@ def _copies_and_blanks(table: Columns, variables: list[dict]) -> tuple[int, int]
         names = [c for c in part.columns if c in other]
         if names:
             blank &= part[names].isna().all(axis=1).to_numpy()
-    return int(pd.Series(key).duplicated(keep="first").sum()), int(blank.sum()) if other else 0
+    return np.flatnonzero(pd.Series(key).duplicated(keep="first")), np.flatnonzero(blank) if other else np.array([], dtype=int)
 
 
 def _by_the_item(df: Columns, variables: list[dict]) -> bool:
@@ -522,13 +525,19 @@ def _by_the_item(df: Columns, variables: list[dict]) -> bool:
     return on_the_first_row(lambda n: (col := df.one(n)).mask(missing_mask(col, info[n])), list(info), len(df)) is not None
 
 
+def _where(col: pd.Series, answers: list) -> list[int]:
+    """The first few cases that hold one of these answers, counted from 0."""
+    return np.flatnonzero(col.isin(answers).to_numpy(dtype=bool, na_value=False))[:SHOWN].tolist() if answers else []
+
+
 def _cases(df: Columns, variables: list[dict]) -> list[dict]:
     out = []
     n = len(df)
     if n < 2:
         return out
     ids = [v for v in variables if _is_id(v)]
-    dup, empty = _copies_and_blanks(df, variables)
+    copies, blanks = _copies_and_blanks(df, variables)
+    dup, empty = len(copies), len(blanks)
     if dup and _by_the_item(df, variables):             # two mugs in one order are two mugs
         dup = 0
     # Where a fifth of the cases or more repeat, repeats are what the file is (a few questions, many people), not a fault.
@@ -540,14 +549,14 @@ def _cases(df: Columns, variables: list[dict]) -> list[dict]:
             "duplicate_cases", "look", "Cases that are exact copies",
             f"{_n(dup, 'case')} {'is' if dup == 1 else 'are'} identical to an earlier case on every variable. "
             + ("That usually means the same record was entered or exported twice." if sure else "The same record may have been entered or exported twice, though in a file with few variables two people can simply have given the same answers."),
-            cases=dup, fix={"label": "Delete the copy" if dup == 1 else f"Delete the {dup:,} copies, keeping one of each", "op": "clean_cases", "args": {"what": "duplicates"}} if sure else None))
+            cases=dup, fix={"label": "Delete the copy" if dup == 1 else f"Delete the {dup:,} copies, keeping one of each", "op": "clean_cases", "args": {"what": "duplicates"}} if sure else None, at=copies))
     items = []
     for v in ids:
         s = df.one(v["name"]).dropna()
         again = int(s.duplicated(keep=False).sum())
         # an identifier that mostly repeats is a group's number (a household, a school), not a case's
         if again and again / max(1, len(s)) <= 0.2:
-            items.append({"name": v["name"], "note": f"{_n(int(s[s.duplicated(keep='first')].nunique()), 'value')} shared by {_n(again, 'case')}"})
+            items.append({"name": v["name"], "note": f"{_n(int(s[s.duplicated(keep='first')].nunique()), 'value')} shared by {_n(again, 'case')}", "cases": np.flatnonzero(df.one(v["name"]).duplicated().to_numpy() & df.one(v["name"]).notna().to_numpy())[:SHOWN].tolist()})
     if items:
         out.append(_finding(
             "duplicate_ids", "fix", "The same identifier on more than one case",
@@ -557,7 +566,7 @@ def _cases(df: Columns, variables: list[dict]) -> list[dict]:
         out.append(_finding(
             "empty_cases", "look", "Cases with no answers at all",
             f"{_n(empty, 'case')} {'has' if empty == 1 else 'have'} nothing in any variable{' but the identifier' if ids else ''}. {'It adds' if empty == 1 else 'They add'} to the count of cases without adding any information.",
-            cases=empty, fix={"label": "Delete the empty case" if empty == 1 else f"Delete the {empty:,} empty cases", "op": "clean_cases", "args": {"what": "empty"}}))
+            cases=empty, fix={"label": "Delete the empty case" if empty == 1 else f"Delete the {empty:,} empty cases", "op": "clean_cases", "args": {"what": "empty"}}, at=blanks))
     return out
 
 
@@ -964,7 +973,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 bare = sorted(x for x in seen if code_key(x) not in labels and x not in found)
                 # labels on most of the answers and not on a few: a stray value. Labels on the two ends of a scale only is ordinary.
                 if bare and (len(seen) - len(bare)) / len(seen) >= 0.6:
-                    unlabelled.append({"name": name, "note": f"{', '.join(_show(x) for x in bare[:6])}{' and more' if len(bare) > 6 else ''} ({_n(int(s.isin(bare).sum()), 'case')})"})
+                    unlabelled.append({"name": name, "note": f"{', '.join(_show(x) for x in bare[:6])}{' and more' if len(bare) > 6 else ''} ({_n(int(s.isin(bare).sum()), 'case')})", "_at": bare})
                 elif not bare and v.get("measure") == "scale" and 2 <= distinct <= FEW_ANSWERS:
                     measured.append({"name": name, "note": ", ".join(str(labels[k]) for k in sorted((code_key(x) for x in seen if code_key(x) in labels), key=float)[:3]) + (" and so on" if distinct > 3 else ""),
                                      "_measure": "nominal" if distinct <= 2 else "ordinal"})
@@ -981,11 +990,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     again = [a for a in again if a not in kinds]
                 if again and (within := x[~np.isin(x, again)]).size and (again := [a for a in again if a < within.min() or a >= 5 * within.max() > 0]):
                     one_value.append({"name": name, "note": f"{' and '.join(f'{_show(a)} ({_n(int((x == a).sum()), "case")})' for a in again)}, beside {_show(float(within.min()))} to {_show(float(within.max()))}",
-                                      "_cases": int(np.isin(x, again).sum()), "_codes": again})
+                                      "_cases": int(np.isin(x, again).sum()), "_codes": again, "_at": again})
                     above, below = above[~np.isin(above, again)], below[~np.isin(below, again)]
                 if len(above) + len(below):
                     bits = ([f"{len(above):,} far above the rest, up to {_show(float(above.max()))}"] if len(above) else []) + ([f"{len(below):,} far below, down to {_show(float(below.min()))}"] if len(below) else [])
-                    far.append({"name": name, "note": "; ".join(bits), "_cases": len(above) + len(below)})
+                    far.append({"name": name, "note": "; ".join(bits), "_cases": len(above) + len(below), "_at": [float(a) for a in (*above, *below)]})
 
         elif kind == "text":
             # Worked out over the different spellings, each with its number of cases, so a long file costs no more than a short one.
@@ -1098,7 +1107,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 zero = f"with {', '.join(_show(x) for x in nought)} read as 0" if nought else ""
                 money = sorted(set(amounts.currencies(spell).values()))
                 told = words_that_tell({spell[i]: cases[i] for i in real_at if nums[i] is None}, real)
-                as_text.append({"name": name, "_much": [spell[i] for i in real_at if nums[i] is None and keys[i] in _VAGUE - {"few", "a few", "some", "not many", "a couple"}], "note": f"in {' and '.join(money)}, so a second variable will say which" if money else zero or ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''} ({_n(sum(cases[i] for i in range(len(spell)) if spell[i] in odd), 'case')}){', ' + zero if zero else ''}{', kept in a second variable' if told else ''}"})
+                as_text.append({"name": name, "_at": list(odd), "_much": [spell[i] for i in real_at if nums[i] is None and keys[i] in _VAGUE - {"few", "a few", "some", "not many", "a couple"}], "note": f"in {' and '.join(money)}, so a second variable will say which" if money else zero or ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''} ({_n(sum(cases[i] for i in range(len(spell)) if spell[i] in odd), 'case')}){', ' + zero if zero else ''}{', kept in a second variable' if told else ''}"})
             else:
                 if own_words([spell[i] for i in real_at], [cases[i] for i in real_at], (v.get("label") or name).replace("_", " ")) and not _is_id(v) and not made_from(meta, name):
                     written.append({"name": name, "note": f"{_n(real, 'answer')}, {len(real_at):,} of them different" if len(real_at) < real else f"{_n(real, 'answer')}, all different"})
@@ -1127,7 +1136,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     for i in real_at:
                         together_as[neat[spell[i]]] = together_as.get(neat[spell[i]], 0) + int(cases[i])
                     if slipped := same_words.slips(together_as):
-                        a_slip.append({"name": name, "note": _list([f"{_show(a)} ({together_as[a]}) for {_show(b)} ({together_as[b]:,})" for a, b in list(slipped.items())[:4]]) + (f" and {len(slipped) - 4} more" if len(slipped) > 4 else "")})
+                        a_slip.append({"name": name, "note": _list([f"{_show(a)} ({together_as[a]}) for {_show(b)} ({together_as[b]:,})" for a, b in list(slipped.items())[:4]]) + (f" and {len(slipped) - 4} more" if len(slipped) > 4 else ""), "_at": list(slipped)})
 
         elif kind == "date":
             when = pd.to_datetime(s, errors="coerce").dropna()
@@ -1403,6 +1412,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             constant))
     for f in out:
         for item in f["vars"]:
+            if item.get("_at"):
+                item["cases"] = _where(df.one(item["name"]), item["_at"])
             for k in [k for k in item if k.startswith("_")]:
                 del item[k]
     return out
@@ -1819,6 +1830,22 @@ def _sections(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
         cases=len(at), fix={"label": "Make the headings a variable", "op": "section_names", "args": {"var": first}})]
 
 
+def _headings_typed(df: Columns, variables: list[dict]) -> list[dict]:
+    """Headings typed into the first row, and a button that makes them the names."""
+    from .first_row import headings_typed
+
+    names = headings_typed(df.one, variables, len(df))
+    if not names:
+        return []
+    heads = {n: str(df.one(n).iloc[0]).strip() for n in names}
+    return [_finding(
+        "first_row_names", "fix", "Headings in the first row",
+        f"The first case reads {_list([_show(h[:40]) for h in list(heads.values())[:4]])}{' and so on' if len(heads) > 4 else ''}, which look like the names of the variables. "
+        "As a case they are counted among the answers, and any numbers under them are taken for words.",
+        [{"name": n, "note": f"would be called {h[:40]}"} for n, h in heads.items()],
+        cases=1, fix={"label": "Use the first row as the names", "op": "first_row_names", "args": {}})]
+
+
 def _answer_key(df: Columns, variables: list[dict]) -> list[dict]:
     """The right answers to a quiz, kept as a row of it."""
     from . import quiz
@@ -1845,6 +1872,8 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
         df = Columns.of(df)
     variables = [v for v in meta["variables"] if v["name"] in df.columns]
     waiting = (meta.get("source") or {}).get("kind") == "blank" and all((v.get("stats") or {}).get("distinct") == 0 for v in variables)        # started empty, and nothing typed in it yet
+    if not waiting and (typed := _headings_typed(df, variables)):            # nothing else can be told until the names are names
+        return {"signature": signature(meta), "rules": RULES, "cases": int(len(df)), "variables": len(variables), "counts": {**dict.fromkeys(LEVELS, 0), "fix": 1}, "findings": typed}
     added = [] if waiting else _counted(df, meta, variables)
     register = None if waiting or added else _a_register(df, variables)
     kept = register or []

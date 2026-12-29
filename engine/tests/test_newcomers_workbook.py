@@ -135,3 +135,12 @@ def test_grades_for_each_term_under_each_subject(tmp_path, above):
 def test_answers_that_say_the_same_twice_are_no_headings():
     rows = [["Name", None, "Before", None, "After", None], ["Ann", "x", "Yes", "No", "Yes", "No"], ["Bob", "y", "No", "Yes", "Yes", "No"], ["Cat", "z", "Yes", "No", "No", "Yes"], ["Di", "z", "Yes", "No", "No", "Yes"]]
     assert textfiles.two_rows(rows) is None
+
+
+def test_no_tips_is_no_pounds_and_not_a_gap(files):
+    """Typed in by hand: £3.50, £4, none."""
+    tips = ["£3.50", "£4", "£2.75", "none", "£6"] * 4
+    meta = files.adopt("Stall", pd.DataFrame({"Tips": tips}), {}, {"kind": "upload"}, dates=True)
+    found = [f for f in quality.check(meta, files.read_frame(meta))["findings"] if f.get("fix")]
+    meta = transforms.apply(files, meta["id"], found[0]["fix"]["op"], found[0]["fix"]["args"])["meta"]
+    assert files.read_frame(meta)["Tips"].tolist()[:5] == [3.5, 4, 2.75, 0, 6]

@@ -53,7 +53,13 @@ function widthOf(file: DataFile, name: string, seen = 0): number {
   return Math.min(264, Math.max(112, Math.round(longest * 8 + 76), seen * 8 + 26));
 }
 
-export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) {
+/** A case to be shown, counted from 0, and the variable in it. */
+export interface Place {
+  row: number;
+  name?: string;
+}
+
+export function DataGrid({ file, labels, place = null }: { file: DataFile; labels: boolean; place?: Place | null }) {
   const { engine, say, transform, pasteTable, finding, setFinding, justStarted, setJustStarted } = useStore();
   const scroller = useRef<HTMLDivElement>(null);
   // Windows of the data, by page of rows and block of columns (tile).
@@ -119,6 +125,13 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   }, [sort, sortBy]);
   // The rows of a changed file are asked for again, and those there are stay in view until they come. In another
   // order, or with other variables, they would be shown in the wrong places.
+  // Fewer cases than there were: a place past the last one goes back to where the next is typed.
+  const rowsBefore = useRef({ of: file.id, rows: file.rows });
+  useEffect(() => {
+    const was = rowsBefore.current;
+    rowsBefore.current = { of: file.id, rows: file.rows };
+    if (was.of === file.id && file.rows < was.rows) setActive(([r, c]) => [Math.min(r, file.rows), c]);
+  }, [file.id, file.rows]);
   const names = cols.join('\n');
   const before = useRef(names);
   useEffect(() => {
@@ -192,6 +205,24 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     columns.scrollToIndex(to[1], { align: 'auto' });
     return to;
   };
+
+  // Sent here to a case from the data check: in the file's own order, where that case is its place.
+  const going = useRef(goTo);
+  going.current = goTo;
+  useEffect(() => {
+    if (!place) return;
+    setSort(null);
+    setEditing(null);
+    const at = place.name ? cols.indexOf(place.name) : 0;
+    // The sheet was hidden until now, so it is a frame before it knows how much of it can be seen.
+    const frame = requestAnimationFrame(() => {
+      show(Math.min(file.rows - 1, place.row + 6)); // with some of what follows it, clear of any message at the foot
+      going.current([place.row, Math.max(0, at)]);
+      scroller.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when sent
+  }, [place]);
 
   const raw = (r: number, c: number) => {
     const sent = typed.get(`${r}:${c}`);
@@ -397,7 +428,11 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
           scroller.current?.focus({ preventScroll: true });
           void paste(text);
         }}
-        className="tally-reading relative min-h-0 flex-1 overflow-auto bg-surface focus-visible:-outline-offset-3"
+        // One ring, on the cell and not round the whole sheet: so the cell has to be in view when the keyboard comes here.
+        onFocus={(e) => {
+          if (e.target === e.currentTarget && e.relatedTarget && e.target.matches(':focus-visible')) goTo(active);
+        }}
+        className="tally-reading group/grid relative min-h-0 flex-1 overflow-auto bg-surface focus-visible:outline-none"
       >
         <p id="grid-how" className="sr-only">
           {t('Press Enter or start typing to change a value, Delete to clear it. After the last case and the last variable is an empty one: type there to add it. While you type, Tab goes across, Enter goes down and Escape stops. Shift with F2 names the column’s variable. Alt with the up or down arrow sorts the cases by the column, and again goes back to file order.')}
@@ -579,7 +614,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                       className={cx(
                         'absolute top-0 flex h-full items-center border-r border-divider/70 px-3 text-sm',
                         numeric ? 'justify-end' : 'justify-start',
-                        isActive && 'z-[1] bg-surface outline-2 -outline-offset-2 outline-focus',
+                        isActive && 'z-[1] bg-surface outline-2 -outline-offset-2 outline-edge group-focus-within/grid:outline-focus',
                       )}
                       style={{ left: col.start, width: col.size }}
                     >

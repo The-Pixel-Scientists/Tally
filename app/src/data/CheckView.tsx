@@ -66,7 +66,26 @@ export const checkCount = (check: Check | null) => (check ? check.counts.fix + c
 const IN_PLACE = new Set(['as_numbers', 'as_dates', 'split_pair', 'split_answers', 'tidy_text', 'missing_codes', 'one_choice', 'date_groups', 'compute']);
 const together = (check: Check): string[] => check.findings.filter((f) => f.level === 'fix' && f.fix && IN_PLACE.has(f.fix.op)).map((f) => f.id);
 
-export function CheckView({ check, error }: { check: Check | null; error: string | null }) {
+/** The first few cases that a finding tells of, each a way to go and see it. */
+function Cases({ rows, name, onShow }: { rows: number[]; name?: string; onShow: (row: number, name?: string) => void }) {
+  return (
+    <span className="ml-1.5 inline-flex flex-wrap gap-x-2">
+      {rows.map((row) => (
+        <button
+          key={row}
+          type="button"
+          onClick={() => onShow(row, name)}
+          aria-label={name ? t('Show {variable} in case {n}', { variable: name, n: row + 1 }) : t('Show case {n}', { n: row + 1 })}
+          className="min-h-target text-accent underline underline-offset-2 hover:no-underline"
+        >
+          {t('Case {n}', { n: row + 1 })}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+export function CheckView({ check, error, onShow }: { check: Check | null; error: string | null; onShow?: (row: number, name?: string) => void }) {
   const remedy = useRemedy();
   const { mendAll } = useStore();
   const [mending, setMending] = useState(false);
@@ -115,11 +134,13 @@ export function CheckView({ check, error }: { check: Check | null; error: string
                 <h3 lang={ENGINE_LANGUAGE} className="font-semibold">{f.title}</h3>
               </div>
               <p lang={ENGINE_LANGUAGE} className="text-body text-muted">{f.detail}</p>
+              {onShow && f.at && f.at.length > 0 && <p className="text-sm"><Cases rows={f.at} onShow={onShow} /></p>}
               {f.vars.length > 0 && (
                 <ul className="flex flex-wrap gap-2 text-sm">
                   {f.vars.map((v) => (
                     <li key={v.name} className="rounded-md bg-sunken px-2 py-0.5">
                       <span className="font-semibold">{v.name}</span> <span lang={ENGINE_LANGUAGE} className="text-muted">{v.note}</span>
+                      {onShow && v.cases && v.cases.length > 0 && <Cases rows={v.cases} name={v.name} onShow={onShow} />}
                     </li>
                   ))}
                   {f.more > 0 && <li className="px-1 py-0.5 text-muted">{t('and {n} more', { n: f.more })}</li>}

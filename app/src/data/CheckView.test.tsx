@@ -86,3 +86,16 @@ describe('a change to the labels, missing codes or measures of a file', () => {
     await waitFor(() => expect(run).toHaveBeenCalledTimes(2), { timeout: 3000 });
   });
 });
+
+describe('a finding that names the cases', () => {
+  it('has a button that goes to each', () => {
+    const far = { id: 'far_out', level: 'look', title: 'Far', detail: '', vars: [{ name: 'Height', note: '1 far above', cases: [1233] }], more: 0 };
+    const copies = { id: 'duplicate_cases', level: 'look', title: 'Copies', detail: '', vars: [], more: 0, at: [4] };
+    const onShow = vi.fn();
+    render(<CheckView check={{ cases: 9000, variables: 2, counts: { fix: 0, look: 2, note: 0 }, findings: [far, copies] } as unknown as Check} error={null} onShow={onShow} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show Height in case 1,234' }));
+    expect(onShow).toHaveBeenLastCalledWith(1233, 'Height');
+    fireEvent.click(screen.getByRole('button', { name: 'Show case 5' }));
+    expect(onShow).toHaveBeenLastCalledWith(4, undefined);
+  });
+});

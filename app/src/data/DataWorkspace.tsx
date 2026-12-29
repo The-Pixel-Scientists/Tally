@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { Tabs as Primitive } from 'radix-ui';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { useStore } from '../app/store.tsx';
 import { Icon } from '../ui/icons.tsx';
 import type { IconName } from '../ui/icons.tsx';
-import type { DataFile } from '../engine/types.ts';
+import type { Check, DataFile } from '../engine/types.ts';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { ChangeMenu } from './ChangeMenu.tsx';
-import { CheckView, checkCount, useCheck } from './CheckView.tsx';
+import { CheckView, checkCount, useCheck, useRemedy } from './CheckView.tsx';
 import { DownloadMenu } from './DownloadMenu.tsx';
 import { DataGrid } from './DataGrid.tsx';
+import type { Place } from './DataGrid.tsx';
 import { LaterNote } from './LaterNote.tsx';
 import { SortAnswers } from './SortAnswers.tsx';
 import { Working } from '../shell/EngineWait.tsx';
@@ -38,6 +39,25 @@ export function DataWorkspace({ onOpenFile }: { onOpenFile: () => void }) {
   return <OpenFile file={file} />;
 }
 
+const askedOfHeadings = new Set<string>(); // files whose person has been asked, once
+
+/** Headings typed into the first row, as in a spreadsheet: asked about where they are being typed, and not only in the data check. */
+function useHeadingsTyped(file: DataFile, check: Check | null) {
+  const { say, dismiss } = useStore();
+  const remedy = useRemedy();
+  const latest = useRef(remedy);
+  latest.current = remedy;
+  const fix = check?.findings.find((f) => f.id === 'first_row_names')?.fix;
+  const typed = Boolean(fix) && file.source.kind === 'blank';
+  useEffect(() => {
+    if (!typed || !fix || askedOfHeadings.has(file.id)) return;
+    askedOfHeadings.add(file.id);
+    const id = say(t('The first row looks like headings.'), 'neutral', { action: { label: t('Use it as the names'), run: () => latest.current(fix) } });
+    return () => dismiss(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when they are first seen
+  }, [typed, file.id]);
+}
+
 function OpenFile({ file }: { file: DataFile }) {
   const { transform, steps, unsaved, finding, setFinding, justStarted } = useStore();
   const [labels, setLabels] = useState(true);
@@ -51,6 +71,8 @@ function OpenFile({ file }: { file: DataFile }) {
   const sorter = useRef<HTMLDivElement>(null);
   const views = useRef<HTMLDivElement>(null);
   const { check, error } = useCheck(file);
+  useHeadingsTyped(file, check);
+  const [place, setPlace] = useState<Place | null>(null); // the case the data check sent the person to
   const count = checkCount(check);
   const made = steps.length + (file.earlier?.length ?? 0);
   // A copy, or a project opened again, came from no one kind of data file.
@@ -139,13 +161,16 @@ function OpenFile({ file }: { file: DataFile }) {
       </WorkspaceHeader>
       <LaterNote file={file} />
       <Primitive.Content value="cases" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
-        <DataGrid file={file} labels={labels} />
+        <DataGrid file={file} labels={labels} place={place} />
       </Primitive.Content>
       <Primitive.Content value="variables" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
         <VariablesView file={file} />
       </Primitive.Content>
       <Primitive.Content value="check" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
-        <CheckView check={check} error={error} />
+        <CheckView check={check} error={error} onShow={(row, name) => {
+          setPlace({ row, ...(name ? { name } : {}) });
+          setTab('cases');
+        }} />
       </Primitive.Content>
       <Primitive.Content value="steps" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
         <StepsView file={file} />
