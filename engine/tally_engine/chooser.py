@@ -862,7 +862,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                     add("means", "A compact table of means and standard deviations by group.", {"vars": num, "by": by})
         else:
             if cat:
-                add("frequencies", "These are groups, so counts and percentages describe them best.", {"vars": cat})
+                add("frequencies", "These are groups, so counts and percentages describe them best.", {"vars": cat},
+                    {"order": "count"} if any(variables[n]["type"] == "text" and kind(n) == "nominal" and levels(n) > 20 for n in cat) else None)
             if num:
                 sums = [] if weighted else [n for n in num if adds_up(variables[n])]
                 add("descriptives", "These are numbers, so the mean, spread and range describe them best." + (f" {label(sums[0])} can be added up too, so its sum is there." if sums else ""), {"vars": num},
@@ -1322,7 +1323,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]                    # whatever else is true of it, the answer is known before it is asked
     if goal in ("relate", "predict") and (one := the_order_of_it(files, meta, variables, slots)):
         return [one]
-    if goal == "describe" and one_a_time(meta, slots) and (when := ungrouped(variables, as_list(slots["by"])[0])) and (years := year_beside_year(variables, as_list(slots["vars"]), when)):
+    if goal == "describe" and one_a_time(meta, slots) and adds_up(variables[as_list(slots["vars"])[0]]) and (when := ungrouped(variables, as_list(slots["by"])[0])) and (years := year_beside_year(variables, as_list(slots["vars"]), when)):
         way = years["or"]
         return [{"kind": "years_beside", "variable": when["variable"], "text": f"There is one figure for each date, so this is a line over time. To {way['fix_label'][0].lower()}{way['fix_label'][1:]}, a month at a time, Tally can take the month and the year apart.", **way}]
     if goal == "describe" and one_a_time(meta, slots):

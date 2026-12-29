@@ -518,3 +518,37 @@ def test_one_figure_a_day_is_a_line_and_can_be_set_beside_last_year(files):
     said = chooser.cautions(files, meta, "describe", {"vars": [takings], "by": [day]})
     assert [c["kind"] for c in said] == ["years_beside"] and len(said[0]["fills"]["by"]) == 2
     assert chooser.suggest_tried(files, meta, "describe", {"vars": [takings], "by": [day]})[0]["procedure"] == "chart"
+
+
+def donors(study, n=60):
+    """Donor 0 gives most and most often: 60 gifts, then 59, down to 1, of £2 to £13 in turn."""
+    who = np.repeat(np.arange(n), np.arange(n, 0, -1))
+    return study(pd.DataFrame({"donor": [f"Donor {i:02d}" for i in who], "Amount (£)": 2.0 + np.arange(len(who)) % 12}))
+
+
+def test_a_long_list_says_how_much_the_first_few_bring_in(study):
+    from tally_engine import chooser
+
+    s = donors(study)
+    first = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": [s.meta["variables"][1]["name"]], "by": ["donor"]})[0]
+    out = s.run(first["procedure"], first["options"], **first["slots"])
+    rows = out.tables()[0]["rows"][:-1]
+    assert [r["running"] for r in rows] == pytest.approx(np.cumsum([r["share"] for r in rows]).tolist()) and rows[-1]["running"] == pytest.approx(100)
+    first_ten, half = 100 * sum(r["sum"] for r in rows[:10]) / sum(r["sum"] for r in rows), next(i for i, r in enumerate(rows, 1) if r["running"] >= 50)
+    assert f"The 10 highest of the 60 come to {first_ten:.0f}% of it. Half of it comes from the first {half}." in out.plain()
+    assert any(p.startswith("Among the 56 with 5 cases or more, the average was highest for ") for p in out.plain())
+    drawn = out.charts()[0]
+    assert len(drawn["categories"]) == 20 and drawn["title"].endswith("the 20 highest of 60") and drawn["horizontal"]
+    few = study(pd.DataFrame({"g": list("aabbcc"), "y": [1.0, 2, 3, 4, 5, 6]})).run("means", {"total": True, "order": "total"}, vars=["y"], by=["g"])
+    assert "Running share" not in [c["label"] for c in few.tables()[0]["columns"]]
+
+
+def test_a_long_list_of_names_is_counted_from_the_most_common(study):
+    from tally_engine import chooser
+
+    s = donors(study)
+    first = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["donor"]})[0]
+    assert (first["procedure"], first["options"]["order"]) == ("frequencies", "count")
+    out = s.run("frequencies", first["options"], vars=["donor"])
+    assert out.charts()[0]["categories"][:2] == ["Donor 00", "Donor 01"] and len(out.charts()[0]["categories"]) == 20
+    assert not s.run("frequencies", vars=["donor"]).charts()            # in the order of the alphabet there is no twenty to pick

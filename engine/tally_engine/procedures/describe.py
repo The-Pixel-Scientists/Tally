@@ -398,12 +398,14 @@ def frequencies(ctx, slots, o):
         elif o["chart"] == "scale":
             scale.append((name, {v: 100 * w / w_valid for v, w in grouped["sum"].items()}, n_valid))
         drawn = "% of those asked" if counted else "% of cases" if nobody_missing else "% of cases with an answer"
-        if o["chart"] in ("bar", "scale") and len(shown) <= 40:
+        counted_down = o["order"] == "count" and len(shown) > 40 and not veil.any()          # of a long list, the 20 most common
+        in_it = shown.iloc[:20] if counted_down else shown
+        if o["chart"] in ("bar", "scale") and (len(shown) <= 40 or counted_down and o["chart"] == "bar"):
             secret = {v for v, gone in zip(shown.index, veil) if gone}
             ranked = [(ctx.vlabel(name, v), 100 * w / w_valid) for v, w in grouped["sum"].sort_values(ascending=False, kind="mergesort").items() if v not in secret]
-            (held.append if o["chart"] == "scale" else res.chart)(told(bar_chart(ctx.label(name), [ctx.vlabel(name, v) for v in shown.index], [{"name": drawn, "values": [None if gone else 100 * v / w_valid for v, gone in zip(shown["sum"], veil)]}],
-                                     y_label=drawn, suffix="%", horizontal=len(shown) > 8 or max(len(ctx.vlabel(name, v)) for v in shown.index) > 18,
-                                     errors=[[None if r["lo"] == STAR else [r["lo"], r["hi"]] for r in rows[:len(shown)]]] if o["ci"] else None),       # design-based with a weight on
+            (held.append if o["chart"] == "scale" else res.chart)(told(bar_chart(ctx.label(name) + (f", the {len(in_it)} most common" if counted_down else ""), [ctx.vlabel(name, v) for v in in_it.index], [{"name": drawn, "values": [None if gone else 100 * v / w_valid for v, gone in zip(in_it["sum"], veil)]}],
+                                     y_label=drawn, suffix="%", horizontal=len(in_it) > 8 or max(len(ctx.vlabel(name, v)) for v in in_it.index) > 18,
+                                     errors=[[None if r["lo"] == STAR else [r["lo"], r["hi"]] for r in rows[:len(in_it)]]] if o["ci"] else None),       # design-based with a weight on
                            headline=found if yes is not None else _most_common_headline(ctx.short(name), tops, len(grouped)) if tops else f"The answers to {ctx.short(name)}, small numbers hidden",
                            description=f"A bar chart of {ctx.short(name)}, as a percentage of the {fmt_n(n_valid)} cases {'asked' if counted else 'with an answer'}: {listed(ranked)}." + (" Small numbers are hidden." if secret else ""),
                            n=n_valid))
