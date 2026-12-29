@@ -79,5 +79,5 @@ it('reads several measures one after another, each with its own chart and tables
     { type: 'chart', about: 'Age' },
   ] as unknown as Block[];
   expect(answerFirst(answers)).toEqual([0, 3, 2, 1, 5, 4]);
-  expect(answerFirst([...answers, { type: 'chart' } as unknown as Block])).toEqual([0, 6, 1, 3, 2, 5, 4]);
+  expect(answerFirst([...answers, { type: 'chart' } as unknown as Block])).toEqual([0, 1, 6, 3, 2, 5, 4]);
 });

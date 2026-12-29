@@ -120,8 +120,9 @@ function answerFirstIn(blocks: readonly Block[], all: readonly number[], answere
     const b = blocks[i]!;
     return b.type === 'sentence' && b.plain === true;
   };
-  const lead = all.find(plain) ?? (answered ? undefined : all.find((i) => blocks[i]!.type === 'sentence'));
-  const first = [...all.filter((i) => blocks[i]!.type === 'heading'), ...(lead === undefined ? [] : [lead]), ...all.filter((i) => blocks[i]!.type === 'notice' || isAnswer(blocks[i]!))];
+  const said = all.filter(plain);
+  const lead = said.length || answered ? said : all.filter((i) => blocks[i]!.type === 'sentence').slice(0, 1);
+  const first = [...all.filter((i) => blocks[i]!.type === 'heading'), ...lead, ...all.filter((i) => blocks[i]!.type === 'notice' || isAnswer(blocks[i]!))];
   return [...first, ...all.filter((i) => !first.includes(i))];
 }
 

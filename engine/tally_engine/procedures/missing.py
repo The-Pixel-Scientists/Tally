@@ -194,7 +194,7 @@ def missing_analysis(ctx, slots, o):
         res.plain(f"{fmt_n(n - complete)} of the {fmt_n(n)} cases ({100 * (1 - complete / n):.0f}%) lack at least one of these. {gappy['variable']} has the most gaps, {fmt_n(gappy['missing'])}."
                   + ("" if tested is None else " The gaps are not scattered by chance: the cases with gaps differ from the rest, so leaving them out may tilt your results." if significant(tested) else f" Among the {len(numeric)} that are numbers, nothing shows that the cases with gaps differ from the rest."))
     for v, only in ctx.only_where([v for v in names if miss[v].any()]).items():
-        res.plain(f"{ctx.short(v)} is given only where {only}, so for the other {only.spared:,} cases nothing went missing: it did not apply.")
+        res.notice(f"{ctx.short(v)} is given only where {only}, so for the other {only.spared:,} cases nothing went missing: it did not apply.")
     res.sentence(text)
     if o["chart"] and miss.any().any():
         top = sorted(rows, key=lambda r: -r["pct"])[:30]

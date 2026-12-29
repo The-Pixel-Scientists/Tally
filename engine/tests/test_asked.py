@@ -30,7 +30,7 @@ def test_filling_in_what_did_not_apply_is_warned_of(stroke):
 
 
 def test_the_look_at_what_is_missing_says_which_gaps_are_none(stroke):
-    told = [p for p in stroke.run("missing_analysis", vars=["Minutes", "Age", "Score"]).plain() if "given only where" in p]
+    told = [p for p in stroke.run("missing_analysis", vars=["Minutes", "Age", "Score"]).notices() if "given only where" in p]
     assert told == ["Minutes is given only where Treated is Yes, so for the other 80 cases nothing went missing: it did not apply."]
 
 
