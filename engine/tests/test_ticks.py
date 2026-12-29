@@ -91,7 +91,7 @@ def test_a_question_is_compared_between_groups_in_one_table(files):
     assert "multiple_response" not in [f["procedure"] for f in chooser.fitting(meta, "relate", {"vars": vs})], "nothing to compare them by"
     said = lambda by: " ".join(b["text"] for b in s.run("multiple_response", first["options"], vars=vs, by=[by]).result["blocks"] if b["type"] == "sentence")
     took = d[d[vs].any(axis=1)].groupby("sex")[vs[0]].mean() * 100
-    assert f"The groups of sex are furthest apart on “Bus”: {took['Women']:.1f}% of Women chose it and {took['Men']:.1f}% of Men, a gap wider than chance would explain." in said("sex")
+    assert f"The groups of sex are furthest apart on “Bus”: {took['Women']:.1f}% of “Women” chose it and {took['Men']:.1f}% of “Men”, a gap wider than chance would explain." in said("sex")
     table = lambda by: next(b for b in s.run("multiple_response", first["options"], vars=vs, by=[by]).result["blocks"] if b["type"] == "table" and "each option" in b["title"])
     marks = [r for r in table("sex")["rows"] if r["stat"] == "Higher than"]
     assert marks[0]["option"] == "Bus" and "A" in marks[0].values() and len(marks) < 3, "only an option that differs has a line of letters"
@@ -261,7 +261,7 @@ def test_the_sentence_and_the_letters_do_not_deny_each_other(files):
     said = " ".join(b["text"] for b in out.result["blocks"] if b["type"] == "sentence")
     table = out.tables()[1]
     assert [r["option"] for r in table["rows"] if r.get("stat") == "Higher than"] == ["q0"]
-    assert "furthest apart on “q0”: 46.0% of m chose it and 30.0% of w. With 6 options looked at, chance alone could leave one gap as wide." in said
+    assert "furthest apart on “q0”: 46.0% of “m” chose it and 30.0% of “w”. With 6 options looked at, chance alone could leave one gap as wide." in said
     assert "not adjusted for the 6 options" in " ".join(table["footnotes"])
 
 
