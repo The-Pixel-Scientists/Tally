@@ -525,6 +525,14 @@ export interface LaterOf {
   new: number;
 }
 
+/** An open file with the same questions as another, which somebody has worked on: how many changes they made, and how many results are in its Report. */
+export interface WorkedOn {
+  id: string;
+  name: string;
+  changes: number;
+  results: number;
+}
+
 /** A variable the two files hold differently: other words for the question, another label on the same code, or another spelling of an answer. */
 export interface LineUpAsk {
   var: string;

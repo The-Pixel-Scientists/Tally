@@ -5,7 +5,7 @@
 // (recorded.ts), which let the interface run in a plain browser and in tests.
 
 import type { ChartEdits, ChartTable } from '@tally/charts';
-import type { Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, InUse, SpecWarning, LineUp, LaterOf, OpenAnswers, SyntaxLook, Removed, Assistant, AssistantCall, Plugin, Plugins } from './types.ts';
+import type { Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, InUse, SpecWarning, LineUp, LaterOf, OpenAnswers, SyntaxLook, Removed, Assistant, AssistantCall, Plugin, Plugins, WorkedOn } from './types.ts';
 
 /** The engine's warning that a file may not fit in this computer's free memory. Nothing has been read yet. */
 export function tooBig(error: unknown): { message: string; neededBytes: number; availableBytes: number } | null {
@@ -181,7 +181,7 @@ export interface Engine {
   /** Retypes a heading or a note ({text}), or sets the note under a result ({note}; "" takes it away). */
   editOutputItem(id: string, itemId: string, change: { text: string } | { note: string } | { chart: number; edits: ChartEdits | null } | { left_out: boolean }): Promise<OutputItem>;
   /** Runs another file's Report on this file: its analyses, headings and notes. What cannot run here comes back in skipped. */
-  replayOutput(id: string, from: string, ids?: string[]): Promise<{ results: OutputItem[]; skipped: Skipped[] }>;
+  replayOutput(id: string, from: string, ids?: string[]): Promise<{ results: OutputItem[]; skipped: Skipped[]; /** What was done to this file first, where the results use what was made in the other. */ say?: string; file?: DataFile }>;
   /** The results the file has moved on from since they ran, by id, each with what has changed in one line (#399). */
   changedSince(id: string): Promise<Record<string, string>>;
   /** Runs these results again on the file as it is now, each in its place. 'undo' puts back the ones the last such run replaced. */
@@ -205,8 +205,8 @@ export interface Engine {
   answers(id: string, body: { var: string; into?: string }): Promise<OpenAnswers>;
   /** How another file's cases or variables would line up with these. Changes nothing: transform with op "merge" does it. */
   lineUp(id: string, body: Record<string, unknown>): Promise<LineUp>;
-  /** The open file this one is the same as, downloaded again later. */
-  laterOf(id: string): Promise<LaterOf | null>;
+  /** The open file this one is the same as, downloaded again later; or else one with the same questions that has been worked on, such as last month's. */
+  laterOf(id: string): Promise<{ later: LaterOf | null; same: WorkedOn | null }>;
   transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string; new_file?: { id: string; name: string }; suggest?: 'duckdb' }>;
   /** Takes back the newest change to the file, or, given a step, goes back to just before it. */
   undo(id: string, to?: string): Promise<{ file: DataFile; say: string }>;

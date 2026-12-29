@@ -2731,7 +2731,7 @@ def apply(files, file_id: str, op: str, o: dict, by: str | None = None) -> dict:
     """Run one change on a file and save it. Returns {"meta", "say"} and,
     when the change made another file, {"new_file": its summary}.
     by: who asked, when it was not the person ("assistant"), kept on the step."""
-    if op not in OPS and op != "later":
+    if op not in OPS and op not in ("later", "same_work"):
         raise Problem("There is no such change.", 404)
     with files.changing(file_id):       # one change at a time, each on what the last one left
         meta = files.read_meta(file_id)
@@ -2771,11 +2771,21 @@ def _apply(files, meta: dict, op: str, o: dict, by: str | None) -> dict:
     if op == "later":
         res = later.bring(files, meta, files.read_meta(str(o.get("other") or "")))
         return {"say": res["say"], "meta": files.save(meta, res["df"], known=res["known"], step={"op": op, "say": res["say"], "by": by})}
+    if op == "same_work":
+        source = files.read_meta(str(o.get("other") or ""))
+        res = later.same_work(files, meta, source)
+        meta["sets"] = res["sets"]
+        return {"say": res["say"], "meta": files.save(meta, res["df"], known=res["known"], step={"op": op, "say": f"The changes made to {source['name']} made here too.", "by": by, "o": res["o"]})}
     other_meta = files.read_meta(str(o.get("other") or "")) if op == "merge" else None
-    way = duck.choose(op, meta, o, other_meta)          # a big file may go to the DuckDB add-on (duck.py)
+    both = later.with_this_work(files, meta, other_meta) if op == "merge" and (o.get("how") or "add_cases") == "add_cases" else None
+    way = "pandas" if both else duck.choose(op, meta, o, other_meta)          # a big file may go to the DuckDB add-on (duck.py)
     df = files.read_frame(meta) if needs_data and way != "duckdb" else None
     if way == "duckdb":
         res = duck.merge(files, meta, other_meta, o) if op == "merge" else duck.aggregate(files, meta, o)
+    elif both:
+        res = merge(both.meta, both.df, o, both.other, both.other_df)
+        res["known"] = {**both.known, **res["known"]}
+        res["say"] += f" {both.note}"
     elif op == "merge":
         res = merge(meta, df, o, other_meta, files.read_frame(other_meta), files.read_frame)
     elif df is None and op in ("variable",):

@@ -1138,7 +1138,12 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       if (!engine || !file) return;
       const source = files.find((f) => f.id === from)?.name ?? t('that file');
       try {
-        const { results: added, skipped } = await engine.replayOutput(file.id, from);
+        const { results: added, skipped, say: done, file: changed } = await engine.replayOutput(file.id, from);
+        if (changed) {
+          ++lastChange.current; // an older message's Undo would take this back
+          showChanged(changed);
+          if (done) say(done, 'success', { change: file.id });
+        }
         showOutput(file.id, await engine.output(file.id));
         const ran = added.filter(isResult).length;
         if (ran === 0 && skipped.length === 0) {
@@ -1160,7 +1165,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         fail(error);
       }
     },
-    [engine, file, files, fail, say, showOutput],
+    [engine, file, files, fail, say, showChanged, showOutput],
   );
 
   const [changedSince, setChangedSince] = useState<{ of: string; by: Record<string, string> } | null>(null);

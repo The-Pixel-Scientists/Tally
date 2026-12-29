@@ -810,6 +810,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         maybe = [n for n in vs if from_nought_to_ten(variables[n]) or maybe_nought_to_ten(variables[n])]
         if by and waves(variables[by[0]]) and levels(by[0]) < int((meta or {}).get("rows") or 0):
             add("wave_change", f"{label(by[0])} looks like the waves of a survey, so this sets them side by side and tests what changed since the one before.", {"vars": vs, "by": by})
+            if not (likely and all(would_recommend(variables[n]) for n in vs)):
+                out.insert(0, out.pop())
         alone = bool(by and num) and not weighted and 3 <= levels(by[0]) <= 60 and levels(by[0]) in (int((meta or {}).get("rows") or 0), max((variables[n].get("stats") or {}).get("valid") or 0 for n in num))
         if alone:                               # a row for each: a budget, a league table
             add("means", f"Each {label(by[0])} is one case, so this sets them side by side, from the most to the least.", {"vars": num, "by": by}, {"order": "mean"})

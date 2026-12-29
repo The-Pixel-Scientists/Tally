@@ -9,7 +9,7 @@ import { EngineError, isPlugin } from './client.ts';
 import { runInRoom } from '../plugins/room.ts';
 import type { RoomWork } from '../plugins/room.ts';
 import type { Engine, Found, PluginFile, ReportBlocks } from './client.ts';
-import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, InUse, SpecWarning, LineUp, LaterOf, OpenAnswers, SyntaxLook, Removed, Plugin, Plugins } from './types.ts';
+import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, InUse, SpecWarning, LineUp, LaterOf, OpenAnswers, SyntaxLook, Removed, Plugin, Plugins, WorkedOn } from './types.ts';
 
 import type { EngineState } from './client.ts';
 import { t } from '../i18n/index.ts';
@@ -183,7 +183,7 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
     addToOutput: (id, item) => call<{ item: OwnItem; results: OutputItem[] }>('POST', `${f(id)}/output`, item),
     reorderOutput: async (id, order) => (await call<{ results: OutputItem[] }>('PATCH', `${f(id)}/output`, { order })).results,
     editOutputItem: async (id, itemId, change) => (await call<{ item: OutputItem }>('PATCH', `${f(id)}/output/${itemId}`, change)).item,
-    replayOutput: (id, from, ids) => call<{ results: OutputItem[]; skipped: Skipped[] }>('POST', `${f(id)}/output/replay`, ids ? { from, ids } : { from }),
+    replayOutput: (id, from, ids) => call<{ results: OutputItem[]; skipped: Skipped[]; say?: string; file?: DataFile }>('POST', `${f(id)}/output/replay`, ids ? { from, ids } : { from }),
     changedSince: async (id) => (await get<{ changed: Record<string, string> }>(`${f(id)}/output/changed`)).changed,
     runAgain: (id, ids, step) => call<{ results: OutputItem[]; skipped: Skipped[]; ran?: number; file?: DataFile }>('POST', `${f(id)}/output/again`, ids === 'undo' ? { undo: true } : { ids, ...(step === undefined ? {} : { step }) }),
     groups: (id, variable) => call<{ title: string; groups: Group[] }>('POST', `${f(id)}/groups`, { var: variable }),
@@ -223,7 +223,7 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
     transform: (id, body) => change(id, 'transform', body),
     answers: (id, body) => call<OpenAnswers>('POST', `${f(id)}/answers`, body),
     lineUp: (id, body) => call<LineUp>('POST', `${f(id)}/line-up`, body),
-    laterOf: async (id) => (await get<{ later: LaterOf | null }>(`${f(id)}/later`)).later,
+    laterOf: async (id) => get<{ later: LaterOf | null; same: WorkedOn | null }>(`${f(id)}/later`),
     lookAtSyntax: (id, text) => call<SyntaxLook>('POST', `${f(id)}/syntax`, { text }),
     redo: (id, times) => change(id, 'redo', times ? { times } : undefined),
     undo: (id, to) => change(id, 'undo', to ? { to } : undefined),

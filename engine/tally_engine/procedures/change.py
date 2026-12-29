@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 import re
+from dataclasses import replace
 
 import numpy as np
 from scipy import stats
@@ -75,12 +76,16 @@ def mean_change(ctx, y: np.ndarray, before: np.ndarray, now: np.ndarray, w) -> t
 
 
 def in_order(ctx, by: str, found: set) -> list:
-    """The waves, earliest first. Codes are taken in order. Words are only
+    """The waves, earliest first. Codes are taken in order, unless their
+    labels say when each wave was and say another. Words are only
     where they say it themselves, as "Wave 2" and "Wave 10", "Before" and
     "After" or "Autumn 2024" and "Spring 2025" do (ratings.in_order)."""
     words = [v for v in found if isinstance(v, str)]
     if not words:
-        return sorted(found)
+        codes = sorted(found)
+        labels = ctx.level_labels(by, codes)
+        turn = ratings.by_when(labels) if len(set(labels)) == len(codes) else None              # an earlier wave added last has the highest number
+        return [codes[labels.index(x)] for x in turn] if turn else codes
     turn = ratings.in_order(words)
     if turn is not None and not turn.rating and not turn.ranked and not turn.beside and len(turn.steps) == len(words):
         return list(turn.steps)
@@ -99,10 +104,55 @@ def a_rating(ctx, name: str, given: list) -> bool:
     return not labels or 2 * sum(bool(RATING.search(w)) for w in words) >= len(words)
 
 
-def followed(ctx, name: str, given: list, share: np.ndarray, how: str) -> tuple[str, list[tuple[str, list]], int]:
+def high_half(labels: list[str]) -> int:
+    """How many of a rating's answers, from the top, are high ones. The
+    middle of a scale is not, though nobody gave the answer at its top."""
+    take = len(labels) // 2
+    return take - (take > 0 and bool(ratings.NEUTRAL.match(labels[-take].strip().lower())))
+
+
+def rated_in_words(ctx, said: dict[str, set]) -> dict[str, ratings.Order]:
+    """The questions whose answers are ratings in words, "Satisfied" and "Very
+    satisfied", with the answers from the lowest up. An answer nobody gave to
+    one question is on its scale if another with the same answers has it."""
+    alone = {n: ratings.in_order(tuple(sorted(w))) for n, w in said.items() if 2 <= len(w) <= ratings.MOST}
+    scales: list[set] = []
+    out = {}
+    for n, own in alone.items():
+        if own is None or not own.rating or own.listed:
+            continue
+        for words in scales:
+            if len({text_key(w) for w in words} & {text_key(w) for w in said[n]}) >= 2 and (both := ratings.in_order(tuple(sorted(words | said[n])))) and both.rating:
+                words |= said[n]
+                break
+        else:
+            scales.append(set(said[n]))
+    for n, own in alone.items():
+        if own is None or not own.rating or own.listed:
+            continue
+        words = next(w for w in scales if said[n] <= w)
+        order = ratings.as_asked(ratings.in_order(tuple(sorted(words))), ctx.label(n))
+        if len({text_key(w) for w in order.steps}) > 2 and 2 * sum(bool(RATING.search(w)) for w in order.steps) >= len(order.steps):
+            spelt = {text_key(w): w for w in [*order.steps, *sorted(said[n])]}              # as this question has it, where it does
+            out[n] = replace(order, steps=tuple(dict.fromkeys(spelt[text_key(w)] for w in order.steps)), beside=tuple(dict.fromkeys(spelt[text_key(w)] for w in order.beside)))
+    return out
+
+
+def words_in_steps(ctx, frames: dict, follow: str) -> tuple[dict, dict]:
+    """The ratings in words among the questions, each with its answers in
+    order, and the frames without the answers that are none, "Did not
+    attend": as they are once the answers are numbered."""
+    if follow == "each":
+        return {}, frames
+    said = {n: set(f[n][~missing_mask(f[n], ctx.var(n))].dropna()) for n, f in frames.items() if ctx.var(n)["type"] == "text"}
+    found = rated_in_words(ctx, said)
+    return found, {n: f[~f[n].isin(found[n].beside)] if n in found and found[n].beside else f for n, f in frames.items()}
+
+
+def followed(ctx, name: str, given: list, share: np.ndarray, how: str, order: ratings.Order | None = None) -> tuple[str, list[tuple[str, list]], int]:
     """What to follow in a question: ("mean", [], 0), or ("share", its
     answers as (words, codes) with a line each, how many more there are).
-    given: the answers anyone gave, and share how much of the answers each is."""
+    order: the answers from the lowest up, of a rating in words. given: the answers anyone gave, and share how much of the answers each is."""
     v = ctx.var(name)
     rating = v["type"] == "number" and v["measure"] == "ordinal" and len(given) > 2 and a_rating(ctx, name, given)
     if v["type"] == "number" and (v["measure"] == "scale" or (how == "mean" and rating)):
@@ -113,9 +163,10 @@ def followed(ctx, name: str, given: list, share: np.ndarray, how: str) -> tuple[
         except Problem:                         # more answers than a rating has, as when a "Don't know" is not marked as missing
             codes, labels = [], []
             ctx.shared.setdefault("too_long", []).append(name)
-        if len(codes) > 2:
-            take = len(codes) // 2
+        if len(codes) > 2 and (take := high_half(labels)):
             return "share", [(together(labels[-take:]), codes[-take:])], 0
+    if order and how != "each" and (take := high_half(order.steps)):
+        return "share", [(together(list(order.steps[-take:])), list(order.steps[-take:]))], 0
     if len(given) == 2:                         # the other one is what is left
         words = ctx.level_labels(name, given)
         pick = next((i for i, x in enumerate(words) if x.strip().lower() in YES), 1 if sorted(map(str, words)) == ["0", "1"] else 0)
@@ -161,6 +212,9 @@ def wave_change(ctx, slots, o):
             words, other = one_spelling(frames[n][n], ctx.var(n))
             if other:
                 respelt[n], frames[n] = other, frames[n].assign(**{n: words})
+    before = {n: len(f) for n, f in frames.items()}
+    in_words, frames = words_in_steps(ctx, frames, o["follow"])
+    no_answer = {n: order.beside for n, order in in_words.items() if len(frames[n]) < before[n]}
     waves = in_order(ctx, by, {v for df in frames.values() for v in df[by].unique()})
     G, title = len(waves), ctx.short(by)
     if G < 2:
@@ -189,7 +243,7 @@ def wave_change(ctx, slots, o):
             if len(given) > 1 and len(there) >= SMALL_BASE and all(v == there[0] for v in there):
                 one_answer.append((name, g, there[0]))
         w_all = df[W].to_numpy(dtype="float64")
-        kind, answers, more = followed(ctx, name, given, np.array([w_all[own & (x == c)].sum() for c in given]), o["follow"])
+        kind, answers, more = followed(ctx, name, given, np.array([w_all[own & (x == c)].sum() for c in given]), o["follow"], in_words.get(name))
         if more:
             cut.append((name, more))
         if kind == "mean":
@@ -227,11 +281,18 @@ def wave_change(ctx, slots, o):
     if respelt:
         res.notice(f"The same answers are spelt in more than one way, and are counted as one here: {some([f'{ctx.short(n)} (' + some([f'“{a}” as “{b}”' for a, b in sorted(o.items())]) + ')' for n, o in respelt.items()])}. "
                    "Other analyses count them apart until the file has one spelling for each (Data, Change, Tidy spellings).", "warn")
+    if no_answer:
+        res.notice(f"Counted as no answer: {some([f'{ctx.short(n)} (' + ', '.join(f'“{w}”' for w in beside) + ')' for n, beside in no_answer.items()])}. The shares are of the cases that gave a rating.")
+    if in_words and o["follow"] == "mean":
+        res.notice(f"{some([ctx.short(n) for n in in_words])} {'holds' if len(in_words) == 1 else 'hold'} words, which have no mean, so the share of high answers is followed. For means, number the answers first: Data, Change, Number the categories.")
     for name in ctx.shared.pop("too_long", []):
         res.notice(f"{ctx.short(name)} has too many answers to be followed as a rating, so each answer has a line. If one of them means no answer, such as “Don't know”, mark it as missing and run this again.", "warn")
     for name, more in cut:
         res.notice(f"{ctx.short(name)} has {more + MOST_ANSWERS} answers. The {MOST_ANSWERS} most common are shown.")
-    anyone = ctx.frame([*names, by], drop=False, codes=counted).dropna(subset=[by]).dropna(subset=names, how="all")
+    anyone = ctx.frame([*names, by], drop=False, codes=counted).dropna(subset=[by])
+    for n, beside in no_answer.items():
+        anyone[n] = anyone[n].where(~anyone[n].isin(beside))
+    anyone = anyone.dropna(subset=names, how="all")
     cases = [int((anyone[by] == v).sum()) for v in waves]
     small_base_notice(res, ctx, by, heads, cases, [survey.kish_n(anyone.loc[anyone[by] == v, W].to_numpy(dtype="float64")) if n else 0 for v, n in zip(waves, cases)] if ctx.weighted else None)
 
@@ -294,9 +355,10 @@ def wave_change(ctx, slots, o):
             res.chart(told(line_chart(f"{name} in each wave", heads, series, y_label="% of cases with an answer" if share else "Mean", suffix="%" if share else "", decimals=1 if share else 2, **({"y_min": 0} if share else {})), words,
                            f"A line for each of {len(series)} figures over the {G} waves. " + " ".join(f"{s['name']}: {listed([(h, v) for h, v in zip(heads, s['values']) if v is not None], most=G, suffix='%' if share else '', decimals=1 if share else 2)}." for s in series[:6]),
                            n=sum(cases)))
+    blank = "".join(f"df[{n!r}] = df[{n!r}].where(~df[{n!r}].isin({list(beside)!r}))\n" for n, beside in no_answer.items())
     listing = "\n".join(f"print(df.groupby({by!r})[{r['_name']!r}].mean())" for r in rows["mean"])
     listing += ("\n" if listing and rows["share"] else "") + "\n".join(f"print(pd.crosstab(df[{n!r}], df[{by!r}], normalize='columns').mul(100))" for n in dict.fromkeys(r["_name"] for r in rows["share"]))
     if ctx.weighted:
         listing = "# These are before weighting.\n" + listing
-    res.code = ctx.code_intro(names + [by], counted, respelt) + listing + "\n"
+    res.code = ctx.code_intro(names + [by], counted, respelt) + blank + listing + "\n"
     return res

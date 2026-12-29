@@ -357,7 +357,7 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
     answers: async () => {
       throw cannot('sort answers');
     },
-    laterOf: async () => null,
+    laterOf: async () => ({ later: null, same: null }),
     lineUp: async () => {
       throw cannot('compare two files');
     },

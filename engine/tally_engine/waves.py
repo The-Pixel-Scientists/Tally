@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-from . import opentext
+from . import opentext, ratings
 from .datasets import NAME_RE, Problem, code_key, missing_mask, once_trimmed, safe_var_name
 
 NAMED = 5               # how many variables a sentence names before "and 3 more"
@@ -395,8 +395,9 @@ def _mark(meta: dict, other_meta: dict, o: dict, read) -> tuple[dict | None, dic
         label_here = str(o.get("here") or "").strip()[:120] or meta["name"]
         if key(label_here) == key(label_there):
             raise Problem("Give these cases and the added ones different names, so that they can be told apart.")
-        return ({"name": name, "here": 1.0, "there": 2.0, "said": [label_here, label_there]},
-                {name: {"label": name[:1].upper() + name[1:].replace("_", " "), "measure": "ordinal", "values": {"1": label_here, "2": label_there}}})
+        turn = ratings.by_when([label_here, label_there]) or [label_here, label_there]          # October first, though November was open and October is added to it
+        return ({"name": name, "here": 1.0 + turn.index(label_here), "there": 1.0 + turn.index(label_there), "said": [label_here, label_there]},
+                {name: {"label": name[:1].upper() + name[1:].replace("_", " "), "measure": "ordinal", "values": {"1": turn[0], "2": turn[1]}}})
     if var["type"] == "date":
         raise Problem(f"{var['name']} holds dates, so it cannot say which file a case came from. Give another name.")
     values = _values(read, meta, var["name"])()
@@ -733,9 +734,14 @@ def look(files, meta: dict, o: dict) -> dict:
             raise Problem(f"{other['name']} does not look like a later download of this file.")
         return {"shared": 0, "asks": [], "notes": found["notes"], "rows": found["rows"], "later": found}
     if (o.get("how") or "add_cases") == "add_cases":
-        plan = line_up(meta, other, o, files.read_frame)
-        rows = int(meta.get("rows") or 0) + int(other.get("rows") or 0)
         same = later.look(files, meta, other)        # it may be these cases again, with more
+        both = None if same else later.with_this_work(files, meta, other)
+        if both:
+            meta, other = both.meta, both.other
+        plan = line_up(meta, other, o, both.read if both else files.read_frame)
+        rows = int(meta.get("rows") or 0) + int(other.get("rows") or 0)
+        if both:
+            return {"shared": len(plan.shared), "asks": plan.asks, "notes": [both.note, *plan.notes], "rows": rows}
         also = None if same else more_about(files, meta, other, plan)
         return {"shared": len(plan.shared), "asks": plan.asks, "notes": plan.notes, "rows": rows, **({"later": same} if same else {}), **({"beside": also} if also else {})}
     names = [{"name": v["name"], "label": v.get("label") or ""} for v in other["variables"]]
