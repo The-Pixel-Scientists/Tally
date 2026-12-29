@@ -2382,6 +2382,39 @@ def in_date(meta, df, o):
     return {"df": out, "known": known, "say": say, "settled": {"on": on.date().isoformat()}}
 
 
+def on_time(meta, df, o):
+    """Whether each came by the day it was due: a yes on that day and before.
+    What has not come yet is late once the day has gone by, on the day given
+    or today, and nothing can be said of it until then."""
+    info = _vars(meta)
+    due, came = _one(meta, o.get("due"), "Choose the date each was due."), _one(meta, o.get("came"), "Choose the date each came.")
+    if any(info[n]["type"] != "date" for n in (due, came)):
+        raise Problem("Choose two dates: the day each was due and the day it came.")
+    if due == came:
+        raise Problem("Choose two different dates.")
+    on = pd.to_datetime(str(o["on"]), errors="coerce", format="ISO8601") if o.get("on") else pd.Timestamp.now()
+    if pd.isna(on):
+        raise Problem("Give the day to look at as a date, such as 2025-06-30, or leave it empty for today.")
+    on = on.tz_localize(None).normalize()
+    a, b = (pd.to_datetime(df[n], errors="coerce") for n in (due, came))
+    if (a.dropna() == a.dropna().dt.normalize()).all():             # due on a day, whatever the time
+        b = b.dt.normalize()
+    if not (a.notna() & b.notna()).any():
+        raise Problem(f"No case has both {due} and {came}.")
+    overdue = a.notna() & b.isna() & (a.dt.normalize() < on)
+    out, into = df.copy(), _name(o["into"], set(df.columns) | set(info)) if o.get("into") else free_name(f"{came[:50]}_on_time", [*df.columns, *info])
+    out[into] = (b <= a).astype("float64").where(a.notna() & (b.notna() | overdue))
+    label = lambda n: info[n].get("label") or n
+    n, yes, to_come = int(out[into].notna().sum()), int((out[into] == 1).sum()), int((a.notna() & b.isna() & ~overdue).sum())
+    say = f"{into} made: {yes:,} of {_plural(n, 'case')} came by {label(due)}, the day itself included."
+    if k := int(overdue.sum()):
+        say += f" {_plural(k, 'case')} with no {label(came)} {'was' if k == 1 else 'were'} already past {label(due)} on {_day(on)}, and {'counts' if k == 1 else 'count'} as late."
+    if to_come:
+        say += f" {_plural(to_come, 'case')} still to come {'is' if to_come == 1 else 'are'} left out."
+    known = {into: {"label": clean_name(f"{label(came)} by {label(due)}", 400), "values": {"1": "Yes", "0": "No"}, "measure": "nominal"}}
+    return {"df": out, "known": known, "say": say, "settled": {"on": on.date().isoformat()}}
+
+
 def since_last(meta, df, o):
     """What was used between one reading of a meter and the next: how far
     each is above the one before it in time, of the same meter."""
@@ -2765,7 +2798,7 @@ OPS = {
     "one_choice": one_choice.one_choice,
     "undilute": worked_out.undilute,
     "attendance": register.attendance,
-    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "in_date": in_date, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
+    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "in_date": in_date, "on_time": on_time, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 

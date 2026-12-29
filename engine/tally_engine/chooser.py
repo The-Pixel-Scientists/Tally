@@ -1379,6 +1379,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
     if goal == "describe" and len(dates) == 1 and as_list(slots.get("by")) == [dates[0]["variable"]] and (years := year_beside_year(variables, as_list(slots.get("vars")), dates[0])):
         dates = [{**dates[0], **years}]
+    if goal == "describe" and len(dates) == 1 and dates[0]["kind"] == "dates_apart" and dates[0]["variable"] in as_list(slots.get("vars")) and (by_then := came_by_its_day(files, meta, variables, dates[0]["variable"])):
+        dates = [{**dates[0], "text": f"{dates[0]['text']} Or see whether each came by the day it was due.", "ways": [by_then]}]
     if goal == "relate" and dates and (one := along_its_dates(variables, as_list(slots.get("vars")), dates[0])):
         return [one]
     if goal in ("groups", "predict") and (one := readings_of_one_thing(files, meta, variables, slots)):
@@ -2367,6 +2369,26 @@ def months_in_words(files, meta: dict, goal: str, variables: dict[str, dict], sl
             "fix": {"op": "as_dates", "vars": names}, "fix_label": f"Read {said} as dates"}
 
 
+def came_by_its_day(files, meta: dict, variables: dict[str, dict], came: str) -> dict | None:
+    """Of the day a repair was done, beside the day it was to be done by:
+    whether it was on time, as a change and the variable that makes."""
+    from .transforms import free_name
+
+    said = lambda n: variables[n].get("label") or n
+    due = [n for n, v in variables.items() if v["type"] == "date" and n != came and dated.against_a_target(said(n), said(came))]
+    if len(due) != 1 or variables[came]["type"] != "date" or _BEGAN.search(said(came).replace("_", " ")):
+        return None
+    try:
+        d = files.read_frame(meta, [due[0], came]).dropna()
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    late = (d[came].dt.normalize() > d[due[0]].dt.normalize()).mean() if len(d) >= 5 else 0
+    if not 0 < late < 1:
+        return None
+    into = free_name(f"{came[:50]}_on_time", list(variables))
+    return {"becomes": into, "fix": {"op": "on_time", "due": due[0], "came": came, "on": dt.date.today().isoformat(), "into": into}, "fix_label": "On time, yes or no"}
+
+
 def one_date_then_another(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
     """Two dates as the two occasions, such as the day a case came in and the
     day it was decided: how long the one was after the other."""
@@ -2379,7 +2401,8 @@ def one_date_then_another(files, meta: dict, variables: dict[str, dict], slots: 
     first, last, into, unit, open_ = _best_told_in(files, meta, variables, one[0]["fix"])
     said = lambda n: variables[n].get("label") or n
     late = dated.against_a_target(said(first), said(last))
-    return {"kind": "dates_to_time", "variable": pair[0], "goal": "groups" if groups else "describe", "fills": {"outcome": [into], "groups": groups} if groups else {"vars": [into]},
+    by_then = came_by_its_day(files, meta, variables, last) if late else None
+    return {"kind": "dates_to_time", "variable": pair[0], **({"ways": [{**by_then, "fills": {"outcome": [by_then["becomes"]], "groups": groups} if groups else {"vars": [by_then["becomes"]]}}]} if by_then else {}), "goal": "groups" if groups else "describe", "fills": {"outcome": [into], "groups": groups} if groups else {"vars": [into]},
             "text": f"{said(first)} and {said(last)} are dates, and an average of dates says little. Tally can work out {f'how many {unit} after {said(first)} each came, below 0 for early' if late else f'the {unit} from the one to the other for each case'}."
                     + (f" {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet and {'is' if open_ == 1 else 'are'} left out." if open_ else ""),
             "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": _from_to(unit, said(first), said(last))}
@@ -2398,7 +2421,9 @@ def how_long(files, meta: dict, variables: dict[str, dict], slots: dict) -> list
         return [{"kind": "dates_to_time", "variable": given[0], "text": f"{said} is a date, and an average of dates says little. Compare something counted or measured, or choose {said} as the groups to compare by month or year."}]
     first, last, into, unit, open_ = _best_told_in(files, meta, variables, one[0]["fix"])
     said = lambda n: variables[n].get("label") or n
-    return [{"kind": "dates_to_time", "variable": given[0], "fills": {"outcome": [into if n == given[0] else n for n in as_list(slots["outcome"])]},
+    by_then = came_by_its_day(files, meta, variables, given[0])
+    ways = {"ways": [{**by_then, "fills": {"outcome": [by_then["becomes"] if n == given[0] else n for n in as_list(slots["outcome"])]}}]} if by_then else {}
+    return [{"kind": "dates_to_time", "variable": given[0], **ways, "fills": {"outcome": [into if n == given[0] else n for n in as_list(slots["outcome"])]},
              "text": f"{said(given[0])} is a date, and an average of dates says little. Tally can work out the {unit} from {said(first)} to {said(last)}, and use that."
                      + (f" {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet and {'is' if open_ == 1 else 'are'} left out. “Time until something happens” can allow for {'it' if open_ == 1 else 'them'}." if open_ else ""),
              "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": _from_to(unit, said(first), said(last))}]
