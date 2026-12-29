@@ -44,7 +44,7 @@ def test_the_rows_of_a_group_are_added_up_and_the_most_is_not_the_highest(study)
 
 def test_a_share_of_things_that_count_once_is_a_percentage(study):
     out = study(PAGES).run("rates", events=["Conversions"], base=["Visitors"], by=["Version"])
-    assert "B had the higher rate of Conversions, 5.8% against 5.0% in A" in out.plain()[0]
+    assert "“B” had the higher rate of Conversions, 5.8% against 5.0% in “A”" in out.plain()[0]
     assert out.table("Do the rates differ?")["rows"][0]["p"] == pytest.approx(0.01693427, abs=1e-7)                       # fisher.test
     assert (out.table("Rates")["rows"][0]["lo"], out.table("Rates")["rows"][0]["hi"]) == pytest.approx((4.597187, 5.442443), abs=1e-5)     # prop.test
 

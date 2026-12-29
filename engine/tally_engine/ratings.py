@@ -83,7 +83,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "no pain|no pain at all|none;mild|mild pain;moderate|moderate pain;severe|severe pain;very severe|very severe pain;worst pain|worst|worst pain imaginable|worst possible pain|worst imaginable|worst possible|worst imaginable pain|extreme pain",
     "not at all|none|nothing|none at all;hardly any|very little|hardly at all;a little|slightly|a small amount|a little bit|not very much|not much|to a small extent;some|somewhat|to some extent;a moderate amount|moderately|to a moderate extent;a fair amount|quite a bit|quite a lot;"
     "a lot|very much|a great deal|a large amount|to a great extent|to a large extent;extremely|completely|to a very great extent|an extreme amount",
-    "definitely not|no way|definitely no|definitely would not|definitely will not|definitely won't;probably not|probably no|probably would not|probably will not|probably won't;might or might not|maybe|possibly|perhaps;probably|probably yes|probably would|probably will;definitely|definitely yes|definitely would|definitely will",
+    "definitely not|no way|definitely no|no definitely not|definitely would not|definitely will not|definitely won't;probably not|probably no|no probably not|probably would not|probably will not|probably won't;might or might not|maybe|possibly|perhaps|not sure|unsure;probably|probably yes|yes probably|probably would|probably will;definitely|definitely yes|yes definitely|definitely would|definitely will",
     "no|no not at all|no not really|no never;partly|to some extent|somewhat|sometimes|maybe|in part|yes to some extent|yes somewhat|yes partly|yes sometimes|yes a little|yes a bit|yes some|yes slightly|yes in part|yes to a limited extent;"
     "yes|yes definitely|yes completely|yes always|yes fully|yes very much|yes a lot|yes very much so|yes to a great extent",
     "no|not at all|no not at all;not really|no not really;a little|a bit|somewhat|sort of|kind of|partly|to some extent|yes a little|yes somewhat;mostly|yes mostly;yes|very much so|very much|absolutely|definitely|completely|yes definitely|yes very much",
@@ -926,6 +926,30 @@ def in_order(words) -> Order | None:
         return None
     spread = lambda some: tuple(w for s in some for w in groups[text_key(s)])
     return Order(spread(found.steps), spread(found.beside), found.rating, found.listed, found.ranked, found.best_first)
+
+
+_IN_THE_MIDDLE = re.compile(r"average|ok(?:ay)?|fair|moderate(?:ly)?|satisfactory|sometimes|occasionally|somewhat|not sure|unsure|maybe|perhaps|possibly|might or might not|adequate|acceptable|so so|no opinion", re.I)
+
+
+def either_side(words) -> tuple[list[str], list[str]] | None:
+    """The answers above and below the middle of a rating of four to seven:
+    Good and Excellent, Poor and Terrible. Average is in neither, and with
+    four answers and no such word they are two and two. Nobody may have said
+    Terrible, so the middle is told by its word before it is by its place."""
+    words = list(words)
+    order = in_order(words) if 4 <= len(words) <= 9 else None
+    if order is None or not order.rating or not 4 <= len(order.steps) <= 7:
+        return None
+    up = list(order.steps[::-1] if order.best_first else order.steps)
+    middle = [i for i, w in enumerate(up) if NEUTRAL.search(w.strip().lower()) or _IN_THE_MIDDLE.fullmatch(w.strip())]
+    if len(middle) == 1:
+        low, high = up[: middle[0]], up[middle[0] + 1:]
+    elif middle:
+        return None
+    else:
+        half = len(up) // 2
+        low, high = up[:half], up[-half:]
+    return (high, low[::-1]) if 1 <= len(low) <= 3 and 1 <= len(high) <= 3 and len(low) + len(high) > 2 else None
 
 
 def how_far(words) -> tuple[str, ...]:

@@ -112,7 +112,7 @@ def _in_their_place(now: dict, was: dict) -> dict[float, float] | None:
 
 
 def _as_first(op: str, work: dict, df: pd.DataFrame, o: dict, first: Callable, old: set | None, out: Again, by_number: Callable) -> tuple[dict, bool]:
-    """autorecode and bins, which go by all the answers there are, made as
+    """autorecode, group_answers and bins, which go by all the answers there are, made as
     they were the first time: the same numbers for the same words, and the
     same bands. A word not seen then takes the next number. The variable
     says what they were (first); where it has been deleted since, they are
@@ -125,7 +125,7 @@ def _as_first(op: str, work: dict, df: pd.DataFrame, o: dict, first: Callable, o
         cuts = said_cuts = first(str(o.get("into") or ""), "cuts")
         if not cuts and old is not None:
             cuts = OPS[op](copy.deepcopy(work), df[df[ROW].isin(old)].reset_index(drop=True), o)["known"][o["into"]]["cuts"]
-        return OPS[op](work, df, {"var": o.get("var"), "into": o.get("into"), "method": "cutpoints", "cuts": cuts} if cuts else o), bool(said_cuts)
+        return OPS[op](work, df, {"var": o.get("var"), "into": o.get("into"), "method": "cutpoints", "cuts": cuts, "label": o.get("label")} if cuts else o), bool(said_cuts)
     res = OPS[op](work, df, o)
     codes = {n: first(n, "numbered") for n in res["known"]}
     in_order = set()
@@ -349,7 +349,7 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
                 if "df" in res:
                     kept, was = _pair(pd.Series(_marks(res["df"].reset_index(drop=True), list(plain))), pd.Series(_marks(plain, list(plain))))
                     res["df"] = res["df"].reset_index(drop=True).assign(**{ROW: pd.Series(out.df[ROW].to_numpy()[was], index=kept)})
-            elif op in ("autorecode", "bins"):
+            elif op in ("autorecode", "bins", "group_answers"):
                 goes_by = lambda n: any(s.get("op") in BY_NUMBER and (_mentions(_said(s.get("o")), n) or _mentions(_said(s.get("o")), _name_now(after, n))) and not (s.get("op") == "variable" and set(s.get("o") or {}) <= {"name", "rename", "label", "folder"}) for s in after)  # noqa: B023
                 res, said_how = _as_first(op, work, out.df, o, first, old, out, goes_by)
             else:

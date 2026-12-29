@@ -356,6 +356,55 @@ _AFTER_IT = frozenset("kr Fr zł Kč Ft ₽ ₴ лв lei грн руб CHF SEK N
 _ITS_UNIT = re.compile(r"(.*\S) \(([^()]{1,12})\)")
 
 
+_MINUTES = frozenset(("minutes", "mins", "min"))
+_PACES = frozenset(("min/km", "mins/km", "min/mile", "mins/mile", "min/mi", "min/100m"))
+
+
+def _minutes_and_seconds(said: str, x, pace: bool = False) -> str | None:
+    """5.75 minutes is 5 min 45 s, and nobody should take it for 5:75. None
+    for a figure with no part of a minute in it, or that is not one."""
+    m = re.fullmatch(r"([-+\u2212]?)(\d[\d,]*\.\d+)", said)
+    if not m:
+        return None
+    much = float(m[2].replace(",", ""))
+    if isinstance(x, (int, float, np.number)) and abs(abs(float(x)) - much) <= 0.5 * 10.0 ** -len(m[2].split(".")[1]) + 1e-9:
+        much = abs(float(x))                            # before it was rounded
+    if much < 1 / 6 and not pace:
+        return f"{m[1]}{fmt_num(much * 60, 1)}\u00a0s"
+    whole, left = divmod(math.floor(much * 60 + 0.5), 60)
+    if pace:
+        return f"{m[1]}{whole:,}:{left:02d}"
+    return m[1] + "\u00a0".join([*([f"{whole:,}\u00a0min"] if whole else []), *([f"{left}\u00a0s"] if left or not whole else [])])
+
+
+def _over_a_minute(said: str) -> str | None:
+    """71.77 seconds is 1 min 11.77 s, to as many places as it was said with. None for a minute or less."""
+    m = re.fullmatch(r"([-+\u2212]?)(\d[\d,]*)(\.\d+)?", said)
+    if not m or (much := float((m[2] + (m[3] or "")).replace(",", ""))) <= 60:
+        return None
+    places = len(m[3] or ".") - 1
+    whole, left = divmod(round(much, places), 60)
+    return f"{m[1]}{whole:,.0f}\u00a0min" + (f"\u00a0{left:.{places}f}\u00a0s" if round(left, places) else "")
+
+
+def _feet_and_inches(said: str) -> str | None:
+    """How tall somebody is: 67.3 inches is 5 ft 7.3 in. None for a difference, which is under two feet."""
+    m = re.fullmatch(r"(\d+)(?:\.(\d+))?", said)
+    if not m or (much := float(said)) < 24:
+        return None
+    feet, left = divmod(round(much, 1), 12)
+    return f"{feet:.0f}\u00a0ft" + (f"\u00a0{left:.1f}".removesuffix(".0") + "\u00a0in" if round(left, 1) else "")
+
+
+def _years_and_months(said: str) -> str | None:
+    """A child's reading age: 103.25 months is 8 years 7 months. None below
+    five years, where an age is told in months."""
+    if not re.fullmatch(r"\d+(\.\d+)?", said) or float(said) < 60:
+        return None
+    years, months = divmod(round(float(said)), 12)
+    return f"{years}\u00a0years" + (f" {months}\u00a0month{'s' if months > 1 else ''}" if months else "")
+
+
 def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
     """A measure as an everyday sentence has it, and how its figures are
     said: "Takings (£)" and 865.49 are Takings and £865.49."""
@@ -365,11 +414,35 @@ def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
         return m[1], lambda x: re.sub(r"^([-\u2212]?)", rf"\g<1>{unit}", fig(x), count=1)
     if unit in _AGAINST_IT:
         return m[1], lambda x: f"{fig(x)}{unit}"
+    if unit in _MINUTES:
+        return m[1], lambda x: _minutes_and_seconds(fig(x), x) or f"{fig(x)}\u00a0{unit}"
+    if unit in ("seconds", "secs", "sec"):
+        return m[1], lambda x: _over_a_minute(fig(x)) or f"{fig(x)}\u00a0{unit}"
+    if unit in ("inches", "in") and re.search(r"\b(height|tall)\b", m[1], re.I):
+        return m[1], lambda x: _feet_and_inches(fig(x)) or f"{fig(x)}\u00a0{unit}"
+    if unit == "months" and re.search(r"\bage\b", m[1], re.I):
+        return m[1], lambda x: _years_and_months(fig(x)) or f"{fig(x)}\u00a0{unit}"
+    if unit in _PACES:
+        return m[1], lambda x: f"{_minutes_and_seconds(fig(x), x, True) or fig(x)}\u00a0{unit}"
     if unit in _AFTER_IT:
         return m[1], lambda x: f"{fig(x)}\u00a0{unit}"
     if re.match(r"% ?[A-Za-z]", label) and not label.endswith("?") or re.search(r"[A-Za-z)] ?%$", label):          # % sold, and Attendance %
         return label, lambda x: f"{fig(x)}%"
     return label, fig
+
+
+_COMES_AND_GOES = re.compile(r"(net |transaction |payment )?(amounts?|values?|transactions?|payments?|money|total)( paid)?", re.I)
+
+
+def in_and_out(label: str, values, say: Callable) -> str:
+    """A bank statement has what came in and what went out in one column, and
+    the one less the other hides both. Not a profit or a change, whose minus
+    is no payment."""
+    m = _ITS_UNIT.fullmatch(label)
+    if not m or m[2] not in _BEFORE_IT or not _COMES_AND_GOES.fullmatch(m[1].strip()):
+        return ""
+    came, went = float(values[values > 0].sum()), -float(values[values < 0].sum())
+    return f": {say(came)} came in and {say(went)} went out" if came > 0 and went > 0 else ""
 
 
 def all_said(labels: list[str], fig: Callable = fmt_num) -> tuple[list[str], Callable]:
@@ -434,7 +507,9 @@ ONE = re.compile(r"(?<!, )(?<![\d,.\u2013-])\b1 (case|period)s\b")
 
 def once_averaged(text: str) -> str:
     """A file of averages has "Mean of Weight" in it, and the mean of that is said once."""
-    return re.sub(r"\b([Mm]ean of |On average, )(?:Mean of )+", r"\1", text) if "Mean of " in text else text
+    if "Mean of " in text:
+        text = re.sub(r"\b([Mm]ean of |On average, )(?:Mean of )+", r"\1", text)
+    return re.sub(r"\bOn average, (?=(?:Average|Mean|Avg) \w)", "", text) if "On average, " in text else text
 
 
 def just_one(text: str) -> str:

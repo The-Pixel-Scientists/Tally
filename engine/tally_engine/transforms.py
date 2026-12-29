@@ -109,13 +109,16 @@ def compute(meta, df, o):
             value = value.where(cond, old)
     except FormulaError as e:
         raise Problem(str(e))
+    yes_no = pd.api.types.is_bool_dtype(value) or chosen.is_condition(o.get("expr"))
     if pd.api.types.is_bool_dtype(value):
         value = value.astype("float64")
     df = df.copy()
     df[target] = value.to_numpy() if hasattr(value, "to_numpy") else value
     known = {}
     if new or o.get("label"):
-        known[target] = {"label": clean_name(o.get("label") or "", 400) or (f"{o.get('expr')}"[:200] if new else _vars(meta).get(target, {}).get("label", ""))}
+        known[target] = {"label": clean_name(o.get("label") or "", 400) or (((yes_no and chosen.in_words(o.get("expr"), meta["variables"])) or f"{o.get('expr')}")[:200] if new else _vars(meta).get(target, {}).get("label", ""))}
+        if new and yes_no and not o.get("if"):               # "Aged 50 or more is Yes", and not is 1
+            known[target] |= {"values": {"1": "Yes", "0": "No"}, "measure": "nominal"}
         if not new:
             known[target] = {**_vars(meta)[target], **known[target]}
     return {"df": df, "known": known, "say": f"{target} {'made' if new else 'changed'}." + _compute_said(meta, o, target, value, None if new or not o.get("if") else cond)}
@@ -810,7 +813,7 @@ def scale(meta, df, o):
     if short:
         say.append(f"{_cases(short)} answered fewer than {need} and {'has' if short == 1 else 'have'} no score.")
     seen = {(float(X[n].min()), float(X[n].max())) for n in names}
-    if how != "percent" and _differ(seen):
+    if how != "percent" and _differ(seen) and not o.get("as_given"):          # the marks of several judges are each out of the same
         say.append("The questions do not all have the same range of answers, so those with the most count for more. A score from 0 to 100 gives each the same say.")
     if against:
         say.append(f"{_listed(against, 'and')} {'runs' if len(against) == 1 else 'run'} against the rest. {'Is it' if len(against) == 1 else 'Are they'} worded the other way round" + (", or turned round by mistake?" if set(against) & set(turned) else "?"))
@@ -2348,8 +2351,9 @@ def _how_long_ago(meta, df, o):
 
 def in_date(meta, df, o):
     """Whether each thing that runs out was still in date on a day, given or
-    today: yes on the day it runs out and before. blank: what no date at all
-    is taken for, left out or a no."""
+    today: yes on the day it runs out and before. lasts: the dates are when
+    each was last done, and it is good for so many months. blank: what no
+    date at all is taken for, left out or a no."""
     info, names = _vars(meta), _need(meta, o.get("vars"))
     if not names:
         raise Problem("Choose the dates things run out on.")
@@ -2366,19 +2370,31 @@ def in_date(meta, df, o):
     none = str(o.get("blank") or "leave")
     if none not in ("leave", "no"):
         raise Problem("A case with no date can be left out, or counted as not in date.")
+    try:
+        lasts = int(o.get("lasts") or 0)
+    except (TypeError, ValueError):
+        lasts = -1
+    if not 0 <= lasts <= MOST_MONTHS:
+        raise Problem(f"Say how long it lasts as 1 to {MOST_MONTHS} months.")
+    span = f"{lasts // 12} years" if lasts > 12 and lasts % 12 == 0 else _plural(lasts, "month")
     out, known, made, told = df.copy(), {}, [], []
     for i, n in enumerate(names):
         day = pd.to_datetime(df[n], errors="coerce").dt.normalize()
-        name = _name(into[i], set(out.columns) | set(info)) if into else free_name(f"{n[:50]}_in_date", [*out.columns, *info])
-        out[name] = (day >= on).astype("float64").where(day.notna(), 0.0 if none == "no" else np.nan)
-        known[name] = {"label": clean_name(expiry.in_date_named(expiry.said_of(info[n]), _day(on)), 400), "values": {"1": "Yes", "0": "No"}, "measure": "nominal"}
+        name = _name(into[i], set(out.columns) | set(info)) if into else free_name(f"{n[:50]}_{'lately' if lasts else 'in_date'}", [*out.columns, *info])
+        gone, to_come = day.isna(), (day > on) & bool(lasts)              # booked, so not done yet: there may have been one before
+        good = day >= (on - pd.DateOffset(months=lasts) if lasts else on)
+        out[name] = good.astype("float64").where(~gone, 0.0 if none == "no" else np.nan).mask(to_come)
+        named = expiry.lately_named(expiry.said_of(info[n]), span, _day(on)) if lasts else expiry.in_date_named(expiry.said_of(info[n]), _day(on))
+        known[name] = {"label": clean_name(named, 400), "values": {"1": "Yes", "0": "No"}, "measure": "nominal"}
         made.append(name)
-        told.append((int((day >= on).sum()), int(day.notna().sum()), int(day.isna().sum())))
-    say = f"{_listed(made, "and")} made: whether each was still in date on {_day(on)}, the last day included."
+        told.append((int((good & ~to_come).sum()), int((~gone & ~to_come).sum()), int(gone.sum()), int(to_come.sum())))
+    say = f"{_listed(made, "and")} made: whether each was " + (f"done in the {span} to {_day(on)}." if lasts else f"still in date on {_day(on)}, the last day included.")
     if len(names) == 1:
-        say += f" {told[0][0]:,} of {_plural(told[0][1], 'case')} with a date {'is' if told[0][0] == 1 else 'are'}."
+        say += f" {told[0][0]:,} of {_plural(told[0][1], 'case')} with a date {('was' if told[0][0] == 1 else 'were') if lasts else 'is' if told[0][0] == 1 else 'are'}."
     if blank := sum(t[2] for t in told):
-        say += f" {_plural(blank, 'case' if len(names) == 1 else 'place')} with no date {'is' if blank == 1 else 'are'} {'counted as not in date' if none == 'no' else 'left out'}."
+        say += f" {_plural(blank, 'case' if len(names) == 1 else 'place')} with no date {'is' if blank == 1 else 'are'} {('counted as not done' if lasts else 'counted as not in date') if none == 'no' else 'left out'}."
+    if ahead := sum(t[3] for t in told):
+        say += f" {_plural(ahead, 'date')} after that day {'is' if ahead == 1 else 'are'} left out."
     return {"df": out, "known": known, "say": say, "settled": {"on": on.date().isoformat()}}
 
 
@@ -2419,13 +2435,14 @@ def group_answers(meta, df, o):
         into = o.get("into") if len(names) == 1 else None
         name = _name(into, set(out.columns) | set(info)) if into else free_name(f"{n[:50]}_grouped", [*out.columns, *info])
         new = {k: codes.get(goes.get(k, called(n, k))) for k in listed[n]}
-        out[name] = there[n].map(lambda v: new.get(code_key(v)) if pd.notna(v) else None).astype("float64")
+        out[name] = there[n].map({v: new.get(code_key(v)) for v in there[n].dropna().unique()}).astype("float64")
         way = [c for k in listed[n] if (c := new[k])]
         still = info[n].get("measure") == "ordinal" and way == sorted(way)              # Never and Always put together is no longer an order
         label = clean_name(o.get("label") if len(names) == 1 else "", 400) or clean_name(f"{info[n].get('label') or n} (grouped)", 400)
-        known[name] = {"label": label, "values": {str(c): t for t, c in codes.items() if c in way or len(names) > 1}, "measure": "ordinal" if still else "nominal"}
+        values = {str(c): t for t, c in codes.items() if c in way or len(names) > 1}
+        known[name] = {"label": label, "values": values, "numbered": dict(values), "measure": "ordinal" if still else "nominal"}          # numbered: for the same change made on next month's file (later.py)
         made.append(name)
-        away = int(there[n].map(lambda v: pd.notna(v) and goes.get(code_key(v)) == "").sum())
+        away = int(there[n].isin([v for v in there[n].dropna().unique() if goes.get(code_key(v)) == ""]).sum())
         if away:
             said.append(f"{_plural(away, 'case')} {'is' if away == 1 else 'are'} left out of {name}.")
     together = [(t, sum(1 for k in {k for n in names for k in listed[n]} if goes.get(k) == t)) for t in dict.fromkeys(goes.values()) if t]
@@ -2518,10 +2535,15 @@ def ends_within(meta, df, o):
             "say": say, "settled": {"on": on.date().isoformat()}}
 
 
+_LONG = {"minutes": 60, "hours": 3_600, "days": 86_400, "weeks": 604_800}
+
+
 def on_time(meta, df, o):
     """Whether each came by the day it was due: a yes on that day and before.
     What has not come yet is late once the day has gone by, on the day given
-    or today, and nothing can be said of it until then."""
+    or today, and nothing can be said of it until then. within: a number that
+    says how long each had, in unit, from the date in due: 8 hours from when
+    a ticket was opened."""
     info = _vars(meta)
     due, came = _one(meta, o.get("due"), "Choose the date each was due."), _one(meta, o.get("came"), "Choose the date each came.")
     if any(info[n]["type"] != "date" for n in (due, came)):
@@ -2531,24 +2553,35 @@ def on_time(meta, df, o):
     on = pd.to_datetime(str(o["on"]), errors="coerce", format="ISO8601") if o.get("on") else pd.Timestamp.now()
     if pd.isna(on):
         raise Problem("Give the day to look at as a date, such as 2025-06-30, or leave it empty for today.")
-    on = on.tz_localize(None).normalize()
+    on = on.tz_localize(None)
     a, b = (pd.to_datetime(df[n], errors="coerce") for n in (due, came))
-    if (a.dropna() == a.dropna().dt.normalize()).all():             # due on a day, whatever the time
+    allowed = _one(meta, o["within"]) if o.get("within") else None
+    if allowed:
+        if info[allowed]["type"] != "number" or o.get("unit") not in _LONG:
+            raise Problem("Choose the number that says how long each had, and whether it is in minutes, hours, days or weeks.")
+        had = pd.to_numeric(df[allowed].mask(missing_mask(df[allowed], info[allowed])), errors="coerce").astype("float64")
+        a = a + pd.to_timedelta(had * _LONG[o["unit"]], unit="s").astype("timedelta64[ns]")
+    to_the_minute = bool(allowed and o["unit"] in ("minutes", "hours"))
+    if not to_the_minute:
+        on = on.normalize()
+    if not to_the_minute and (a.dropna() == a.dropna().dt.normalize()).all():             # due on a day, whatever the time
         b = b.dt.normalize()
     if not (a.notna() & b.notna()).any():
         raise Problem(f"No case has both {due} and {came}.")
-    overdue = a.notna() & b.isna() & (a.dt.normalize() < on)
+    overdue = a.notna() & b.isna() & ((a if to_the_minute else a.dt.normalize()) < on)
     out, into = df.copy(), _name(o["into"], set(df.columns) | set(info)) if o.get("into") else free_name(f"{came[:50]}_on_time", [*df.columns, *info])
     out[into] = (b <= a).astype("float64").where(a.notna() & (b.notna() | overdue))
     label = lambda n: info[n].get("label") or n
+    past = re.sub(r" \([^()]{1,12}\)$", "", label(allowed)) if allowed else label(due)          # within SLA, whose label has the hours in brackets
+    by = f"{'within' if allowed else 'by'} {past}"
     n, yes, to_come = int(out[into].notna().sum()), int((out[into] == 1).sum()), int((a.notna() & b.isna() & ~overdue).sum())
-    say = f"{into} made: {yes:,} of {_plural(n, 'case')} came by {label(due)}, the day itself included."
+    say = f"{into} made: {yes:,} of {_plural(n, 'case')} came {by}{'' if to_the_minute else ', the day itself included'}."
     if k := int(overdue.sum()):
-        say += f" {_plural(k, 'case')} with no {label(came)} {'was' if k == 1 else 'were'} already past {label(due)} on {_day(on)}, and {'counts' if k == 1 else 'count'} as late."
+        say += f" {_plural(k, 'case')} with no {label(came)} {'was' if k == 1 else 'were'} already past {past} on {_day(on)}, and {'counts' if k == 1 else 'count'} as late."
     if to_come:
         say += f" {_plural(to_come, 'case')} still to come {'is' if to_come == 1 else 'are'} left out."
-    known = {into: {"label": clean_name(f"{label(came)} by {label(due)}", 400), "values": {"1": "Yes", "0": "No"}, "measure": "nominal"}}
-    return {"df": out, "known": known, "say": say, "settled": {"on": on.date().isoformat()}}
+    known = {into: {"label": clean_name(f"{label(came)} {by}", 400), "values": {"1": "Yes", "0": "No"}, "measure": "nominal"}}
+    return {"df": out, "known": known, "say": say, "settled": {"on": on.isoformat(timespec="minutes") if to_the_minute else on.date().isoformat()}}
 
 
 def overdue(meta, df, o):
@@ -2997,7 +3030,8 @@ OPS = {
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 
 
-COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "as_dates", "tidy_text", "fill_down", "swap_dates", "date_groups", "time_between", "age", "first_part", "codes_for_people", "undilute"}
+COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "as_dates", "tidy_text", "fill_down", "swap_dates", "date_groups", "time_between", "age", "first_part", "codes_for_people", "undilute",
+              "make_groups", "group_answers", "on_time", "past_limit", "in_date", "ends_within", "overdue"}
 
 
 def _named(value) -> list[str]:
@@ -3039,6 +3073,7 @@ def narrow_change(files, meta: dict, op: str, o: dict, by: str | None = None) ->
         wanted = _named(o.get("vars")) + _named(o.get("var")) + _named(o.get("by")) + _named(o.get("into")) + _named(o.get("start")) + _named(o.get("end")) + [n for pair in (o["shifts"] if isinstance(o.get("shifts"), list) else []) for n in _named(pair)] + _named(o.get("into_event"))
         if op in ("bins", "standardise", "rank"):               # these go by the filter and the weight (_in_use)
             wanted += _safe_names((meta.get("filter") or {}).get("expr") or "") + _named(meta.get("weight"))
+        wanted += [n for k in ("due", "came", "within", "status", "limit") for n in _named(o.get(k))]
         if op == "undilute":
             wanted += [n for k in ("count", "dilution", "volume") for n in _named(o.get(k))]
     cols = [n for n in dict.fromkeys(wanted) if n in have] or [meta["variables"][0]["name"]]

@@ -14,8 +14,8 @@ from scipy import stats
 from .. import survey
 from ..happened import control_of, happened_of, told_of
 from ..datasets import Problem, code_key, missing_mask
-from ..ratings import ends_in_words, how_far, in_order
-from ..results import (Result, as_said, in_a_line, in_step, like_a_year, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, line_chart, listed, rain_chart, rare_chart, yes_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
+from ..ratings import either_side, ends_in_words, how_far, in_order
+from ..results import (Result, as_said, in_a_line, in_and_out, in_step, like_a_year, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, line_chart, listed, rain_chart, rare_chart, yes_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure
 from .periods import made_from, not_whole, of_every
 from .small import HIDE, STAR, hidden_in, hidden_in_banner, note as small_note, to_hide
@@ -398,6 +398,10 @@ def frequencies(ctx, slots, o):
             here = dict(zip(said, grouped["sum"]))
             got = [100 * sum(float(here[s]) for s in stages[i:]) / w_valid for i in range(1, len(stages))]
             res.sentence(f"{fmt_num(got[0], 0)}% got to “{stages[1]}” or further, " + in_a_line([f"{fmt_num(g, 0)}% to “{s}”" for g, s in zip(got[1:], stages[2:])]) + ".")
+        elif not counted and not veil.any() and yes is None and len(slots["vars"]) <= 3 and (sides := either_side(said)):       # how many were satisfied, which the commonest answer does not say
+            here = dict(zip(said, grouped["sum"]))
+            high, low = ((in_a_line([f"“{s}”" for s in side]).replace(" and ", " or "), fmt_num(100 * sum(float(here[s]) for s in side) / w_valid, 1)) for side in sides)
+            res.sentence(f"{high[0]} was given by {high[1]}%, and {low[0]} by {low[1]}%.")
         if counted:
             valid = valid[~missing_mask(valid[name], var)]     # what follows is about the answers themselves: a 98 is not a number to average or to plot
         if o["statistics"] and veil.any():
@@ -512,6 +516,26 @@ def on_one_scale(labels: list[str], rows: list[dict]) -> bool:
 _NOT_BESIDE = re.compile(r"\b(age|year|height|weight|bmi|temperature|pulse|income|salary|price|distance|duration|minutes|hours|days)\b", re.I)
 
 
+def _came_and_went(ctx, name: str, say) -> str:
+    df = ctx.frame([name], numeric=[name])
+    return in_and_out(ctx.short(name), df[name].astype("float64") * (ctx.w(df) if ctx.weighted else 1.0), say)
+
+
+def _not_the_same_cases(ctx, names: list[str], a: dict, b: dict) -> str:
+    """What 70 houses were put up for beside what the 45 sold so far went for:
+    two averages of different houses, so the ones with both are told too."""
+    few, many = sorted([a["n"], b["n"]])
+    if len(names) != 2 or few >= 0.95 * many or few < 2 or not (a["mean"] and b["mean"]) or not 1 / 3 < a["mean"] / b["mean"] < 3:
+        return "."
+    both = ctx.frame(names, numeric=names).dropna()
+    said = f", over {fmt_n(b['n'])}."
+    if len(both) < 2:
+        return said
+    means = [describe_numbers(both[n].to_numpy(), ctx.w(both) if ctx.weighted else None)["mean"] for n in names]
+    x, y = (as_said(r["variable"], in_step([r["sd"]], [r["mean"]]))[1](m) for r, m in zip((a, b), means))
+    return f"{said} Those are not all the same cases: of the {fmt_n(len(both))} with both, the averages were {x} and {y}."
+
+
 @procedure(
     "descriptives", "describe", "Descriptives", "What are the average and spread of these measures?",
     slots=[Slot("vars", "Variables", measures=("scale", "ordinal", "nominal"), max=None)],
@@ -577,8 +601,8 @@ def descriptives(ctx, slots, o):
         what, say = as_said(r["variable"], fig(r))
         told_as = f"{r['mean']:.0f}" if like_a_year(r["mean"]) and r["sd"] and r["sd"] >= 1 else say(r["mean"])          # in 2013, and not 2013.38
         res.plain(f"On average, {what} was {told_as}, over {fmt_n(r['n'])} cases with an answer.{_pulled(r, say)}"
-                  + (f" {as_said(others[0]['variable'])[0]} was {as_said(others[0]['variable'], fig(others[0]))[1](others[0]['mean'])}." if len(others) == 1 else f" The table {'has' if parts else 'and chart have'} the other {len(others)} too." if others else "")
-                  + (f" Added together, that is {as_said(r['variable'], lambda x: fmt_num(x, 0 if float(x).is_integer() else 2))[1](r['sum'])}." if "sum" in chosen and not others and r.get("sum") is not None else ""))
+                  + (f" {as_said(others[0]['variable'])[0]} was {as_said(others[0]['variable'], fig(others[0]))[1](others[0]['mean'])}{_not_the_same_cases(ctx, slots['vars'], r, others[0])}" if len(others) == 1 else f" The table {'has' if parts else 'and chart have'} the other {len(others)} too." if others else "")
+                  + (f" Added together, that is {(whole_of := as_said(r['variable'], lambda x: fmt_num(x, 0 if float(x).is_integer() else 2))[1])(r['sum'])}{_came_and_went(ctx, slots['vars'][0], whole_of)}." if "sum" in chosen and not others and r.get("sum") is not None else ""))
         res.sentence(f"{r['variable']} had a mean of {fig(r)(r['mean'])} (SD = {fig(r)(r['sd'])}, N = {fmt_n(r['n'])})" + (f". The table also covers {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''}." if len(rows) > 1 else "."))
     shown = [r for r in rows if r.get("ci_lo") is not None and math.isfinite(r["ci_lo"])]
     if o.get("chart") and parts:

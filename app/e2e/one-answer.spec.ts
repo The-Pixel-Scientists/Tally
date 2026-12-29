@@ -12,7 +12,7 @@ test('one answer of several becomes a yes or a no, and is compared', async ({ pa
   const clinics = ['Physio', 'Podiatry', 'Diabetes'];
   const rows = Array.from({ length: 180 }, (_, i) => `${i % 5 === 0 || (i % 3 === 0 && i % 2 === 0) ? 'Did not attend' : i % 7 === 0 ? 'Cancelled' : 'Attended'},${clinics[i % 3]}`);
   await page.locator('input[type=file]').first().setInputFiles({ name: 'e2e appointments.csv', mimeType: 'text/csv', buffer: Buffer.from(['Outcome,Clinic', ...rows].join('\n')) });
-  await expect(page.getByRole('button', { name: /^e2e appointments/ }).first()).toBeVisible();
+  await expect(page.getByText('Opened e2e appointments.csv:')).toBeVisible();
   await page.keyboard.press('Control+2');
   await page.getByRole('button', { name: /^Compare groups/ }).click();
   for (const name of [/Outcome/, /Clinic/]) {

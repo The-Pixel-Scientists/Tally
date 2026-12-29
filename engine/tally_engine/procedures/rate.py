@@ -28,6 +28,26 @@ ONE_EACH = re.compile(r"^\s*(?:(?:number|no\.?|total|all|count)[ ]?(?:of)?[ ]?)?
 _THINGS = r"appointments|calls|orders|deliveries|operations|procedures|applications|referrals|patients|people|customers|clients|cases|items|units|parts|pieces|products|batches|samples|tests|scans|records|forms|letters|parcels|invoices|claims|trips|flights|trains|jobs|tickets|requests|lines"
 GONE_THROUGH = re.compile(rf"^\s*(?:(?:number|no\.?|total|all|count)[ ]?(?:of)?[ ]?)?(?:{_THINGS}) (?:taken|received|handled|made|seen|served|treated|discharged|admitted|checked|inspected|produced|tested|reported on|shipped|dispatched|sent|processed|completed|closed|run|audited|reviewed|offered|answered|dispensed|issued|scanned|picked|packed|delivered|arrived|attended|booked|raised)\s*$|^\s*(?:inspected|checked|produced|eligible|booked|bookings)\s*$", re.I)
 
+# How many there is room for, and those who took the room up: 14 booked of 16 places is 88% full
+ROOM_FOR = re.compile(r"^\s*(?:(?:number|no\.?|total|max(?:imum)?|full)[ ]?(?:of)?[ ]?)?(?:(?:class |room |venue |seating |event )?capacity|(?:class |course )?(?:places|seats|spaces|beds|pitches|rooms|desks|bays|slots|covers|tickets)(?: (?:available|offered|on offer|provided|for sale|in total))|(?:beds|seats|places|spaces|pitches))\s*$", re.I)
+TOOK_IT_UP = re.compile(r"^\s*(?:(?:number|no\.?|total|count)[ ]?(?:of)?[ ]?)?(?:(?:class |course |online )?(?:booked|bookings|attended|attendance|attendees|enrolled|enrolments?|occupied|filled|taken|sold|on roll|pupils|residents|delegates|sign[- ]?ups)|(?:places|seats|spaces|beds|pitches|rooms|desks|bays|slots|tickets) (?:booked|filled|taken|sold|occupied|used))\s*$", re.I)
+
+
+# Whatever else was looked at or could have been, where the count is of the same: ponds with newts of the ponds surveyed
+_LOOKED_AT = re.compile(r"^\s*(?:(?:number|no\.?|total)[ ]?(?:of)?[ ]?)?(?:(?P<things>[a-z]{3,}s) (?:surveyed|checked|inspected|sampled|sown|laid|planted|scheduled|knocked|visited|asked|tested|examined|screened|monitored|assessed|possible|offered|available|planned|due|expected|attempted|played|set|trapped|ringed|contacted|in total)"
+                        r"|(?:possible|scheduled|available|planned|expected|total|all) (?P<these>[a-z]{3,}s))\s*$", re.I)
+
+
+def some_of_those(count: str, of: str) -> bool:
+    """Whether two headings are of the same things, some of them and all
+    that were looked at: Sessions absent, and Possible sessions."""
+    if not (m := _LOOKED_AT.match(of.replace("_", " "))):
+        return False
+    bare, things = " ".join(count.replace("_", " ").split()), re.escape(m["things"] or m["these"])
+    if re.fullmatch(r"(?:hatched|fledged|germinated|survived|infected|positive|occupied|damaged|diseased|flowered|failed|answered|returned|completed|passed)", bare, re.I):          # Hatched, beside Eggs laid
+        return True
+    return bool(re.match(rf"(?:(?:number|no\.?) (?:of )?)?{things} \w+|(?:(?:number|no\.?) (?:of )?)?\w+ {things}$", bare, re.I)) and not _LOOKED_AT.match(bare)
+
 
 # Numbers that are no count of anything, beside those in NOT_COUNTS
 _NO_COUNT = re.compile(r"\b(?:hosp|case|pat|sch|school|site|unit|shop|store|acc|rec)\w{0,5} ?(?:no|num|nr|id)\b|\b(row number|no heading|periods?|visits?|waves?|rounds?|study|trial|strat(a|um)|blocks?|cent(er|re)|replicates?|grade|level|types?|ref|grp|groups?|class|gdp|prop(ortion)?|per|pc|month|week|day|quarter|temp(erature)?|places?|positions?|rank(ing)?|finish)\b", re.I)
@@ -52,12 +72,13 @@ def counts_of(said: str) -> bool:
 _JUST_A_COUNT = re.compile(r"(?:the )?(?:counts?|n|number|numerators?|num|obs(?:erved)?|total|frequency|freq)", re.I)
 
 
-def once_each(ctx, base: str, events: np.ndarray, n: np.ndarray) -> bool:
+def once_each(ctx, base: str, events: np.ndarray, n: np.ndarray, of: str = "") -> bool:
     """Whether the base counts things that it happened to once at most, as
     visitors who bought, and not time or a population it could happen in
-    many times."""
+    many times. of: the variable that counts the events: places are each
+    booked once, and may have several falls."""
     said = counted.said_as(ctx.var(base)).replace("_", " ")
-    return not AT_RISK.search(said) and out_of(said) and bool((events <= n).all() and (n == np.round(n)).all())
+    return not AT_RISK.search(said) and (out_of(said) or bool(ROOM_FOR.search(said) and of and TOOK_IT_UP.search(counted.said_as(ctx.var(of)).replace("_", " "))) or bool(of) and some_of_those(counted.said_as(ctx.var(of)), said)) and bool((events <= n).all() and (n == np.round(n)).all())
 
 
 def apart_by(e: np.ndarray, n: np.ndarray, rows_of: list, once: bool) -> tuple[float, int]:
@@ -184,7 +205,7 @@ def rates(ctx, slots, o):
         raise Problem(f"{what} has values that are not whole numbers from 0 up, so it cannot be a count of how many times something happened.")
     if (n_ <= 0).any():
         raise Problem(f"{of} is 0 or below for some rows that have a count, so there is nothing to set the count against.")
-    once = o["kind"] == "once" or o["kind"] == "auto" and once_each(ctx, base, e_, n_)
+    once = o["kind"] == "once" or o["kind"] == "auto" and once_each(ctx, base, e_, n_, ev)
     if once and (e_ > n_).any():
         raise Problem(f"{what} is more than {of} in some rows, so it cannot be out of those. Choose “A population or time” under Options if it can happen more than once.")
     if e_.sum() == 0:
@@ -262,6 +283,10 @@ def rates(ctx, slots, o):
                   [{"name": {"f": "F, allowing for how far the rows of a group differ", "exact": "Exact test of two rates" if not once else "Fisher's exact test", "chi": "Chi-square"}[t["name"]], "chi": t["chi"], "df": t["df"], "f": t.get("f"), "p": t["p"]}], [])
         if by and all(re.fullmatch(r"[\d.]+", str(x)) for x in names):                 # 2 had the highest rate, of the deciles 1 to 10
             names = [f"{ctx.label(by)} {x}" for x in names]
+        elif by and all(re.fullmatch(r"y|n|yes|no|true|false", str(x), re.I) for x in names):          # N had the higher rate, of what?
+            names = [f"“{x}” for {ctx.short(by, 40)}" for x in names]
+        elif all(len(str(x)) < 3 for x in names):
+            names = [f"“{x}”" for x in names]
         order = sorted(range(len(levels)), key=lambda i: -rate[i])
         top, low = order[0], order[-1]
         measure = "" if unit == "%" else f" {unit}"

@@ -49,3 +49,10 @@ def test_the_table_of_stages_says_how_many_got_to_each(files):
     (["Low", "Medium", "High"], 0), (["Bronze", "Silver", "Gold"], 0), (["Applied", "Appointed"], 0)])
 def test_what_is_a_run_of_stages(words, far):
     assert len(ratings.how_far(words)) == far
+
+
+def test_a_quote_won_is_asked_about_first_and_one_not_settled_is_left_out(files):
+    s = Study(files, pd.DataFrame({"Result": ["Lost", "Won", "Lost", "Pending", "Lost"] * 14, "Source": ["Web", "Leaflet"] * 35}))
+    (said,) = [c for c in chooser.cautions(files, s.meta, "groups", {"outcome": ["Result"], "groups": ["Source"]}) if c["kind"] == "one_answer"]
+    assert said["fix_label"] == "“Won”, yes or no" and "“Pending” is not decided yet, and is left out." in said["text"]
+    assert {"from": "Pending", "to": "missing"} in said["fix"]["rules"]

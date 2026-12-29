@@ -26,6 +26,7 @@ import { msg, t, tr } from '../i18n/index.ts';
 const GROUPS = [
   { group: 'Variables', label: msg('Variables'), holds: msg('Compute, make a scale, delete') },
   { group: 'Values', label: msg('Values'), holds: msg('Recode, bands, missing codes') },
+  { group: 'Dates and times', label: msg('Dates and times'), holds: msg('Time between, age, by the month') },
   { group: 'Cases', label: msg('Cases'), holds: msg('Sort, add, delete copies') },
   { group: 'Weights and filters', label: msg('Weights and filters'), holds: msg('Weight, select, split the output') },
   { group: 'Combine and reshape files', label: msg('Combine and reshape files'), holds: msg('Add a file, summarise, restructure') },

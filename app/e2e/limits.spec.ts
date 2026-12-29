@@ -11,7 +11,7 @@ async function open(page: Page, name: string, lines: string[]) {
   await page.goto('/');
   await expect(page.getByText('Engine ready')).toBeVisible();
   await page.locator('input[type=file]').first().setInputFiles({ name: `${name}.csv`, mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n')) });
-  await expect(page.getByRole('button', { name }).first()).toBeVisible();
+  await expect(page.getByText(`Opened ${name}.csv:`)).toBeVisible(); // and not a file of that name left by another test
   await page.keyboard.press('Control+2');
 }
 

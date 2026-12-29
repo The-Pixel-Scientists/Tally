@@ -309,7 +309,7 @@ def cut_apart(text: str, others: list[str], limit: int = 60) -> str:
 
 NUMBER_THEM = "If its answers run from low to high, give them numbers first (Data, Change, Number the categories)."
 
-GROUP_DATES = "Group its dates first (Data, Change, Group dates), such as by month."
+GROUP_DATES = "Group its dates first (Data, Change, Dates and times, Group dates), such as by month."
 
 
 # The label transforms.py gives a score, unless the person types one.

@@ -6,6 +6,7 @@ import random
 import pandas as pd
 
 from tally_engine import chooser, placed, quality, transforms
+from tally_engine.procedures import run
 
 THINGS = ["Longer hours", "More classes", "Better parking", "Lower prices"]
 
@@ -150,3 +151,14 @@ def test_other_and_no_answer_come_after_the_rest():
     assert sort_words(["Yes", "No", "Don't know"]) == ["No", "Yes", "Don't know"]
     assert sort_words(["Prefer not to say", "Other", "Library", "None of these", "Estates", "Zoo"]) == ["Estates", "Library", "Zoo", "Other", "None of these", "Prefer not to say"]
     assert sort_words(["NA", "GB", "FR"]) == ["FR", "GB", "NA"] and sort_words(["Mother", "Father", "Otherwise"]) == ["Father", "Mother", "Otherwise"]
+
+
+def test_something_that_happened_or_did_not_is_a_yes_or_a_no(files):
+    meta = opened(files, variant=["A", "B"] * 30, converted=[0, 1, 0, 0, 0, 1] * 10, bedrooms=[0, 1] * 30, seconds=[float(i % 37) for i in range(60)])
+    asked = lambda m, n: [c for c in chooser.cautions(files, m, "groups", {"outcome": [n], "groups": ["variant"]}) if c["kind"] == "one_and_nought"]
+    (said,) = asked(meta, "converted")
+    assert not asked(meta, "bedrooms") and not asked(meta, "seconds")
+    done = transforms.apply(files, meta["id"], said["fix"]["op"], {k: v for k, v in said["fix"].items() if k != "op"})["meta"]
+    assert not asked(done, "converted")
+    r = run("crosstabs", {"slots": {"rows": ["converted"], "cols": ["variant"]}, "options": {}}, files, done)
+    assert "“Yes”" in next(b["text"] for b in r["blocks"] if b["type"] == "sentence")

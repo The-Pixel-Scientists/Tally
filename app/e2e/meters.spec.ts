@@ -12,7 +12,7 @@ async function lookAt(page: Page, name: string, lines: string[], adds: [number, 
   await page.goto('/');
   await expect(page.getByText('Engine ready')).toBeVisible();
   await page.locator('input[type=file]').first().setInputFiles({ name: `${name}.csv`, mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n')) });
-  await expect(page.getByRole('button', { name }).first()).toBeVisible();
+  await expect(page.getByText(`Opened ${name}.csv:`)).toBeVisible(); // and not a file of that name left by another test
   await page.keyboard.press('Control+2');
   await page.getByRole('button', { name: /^Describe my data/ }).click();
   for (const [slot, option] of adds) {
@@ -65,4 +65,15 @@ test('what an application asked for is counted once, however many marked it', as
   await page.getByRole('button', { name: 'Count it once for each Application' }).click();
   await run(page);
   await expect(page.getByText(/once for each Application comes to £93,000 over 12 cases/)).toBeVisible();
+});
+
+test('marks from three judges become a list of who came top', async ({ page }) => {
+  const rows = Array.from({ length: 24 }, (_, i) => `Bake ${i + 1},${['Cake', 'Bread'][i % 2]},${3 + (i % 6)},${4 + (i % 5)},${3 + ((i * 5) % 7)}`);
+  await lookAt(page, 'e2e bakes', ['Entry,Class,Judge 1,Judge 2,Judge 3', ...rows], [[0, /Judge 1/], [0, /Judge 2/], [0, /Judge 3/]]);
+  await page.getByRole('button', { name: 'Work out the average for each entry' }).click();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: 'Run Means' }).click();
+  await expect(page.getByText(/Average of the 3 marks is highest for “Bake \d+” \(.*, and lowest for “Bake \d+”/).first()).toBeVisible();
+  await expect(page.getByText(/looks like a name or a case number/)).toHaveCount(0);
+  if (process.env['TALLY_SHOTS']) await page.screenshot({ path: `${process.env['TALLY_SHOTS']}/judges.png` });
 });

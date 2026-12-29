@@ -38,7 +38,7 @@ export interface Change {
   op: string;
   /** The menu item and dialog title. */
   title: string;
-  group: 'Variables' | 'Values' | 'Cases' | 'Weights and filters' | 'Combine and reshape files';
+  group: 'Variables' | 'Values' | 'Dates and times' | 'Cases' | 'Weights and filters' | 'Combine and reshape files';
   /** One sentence on what it does. */
   about: string;
   fields: (Field & { when?: (v: Values, file?: DataFile) => boolean })[];
@@ -210,7 +210,7 @@ export const CHANGES: Change[] = [
   {
     op: 'time_between',
     title: msg('Time between two dates or times'),
-    group: 'Variables',
+    group: 'Dates and times',
     about: msg('Works out how long it was from one date to another, such as from when a case was opened to when it was closed, and which cases are not there yet. Two times of day, such as 09:05 and 5:30 pm, give the hours between them, or the minutes where most are under an hour.'),
     start: { unit: 'days', days: 'between', open: 'so_far' },
     fields: [
@@ -256,9 +256,54 @@ export const CHANGES: Change[] = [
     verb: msg('Work it out'),
   },
   {
+    op: 'in_date',
+    title: msg('What is in date, or was done lately'),
+    group: 'Dates and times',
+    about: msg('Says yes or no for each date: whether a certificate or a contract is still in date, or whether a service, a check or a visit was lately enough. The yes or no can be counted, compared and listed.'),
+    start: { means: 'ends', lasts: '12', blank: 'leave' },
+    fields: [
+      { kind: 'vars', id: 'vars', label: msg('Dates'), min: 1, max: null, types: ['date'] },
+      {
+        kind: 'choice',
+        id: 'means',
+        label: msg('Each date is'),
+        options: [
+          { value: 'ends', label: msg('The day it runs out') },
+          { value: 'done', label: msg('The day it was last done') },
+        ],
+      },
+      {
+        kind: 'choice',
+        id: 'lasts',
+        label: msg('Done in the last'),
+        when: (v) => one(v, 'means') === 'done',
+        options: [
+          { value: '3', label: msg('3 months') },
+          { value: '6', label: msg('6 months') },
+          { value: '12', label: msg('12 months') },
+          { value: '24', label: msg('2 years') },
+          { value: '36', label: msg('3 years') },
+          { value: '60', label: msg('5 years') },
+        ],
+      },
+      { kind: 'day', id: 'on', label: msg('On this day'), hint: msg('Leave it empty for today.') },
+      {
+        kind: 'choice',
+        id: 'blank',
+        label: msg('A case with no date'),
+        options: [
+          { value: 'leave', label: msg('Is left out') },
+          { value: 'no', label: msg('Is a no'), hint: msg('Never done, or never had one.') },
+        ],
+      },
+    ],
+    body: (v) => ({ vars: many(v, 'vars'), ...(one(v, 'means') === 'done' ? { lasts: Number(one(v, 'lasts')) } : {}), ...(text(v, 'on') ? { on: text(v, 'on') } : {}), blank: one(v, 'blank') }),
+    verb: msg('Make a yes or no'),
+  },
+  {
     op: 'age',
     title: msg('Age from a date of birth'),
-    group: 'Variables',
+    group: 'Dates and times',
     about: msg('Works out how old each person was, in whole years, on the day they answered or on one day for everybody.'),
     fields: [
       { kind: 'vars', id: 'start', label: msg('Date of birth'), min: 1, max: 1, types: ['date'] },
@@ -370,7 +415,7 @@ export const CHANGES: Change[] = [
   {
     op: 'date_groups',
     title: msg('Group dates'),
-    group: 'Values',
+    group: 'Dates and times',
     about: msg('Makes groups from a date, in their order and with their names, such as the month each person answered in, to count and compare.'),
     start: { by: 'month' },
     fields: [
@@ -825,7 +870,7 @@ export const CHANGES: Change[] = [
   {
     op: 'swap_dates',
     title: msg('Swap day and month'),
-    group: 'Values',
+    group: 'Dates and times',
     about: msg('Turns dates round that were read the wrong way, such as 4 March for 3 April. Only for dates that could be either.'),
     fields: [{ kind: 'vars', id: 'vars', label: msg('Dates'), min: 1, max: null, types: ['date'] }],
     body: (v) => ({ vars: many(v, 'vars') }),
@@ -834,7 +879,7 @@ export const CHANGES: Change[] = [
   {
     op: 'one_date',
     title: msg('Date from its parts'),
-    group: 'Variables',
+    group: 'Dates and times',
     about: msg('Makes one date of a year, a month and a day that are in variables of their own. Without a day, it is the first of the month.'),
     fields: [
       { kind: 'vars', id: 'year', label: msg('Year'), min: 1, max: 1, types: ['number'] },
@@ -848,7 +893,7 @@ export const CHANGES: Change[] = [
   {
     op: 'one_date',
     title: msg('Date and time together'),
-    group: 'Variables',
+    group: 'Dates and times',
     about: msg('Puts a date and the time of day beside it together, as the moment of each case.'),
     fields: [
       { kind: 'vars', id: 'date', label: msg('Date'), min: 1, max: 1, types: ['date'] },
@@ -921,7 +966,7 @@ export const CHANGES: Change[] = [
   {
     op: 'clock_hours',
     title: msg('Times of day as numbers'),
-    group: 'Variables',
+    group: 'Dates and times',
     about: msg('Makes a number of hours after midnight from each time of day, so that 09:30 is 9.5 and times can be averaged. Times that run through the night go on past 24.'),
     fields: [{ kind: 'vars', id: 'vars', label: msg('Times of day'), hint: msg('Such as 09:30 or 5.30 pm.'), min: 1, max: null, types: ['text'] }],
     body: (v) => ({ vars: many(v, 'vars') }),

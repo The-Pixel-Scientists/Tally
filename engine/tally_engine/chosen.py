@@ -270,6 +270,18 @@ def in_words(expr: str | None, variables: list[dict]) -> str | None:
     return said if len(said) <= MOST else None
 
 
+def is_condition(expr: str | None) -> bool:
+    """Whether a formula can only be true or not: age >= 65, and
+    if(age >= 65, 1, 0), but not age - 65."""
+    try:
+        body = parse(str(expr or "")).body
+    except (FormulaError, ValueError, RecursionError):
+        return False
+    if isinstance(body, ast.Call) and isinstance(body.func, ast.Name) and body.func.id == "ifelse" and len(body.args) == 3:
+        return [getattr(a, "value", None) for a in body.args[1:]] == [1, 0]
+    return isinstance(body, (ast.Compare, ast.BoolOp)) or (isinstance(body, ast.UnaryOp) and isinstance(body.op, ast.Not))
+
+
 def picked(expr: str | None, variables: list[dict]) -> list[dict] | None:
     """The condition as Select cases is filled in, or None for one that is more than its boxes can hold."""
     if not expr:
