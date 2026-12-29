@@ -120,7 +120,8 @@ def test_dates_with_two_figures_for_the_year(typed, first, way):
 
 
 @pytest.mark.parametrize("typed", [
-    ["24/03/13", "24/03/14", "24/04/15", "23/01/30"],           # the year first
+    ["24/03/13", "24/03/14", "24/04/15", "23/01/26"],           # the year first, or the 24th of March in 2013 and in 2014
+    ["25/12/19", "25/12/20", "25/12/21", "25/12/22"],           # four days, or four Christmases
     [f"{y}-{m:02d}-01" for y in (23, 24) for m in range(1, 13)],                    # and the first of every month
     [f"{y}/{m:02d}/01" for y in (23, 24) for m in range(1, 13)],
     [f"{y}-{m:02d}-15" for y in (23, 24) for m in range(1, 13)],

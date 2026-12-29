@@ -36,7 +36,7 @@ from .expressions import FormulaError, names_used
 from .opentext import made_from
 from .ratings import as_asked, in_letters, in_order
 from .survey import kish_n
-from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes, days_of_no_year, span_of, two_dates, years_typed
+from .textfiles import HOW_MANY, a_count, could_be_swapped, days_of_no_year, no_figures, short_codes, span_of, two_dates, years_typed
 from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, so_many, split_cells
 from .worded import names_for, number_and_word
 
@@ -998,7 +998,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             no_figure = {i for i in real_at if nums[i] is None and (_WHY_NO_FIGURE.fullmatch(keys[i]) or kept_back and _KEPT_BACK.fullmatch(keys[i]) or how_many and _NOT_COUNTED.fullmatch(keys[i] or spell[i].strip()))}
             stated = real - sum(cases[i] for i in no_figure)
             # "007" and "01234 567890" are codes that happen to be digits: read as numbers they would lose their zeros
-            coded = _is_id(v) or any(_LEADING_ZERO.match(spell[i].strip()) for i in real_at)
+            coded = _is_id(v) or any(_LEADING_ZERO.match(spell[i].strip()) for i in real_at) or bool(no_figures(pd.Series([spell[i].strip() for i in real_at]), about))
             between = separator_in([spell[i] for i in real_at], [cases[i] for i in real_at]) if len(real_at) > 2 else None
             if (part := beside_words(name, s)) is not None:
                 part_dates.append({"name": name, "note": f"{_list([_show(x) for x in part[2][:3]])}{' and more' if len(part[2]) > 3 else ''} beside {_n(int(part[0].notna().sum()), 'date')}"})
