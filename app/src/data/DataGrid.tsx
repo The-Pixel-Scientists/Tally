@@ -61,6 +61,9 @@ export interface Place {
 }
 
 /** first: the cases in use come before those set aside. onFirst: told when another order takes its place. */
+/** Changes that do much else besides, so that the first new variable is not what the person made. */
+const MANY_THINGS = new Set(['syntax', 'same_work', 'merge', 'later']);
+
 export function DataGrid({ file, labels, place = null, first = false, onFirst, onFilter }: { file: DataFile; labels: boolean; place?: Place | null; first?: boolean; onFirst?: (first: boolean) => void; /** Asked from a heading: use only some of the cases, going by this variable. */ onFilter?: (name: string) => void }) {
   const { engine, say, transform, pasteTable, finding, setFinding, justStarted, setJustStarted } = useStore();
   const scroller = useRef<HTMLDivElement>(null);
@@ -157,7 +160,7 @@ export function DataGrid({ file, labels, place = null, first = false, onFirst, o
   if (last.current.of !== file.id || last.current.cols.join('\n') !== names) {
     const was = last.current;
     const first = cols.findIndex((c) => !was.cols.includes(c));
-    if (was.of === file.id && cols.length > was.cols.length && was.cols.every((c, i) => c === cols[i])) made.current = first;
+    if (was.of === file.id && cols.length > was.cols.length && was.cols.every((c, i) => c === cols[i]) && !MANY_THINGS.has(file.steps?.at(-1)?.op ?? '')) made.current = first;
     last.current = { of: file.id, cols };
   }
   useEffect(() => {
