@@ -167,14 +167,14 @@ def test_the_guide_does_not_wait_for_a_slow_test(forms, monkeypatch):
 
 
 def test_what_takes_long_is_not_tried(files, monkeypatch):
-    s = Study(files, pd.DataFrame({"a": [np.nan, *(np.arange(1, 40) % 7.0)], "b": np.arange(40) % 5.0, "times": [400.0] * 40}))
+    s = Study(files, pd.DataFrame({"a": [np.nan, *(np.arange(1, 40) % 7.0)], "b": np.arange(40) % 5.0, "times": [4000.0] * 40}))
     ran = []
     monkeypatch.setattr(chooser, "run", lambda procedure, *a, **k: ran.append(procedure))
     found = chooser.suggest_tried(files, s.meta, "missing", {"vars": ["a", "b"]})
     assert "multiple_imputation" in [x["procedure"] for x in found] and ran == ["missing_analysis"]
-    # 40 rows that stand for 16,000 cases are a big file
+    # 40 rows that stand for 160,000 cases are a big file
     s.meta.update(weight="times", design={"kind": "frequency"})
-    assert chooser.cases_worked_on(files, s.meta) == 16000
+    assert chooser.cases_worked_on(files, s.meta) == 160_000
     chooser.suggest_tried(files, s.meta, "missing", {"vars": ["a", "b"]})
     assert ran == ["missing_analysis"]
 
@@ -1339,3 +1339,84 @@ def test_a_gift_left_blank_for_those_who_gave_none_can_be_counted_as_nought(file
     assert made.notna().all() and made.groupby(d["Pack"]).mean()["B"] > made.groupby(d["Pack"]).mean()["A"]
     some = Study(files, d.assign(Gift=d["Gift"].where(np.arange(n) % 7 > 0)))          # blank for some who did respond as well
     assert not [c for c in chooser.cautions(files, some.meta, "groups", slots) if c["kind"] == "blank_where_no"]
+
+
+def test_an_answer_most_have_left_empty_is_told_beside_another_as_well(files):
+    """Appeal has Upheld and Rejected for a third of the tickets, and nothing where nobody appealed."""
+    d = pd.DataFrame({"Street": ["High St", "Mill Lane", "Station Rd"] * 40, "Appeal": [("Upheld", "Rejected", "Rejected")[i % 3] if i % 10 < 3 else None for i in range(120)], "VAT rate": [("20%", "20%", "0%", "20%", "Exempt")[i % 5] for i in range(120)]})
+    s = Study(files, d)
+    kinds_of = lambda goal, **slots: [c["kind"] for c in chooser.cautions(files, s.meta, goal, slots)]
+    assert "gaps_beside" in kinds_of("relate", vars=["Street", "Appeal"]) and "gaps_beside" in kinds_of("groups", outcome=["Appeal"], groups=["Street"])
+    assert "gaps_beside" not in kinds_of("relate", vars=["Street", "VAT_rate"])
+    assert not [v for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if (f.get("fix") or {}).get("op") == "as_numbers" for v in f["vars"]]          # 20%, 0% and Exempt are three groups
+
+
+def test_ten_questions_in_words_are_offered_as_one_grid(files):
+    """A form gives Agree and Disagree as words. The guide had a Question grid first for them on a big file, and it refused."""
+    words = ["Strongly disagree", "Disagree", "Neither", "Agree", "Strongly agree"]
+    n = 300
+    r = np.random.default_rng(1)
+    s = Study(files, pd.DataFrame({**{f"q{i}": np.array(words)[r.integers(0, 5, n)] for i in range(4)}, "day": np.array(["Early", "Late", "Night"])[r.integers(0, 3, n)]}))
+    four = {"vars": [f"q{i}" for i in range(4)]}
+    (said,) = chooser.cautions(files, s.meta, "describe", four)
+    assert said["kind"] == "ratings_as_words" and "These 4 questions share one set of answers" in said["text"]
+    assert [x["procedure"] for x in chooser.suggest_tried(files, s.meta, "describe", four)] == ["frequencies"]
+    meta = transforms.apply(files, s.meta["id"], said["fix"]["op"], said["fix"])["meta"]
+    assert chooser.suggest_tried(files, meta, "describe", four)[0]["procedure"] == "question_grid" and not chooser.cautions(files, meta, "describe", four)
+    assert not [c for c in chooser.cautions(files, s.meta, "describe", {"vars": ["q0", "q1"]}) if c["kind"] == "ratings_as_words"]
+
+
+def test_a_line_is_drawn_through_figures_and_not_through_words(files, monkeypatch):
+    monkeypatch.setattr(chooser, "TRY_CASES", -1)
+    s = Study(files, pd.DataFrame({"kind": list("xyzx") * 10, "n": np.arange(40.0), "when": np.repeat(np.arange(10), 4)}))
+    found = chooser.suggest_tried(files, s.meta, "series", {"series": ["n", "kind"], "time": ["when"]})
+    assert [(x["procedure"], x["slots"]["show"]) for x in found] == [("chart", ["n"])]
+    assert "chart" not in [x["procedure"] for x in chooser.suggest_tried(files, s.meta, "series", {"series": ["kind"], "time": ["when"]})]
+
+
+def test_tonnes_are_measured_and_are_no_count_of_things(files):
+    r = np.random.default_rng(3)
+    whole, share = r.normal(9000, 400, 40).round(), r.normal(0.42, 0.03, 40)
+    some = (whole * share).round()
+    for unit, first in (("tonnes", "anova_oneway"), ("bags", "rates")):
+        df = pd.DataFrame({"Council": ["A", "B", "C", "D"] * 10, f"Waste collected ({unit})": whole, f"Recycled ({unit})": some, "Recycling rate (%)": (100 * some / whole).round(1)})
+        meta = files.adopt("Waste", df, {}, {"kind": "upload"})
+        assert chooser.suggest_tried(files, meta, "groups", {"outcome": [meta["variables"][3]["name"]], "groups": ["Council"]})[0]["procedure"] == first
+
+
+def test_the_takings_come_of_the_tickets_sold(files):
+    r = np.random.default_rng(4)
+    meta = files.adopt("Shows", pd.DataFrame({"Sold": r.integers(100, 420, 50), "Box office": r.normal(5000, 900, 50).round()}), {}, {"kind": "upload"})
+    (line,) = [s for s in chooser.suggest(meta, "relate", {"vars": ["Sold", "Box_office"]}) if s["procedure"] == "regression_linear"]
+    assert line["slots"]["dependent"] == ["Box_office"]
+
+
+@pytest.mark.parametrize("beside, kind", [("Warranty", "long_since"), ("Postcode", "dates_apart")])
+def test_how_old_a_laptop_is_and_not_the_day_it_was_bought(files, beside, kind):
+    r = np.random.default_rng(5)
+    bought = pd.Timestamp("2018-01-01") + pd.to_timedelta(r.integers(0, 2500, 80), unit="D")
+    meta = files.adopt("Laptops", pd.DataFrame({"Purchased": bought, beside: ["a", "b"] * 40, "Speed": r.normal(83, 9, 80).round()}), {}, {"kind": "upload"})
+    (c,) = [c for c in chooser.cautions(files, meta, "relate", {"vars": ["Purchased", "Speed"]}) if c["variable"] == "Purchased"]
+    assert c["kind"] == kind and (kind != "long_since" or "how old a machine is" in c["text"] and c["fix"]["op"] == "time_between")
+
+
+def test_not_known_marked_as_missing_is_no_third_group(files):
+    r = np.random.default_rng(8)
+    meta = files.adopt("Horses", pd.DataFrame({"Laminitis": ["Y", "N", "N", "N/K"] * 25, "Weight": r.normal(520, 40, 100).round()}), {"Laminitis": {"missing": ["N/K"]}}, {"kind": "upload"})
+    first = lambda goal, **slots: chooser.suggest_tried(files, meta, goal, slots)[0]["procedure"]
+    assert first("groups", outcome=["Weight"], groups=["Laminitis"]) == "ttest_independent"
+    assert first("predict", outcome=["Laminitis"], predictors=["Weight"]) == "regression_logistic"
+
+
+@pytest.mark.parametrize("left_out", ["code", "filter"])
+def test_what_the_guide_works_out_is_from_the_answers_in_use(files, left_out):
+    """Waits of 0 to 40 are no long tail, whatever 9999 for "not recorded" or the rows left out would make of them."""
+    r = np.random.default_rng(9)
+    df = pd.DataFrame({"Wait": r.uniform(5, 40, 120).round(1), "Site": ["A", "B"] * 60, "Use": 1.0})
+    df.loc[::11, ["Wait", "Use"]] = [9999.0, 2.0]
+    meta = files.adopt("Waits", df, {"Wait": {"missing": [9999]}} if left_out == "code" else {}, {"kind": "upload"})
+    if left_out == "filter":
+        meta["filter"] = {"expr": "Use == 1"}
+    for goal, slots, first in (("groups", {"outcome": ["Wait"], "groups": ["Site"]}, "ttest_independent"), ("predict", {"outcome": ["Wait"], "predictors": ["Site"]}, "regression_linear")):
+        found = chooser.suggest_tried(files, meta, goal, slots)
+        assert found[0]["procedure"] == first and not any("9,999" in s["why"] or "average is" in s["why"] for s in found)

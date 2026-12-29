@@ -270,7 +270,7 @@ def nil_is_nought(answers, about: str = "") -> bool:
     return read is not None and len(read[0]) >= 0.9 * len(others)
 
 
-_FREE = {"free", "no charge", "free of charge", "foc", "gratis", "complimentary", "nothing", "waived", "no fee", "no fine"}
+_FREE = {"free", "no charge", "free of charge", "foc", "gratis", "complimentary", "nothing", "waived", "no fee", "no fine", "zero rated", "zero-rated"}
 
 
 _NO_BEDROOM = {"studio", "bedsit", "studio flat", "studio apartment"}
@@ -1057,8 +1057,10 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                                     + (f", and pay by the hour as {_show(amounts.HOURS_IN_A_YEAR)} hours a year" if read[1] == "a year" and any(amounts.BY_THE_HOUR.search(x) for x in as_read) else "")
                                     + (f", and {_show(remarked[0])} as {_show(amounts.less_the_remark(remarked[0]))}" if (remarked := [x for x in as_read if x not in some and amounts.less_the_remark(x) != x]) else "")
                                     + (f", and {_show(bare[0])} with no unit as {_show(round(read[0][bare[0]], 2))}" if (bare := [spell[i] for i in real_at if nums[i] and spell[i] in read[0] and abs(read[0][spell[i]] - nums[i]) > 1e-9]) else "")})
+            elif real and ok < real and len(real_at) <= 6 and 0 < sum(nums[i] is None and _LIMIT.match(spell[i].strip()) is not None for i in real_at) == sum(nums[i] is None for i in real_at) and in_order(tuple(spell[i] for i in real_at)) is not None:
+                pass                    # 0, 1 and "2+" are three groups in order, and those at "2+" matter most
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 2 if all(re.search(r"[£$€]", spell[i]) for i in real_at if nums[i]) else 3 if how_many or amounts.in_units_of_time(about) or "U" in free else 10)
-                                                or ok / real >= 0.5 and all(i in no_figure for i in real_at if nums[i] is None)
+                                                or ok / real >= 0.5 and all(i in no_figure for i in real_at if nums[i] is None) and (len({x for x in nums.values() if x is not None}) > 2 or ok < 10)          # 20%, 0% and Exempt are the groups of a tax
                                                 or ok / real >= 0.25 and ok >= 10 and all(re.search(r"[£$€]", spell[i]) for i in real_at if nums[i]) and words_that_tell({spell[i]: cases[i] for i in real_at if nums[i] is None}, real)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
@@ -1416,6 +1418,10 @@ def _date_in_parts(df: Columns, variables: list[dict]) -> list[dict]:
     if not found:
         return []
     names = [of[n] for n in found.values()]
+    if "quarter" in found:
+        return [_finding("date_in_parts", "note", "A date in parts",
+                         f"{names[0]} says the year and {names[1]} the quarter of it, so no variable says when each case was. Put together, they give the cases an order in time, for a trend or a chart.",
+                         [{"name": n, "note": f"the {part}"} for part, n in found.items()], fix={"label": "Put them together", "op": "one_date", "args": found})]
     return [_finding("date_in_parts", "note", "A date in parts",
                      f"{' and '.join([', '.join(names[:-1]), names[-1]])} each hold a part of the date, so no variable says when each case was. Put together, they give the cases an order in time, for a trend or a chart.",
                      [{"name": n, "note": f"the {part}"} for part, n in found.items()], fix={"label": "Make one date of them", "op": "one_date", "args": found})]

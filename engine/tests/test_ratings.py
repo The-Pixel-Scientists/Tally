@@ -429,3 +429,18 @@ def test_language_levels_under_a_heading_that_says_so():
     levels = ["B1", "A1", "C1", "A2", "B2", "C2"]
     assert ratings.grades(levels, "Level at start").steps == ("A1", "A2", "B1", "B2", "C1", "C2")
     assert ratings.grades(levels, "Plot") is None
+
+
+def test_growth_centiles_are_in_order():
+    said = ["<0.4th", "0.4th-2nd", "2nd-9th", "9th-25th", "25th-50th", "50th-75th", "75th-91st", "91st-98th", "98th-99.6th", ">99.6th"]
+    assert list(ratings.in_order(tuple(sorted(said))).steps) == said
+
+
+@pytest.mark.parametrize("said", [("PKS", "WTS", "EXS", "GDS"), ("Young", "Semi-mature", "Early mature", "Mature", "Over-mature"), ("I", "II", "III", "IIIE", "IV")])
+def test_more_grades_are_in_order(said):
+    assert in_order(tuple(sorted(said))).steps == said
+
+
+def test_two_or_more_is_an_answer_and_no_missing_figure(files):
+    meta = files.adopt("Ward", pd.DataFrame({"MUST": ["0"] * 60 + ["1"] * 12 + ["2+"] * 6, "n": range(78)}), {}, {"kind": "upload"})
+    assert not [f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "numbers_as_text"]

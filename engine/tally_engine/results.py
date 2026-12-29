@@ -351,7 +351,7 @@ def chance(p, what: str = "difference", slight: bool = False) -> str:
 # What a label may give as its unit, and how a figure is said in it: £865.49, 12.3°C, 72.3 kg.
 _BEFORE_IT = ("£", "$", "€")
 _AGAINST_IT = ("%", "°C", "°F", "p")
-_AFTER_IT = frozenset("kg g mg lb lbs st oz km m cm mm miles ml l litres minutes mins min hours hrs seconds secs days weeks months years kWh mmHg mmol/l mg/l bpm mph km/h m/s kWh/m² m² ft² km² ha acres hectares kcal kJ dB dBA".split()) | {"sq m", "sq ft", "sq km", "minutes late"}
+_AFTER_IT = frozenset("kg g mg lb lbs st oz km m cm mm miles ml l litres minutes mins min hours hrs seconds secs days weeks months years kWh mmHg mmol/l mg/l bpm mph km/h m/s kWh/m² m² ft² km² ha acres hectares kcal kJ dB dBA tonnes cl inches hands bar pp pts points MB GB TB".split()) | {"sq m", "sq ft", "sq km", "minutes late"}
 _ITS_UNIT = re.compile(r"(.*\S) \(([^()]{1,12})\)")
 
 
@@ -366,6 +366,8 @@ def as_said(label: str, fig: Callable = fmt_num) -> tuple[str, Callable]:
         return m[1], lambda x: f"{fig(x)}{unit}"
     if unit in _AFTER_IT:
         return m[1], lambda x: f"{fig(x)}\u00a0{unit}"
+    if re.match(r"% ?[A-Za-z]", label) and not label.endswith("?"):          # % sold
+        return label, lambda x: f"{fig(x)}%"
     return label, fig
 
 
@@ -387,7 +389,7 @@ def one_more(label: str, x=None) -> tuple[str, float, str]:
     m = _ITS_UNIT.fullmatch(label)
     unit = m[2] if m and not m[1].endswith("?") else ""
     if unit in _AFTER_IT:
-        one = re.sub(r"(?<=[a-z]{2})s$", "", unit) if unit not in ("mins",) else "minute"
+        one = {"mins": "minute", "inches": "inch", "pp": "page", "pts": "point"}.get(unit) or re.sub(r"(?<=[a-z]{2})s$", "", unit)
         return m[1], step, f"each {one} more" if step == 1 else more.removesuffix(" more") + f"\u00a0{unit} more"
     if unit in _BEFORE_IT or unit in ("°C", "°F", "p"):
         return m[1], step, f"each {as_said(label, lambda _: '1' if step == 1 else more.split()[1])[1](step)} more"

@@ -262,7 +262,7 @@ def crowded(proc, slots: dict, variables: dict, count=None):
         return groups_in(variables[n]) if count is None else count(tuple(these), n)
 
     def whole(n):
-        return (variables[n].get("stats") or {}).get("distinct", 0)
+        return groups_in(variables[n])
 
     def label(n):
         return variables[n].get("label") or n
@@ -305,6 +305,7 @@ def maybe_nought_to_ten(v: dict) -> bool:
     return few[0] >= 0 and 9 <= few[-1] <= 10 and all(float(x).is_integer() for x in few) and not labels & {"1", f"{few[0]:g}"}
 
 
+_WHAT_CAME_IN = re.compile(r"\b(takings|revenue|turnover|box office|gross|receipts)\b", re.I)          # and the money comes of the tickets sold
 _WHAT_FOLLOWS = re.compile(r"\b(prices?|takings|sales|sold|revenue|turnover|quantity|demand)\b", re.I)          # more often what is to be explained than what explains it
 
 
@@ -314,9 +315,13 @@ def would_recommend(v: dict) -> bool:
 
 
 def groups_in(v: dict) -> int:
-    """How many different answers a variable has, at the least: the file's
-    count takes in codes that are marked as missing."""
-    return 0 if v.get("missing_range") else (v.get("stats") or {}).get("distinct", 0) - len(v.get("missing") or [])
+    """How many different answers a variable has, without the codes marked as
+    missing: Yes and No beside "Not known" are two groups. At the least, where
+    a file described before these were counted has not been opened since."""
+    stats = v.get("stats") or {}
+    if "said" in stats:
+        return (stats["said"] or stats).get("distinct", 0)
+    return 0 if v.get("missing_range") else stats.get("distinct", 0) - len(v.get("missing") or [])
 
 
 def counter(files, meta: dict):
@@ -338,7 +343,7 @@ def counter(files, meta: dict):
     return count
 
 
-TRY_CASES = 5000        # the largest file on which each suggestion is tried before it is made (as Expert's preview is)
+TRY_CASES = 50_000      # the largest file on which each suggestion is tried before it is made: nearly all take under a second on that many
 TRY_SECONDS = 2.5       # the guide waits this long for the trials, and offers the rest untried
 NOT_TRIED = ("multiple_imputation", "mediation")        # they fill or draw the sample many times over: seconds of work, and never the first suggestion
 _tried: OrderedDict[str, list[dict]] = OrderedDict()
@@ -355,6 +360,35 @@ def cases_worked_on(files, meta: dict) -> float:
         return max(rows, float(files.read_frame(meta, [design["weight"]])[design["weight"]].sum()))
     except Exception:       # noqa: BLE001 — a weight that cannot be added up is for the analysis to complain of
         return rows
+
+
+class AsUsed:
+    """The files, with the answers of one of them read as an analysis reads
+    them: 999 for "refused" is no figure where it is marked as missing, and
+    rows the filter leaves out are not there. Whatever the guide works out
+    for itself is worked out from these."""
+
+    def __init__(self, files):
+        self._files = files
+
+    def __getattr__(self, name):
+        return getattr(self._files, name)
+
+    def read_frame(self, meta: dict, columns: list[str] | None = None):
+        from . import repeats
+        from .datasets import apply_missing
+
+        names = [v["name"] for v in meta["variables"]] if columns is None else [n for n in columns]
+        try:
+            frame = repeats.in_use(self._files, meta, names)
+        except Problem:         # a filter that no longer works is said where the analysis runs
+            frame = self._files.read_frame(meta, names)
+        return apply_missing(frame[[n for n in names if n in frame.columns]], meta)
+
+
+def as_used(files, meta: dict):
+    plain = not ((meta or {}).get("filter") or {}).get("expr") and not any(v.get("missing") or v.get("missing_range") for v in (meta or {}).get("variables", []))
+    return files if plain or isinstance(files, AsUsed) else AsUsed(files)
 
 
 def as_in_use(files, meta: dict, slots: dict) -> dict:
@@ -411,9 +445,10 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             return [dict(s) for s in _tried[key]]
         trial = _trials.get(key)
     if trial is None:
-        meta = as_in_use(files, meta, slots)
+        kept, meta = files, as_in_use(files, meta, slots)
         slots = named_by(meta, goal, slots)
         found = fitting(meta, goal, slots, counter(files, meta) if meta else None)
+        files = as_used(files, meta)
         if goal == "series":
             in_seasons(found, files, meta, slots)
             out_of_so_many(found, files, meta, slots)
@@ -445,7 +480,7 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         if not found or cases_worked_on(files, meta) > TRY_CASES:
             return ranked(found)
         enough = threading.Event()
-        trial = threading.Thread(target=_try_each, args=(key, found, files, meta, enough), name="tally-trial", daemon=True), found, enough
+        trial = threading.Thread(target=_try_each, args=(key, found, kept, meta, enough), name="tally-trial", daemon=True), found, enough
         with _trying:
             under_way = _trials.get(key)        # the guide's two questions can come at the same moment
             if under_way is None:
@@ -690,7 +725,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         return v.get("measure") or "scale"
 
     def levels(n):
-        return (variables[n].get("stats") or {}).get("distinct", 0)
+        stats = variables[n].get("stats") or {}
+        return (stats.get("said") or stats).get("distinct", 0)
 
     # Goals and falls are figures, and nobody's answers in order: three is one more than two of them
     picked = [n for r in ("outcome", "measures", "vars") for n in got.get(r, []) if kind(n) == "ordinal"]
@@ -954,7 +990,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 add("correlations", "Shows how closely the numbers rise and fall together, from -1 to 1, and whether that is more than chance would give.", {"vars": vs}, {"method": "pearson"})
                 add("correlations", "Spearman's rank correlation, for numbers that bunch at one end, or a relationship that is not a straight line.", {"vars": vs}, {"method": "spearman"})
             if len(vs) == 2 and not steady_groups:
-                by, what = vs[::-1] if _WHAT_FOLLOWS.search(label(vs[0])) and not _WHAT_FOLLOWS.search(label(vs[1])) else vs          # the price goes with the floor area, rather than the other way
+                follows = [2 if _WHAT_CAME_IN.search(label(n)) else 1 if _WHAT_FOLLOWS.search(label(n)) else 0 for n in vs]
+                by, what = vs[::-1] if follows[0] > follows[1] else vs          # the price goes with the floor area, rather than the other way
                 add("regression_linear", f"To say how much {label(what)} changes for each unit of {label(by)}, fit a regression line.", {"dependent": [what], "covariates": [by, *steady], "factors": []})
             if "ordinal" not in kinds and len(vs) <= 20:
                 add("bayes_correlation", f"{BAYES} no relationship.", {"vars": vs})
@@ -970,7 +1007,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                     add("means", f"Each {label(cats[0])} is one case, so this sets them side by side, from the most to the least.", {"vars": nums, "by": cats[:1]}, {"order": "mean"})
                 else:
                     add("means", f"{'One is' if len(cats) == 1 else 'Some are'} groups and the other{'s' if len(nums) > 1 else ''} numbers, so compare the mean across the groups of {label(cats[0])}.", {"vars": nums, "by": cats[:1]}, {"anova": True})
-                if len(vs) == 2 and all((variables[n].get("stats") or {}).get("distinct", 0) <= FEW_GROUPS for n in nums):
+                if len(vs) == 2 and all(groups_in(variables[n]) <= FEW_GROUPS for n in nums):
                     add("crosstabs", "Or treat both as groups in a crosstab.", {"rows": vs[:1], "cols": vs[1:2]})
                 if len(cats) > 1:
                     add("crosstabs", "For the groups alone: how often each pair of answers occurs together, and whether that is more than chance would give.", {"rows": cats[:1], "cols": cats[1:]})
@@ -1064,7 +1101,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
     elif goal == "series":
         base = {"series": got["series"], "time": got["time"]}
         short = 0 < min((((variables[n].get("stats") or {}).get("valid") or 0) for n in got["series"]), default=0) < 8
-        line = got["series"] and got["time"] and {"show": got["series"], "along": got["time"][:1], "colour": []}
+        figures = [n for n in got["series"] if variables[n]["type"] == "number"]              # there is no line through words
+        line = figures and got["time"] and {"show": figures, "along": got["time"][:1], "colour": []}
         if len(got["series"]) > 1:
             if line:
                 add("chart", "Draws a line for each on one chart, to see how they went beside one another. For a trend or a forecast of one of them, choose it alone.", line, {"kind": "line", "figure": "mean"})
@@ -1135,7 +1173,7 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     """What a person should know of these variables, and for a series the
     variable that would put it in time order."""
     meta = as_in_use(files, meta, slots)
-    slots = named_by(meta, goal, slots)
+    files, slots = as_used(files, meta), named_by(meta, goal, slots)
     found = judged(files, meta, goal, slots)
     when = time_order(files, meta, slots) if goal == "series" and meta and not any(c["kind"] == "how_many_each" for c in found) else None
     return [when, *found] if when else found
@@ -1166,7 +1204,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 continue
             names.append(n)
             said = "" if r["id"] == "time" and goal != "survival" or goal in ("population", "missing") or to_be_cut(variables[n], r["id"], goal) else case_number(variables[n], r["id"], goal, [variables[x] for x in given if x != n and x in variables])
-            grouped = r["id"] in (*GROUP_ROLES, "allow") and (variables[n].get("stats") or {}).get("distinct", 0) <= 12 and not (variables[n]["type"] == "text" and yes_and_how_many(files.read_frame(meta, [n])[n].dropna().unique()))          # 0, 100 and 200 kg to the hectare are the groups that were wanted
+            grouped = r["id"] in (*GROUP_ROLES, "allow") and groups_in(variables[n]) <= 12 and not (variables[n]["type"] == "text" and yes_and_how_many(files.read_frame(meta, [n])[n].dropna().unique()))          # 0, 100 and 200 kg to the hectare are the groups that were wanted
             words = said_in_words(files, meta, variables[n], r["id"] not in (*GROUP_ROLES, "time")) if goal not in ("population", "missing") and not grouped else None
             if words:
                 numbered.append(words)
@@ -1231,6 +1269,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
     if goal in ("repeated", "scale") and not numbered and (one := a_score_each(files, meta, goal, variables, list(dict.fromkeys(as_list(slots.get("items" if goal == "scale" else "measures")))))):
         return [*dates, one]
+    if goal == "describe" and not numbered:
+        numbered += as_one_grid(files, meta, variables, slots)
     if goal == "series" and not numbered:
         numbered += ratings_in_words(files, meta, [variables[n] for n in as_list(slots.get("series")) if n in variables], False)
     if goal in ("groups", "relate", "predict") and not numbered:
@@ -1253,6 +1293,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if goal == "series" and not numbered and (at := as_list(slots.get("time"))) and variables.get(at[0], {}).get("type") == "date" and (variables[at[0]].get("stats") or {}).get("distinct", 0) < int(meta.get("rows") or 0) \
             and not any(n in variables and adds_up(variables[n]) for n in as_list(slots.get("series"))) and (one := _date_in_parts(files, meta)) and "date" in one["fix"]:
         return [one]                    # a reading belongs to its minute; what was taken is added up by the day
+    if goal == "series" and not numbered and at and variables.get(at[0], {}).get("type") != "date" and (one := _date_in_parts(files, meta)) and at[0] in one["fix"].values():
+        return [one]                    # the year of four quarters, or the month of ten years, is only half of when it was
     if goal == "series" and not numbered and (one := several_a_period(files, meta, variables, slots)):
         return [one]
     if goal in ("series", "describe", "groups", "relate", "predict") and not numbered and (one := only_climbs(files, meta, variables, slots)):
@@ -1299,7 +1341,10 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             or goal == "groups" and not any(c["kind"] == "several_each" for c in together) and (one := laid_in_blocks(files, meta, variables, slots))):
         together = [one, *(c for c in together if c["kind"] != "few_cases")]
     out = dates + bands + numbered + out_of + together
-    empty = [c for n in (as_list(slots.get("groups")) if goal == "groups" else ()) if n in variables and (c := gaps_beside(variables[n], int(meta.get("rows") or 0))) and told_in_the_gaps(files, meta, n, [x for x in as_list(slots.get("outcome")) if x in variables])]
+    split = as_list(slots.get("groups")) if goal == "groups" else []
+    told_of = as_list(slots.get("outcome")) if goal == "groups" else as_list(slots.get("vars")) if goal == "relate" else []
+    empty = [c for n in dict.fromkeys([*split, *(told_of if len(told_of) <= 2 else ())]) if n in variables and (c := gaps_beside(variables[n], int(meta.get("rows") or 0)))
+             and told_in_the_gaps(files, meta, n, [x for x in [*told_of, *split] if x in variables and x != n])]
     if any(c["kind"] not in ("few_cases", "few_periods") for c in out):
         return out + empty              # what is wrong has been said, and in plainer words than a refusal
     told: list[dict] = []
@@ -1651,6 +1696,9 @@ def _date_in_parts(files, meta: dict) -> dict | None:
     if not parts:
         return None
     said = [variables[n].get("label") or n for n in parts.values()]
+    if "quarter" in parts:
+        return {"kind": "date_in_parts", "variable": parts["year"], "fills": {"time": free_name(dated.label(parts), variables)}, "fix": {"op": "one_date", **parts}, "fix_label": "Put them together",
+                "text": f"{said[0]} says the year and {said[1]} the quarter of it. Together, as in {dated.in_quarters(df[parts['year']], df[parts['quarter']]).dropna().iloc[0]}, they give the series its order, where either alone has several in one."}
     return {"kind": "date_in_parts", "variable": parts["year"], "fills": {"time": free_name(dated.label(parts), variables)}, "fix": {"op": "one_date", **parts}, "fix_label": "Make one date of them",
             "text": f"{' and '.join([', '.join(said[:-1]), said[-1]])} each hold a part of the date. As one date they give the series its order, and date its forecasts."}
 
@@ -1980,6 +2028,10 @@ def ungrouped(variables: dict[str, dict], name: str, few: bool = False) -> dict 
 _STARTED = re.compile(r"\b(start(ed)?|joined|joining|join|hired?|appointed|appointment|employed|commenced|commencement|enrol(l)?ed|(member|customer|client|with us) since)\b(?! time)", re.I)
 _LEFT = re.compile(r"\b(left|leaving|leaver|leave|end(ed)?|finish(ed)?|terminat\w+|exit(ed)?|resigned|departed|departure)\b", re.I)
 
+_GOT = re.compile(r"\b(purchased?|bought|acquired|acquisition|installed|installation|commissioned|manufactured|manufacture|built|planted|in service)\b(?! (?:time|by|from|price|cost))", re.I)
+_A_THING = re.compile(r"\b(assets?|serial|warranty|guarantee|condition|battery|mileage|odometer|equipment|make|model|life stage|service due|last (?:serviced?|inspected|inspection|checked|tested))\b", re.I)          # and not an order in a shop
+_GONE = re.compile(r"\b(disposed|disposal|scrapped|retired|decommissioned|written off|removed|replaced|felled)\b", re.I)
+
 
 def long_since(variables: dict[str, dict], v: dict) -> dict | None:
     """The day each person started, over some years: how long they have been
@@ -1990,9 +2042,10 @@ def long_since(variables: dict[str, dict], v: dict) -> dict | None:
     except (KeyError, TypeError, ValueError):
         return None
     today = dt.date.today()
-    if not _STARTED.search(said(v)) or last > today or (last - first).days < 3 * 366 or v["stats"].get("distinct", 0) < 8:
+    things = bool(_GOT.search(said(v))) and any(_A_THING.search(said(x)) for x in variables.values())
+    if not (things or _STARTED.search(said(v))) or last > today or (last - first).days < 3 * 366 or v["stats"].get("distinct", 0) < 8:
         return None
-    left = [x for x in variables.values() if x["type"] == "date" and x["name"] != v["name"] and _LEFT.search(said(x))]
+    left = [x for x in variables.values() if x["type"] == "date" and x["name"] != v["name"] and (_GONE if things else _LEFT).search(said(x))]
     if len(left) > 1:
         return None
     label, held = v.get("label") or v["name"], {n.lower() for n in variables}
@@ -2000,7 +2053,7 @@ def long_since(variables: dict[str, dict], v: dict) -> dict | None:
     by_year = next(x for x in (f"{v['name'][:50]}_year", *(f"{v['name'][:50]}_year{i}" for i in range(2, 10_000))) if x.lower() not in held)
     end = {"end": left[0]["name"], "open": "so_far"} if left else {}
     return {"kind": "long_since", "variable": v["name"], "becomes": into,
-            "text": f"{label} is a date, with {v['stats']['distinct']:,} different days in it. How many years ago each was, such as a length of service, can be averaged and compared"
+            "text": f"{label} is a date, with {v['stats']['distinct']:,} different days in it. How many years ago each was, such as {'how old a machine is' if things else 'a length of service'}, can be averaged and compared"
                     + (f". It is counted to {left[0].get('label') or left[0]['name']} where there is one, and to today for the rest." if left else ", or the dates can be grouped by year."),
             "fix": {"op": "time_between", "start": v["name"], **end, "unit": "years", "until": today.isoformat(), "into": into}, "fix_label": f"Work out the years since {label}",
             "or": {"fix": {"op": "date_groups", "var": v["name"], "into": by_year, "by": "year"}, "fix_label": f"Group {label} by year", "becomes": by_year}}
@@ -2221,7 +2274,7 @@ def no_event(variables: dict[str, dict], slots: dict) -> dict | None:
         return None
     taken = {n for r in ("time", "event", "by") for n in as_list(slots.get(r))}
     label = lambda n: variables[n].get("label") or n
-    event = next((n for n, v in variables.items() if n not in taken and any(_HAPPENED.search(str(s).replace("_", " ")) for s in (n, v.get("label") or "")) and 2 <= (v.get("stats") or {}).get("distinct", 0) <= 4), None)
+    event = next((n for n, v in variables.items() if n not in taken and any(_HAPPENED.search(str(s).replace("_", " ")) for s in (n, v.get("label") or "")) and 2 <= groups_in(v) <= 4), None)
     out = {"kind": "no_event", "variable": given, "text": f"{label(given)} says who the cases are, or what they were given, and not something that happened to them, so “still without it” would mean nothing. "
            + (f"{label(event)} looks like whether it happened, and {label(given)} can be what they are compared by." if event else f"Choose the variable that says whether it happened, such as died, left or relapsed, and put {label(given)} under what they are compared by.")}
     if event:
@@ -2246,7 +2299,7 @@ def not_all_over(files, meta: dict, variables: dict[str, dict], goal: str, slots
     if len(times) != 1:
         return None
     for n, v in variables.items():
-        if n in times or (v.get("stats") or {}).get("distinct") != 2 or not any(_HAPPENED.search(s) for s in said(n)):
+        if n in times or groups_in(v) != 2 or not any(_HAPPENED.search(s) for s in said(n)):
             continue
         if v["type"] == "text" or v.get("values"):
             if len(words := list((v.get("values") or {}).values())) != 2:
@@ -2441,7 +2494,7 @@ def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:
 
     def yes_or_no(n: str) -> bool:
         v = variables.get(n) or {}
-        if (v.get("stats") or {}).get("distinct") != 2:
+        if groups_in(v) != 2:
             return False
         said = v.get("values") or {}
         words = said.values() if said else files.read_frame(meta, [n])[n].dropna().unique() if v["type"] == "text" else ()
@@ -2450,7 +2503,7 @@ def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:
         v = variables.get(n) or {}
         if any(_WHO_THEY_ARE.search(str(s).replace("_", " ").strip()) for s in (n, v.get("label") or "")):
             return True
-        said = list((v.get("values") or {}).values()) or (files.read_frame(meta, [n])[n].dropna().unique().tolist() if v.get("type") == "text" and (v.get("stats") or {}).get("distinct", 0) <= FEW_GROUPS else [])
+        said = list((v.get("values") or {}).values()) or (files.read_frame(meta, [n])[n].dropna().unique().tolist() if v.get("type") == "text" and groups_in(v) <= FEW_GROUPS else [])
         return any(GIVEN.search(str(w)) for w in said) and control_of(said) is not None
 
     try:
@@ -2518,7 +2571,7 @@ def do_they_agree(found: list[dict], files, meta: dict, goal: str, slots: dict) 
     numbers = these[0]["type"] == "number" and all(v.get("measure") != "nominal" for v in these)
     if not numbers and not named:
         try:
-            given = [set((v.get("values") or {}).values()) or set(files.read_frame(meta, [n])[n].dropna().unique()) for n, v in zip(names, these) if (v.get("stats") or {}).get("distinct", 0) <= 30]
+            given = [set((v.get("values") or {}).values()) or set(files.read_frame(meta, [n])[n].dropna().unique()) for n, v in zip(names, these) if groups_in(v) <= 30]
         except Exception:       # noqa: BLE001 — then nothing is said of it
             return
         every = set().union(*given)
@@ -2615,7 +2668,7 @@ def share_of(files, meta: dict, share: str, but: list[str]) -> tuple[str, str, i
 
 
 def _share_in(df, share: str, said: dict[str, str], every: int | None) -> tuple[str, str, int | None] | None:
-    from .procedures.rate import out_of
+    from .procedures.rate import MEASURED, out_of
 
     df = df[df[share].notna()]
     given = df[share].to_numpy(float)
@@ -2628,7 +2681,7 @@ def _share_in(df, share: str, said: dict[str, str], every: int | None) -> tuple[
         if n.min() <= 0 or not (every or _A_SHARE.search(said[share]) or out_of(said[whole])):
             continue
         for some, e in counts.items():
-            for times, near in held if some != whole else ():
+            for times, near in held if some != whole and not MEASURED.search(said[some]) else ():
                 if all((e[:at] <= n[:at]).all() and (abs(times * e[:at] / n[:at] - given[:at]) <= near).all() for at in (3, None)):
                     return some, whole, every
     return None
@@ -2761,7 +2814,7 @@ def same_choices(found: list[dict], files, meta: dict, slots: dict) -> None:
     if all(variables.get(n, {}).get("type") == "number" for n in names) and all((s.get("min"), s.get("max"), s.get("distinct")) == (0, 1, 2) for s in stats) and len({json.dumps(variables[n].get("values") or {}, sort_keys=True) for n in names}) == 1:
         found.insert(0, {**found[0], **first})
         return
-    if any(n not in variables or variables[n]["type"] != "text" or not 3 <= (variables[n].get("stats") or {}).get("distinct", 0) <= MOST_CHOICES for n in names):
+    if any(n not in variables or variables[n]["type"] != "text" or not 3 <= groups_in(variables[n]) <= MOST_CHOICES for n in names):
         return
     try:
         df = files.read_frame(meta, names)
@@ -2769,9 +2822,27 @@ def same_choices(found: list[dict], files, meta: dict, slots: dict) -> None:
         return
     given = [set(df[n].dropna().unique()) for n in names]
     every = set().union(*given)
-    if len(every) > MOST_CHOICES or any(len(g) < 0.6 * len(every) for g in given):
+    if len(every) > MOST_CHOICES or any(len(g) < 0.6 * len(every) for g in given) or in_order(tuple(sorted(map(str, every)))):          # Agree to Disagree has to be numbered first (as_one_grid)
         return
     found.insert(0, {**found[0], **first})
+
+
+def as_one_grid(files, meta: dict, variables: dict, slots: dict) -> list[dict]:
+    """Ten questions answered from Strongly disagree to Strongly agree, as a
+    form gives them: ten tables, where one would do once they are numbered."""
+    names = [n for n in dict.fromkeys(as_list(slots.get("vars"))) if n in variables]
+    these = [variables[n] for n in names]
+    if len(names) < 3 or any(v["type"] != "text" or not 3 <= groups_in(v) <= 11 for v in these):
+        return []
+    found = ratings_in_words(files, meta, these, False)
+    if not found or len(as_list(found[0]["fix"].get("vars"))) < len(names):
+        return []
+    df = files.read_frame(meta, names)
+    given = [set(df[n].dropna().unique()) for n in names]
+    every = set().union(*given)
+    if any(len(g) < 0.6 * len(every) for g in given) or not in_order(tuple(sorted(every))):
+        return []
+    return [{**found[0], "text": f"These {len(names)} questions share one set of answers, held as words, so each has a table and a chart of its own. Numbered from the lowest up, with the words kept as their labels, one table and one chart can hold them all, with an average for each."}]
 
 
 def put_in_order(found: list[dict], files, meta: dict, slots: dict, role: str) -> None:
@@ -3142,11 +3213,12 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
                     "fix": fix, "fills": {"series": made[name][0], "time": time}, "fix_label": f"Make a column for each {said}"}
         return {"kind": "several_kinds", "variable": kind["name"], "text": f"{apart} Each has a series of its own. Average each by itself first, in a new file, and it can then have a column to itself.",
                 **one("mean"), "fix": {**one("mean")["fix"], "by": [time, kind["name"]]}, "fix_label": f"Average {what} for each {f'{every} and ' if every else ''}{said}"}
-    return {"kind": "several_a_period", "variable": time, "text": f"{rows}. Add them up where they are parts of a whole, such as sales in each shop. "
-                                                                  "Average them where they are not, such as a score or a price. Either makes a new file, and leaves this one as it is."
+    parts = not (to_average(variables[name]) and _A_SHARE.search(f"{name} {what}".replace("_", " ")))          # 41% and 44% never make 85%
+    return {"kind": "several_a_period", "variable": time, "text": f"{rows}. " + ("Add them up where they are parts of a whole, such as sales in each shop. Average them where they are not, such as a score or a price. Either makes a new file, and leaves this one as it is."
+                                                                                if parts else "Their average makes a new file, and leaves this one as it is.")
                                                                   + (f" Or look at one {each.get('label') or each['name']} at a time, as each has a series of its own: keep only its rows with Select cases." if each else "")
                                                                   + (f" The first {every} and the last may be cut short by where the dates begin and end." if every else ""),
-            **ways[0], "or": ways[1]}
+            **ways[0], **({"or": ways[1]} if parts else {})}
 
 
 def _answers_over_time(meta: dict, variables: dict[str, dict], name: str, time: str, d, every: str, periods: int) -> dict:
@@ -3209,7 +3281,7 @@ def ticks_of_one_answer(files, meta: dict, roles: list[dict], variables: dict[st
 
     for r in roles:
         given = as_list(slots.get(r["id"]))
-        two = [v for n, v in variables.items() if n in given and v["type"] != "date" and (v.get("stats") or {}).get("distinct", 0) <= 2]
+        two = [v for n, v in variables.items() if n in given and v["type"] != "date" and groups_in(v) <= 2]
         if len(two) < 2:
             continue
         try:
@@ -3271,7 +3343,7 @@ def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str,
         given = list(dict.fromkeys(as_list(slots.get(r["id"]))))
         for n in given:
             v = variables.get(n)
-            if not v or v["type"] != "text" or (v.get("stats") or {}).get("distinct", 0) < 4:
+            if not v or v["type"] != "text" or groups_in(v) < 4:
                 continue
             try:
                 frame = files.read_frame(meta, [n])
@@ -3311,7 +3383,7 @@ def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str,
 
 def _numbers_with_ends(files, meta: dict, v: dict) -> bool:
     """0 - Not at all likely, 1, 2 and so on to 10 - Extremely likely, as SurveyMonkey hands them out: numbers to anybody."""
-    if v["type"] != "text" or not 5 <= (v.get("stats") or {}).get("distinct", 0) <= 12:
+    if v["type"] != "text" or not 5 <= groups_in(v) <= 12:
         return False
     said = [str(a).strip() for a in files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique()]
     return sum(a.isdigit() for a in said) >= len(said) / 2 and sum(not re.match(r"\d{1,2}\b", a) for a in said) < 2                # and Don't know
@@ -3482,7 +3554,7 @@ def ratings_in_words(files, meta: dict, these: list[dict], scale: bool) -> list[
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return []
     one = next((f for f in found if f["id"] == "ratings_as_words"), None)
-    pairs = [v["name"] for v in these if (v.get("stats") or {}).get("distinct") == 2]
+    pairs = [v["name"] for v in these if groups_in(v) == 2]
     if one is None and len(pairs) == len(these) > 1:            # yes and no, right and wrong: a quiz makes a scale too
         return [{"kind": "ratings_as_words", "text": "These hold words, and a scale adds up numbers. Numbering the two answers keeps the words as their labels.",
                  "fix": {"op": "autorecode", "vars": pairs, "replace": True}, "fix_label": "Number their answers"}] if scale else []
@@ -3547,7 +3619,7 @@ def neither_yes_nor_no(files, meta: dict, goal: str, variables: dict[str, dict],
     found = []
     for name in chosen:
         v = variables.get(name)
-        if not v or v["type"] not in ("text", "number") or not 3 <= (v.get("stats") or {}).get("distinct", 0) <= 5:
+        if not v or v["type"] not in ("text", "number") or not 3 <= groups_in(v) <= 5:
             continue
         s = files.read_frame(meta, [name])[name].dropna()
         s = s[~s.isin(v.get("missing") or [])]
@@ -3594,7 +3666,7 @@ def blank_where_no(files, meta: dict, goal: str, variables: dict[str, dict], slo
         return None
     has = None
     for w in variables.values():
-        if w["name"] in others or w["type"] not in ("text", "number") or (w.get("stats") or {}).get("distinct") != 2:
+        if w["name"] in others or w["type"] not in ("text", "number") or groups_in(w) != 2:
             continue
         df = files.read_frame(meta, [name, w["name"]])
         codes = list(df[w["name"]].dropna().unique())
@@ -3606,7 +3678,7 @@ def blank_where_no(files, meta: dict, goal: str, variables: dict[str, dict], slo
         if no.sum() >= 3 and not has[no].any() and has[df[w["name"]] == codes[yes]].mean() >= 0.98 and no.sum() >= 0.98 * (~has).sum():
             what, which = v.get("label") or name, w.get("label") or w["name"]
             return {"kind": "blank_where_no", "variable": name,
-                    "text": f"{what} is empty for all {int(no.sum()):,} cases where {which} is “{said[1 - yes]}”, so its average is of the other {int(has.sum()):,} only. That says how much each of those was. To compare what the groups brought in for every case, count the empty ones as 0.",
+                    "text": f"{what} is empty for all {int(no.sum()):,} cases where {which} is “{said[1 - yes]}”, so its average is of the other {int(has.sum()):,} only: how much each of those came to, and not what each group brought in. To compare that, count the empty ones as 0.",
                     "fix": {"op": "recode", "vars": [name], "into": [into], "rules": [{"from": "missing", "to": 0}, {"from": "else", "to": "copy"}], "labels": [f"{what}, 0 where {which} is {said[1 - yes]}"]},
                     "fills": {"outcome": [into]}, "fix_label": "Count them as 0"}
     return None
@@ -3738,7 +3810,7 @@ def about_together(files, meta: dict, names: list[str], plain: bool = True, sets
     out: list[dict] = []
     for n in names:
         v = variables[n]
-        distinct = (v.get("stats") or {}).get("distinct", 0)
+        distinct = groups_in(v)
         if v.get("measure") == "ordinal" and len(v.get("values") or {}) > LONG_ORDERED and distinct > LONG_ORDERED and not years_of([v]):
             ordered, groups = ("groups in order", "groups") if plain else ("ordinal", "nominal")
             out.append({"kind": "long_ordered", "variable": n,
@@ -3802,7 +3874,7 @@ def as_wanted(v: dict, measures, variables: dict) -> dict:
 
     if v["type"] != "number":
         return {}
-    what, distinct = v.get("label") or v["name"], (v.get("stats") or {}).get("distinct", 0)
+    what, distinct = v.get("label") or v["name"], groups_in(v)
     mark = lambda measure: {"fix": {"op": "variable", "name": v["name"], "measure": measure}, "fix_label": f"Mark {what} as {MEASURE_WORDS[measure]}"}
     if v.get("measure") != "scale":
         named = set(v.get("values") or {}) - {code_key(m) for m in v.get("missing") or []}

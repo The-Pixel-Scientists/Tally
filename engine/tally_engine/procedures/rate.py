@@ -32,6 +32,9 @@ GONE_THROUGH = re.compile(rf"^\s*(?:(?:number|no\.?|total|all|count)[ ]?(?:of)?[
 # Numbers that are no count of anything, beside those in NOT_COUNTS
 _NO_COUNT = re.compile(r"\b(?:hosp|case|pat|sch|school|site|unit|shop|store|acc|rec)\w{0,5} ?(?:no|num|nr|id)\b|\b(row number|no heading|periods?|visits?|waves?|rounds?|study|trial|strat(a|um)|blocks?|cent(er|re)|replicates?|grade|level|types?|ref|grp|groups?|class|gdp|prop(ortion)?|per|pc|month|week|day|quarter|temp(erature)?|places?|positions?|rank(ing)?|finish)\b", re.I)
 
+# Measured and not counted: 3,900 tonnes of 9,000 are not 9,000 things that each went one way or the other
+MEASURED = re.compile(r"\b(?:tonn(?:e|age)s?|tons?|kg|kilos?|kilograms?|grams?|lit(?:re|er)s?|gallons?|pints?|[kmg]wh?|[kmg]w ?h|met(?:re|er)s|miles|km|hectares?|acres?|cubic|minutes|mins|hours|hrs)\b|\((?:g|l|t|m|ml|m[²³23]|ha)\)|[£$€]", re.I)
+
 
 def out_of(said: str) -> bool:
     """Whether a heading is of what a count is set against. Base, size and
@@ -43,7 +46,7 @@ def out_of(said: str) -> bool:
 def counts_of(said: str) -> bool:
     """Whether a heading may be of a count, and not of a figure worked out."""
     plain = said.replace("_", " ")
-    return not counted.NOT_COUNTS.search(plain) and not _NO_COUNT.search(plain) and not out_of(said)
+    return not counted.NOT_COUNTS.search(plain) and not MEASURED.search(plain) and not _NO_COUNT.search(plain) and not out_of(said)
 
 
 _JUST_A_COUNT = re.compile(r"(?:the )?(?:counts?|n|number|numerators?|num|obs(?:erved)?|total|frequency|freq)", re.I)

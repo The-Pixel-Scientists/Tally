@@ -2016,7 +2016,8 @@ def split_pair(meta, df, o):
 
 def one_date(meta, df, o):
     """The year in one column and the month in another, with the day if there
-    is one, as a single date: {"year", "month", "day": variables}. Or a date
+    is one, as a single date: {"year", "month", "day": variables}, or the
+    year and the quarter as 2025 Q1: {"year", "quarter"}. Or a date
     and the time of day beside it, as one moment: {"date", "time"}."""
     info = _vars(meta)
     if o.get("date") or o.get("time"):
@@ -2030,6 +2031,15 @@ def one_date(meta, df, o):
         out = df.copy()
         out.insert(max(list(out.columns).index(n) for n in (day, time)) + 1, name, made)
         return {"df": out, "known": {name: {"label": name.replace("_", " "), "measure": "scale"}}, "say": f"{name} made from {day} and {time}."}
+    if o.get("year") and o.get("quarter"):
+        year, quarter = _one(meta, o["year"]), _one(meta, o["quarter"])
+        made = dated.in_quarters(df[year], df[quarter])
+        if not made.notna().any():
+            raise Problem("Those do not make a quarter in any case. The year needs four figures, such as 2025 or 2025/26, and the quarter a number from 1 to 4.")
+        name = _name(o["into"], {*df.columns, *info}) if o.get("into") else free_name(dated.label({"year": year, "quarter": quarter}), [*df.columns, *info])
+        out = df.copy()
+        out.insert(max(list(out.columns).index(n) for n in (year, quarter)) + 1, name, made)
+        return {"df": out, "known": {name: {"label": name.replace("_", " "), "measure": "ordinal"}}, "say": f"{name} made from {year} and {quarter}, such as {made.dropna().iloc[0]}."}
     held = {k: _one(meta, o[k]) for k in ("year", "month", "day") if o.get(k)}
     if "year" not in held or "month" not in held:
         raise Problem("Choose the variable that holds the year, and the one that holds the month.")

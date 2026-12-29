@@ -99,7 +99,9 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "not met;partly met|partially met|nearly met;met|fully met;exceeded",
     "none;partial|partly|in part;full|fully|complete",
     "complete beginner;beginner|novice;improver;elementary;pre-intermediate|pre intermediate|lower intermediate;intermediate;upper intermediate|upper-intermediate;advanced;expert|fluent|native|proficient|proficiency",
-    "pre-key stage|well below;below|working below;towards|working towards|working towards expected|working towards the expected standard|wts;at|working at|expected|expected standard|working at expected standard|working at the expected standard|met expected standard|exs;greater depth|working at greater depth|higher standard|working above|exceeding|gds",
+    "hnm|has not met;exs|has met",
+    "young;semi-mature|semi mature|middle aged|middle-aged;early mature|early-mature;mature;over-mature|over mature|late mature;veteran|ancient;dead",
+    "pre-key stage|pre key stage|pks|well below;below|working below;towards|working towards|working towards expected|working towards the expected standard|wts;at|working at|expected|expected standard|working at expected standard|working at the expected standard|met expected standard|exs;greater depth|working at greater depth|higher standard|working above|exceeding|gds",
     "beginning|beginner|entering;emerging;developing;secure|expected;exceeding|mastery|mastered|advanced",
     "not important|not at all important|unimportant;slightly important|a little important;quite important|fairly important|somewhat important|moderately important;important;very important;extremely important;essential|critical|vital",
     "unsatisfactory;satisfactory;good;very good;excellent|outstanding",
@@ -163,7 +165,7 @@ _AWARD = re.compile(r"(?:[pmd]\*?)+")               # P, M, D and D*, or DDM for
 _IS_A_GRADE = re.compile(r"(?<![a-z])(?:grades?|graded|gcses?|a[ -]?levels?|as[ -]?levels?|btec|epc|nutri[ -]?score|eco[ -]?score|green[ -]?score|energy (?:rating|efficiency|class|band))(?![a-z])", re.I)
 _NOT_SAT = {"x", "q", "abs", "absent", "w", "not entered", "did not sit"}
 _STEPPED = re.compile(r"^(\d{1,2})([-=+])?$")
-_ROMAN = re.compile(r"^(?:([a-z]+) )?(x|ix|iv|v?i{0,3})([a-d])?$")
+_ROMAN = re.compile(r"^(?:([a-z]+) )?(x|ix|iv|v?i{0,3})([a-e])?$")          # ASA IIIE is an emergency
 
 _NUMBERED = re.compile(r"^(\d+)(?:\s*[-–—.:)=(\[]\s*|\s+)(?=[^\W\d])(.+?)[)\]]?$")
 _AMOUNT = r"[£$€]?\s*(-?\d[\d,]*(?:\.\d+)?)\s*(k|m|%)?"
@@ -218,11 +220,13 @@ _KIND = re.compile(rf"[£$€]|\bmiles?\b|\bkm\b|(?<![a-z])(?:{_MEASURED})\b")
 
 _FIGURES = {**{w: i for i, w in enumerate(("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"))}, "once": 1, "twice": 2}
 _FIGURE = re.compile(rf"(?:^|(?<=than )|(?<=least )|(?<=to ))(?:{'|'.join(_FIGURES)})\b(?! (?:a|every|per) )")          # Once a month says how often
+_ORDINAL = re.compile(r"(?<=\d)(?:st|nd|rd|th)\b")
 
 
 def _said(word: str) -> str:
     """An answer's own words, with the one in "less than a year" as a figure."""
     said = re.sub(r"\b(under|less than|over|more than|up to|at least|about) (?:a|an|one)\b(?= (?:year|month|week|day|hour|min))", r"\1 1", text_key(word))
+    said = _ORDINAL.sub("", said)            # 9th-25th, as a child's growth is given
     return _FIGURE.sub(lambda m: str(_FIGURES[m[0]]), said) if _FIGURE.search(said) else said
 
 
@@ -477,7 +481,7 @@ def _romans(said: dict[str, str]) -> dict[str, float] | None:
 
     def number(r):
         return sum(-size[a] if size[a] < size.get(b, 0) else size[a] for a, b in zip(r, r[1:] + " "))
-    return {w: number(m[2]) * 10.0 + " abcd".index(m[3] or " ") for w, m in got.items()}
+    return {w: number(m[2]) * 10.0 + " abcde".index(m[3] or " ") for w, m in got.items()}
 
 
 def _named(words: list[str]) -> dict[str, float] | None:
