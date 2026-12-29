@@ -95,21 +95,27 @@ test('the keyboard keeps its place when it is quicker than the engine', async ({
   await page.reload();
   await page.getByRole('button', { name: /^e2e quick keys \d/ }).click();
   await page.getByRole('tab', { name: /^Steps/ }).click();
-  // Both presses are made before the first is answered, which is held back until the second has been made.
-  let release = () => {};
-  let held: Promise<void> | null = new Promise((done) => (release = done));
-  // Each part in its turn, so that a press with no answer says how far it got: the page, the engine or the way back.
-  const went: string[] = [];
-  await page.route(`**/files/${id}/undo`, async (route) => {
-    const wait = held;
-    held = null;
-    went.push('asked');
-    const answer = await route.fetch();
-    went.push(`engine ${answer.status()}`);
-    await wait;
-    await route.fulfill({ response: answer });
-    went.push('answered');
-  });
+  // Both presses are made before the first is answered, which is held back until the second has been made. It is held
+  // in the page itself, which also writes down each part in its turn: a press with no answer then says how far it got.
+  await page.evaluate((id) => {
+    const seen = window as unknown as { went: string[]; release: () => void };
+    seen.went = [];
+    let held: Promise<void> | null = new Promise((done) => (seen.release = done));
+    for (const kind of ['keydown', 'click']) document.addEventListener(kind, (e) => seen.went.push(`${kind} on ${(e.target as HTMLElement).textContent!.slice(0, 20)}`), true);
+    const asks = window.fetch.bind(window);
+    window.fetch = async (to, how) => {
+      if (!String(to).endsWith(`/files/${id}/undo`)) return asks(to, how);
+      const wait = held;
+      held = null;
+      seen.went.push('asked');
+      const answer = await asks(to, how);
+      seen.went.push(`engine ${answer.status}`);
+      await wait;
+      seen.went.push('answered');
+      return answer;
+    };
+  }, id);
+  const went = () => page.evaluate(() => (window as unknown as { went: string[] }).went.join(', '));
   const undo = page.getByRole('tabpanel').getByRole('button', { name: 'Undo', exact: true });
   // Whenever the list changes, the place is on a button already: a press made in between would be lost.
   await page.evaluate(() => {
@@ -120,8 +126,8 @@ test('the keyboard keeps its place when it is quicker than the engine', async ({
   });
   await undo.press('Enter');
   await page.keyboard.press('Enter');
-  release();
-  await expect.poll(() => went.join(', ')).toBe('asked, engine 200, answered, asked, engine 200, answered');
+  await page.evaluate(() => (window as unknown as { release: () => void }).release());
+  await expect.poll(went).toMatch(/asked.*engine 200.*answered.*asked.*engine 200.*answered/);
   await page.waitForTimeout(150);
   await expect(page.getByRole('tab', { name: /^Steps/ })).toHaveText('Steps');
   await expect(page.getByRole('tabpanel').getByRole('button', { name: 'Redo' })).toBeFocused();
