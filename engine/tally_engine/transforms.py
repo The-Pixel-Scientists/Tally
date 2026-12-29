@@ -1120,6 +1120,10 @@ def edit_variable(meta, df, o):
     return {"say": f"{n} updated."}
 
 
+def _letters(text: str) -> str:
+    return "".join(c for c in plain_letters(text).lower() if c.isalnum())
+
+
 def _can_hold(var, o) -> None:
     """Stops at labels or codes that this variable could never use, so that
     they are not taken and then lost at the next change. What it has already
@@ -1246,8 +1250,15 @@ def _head(meta, df, o):
     name, label = (_name(words, taken), "") if fits else name_and_label(words, {n.lower() for n in taken})
     if old is not None:
         kept = _vars(meta)[old].get("label")
-        out = edit_variable(meta, df, {"name": old, "rename": name, **({"label": label} if label and not kept else {})})
-        return out if name != old else {"say": f"{old} keeps its name."}
+        if kept and _letters(kept) == _letters(old):            # Sign-ups, of Sign_ups, is the heading it had, and goes with it
+            unit = m[1] if (m := re.search(r"\(([£$€%]|°[CF]|[kmc]?m|k?g|m?l|hours|hrs|minutes|mins|days)\)\s*$", kept)) else ""
+            label = label or (words if unit else "")
+            if unit and not re.search(r"\([^()]*\)\s*$", label):
+                label = f"{label} ({unit})"                      # what it is in is still so, and results are said in it
+        elif kept:
+            label = kept
+        out = edit_variable(meta, df, {"name": old, "rename": name, "label": label})
+        return out if name != old else {"say": f"{old} keeps its name." if label == (kept or "") else f"{old} is now called {label}."}
     out = cells.widened(df, at + 1)
     made = out.columns[at]
     more = " Your words are its label." if label else ""

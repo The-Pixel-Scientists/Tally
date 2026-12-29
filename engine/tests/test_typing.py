@@ -1,8 +1,11 @@
 """An empty file, and typing and pasting into the grid (#401)."""
 
+import pandas as pd
 import pytest
+from conftest import Study
 from test_engine import client  # noqa: F401  (client is a fixture)
 
+from tally_engine import transforms
 from tally_engine.cells import cells_of
 
 
@@ -199,3 +202,22 @@ def test_a_column_of_numbers_can_be_let_hold_words(client, new):
     client.post(f"{new}/undo")
     r = client.post(f"{new}/transform", json={"op": "cells", "words": True, "cells": [{"row": 0, "var": "var1", "value": "lots"}]})
     assert r.status_code == 200 and [r[0] for r in held(client, new)[1]] == ["lots", "9.5", "15"]
+
+
+@pytest.mark.parametrize("was, typed, name, label", [
+    ("Sign-ups", "Registrations", "Registrations", ""),                       # the old heading does not stay on as its label
+    ("Sign-ups", "Joined online", "Joined_online", "Joined online"),
+    ("Spend (£)", "Cost", "Cost", "Cost (£)"),                                # it is money still
+    ("Spend (£)", "Cost (€)", "Cost", "Cost (€)"),
+    ("Sign-ups", "Sign ups", "Sign_ups", "Sign ups"),
+])
+def test_a_new_heading_takes_the_place_of_the_old_one(files, was, typed, name, label):
+    s = Study(files, pd.DataFrame({was: [3, 4, 5]}), known={was: {"label": was}})
+    done = transforms.apply(files, s.meta["id"], "cells", {"heading": {"column": 0, "name": typed}})["meta"]["variables"][0]
+    assert (done["name"], done.get("label") or "") == (name, label)
+
+
+def test_a_label_that_says_more_than_the_name_stays(files):
+    s = Study(files, pd.DataFrame({"q1": [3, 4, 5]}), known={"q1": {"label": "How often do you go out?"}})
+    done = transforms.apply(files, s.meta["id"], "cells", {"heading": {"column": 0, "name": "outings"}})["meta"]["variables"][0]
+    assert (done["name"], done["label"]) == ("outings", "How often do you go out?")

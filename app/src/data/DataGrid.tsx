@@ -13,7 +13,7 @@
 
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ContextMenu } from 'radix-ui';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
@@ -24,6 +24,7 @@ import { Icon, MeasureIcon } from '../ui/icons.tsx';
 import { cutApart } from '../ui/cutApart.ts';
 import { FindBar } from './FindBar.tsx';
 import { cellText } from './labels.ts';
+import { headingOf } from './heading.ts';
 import { VariableEditor } from './VariableEditor.tsx';
 import { useLongList } from './longList.ts';
 import { ariaSort, nextSort, SortMark } from '../ui/SortHeading.tsx';
@@ -46,10 +47,10 @@ const plain = (text: string) => /^\s*-?(\d+\.?\d*|\.\d+)?\s*$/.test(text);
 const numberCol = (rows: number) => Math.max(64, Math.ceil(String(rows).length * 7.5) + 28);
 
 /** seen: the longest thing in the column's first cases, in characters. */
-function widthOf(file: DataFile, name: string, seen = 0): number {
+function widthOf(file: DataFile, name: string, heading: string, seen = 0): number {
   const v = file.variables.find((x) => x.name === name);
   if (!v) return 120;
-  const longest = Math.max(v.name.length, ...Object.values(v.values).map((l) => l.length * 0.8), v.type === 'text' ? 14 : 8);
+  const longest = Math.max(heading.length, ...Object.values(v.values).map((l) => l.length * 0.8), v.type === 'text' ? 14 : 8);
   // Room for the measure icon and the sort mark as well as the name (#277).
   return Math.min(264, Math.max(112, Math.round(longest * 8 + 76), seen * 8 + 26));
 }
@@ -65,7 +66,7 @@ export interface Place {
 const MANY_THINGS = new Set(['syntax', 'same_work', 'merge', 'later']);
 
 export function DataGrid({ file, labels, place = null, first = false, onFirst, onFilter }: { file: DataFile; labels: boolean; place?: Place | null; first?: boolean; onFirst?: (first: boolean) => void; /** Asked from a heading: use only some of the cases, going by this variable. */ onFilter?: (name: string) => void }) {
-  const { engine, say, transform, pasteTable, finding, setFinding, justStarted, setJustStarted } = useStore();
+  const { engine, say, transform, pasteTable, finding, setFinding, justStarted, setJustStarted, mode } = useStore();
   const scroller = useRef<HTMLDivElement>(null);
   // Windows of the data, by page of rows and block of columns (tile).
   const [pages, setPages] = useState<Map<string, Cell[][]>>(new Map());
@@ -97,11 +98,12 @@ export function DataGrid({ file, labels, place = null, first = false, onFirst, o
   const now = useRef(file.id);
   now.current = file.id;
   const cols = file.variables.map((v) => v.name);
+  const heads = useMemo(() => file.variables.map((v) => headingOf(v, mode)), [file.variables, mode]);
   const blank = file.source.kind === 'blank';
   const shownRows = file.rows + (sort ? 0 : blank ? Math.max(1, SHEET.rows - file.rows) : 1);
   const shownCols = cols.length + (sort ? 0 : blank ? Math.max(1, SHEET.cols - cols.length) : 1);
   const isNew = (r: number, c: number) => r >= file.rows || c >= cols.length;
-  const widths = [...cols.map((c) => widthOf(file, c, longest.get(c))), ...Array.from({ length: shownCols - cols.length }, () => NEW_COLUMN)];
+  const widths = [...cols.map((c, i) => widthOf(file, c, heads[i]!, longest.get(c))), ...Array.from({ length: shownCols - cols.length }, () => NEW_COLUMN)];
   const numbers = numberCol(shownRows);
   const total = numbers + widths.reduce((a, b) => a + b, 0);
   const { rows, height, show, toTop } = useLongList(scroller, shownRows, ROW, ROW + 1);
@@ -296,7 +298,7 @@ export function DataGrid({ file, labels, place = null, first = false, onFirst, o
       refused.current = `${r}:${c}:${text}`;
       setEditing({ text });
       if (v.type === 'number' && !Object.keys(v.values).length && !/^\s*=/.test(text))
-        say(t('{name} can hold words as well, but then it cannot be averaged.', { name: v.name }), 'neutral', {
+        say(t('{name} can hold words as well, but then it cannot be averaged.', { name: heads[c] ?? v.name }), 'neutral', {
           action: {
             label: t('Let it hold words'),
             run: () => {
@@ -324,8 +326,8 @@ export function DataGrid({ file, labels, place = null, first = false, onFirst, o
   /** Names the column whose heading was typed over, one still to be made included, and goes on: to the next heading, or to the cases. */
   function saveName(c: number, text: string, then: number | 'cases' | 'elsewhere') {
     const words = text.trim();
-    const was = typed.get(`h:${c}`) ?? cols[c] ?? '';
-    if (words !== '' && words !== was && cols.some((n, i) => i !== c && n.toLowerCase() === words.toLowerCase())) {
+    const was = typed.get(`h:${c}`) ?? heads[c] ?? '';
+    if (words !== '' && words !== was && [cols, heads].some((all) => all.some((n, i) => i !== c && n.toLowerCase() === words.toLowerCase()))) {
       say(t('There is already a variable called {name}.', { name: words }), 'danger');
       return false;
     }
@@ -501,8 +503,8 @@ export function DataGrid({ file, labels, place = null, first = false, onFirst, o
                   return (
                     <div key={col.key} role="columnheader" aria-colindex={col.index + 2} className="absolute top-0 h-full border-r border-divider" style={{ left: col.start, width: col.size }}>
                       <HeadingEditor
-                        label={v ? t('New name for {name}', { name: v.name }) : t('Name of the new variable')}
-                        text={pending ?? v?.name ?? ''}
+                        label={v ? t('New name for {name}', { name: heads[col.index]! }) : t('Name of the new variable')}
+                        text={pending ?? heads[col.index] ?? ''}
                         onSave={(text, then) => saveName(col.index, text, typeof then === 'number' ? col.index + then : then)}
                         onStop={(back) => {
                           setNaming(null);
@@ -557,11 +559,11 @@ export function DataGrid({ file, labels, place = null, first = false, onFirst, o
                         e.stopPropagation();
                         setNaming(col.index);
                       }}
-                      aria-label={`${v.name}: ${sort?.key === v.name ? (sort.dir === 'asc' ? t('sorted ascending. Sort descending') : t('sorted descending. Back to file order')) : t('sort ascending')}`}
+                      aria-label={`${heads[col.index]}: ${sort?.key === v.name ? (sort.dir === 'asc' ? t('sorted ascending. Sort descending') : t('sorted descending. Back to file order')) : t('sort ascending')}`}
                       className="group/sort flex h-full min-w-0 flex-1 items-center gap-1.5 px-3 text-left hover:bg-sunken"
                     >
                       <MeasureIcon measure={v.measure} type={v.type} />
-                      <span className="truncate">{pending ?? cutApart(v.name, cols, Math.floor((col.size - 76) / 8))}</span>
+                      <span className="truncate">{pending ?? cutApart(heads[col.index]!, heads, Math.floor((col.size - 76) / 8))}</span>
                       <SortMark dir={sort?.key === v.name ? sort.dir : null} />
                     </button>
                     </ContextMenu.Trigger>
