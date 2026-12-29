@@ -488,6 +488,20 @@ def as_sound(ctx, name: str, sets: list[tuple[str, np.ndarray]]) -> str:
             + in_a_line([f"{what} comes to {level:.1f} dB" for what, level, _ in came]) + ".")
 
 
+def on_one_scale(labels: list[str], rows: list[dict]) -> bool:
+    """Whether three or more averages can be set side by side, as marks out
+    of 100 and ratings from 1 to 5 can, and age beside income cannot."""
+    if len(rows) < 3 or any(not r.get("n") or r.get("max") is None or not r.get("sd") for r in rows):
+        return False
+    units = {m[1] if (m := re.search(r"\(([^()]*)\)\s*$", label)) else "" for label in labels}
+    tops, spreads, lows = ([float(r[k]) for r in rows] for k in ("max", "sd", "min"))
+    return len(units) == 1 and min(lows) >= 0 and max(tops) <= 2 * min(tops) and max(spreads) <= 3 * min(spreads) and not any(_NOT_BESIDE.search(label) for label in labels)
+
+
+# Numbers of a kind of their own: an age of 70 is not higher than a mark of 65.
+_NOT_BESIDE = re.compile(r"\b(age|year|height|weight|bmi|temperature|pulse|income|salary|price|distance|duration|minutes|hours|days)\b", re.I)
+
+
 @procedure(
     "descriptives", "describe", "Descriptives", "What are the average and spread of these measures?",
     slots=[Slot("vars", "Variables", measures=("scale", "ordinal", "nominal"), max=None)],
@@ -532,15 +546,24 @@ def descriptives(ctx, slots, o):
         of = lambda r: f"{fmt_num(r.get('sum') or 0, places)}{', ' + fmt_num(r['share'], 0) + '%' if shares else ''}"
         most, least = max(rows, key=lambda r: r.get("sum") or 0), min(rows, key=lambda r: r.get("sum") or 0)
         res.plain(f"Added together, the {len(rows)} come to {fmt_num(whole, places)}." + (f" The most is {most['variable']} ({of(most)}) and the least {least['variable']} ({of(least)})." if of(most) != of(least) else ""))
+    fig = lambda r: in_step([r["sd"]], [r["mean"]])
     if marks:
         best, worst = max(rows, key=lambda r: r["of_most"]), min(rows, key=lambda r: r["of_most"])
         far = [f"{r['of_most']:.0f}%" for r in (best, worst)]
         res.plain(f"Set against the most each could be, the averages run from {far[1]} for {worst['variable']} to {far[0]} for {best['variable']}." if far[0] != far[1] else f"Set against the most each could be, the averages are all about {far[0]}.")
         res.sentence(f"The mean was {best['of_most']:.1f}% of the most possible for {best['variable']} and {worst['of_most']:.1f}% for {worst['variable']}. The table covers {len(rows)} variables.")
+    elif not parts and on_one_scale([ctx.label(n) for n in slots["vars"]], rows):          # five subjects' marks: which is highest is asked, and not how English did
+        ends = sorted(rows, key=lambda r: -r["mean"])
+        put = in_step([r["sd"] for r in rows], [r["mean"] for r in rows])
+        said = lambda r: f"{'“' + r['variable'] + '”' if ' ' in r['variable'] else r['variable']}"
+        high, low = (as_said(r["variable"], put)[1](r["mean"]) for r in (ends[0], ends[-1]))
+        answered = [min(r["n"] for r in rows), max(r["n"] for r in rows)]
+        over = f"{fmt_n(answered[0])} cases" if answered[0] == answered[1] else f"{fmt_n(answered[0])} to {fmt_n(answered[1])} cases"
+        res.plain((f"Of these {len(rows)}, {said(ends[0])} was highest on average ({high}) and {said(ends[-1])} lowest ({low})" if high != low else f"The {len(rows)} averages are all about {high}") + f", over {over} with an answer.")
+        res.sentence(f"Means ran from {put(ends[-1]['mean'])} (SD = {put(ends[-1]['sd'])}) for {said(ends[-1])} to {put(ends[0]['mean'])} (SD = {put(ends[0]['sd'])}) for {said(ends[0])}. The table covers {len(rows)} variables.")
     elif rows and rows[0].get("n"):
         r = rows[0]
         others = [x for x in rows[1:] if x.get("n")]
-        fig = lambda r: in_step([r["sd"]], [r["mean"]])
         what, say = as_said(r["variable"], fig(r))
         told_as = f"{r['mean']:.0f}" if like_a_year(r["mean"]) and r["sd"] and r["sd"] >= 1 else say(r["mean"])          # in 2013, and not 2013.38
         res.plain(f"On average, {what} was {told_as}, over {fmt_n(r['n'])} cases with an answer.{_pulled(r, say)}"
