@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from . import opentext, textfiles
-from .datasets import Problem, build_variables, code_key, numbers_for, tidy_frame, var_type
+from .datasets import Problem, build_variables, code_key, numbers_for, text_key, tidy_frame, var_type
 from .expressions import FormulaError
 
 KEPT = 64_000               # characters of a step's settings that are kept with it
@@ -73,12 +73,16 @@ class Again:
     own: set = field(default_factory=set)           # those the cases here keep: typed into, drawn at random, counted in the order of the cases, or made from one that was
     sure: bool = True                               # every change here that touched the data was made again
     deleted: bool = False                           # cases were deleted here in a way that is not done again
-    unsaid: bool = False                            # something was numbered or cut into bands, and nothing here says how
+    unsaid: bool = False                            # something was numbered, cut into bands or put into one spelling, and nothing here says how
     rows: np.ndarray | None = None                  # each case's place in the download
+    moved: dict = field(default_factory=dict)       # variables numbered again in order, as an answer nobody had given belongs among the rest: the new number for each old one
+    astray: set = field(default_factory=set)        # those that could not be, as later changes go by the numbers
 
     def rename(self, names: dict[str, str]) -> None:
         for a, b in names.items():
-            for held in (self.raw, self.own):
+            if a in self.moved:
+                self.moved[b] = self.moved.pop(a)
+            for held in (self.raw, self.own, self.astray):
                 if a in held:
                     held.discard(a)
                     held.add(b)
@@ -86,7 +90,22 @@ class Again:
                 self.typed[b] = self.typed.pop(a)
 
 
-def _as_first(op: str, work: dict, df: pd.DataFrame, o: dict, first: Callable, old: set | None) -> tuple[dict, bool]:
+BY_NUMBER = {"recode", "compute", "select", "bins", "count", "dummies", "syntax", "cells", "variable", "variables", "missing_codes"}          # changes that may name a number of the variable's
+
+
+def _in_their_place(now: dict, was: dict) -> dict[float, float] | None:
+    """Ratings numbered from the lowest up, with an answer nobody had given
+    before: the number each has now that all are in order, for the one it
+    had. 6 for the top answer of five would put every average out. None
+    where they are in no order, or somebody has worded them since."""
+    numbered, labels = was.get("numbered") or {}, was.get("values") or {}
+    if now.get("measure") != "ordinal" or was.get("measure") != "ordinal" or not set(labels) <= set(numbered) or any(numbered[c] != label for c, label in labels.items()):
+        return None
+    place = {text_key(w): float(c) for c, w in {**(now.get("numbered") or {}), **(now.get("values") or {})}.items()}
+    return {float(c): place[text_key(w)] for c, w in numbered.items()} if all(text_key(w) in place for w in numbered.values()) else None
+
+
+def _as_first(op: str, work: dict, df: pd.DataFrame, o: dict, first: Callable, old: set | None, out: Again, by_number: Callable) -> tuple[dict, bool]:
     """autorecode and bins, which go by all the answers there are, made as
     they were the first time: the same numbers for the same words, and the
     same bands. A word not seen then takes the next number. The variable
@@ -103,9 +122,17 @@ def _as_first(op: str, work: dict, df: pd.DataFrame, o: dict, first: Callable, o
         return OPS[op](work, df, {"var": o.get("var"), "into": o.get("into"), "method": "cutpoints", "cuts": cuts} if cuts else o), bool(said_cuts)
     res = OPS[op](work, df, o)
     codes = {n: first(n, "numbered") for n in res["known"]}
+    in_order = set()
+    for n, now in res["known"].items():
+        if codes[n] and (change := _in_their_place(now, {k: first(n, k) for k in ("numbered", "values", "measure")})) is not None and any(a != b for a, b in change.items()):
+            if by_number(n):
+                out.astray.add(n)
+            else:
+                out.moved[n] = change
+                in_order.add(n)
     if old is not None and not all(codes.values()):
         said = OPS[op](copy.deepcopy(work), df[df[ROW].isin(old)].reset_index(drop=True), o)["known"]
-    _same_codes(res["df"], res["known"], {n: c or (said.get(n) or {}).get("numbered") or {} for n, c in codes.items()})
+    _same_codes(res["df"], res["known"], {n: c or (said.get(n) or {}).get("numbered") or {} for n, c in codes.items() if n not in in_order})
     return res, all(codes.values())
 
 
@@ -120,6 +147,29 @@ def _same_codes(df: pd.DataFrame, known: dict, codes: dict) -> None:
         missing = [int(change.get(float(m), m)) for m in known[name].get("missing") or [] if isinstance(m, (int, float))]
         values = {code_key(change[float(c)]): label for c, label in now.items()}
         known[name] = {**known[name], "values": values, "missing": missing, "numbered": {**was, **values}}
+
+
+def _same_spelling(df: pd.DataFrame, work: dict, untidy: pd.DataFrame, o: dict, old: set) -> None:
+    """Answers put into one spelling keep the one they were put into first.
+    "The speakers" may be the commoner now, and nobody who said "The speaker"
+    has said anything else since."""
+    from .transforms import OPS
+
+    here = untidy[ROW].isin(old).to_numpy()
+    was = untidy[here].reset_index(drop=True)
+    try:
+        then = OPS["tidy_text"](copy.deepcopy(work), was, o)["df"]
+    except Problem:                         # there was nothing to tidy, so each was as it is
+        then = was
+    for n in {v["name"] for v in work["variables"] if v["type"] == "text"} & set(df.columns) & set(then.columns):
+        if n not in (o.get("vars") or []):
+            continue
+        pairs_of = pd.DataFrame({"now": df[n][here].to_numpy(dtype=object), "then": then[n].to_numpy(dtype=object)}).dropna().value_counts(sort=True)
+        first: dict[str, str] = {}
+        for now, before in pairs_of.index:
+            first.setdefault(now, before)
+        if any(a != b for a, b in first.items()):
+            df[n] = df[n].map({a: first.get(a, a) for a in df[n].dropna().unique()}).astype(df[n].dtype)
 
 
 CHANCE = re.compile(r"(?<![\w.])(uniform|normal|random|rownum|lag|rv\.\w+)\s*\(|\$casenum", re.I)      # what a case gets from chance, or from its place in the file
@@ -213,7 +263,8 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
                     kept, was = _pair(pd.Series(_marks(res["df"].reset_index(drop=True), list(plain))), pd.Series(_marks(plain, list(plain))))
                     res["df"] = res["df"].reset_index(drop=True).assign(**{ROW: pd.Series(out.df[ROW].to_numpy()[was], index=kept)})
             elif op in ("autorecode", "bins"):
-                res, said_how = _as_first(op, work, out.df, o, first, old)
+                goes_by = lambda n: any(s.get("op") in BY_NUMBER and (_mentions(_said(s.get("o")), n) or _mentions(_said(s.get("o")), _name_now(after, n))) and not (s.get("op") == "variable" and set(s.get("o") or {}) <= {"name", "rename", "label", "folder"}) for s in after)  # noqa: B023
+                res, said_how = _as_first(op, work, out.df, o, first, old, out, goes_by)
             else:
                 asked: list = []                    # what AUTORECODE in syntax wants to know, and nothing here says
                 guess = OPS[op](copy.deepcopy(work), out.df[out.df[ROW].isin(old)].reset_index(drop=True), o)["known"] if op == "syntax" and old is not None else {}
@@ -236,6 +287,10 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
             continue
         if "df" not in res:
             continue
+        if op == "tidy_text":
+            out.unsaid = True                   # which spelling was the commoner, only the cases that were here can say
+            if old is not None:
+                _same_spelling(res["df"], work, out.df, o, old)
         df, known = res["df"].reset_index(drop=True), dict(res.get("known") or {})
         df = tidy_frame(df)
         if ROW not in df.columns:
@@ -340,7 +395,7 @@ def _as_here(s: pd.Series, kind: str) -> pd.Series:
 
 def _found(meta: dict, mine: pd.DataFrame, now: Again) -> tuple[np.ndarray, np.ndarray] | None:
     kinds, there = ({v["name"]: v["type"] for v in m["variables"]} for m in (meta, now.meta))
-    names = [n for n in mine.columns if n in now.raw and n not in now.own and kinds[n] == there.get(n)]
+    names = [n for n in mine.columns if n in now.raw and n not in now.own and n not in now.moved and kinds[n] == there.get(n)]
     return pairs(mine, now.df, names) if len(names) >= len(kinds.keys() & now.raw) / 2 else None
 
 
@@ -368,16 +423,23 @@ def plan(files, meta: dict, other: dict) -> Later | None:
     at, src = found
     fresh = np.setdiff1d(np.arange(len(theirs)), src)
     columns, known, notes, lost, typed, own = {}, {}, [], [], [], []
+    mine_now = {v["name"]: v for v in meta["variables"]}
+    for n, change in now.moved.items():
+        if n not in mine.columns or n not in there:
+            continue
+        mine[n] = mine[n].map(lambda x: change.get(x, x), na_action="ignore")  # noqa: B023
+        at_now = lambda c: change.get(float(c), float(c))  # noqa: B023
+        v = mine_now[n]
+        known[n] = mine_now[n] = {**v, "values": {code_key(at_now(c)): label for c, label in v["values"].items()}, "missing": [int(at_now(m)) for m in v["missing"]], "numbered": there[n]["numbered"]}
     for n in mine.columns:          # words whose numbers could not be found again: the words themselves say which is which
-        v, w = next(v for v in meta["variables"] if v["name"] == n), there.get(n)
+        v, w = mine_now[n], there.get(n)
         if w and w.get("numbered") and any(v["values"].get(c, label) != label for c, label in w["values"].items()):
             again_as = {n: dict(w)}
             _same_codes(theirs, again_as, {n: v["values"]})
             there[n], now.sure = {**w, **again_as[n]}, False
     other_answer = np.zeros(len(mine), dtype=bool)
     for n in mine.columns:
-        v = next(v for v in meta["variables"] if v["name"] == n)
-        s = mine[n]
+        v, s = mine_now[n], mine[n]
         if n not in theirs.columns:
             columns[n] = pd.concat([s, pd.Series([None] * len(fresh), dtype=object).astype(s.dtype, errors="ignore")], ignore_index=True)
             continue
@@ -424,6 +486,12 @@ def plan(files, meta: dict, other: dict) -> Later | None:
     questions = [n for n in order if n not in mine.columns and not any(n in s["vars"] for s in sets)]
     if questions:
         notes.append(f"{_names(questions)} {'was' if len(questions) == 1 else 'were'} not here before.")
+    for which, then in ((now.moved, "the answers there are numbered again, in order"), (now.astray, "it has the next number there and not its place in the order, because later changes go by the numbers")):
+        among = [n for n in mine.columns if n in which and n in there]
+        said = {text_key(w) for n in among for w in (next(v for v in meta["variables"] if v["name"] == n).get("numbered") or {}).values()}
+        new = list(dict.fromkeys(w for n in among for w in there[n]["values"].values() if text_key(w) not in said))
+        if new:
+            notes.append(f"Nobody had said {_names([f'“{w}”' for w in new])} in {_names(among)} before, so {then if len(new) == 1 or which is now.moved else then.replace('it has', 'they have').replace('its place', 'their places')}.")
     here = len(at)
     if other_answer.any():
         k = int(other_answer.sum())
