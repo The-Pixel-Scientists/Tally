@@ -65,6 +65,47 @@ def test_only_a_rating_has_high_answers(study, labels, high):
     assert [r["answer"] for r in rows] == ([high] if high else labels)
 
 
+SAID = ["Very dissatisfied", "Dissatisfied", "Neither satisfied nor dissatisfied", "Satisfied", "Very satisfied"]
+
+
+def words_and_numbers(study, words, codes, labels, weight=None, **o):
+    """A rating in words, and the same one numbered with "Don't know" marked as missing."""
+    wave, wt = np.repeat([1.0, 2.0], len(words) // 2), np.tile([0.5, 1.5], len(words) // 2)
+    first = study(pd.DataFrame({"wave": wave, "q": words, "wt": wt}), known=WAVES, weight=weight).run("wave_change", o, vars=["q"], by=["wave"])
+    known = {**WAVES, "q": {"measure": "ordinal", "values": {str(i + 1): w for i, w in enumerate(labels)}, "missing": [9]}}
+    return first, study(pd.DataFrame({"wave": wave, "q": codes, "wt": wt}), known=known, weight=weight).run("wave_change", o, vars=["q"], by=["wave"])
+
+
+@pytest.mark.parametrize("weight", [None, "wt"])
+def test_a_rating_in_words_is_followed_as_its_numbers_are(study, weight):
+    codes = np.random.default_rng(3).choice([1.0, 2, 3, 4, 5, 9], 400, p=[.1, .15, .2, .3, .15, .1])
+    first, second = words_and_numbers(study, [dict(enumerate(SAID, 1)).get(c, "Don't know") for c in codes], codes, SAID, weight)
+    a, b = first.table("Shares")["rows"], second.table("Shares")["rows"]
+    assert a == b and len(a) == 2 and a[0]["answer"] == "Satisfied or Very satisfied"
+    assert "Counted as no answer: q (“Don't know”)" in said(first) and "no answer" not in said(second)
+
+
+def test_a_rating_in_words_can_have_every_answer_and_has_no_mean(study):
+    codes = np.random.default_rng(3).choice([1.0, 2, 3, 4, 5], 400)
+    words = [SAID[int(c) - 1] for c in codes]
+    first, second = words_and_numbers(study, words, codes, SAID, follow="each")
+    assert [r["answer"] for r in first.table("Shares")["rows"][:-1]] == SAID and first.table("Shares")["rows"] == second.table("Shares")["rows"]
+    first, _ = words_and_numbers(study, words, codes, SAID, follow="mean")
+    assert len(first.table("Shares")["rows"]) == 2 and "no mean" in said(first)
+
+
+def test_the_middle_of_a_scale_is_no_high_answer(study):
+    """Nobody was very satisfied: the high half of four is still not half of the five."""
+    codes = np.tile([1.0, 2, 3, 4], 100)
+    first, second = words_and_numbers(study, [SAID[int(c) - 1] for c in codes], codes, SAID[:4])
+    for out in (first, second):
+        assert [r["answer"] for r in out.table("Shares")["rows"][:-1]] == ["Satisfied"]
+    known = {"b": {"label": "Ease"}}
+    d = pd.DataFrame({"wave": np.repeat([1.0, 2.0], 200), "a": [SAID[int(c) - 1].lower() for c in codes], "b": np.tile(SAID, 80), "c": np.tile(["Yes", "No", "Maybe", "Leeds"], 100)})
+    rows = study(d, known={**WAVES, **known}).run("wave_change", {}, vars=["a", "b", "c"], by=["wave"]).table("Shares")["rows"][:-1]
+    assert [r["answer"] for r in rows[:2]] == ["satisfied or Very satisfied", "Satisfied or Very satisfied"] and len(rows) == 6
+
+
 def test_newcombes_example(study):
     """56 of 70 against 48 of 80: 0.2000, 0.0524 to 0.3339 (Newcombe 1998, method 10)."""
     d = pd.DataFrame({"wave": [1.0] * 80 + [2.0] * 70, "use": [2.0] * 48 + [1.0] * 32 + [2.0] * 56 + [1.0] * 14})
