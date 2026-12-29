@@ -46,7 +46,7 @@ def test_who_is_in_date_is_worked_out_for_every_course_at_one_press(files):
 def test_one_date_can_be_grouped_by_month_still(files):
     s = Study(files, matrix())
     (said,) = told(s, vars=["Fire_safety_expires"])
-    assert said["or"]["fix"]["op"] == "date_groups" and "ways" not in said
+    assert said["or"]["fix"]["op"] == "date_groups" and [w["fix"]["op"] for w in said["ways"]] == ["ends_within"]
     assert told(s, "groups", outcome=["Fire_safety_expires"], groups=["Team"])[0]["fills"] == {"outcome": ["Fire_safety_expires_in_date"]}
 
 

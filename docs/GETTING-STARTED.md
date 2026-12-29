@@ -161,6 +161,10 @@ dates to describe, by team if you like, and Tally offers to work out which are i
 today, for all of them at once. Where some have no date, you choose whether that is a no
 or is left out.
 
+With one date, such as when each MOT is due or each contract ends, it also offers to see
+which run out in the next three months. In a register of contracts, what they cost a year
+is added up with the ones that have ended left out, if you say so.
+
 ### Stock to order again, and anything else with a limit
 
 Where what is in stock stands beside its reorder level, or a speed beside the limit on

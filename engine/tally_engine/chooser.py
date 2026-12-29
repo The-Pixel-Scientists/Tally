@@ -698,6 +698,10 @@ def adds_up(v: dict) -> bool:
 _BESIDE_AN_AMOUNT = re.compile(r"\b(actuals?|outturn|forecast|target|plan(ned)?|received|collected|banked|invoiced|billed|last year|this year|prior year|ytd|variance|(19|20)\d\d)\b", re.I)
 
 
+_A_VEHICLE = re.compile(r"\b(mot|registration|reg (no|number|plate)|(last|next) service|service (due|interval)|odometer|year of manufacture|mileage at|make|model|cylinders?|fuel type|engine size|doors|trim|hp|horsepower)\b", re.I)
+_HOW_FAR = re.compile(r"(total )?distance( (run|ran|walked|cycled|swum|covered|travelled|driven|ridden))? ?\((km|kms|mi|miles|m|metres|meters|kilometres)\)", re.I)
+
+
 def all_that_add_up(variables: dict[str, dict], names: list[str], by: dict | None = None) -> list[str]:
     """Those of these that can be added together: Budget, and Actual in the same money beside it."""
     said = lambda n: f"{n} {variables[n].get('label') or ''}".replace("_", " ")
@@ -708,6 +712,10 @@ def all_that_add_up(variables: dict[str, dict], names: list[str], by: dict | Non
         plainly |= set(quarters)                    # what was spent in each quarter, beside the budget for the year; Q1 to Q4 are as often questions
     if (both := made_of.in_and_out(list(variables.values()))) and both["in"] in names:
         plainly.add(both["in"])                    # income beside what it cost is an event's, and not a person's
+    if any(_A_VEHICLE.search(said(n)) for n in variables):
+        plainly -= {n for n in plainly if re.fullmatch(r"\W*(current |total )?mileage\W*", str(variables[n].get("label") or n), re.I)}       # what is on the clock of each
+    if any(v["type"] == "date" and re.fullmatch(r"\W*(date|day|when)\W*", str(v.get("label") or v["name"]), re.I) for v in variables.values()):
+        plainly |= {n for n in names if variables[n]["type"] == "number" and variables[n].get("measure") == "scale" and _HOW_FAR.fullmatch(str(variables[n].get("label") or n).strip())}
     units = {unit(n) for n in plainly}
     return [n for n in names if n in plainly or variables[n].get("measure") == "scale" and unit(n) in units and "%" not in said(n) and _BESIDE_AN_AMOUNT.search(said(n))]
 
@@ -1388,6 +1396,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]
     if goal in ("describe", "groups", "series") and not numbered and (one := counted_though_off(files, meta, goal, variables, slots)):
         numbered.append(one)
+    if goal in ("describe", "groups") and not numbered and (one := already_ended(files, meta, goal, variables, slots)):
+        numbered.append(one)
     if goal in ("describe", "groups", "series") and not numbered and (one := on_every_row(files, meta, goal, variables, slots)):
         numbered.append(one)
     if goal in ("describe", "groups") and not numbered and (one := still_in_date(files, meta, goal, variables, slots) or still_to_do(files, meta, goal, variables, slots)):
@@ -1550,6 +1560,10 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
 MOST_TO_ASK_OF = 6
 
 
+_DECIDED = re.compile(r"(approved|granted|refused|rejected|declined|awarded|accepted|successful|unsuccessful|upheld|dismissed|allowed|not (approved|granted|upheld|awarded|successful))\b", re.I)
+_NOT_DECIDED = re.compile(r"(still |currently )?(pending|undecided|under (review|consideration)|in progress|being considered|awaiting \w+( \w+)?|to be (decided|confirmed)|not (yet )?decided|(decision|outcome) (pending|awaited)|submitted|received|open)", re.I)
+
+
 def one_answer(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
     """Attended, Did not attend, and Cancelled by either side: what is wanted
     is who did not attend, a yes or a no. Which answer that is only the
@@ -1570,7 +1584,8 @@ def one_answer(files, meta: dict, goal: str, variables: dict[str, dict], slots: 
     counts = s[s.notna() & ~missing_mask(s, v)].value_counts()
     values = v.get("values") or {}
     called = {g: str(values.get(code_key(g), g if isinstance(g, str) else code_key(g))).strip() for g in counts.index}
-    none = [g for g in counts.index if ratings.no_answer(called[g])]
+    unsaid = ratings.none_among(called.values())
+    none = [g for g in counts.index if called[g] in unsaid]
     given = [g for g in counts.index if g not in none]
     what, taken = v.get("label") or n, [x["name"] for x in meta["variables"]]
     code = lambda g: g if isinstance(g, str) else float(g)
@@ -1586,13 +1601,19 @@ def one_answer(files, meta: dict, goal: str, variables: dict[str, dict], slots: 
                 f"As it stands, those who went further are not among the {int(counts[at[1]]):,} under “{called[at[1]]}”. Tally can count everybody who got to a stage or past it.", **ways[0], "ways": ways[1:]}
     if not 3 <= len(given) <= MOST_TO_ASK_OF or ratings.in_order([called[g] for g in given]) is not None or max(len(called[g]) for g in given) > 40:
         return None
+    # A decision still to come is none, and Approved with conditions is approved.
+    waits = [g for g in given if _NOT_DECIDED.fullmatch(called[g])] if any(_DECIDED.match(called[g]) for g in given) else []
+    given = [g for g in given if g not in waits]
+    also = {g: [x for x in given if x != g and re.match(rf"{re.escape(called[g])}\s*(,|-|–|\(|\bwith\b|\bsubject to\b)", called[x], re.I)] for g in given}
     ways = []
     for g in given:
         name = free_name(f"{n[:40]}_{re.sub(r'[^A-Za-z0-9]+', '_', called[g]).strip('_')[:16] or 'yes'}", [*taken, *(w["becomes"] for w in ways)])
-        ways.append({"becomes": name, "fix_label": f"“{called[g]}”, yes or no",
-                     "fix": {"op": "recode", "vars": [n], "into": [name], "labels": [f"{what}: {called[g]}"],
-                             "rules": [*({"from": code(x), "to": "missing"} for x in none), {"from": code(g), "to": "Yes"}, {"from": "missing", "to": "missing"}, {"from": "else", "to": "No"}]}})
-    return {"kind": "one_answer", "variable": n, "text": f"{what} has {len(given)} answers. If your question is about one of them, Tally can make it a yes or a no, and compare that.", **ways[0], "ways": ways[1:]}
+        with_ = ", with conditions or without" if len(also[g]) == 1 and re.search(r"\bconditions?\b", called[also[g][0]], re.I) else f" or {in_a_line([f'“{called[x]}”' for x in also[g]], 3)}" if also[g] else ""
+        ways.append({"becomes": name, "fix_label": f"“{called[g]}”{with_}, yes or no",
+                     "fix": {"op": "recode", "vars": [n], "into": [name], "labels": [f"{what}: {called[g]}{with_.replace('“', '').replace('”', '')}"],
+                             "rules": [*({"from": code(x), "to": "missing"} for x in [*none, *waits]), *({"from": code(x), "to": "Yes"} for x in [g, *also[g]]), {"from": "missing", "to": "missing"}, {"from": "else", "to": "No"}]}})
+    return {"kind": "one_answer", "variable": n, "text": f"{what} has {len(given)} answers. If your question is about one of them, Tally can make it a yes or a no, and compare that."
+            + (f" {in_a_line([f'“{called[g]}”' for g in waits])} {'is' if len(waits) == 1 else 'are'} not decided yet, and {'is' if len(waits) == 1 else 'are'} left out." if waits else ""), **ways[0], "ways": ways[1:]}
 
 
 # A booking cancelled, a sale refunded, a claim turned down: its amount is still on the row.
@@ -1636,6 +1657,30 @@ def counted_though_off(files, meta: dict, goal: str, variables: dict[str, dict],
     return None
 
 
+_FOR_A_YEAR = re.compile(r"\b(annual(ly)?|yearly|per (year|annum)|(a|each) year|p\.?a\.?|monthly|per month|pcm)\b", re.I)
+
+
+def already_ended(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """What the contracts cost a year, with those that ran out in 2024 still
+    in the register: added up, that is more than anybody pays."""
+    from . import expiry
+
+    of = [n for n in as_list(slots.get({"describe": "vars"}.get(goal, "outcome"))) if n in variables and variables[n]["type"] == "number" and _FOR_A_YEAR.search(expiry.said_of(variables[n]))]
+    asked = {n for r in slots.values() for n in as_list(r)}
+    ends = [n for n, v in variables.items() if n not in asked and expiry.comes_to_an_end(v, list(variables.values()))]
+    if meta.get("filter") or len(ends) != 1 or not (sums := all_that_add_up(variables, of)):
+        return None
+    df, now, end, n = files.read_frame(meta, [ends[0], sums[0]]), dt.date.today(), ends[0], sums[0]
+    gone = df[end].dt.date < now
+    k = int(gone.sum())
+    if not k or k == len(df) or not df[n][gone].sum() > 0:
+        return None
+    label = variables[n].get("label") or n
+    bare, money = as_said(label, lambda y: fmt_num(y, 0 if float(y).is_integer() else 2))
+    return {"kind": "already_ended", "variable": n, "fix": {"op": "select", "expr": f'days_between("{now.isoformat()}", {end}) >= 0 or missing({end})'}, "fix_label": f"Leave out the {k:,} that {'has' if k == 1 else 'have'} ended",
+            "text": f"{k:,} of these {len(df):,} had ended before today, by {variables[end].get('label') or end}, and {money(float(df[n][gone].sum()))} of what {bare} adds up to is theirs. The rows left out stay in the file, and Select cases brings them back."}
+
+
 def on_every_row(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
     """What an application asked for, on the row of each of the three people
     who marked it (once_each.py): added up, it is counted three times."""
@@ -1674,33 +1719,46 @@ def still_in_date(files, meta: dict, goal: str, variables: dict[str, dict], slot
 
     about = as_list(slots.get("outcome" if goal == "groups" else "vars"))
     said = lambda n: variables[n].get("label") or n
+    over = lambda n: expiry.runs_out(variables[n]) or expiry.comes_to_an_end(variables[n], list(variables.values()))
     names = [n for r in slots.values() for n in as_list(r) if n in variables]
-    if not about or any(variables[n]["type"] == "date" and not expiry.runs_out(variables[n]) for n in names):
+    if not about or any(variables[n]["type"] == "date" and not over(n) for n in names):
         return None
-    ends = [n for n in dict.fromkeys(names) if expiry.runs_out(variables[n])]
+    ends = [n for n in dict.fromkeys(names) if over(n)]
     if not ends:
         return None
     now = dt.date.today()
     d = files.read_frame(meta, ends)
     days = [d[n].dropna() for n in ends]
-    if not all(len(x) for x in days) or not any((x.dt.date < now).any() for x in days) or not any((x.dt.date >= now).any() for x in days):           # all to come, or an old file with all of them gone
+    if not all(len(x) for x in days) or not any((x.dt.date >= now).any() for x in days):           # an old file, with all of them gone
         return None
+    import pandas as pd
+
+    soon = None
+    if len(ends) == 1 and (k := int(((x := days[0].dt.normalize()) >= pd.Timestamp(now)).mul(x <= pd.Timestamp(now) + pd.DateOffset(months=3)).sum())) and k < len(x):
+        into = free_name(f"{ends[0][:50]}_soon", list(variables))
+        soon = {"fix": {"op": "ends_within", "var": ends[0], "months": 3, "on": now.isoformat(), "into": into}, "fix_label": f"See the {k:,} that run out in the next 3 months" if k > 1 else "See the one that runs out in the next 3 months",
+                "becomes": into, "fills": {r: [into if n == ends[0] else n for n in as_list(given)] for r, given in slots.items() if ends[0] in as_list(given)}}
+    or_ = ungrouped(variables, ends[0]) if len(ends) == 1 else None
+    month = {"or": {k: or_[k] for k in ("fix", "fix_label", "becomes")}} if or_ and "fix" in or_ and or_.get("becomes") else {}
+    if not any((x.dt.date < now).any() for x in days):             # all of them to come
+        return {"kind": "in_date", "variable": ends[0], "text": f"{said(ends[0])} is the day {"something runs out" if expiry.runs_out(variables[ends[0]]) else "each comes to an end"}, and none has yet. Tally can say which do in the 3 months from today, a yes or a no that can be counted, compared and listed.", **soon, **month} if soon else None
     new: list[str] = []
     for n in ends:
-        new.append(free_name(f"{n[:50]}_in_date", [*variables, *new]))
+        new.append(free_name(f"{n[:50]}_in_date" if expiry.runs_out(variables[n]) else "still_running", [*variables, *new]))
     swap = dict(zip(ends, new))
     fills = {r: [swap.get(n, n) for n in as_list(given)] for r, given in slots.items() if any(n in swap for n in as_list(given))}
     blank, one = int(sum(d[n].isna().sum() for n in ends)), len(ends) == 1
     fix = {"op": "in_date", "vars": ends, "into": new, "on": now.isoformat()}
-    text = (f"{said(ends[0])} is the day something runs out. Tally can work out whether each is still in date today, a yes or a no that can be counted and compared." if one else
+    running = not any(expiry.runs_out(variables[n]) for n in ends)
+    text = (f"{said(ends[0])} is the day each comes to an end. Tally can work out whether each is still running today, a yes or a no that can be counted and compared." if one and running else
+            f"{said(ends[0])} is the day something runs out. Tally can work out whether each is still in date today, a yes or a no that can be counted and compared." if one else
             f"{in_a_line([said(n) for n in ends], 3)} are the days things run out. Tally can work out whether each is still in date today, a yes or a no for each that can be counted and compared.")
     if blank:
         text += f" {blank:,} {'has' if blank == 1 else 'have'} no date: that may mean never done, or not needed, and only you know which."
-    or_ = ungrouped(variables, ends[0]) if one else None
-    label = "Work out which are in date"
+    label = "Work out which are still running" if running else "Work out which are in date"
+    ways = [{"fix": {**fix, "blank": "no"}, "fix_label": f"{label}, with no date as a no"}] if blank else []
     return {"kind": "in_date", "variable": ends[0], "text": text, "fills": fills, "fix": fix, "fix_label": f"{label}, leaving out those with no date" if blank else label,
-            **({"ways": [{"fix": {**fix, "blank": "no"}, "fix_label": f"{label}, with no date as a no"}]} if blank else {}),
-            **({"or": {k: or_[k] for k in ("fix", "fix_label", "becomes")}} if or_ and "fix" in or_ and or_.get("becomes") else {})}
+            **({"ways": ways} if (ways := [*([soon] if soon else []), *ways]) else {}), **month}
 
 
 def still_to_do(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
@@ -1999,7 +2057,8 @@ def not_a_group(files, meta: dict, variables: dict[str, dict], slots: dict) -> d
         counts = df[n].value_counts()
         values = v.get("values") or {}
         called = {g: str(values.get(code_key(g), g if isinstance(g, str) else code_key(g))).strip() for g in counts.index}
-        none = [g for g in counts.index if ratings.no_answer(called[g])]
+        unsaid = ratings.none_among(called.values())
+        none = [g for g in counts.index if called[g] in unsaid]
         rest = counts.drop(none)
         usual = float(rest[rest >= FEW_IN_GROUP].median()) if (rest >= FEW_IN_GROUP).any() else 0.0
         few = [g for g in rest.index if rest[g] < FEW_IN_GROUP and rest[g] < 0.2 * usual] if v.get("measure") == "nominal" and ratings.in_order(list(called.values())) is None else []
@@ -3660,7 +3719,8 @@ def which_ones(found: list[dict], files, meta: dict, goal: str, slots: dict) -> 
         return
     k, proc = how.pop("many"), load_all()["case_list"]
     found.insert(1, {**{x: y for x, y in found[0].items() if x not in ("refused", "ask")}, **how, "title": proc.title, "best": False,
-                     "why": f"{'Names the one' if k == 1 else f'Lists the {k:,}, a line for each'}, so you can see which {'it is' if k == 1 else 'they are'}."})
+                     "why": f"{'Names the one' if k == 1 else f'Lists the {k:,}, a line for each'}, so you can see which {'it is' if k == 1 else 'they are'}." if how["options"].get("say") != "no" else
+                     f"{'Names the one that is not' if k == 1 else f'Lists the {k:,} that are not, a line for each'}, so you can see which {'it is' if k == 1 else 'they are'}."})
 
 
 def as_one_grid(files, meta: dict, variables: dict, slots: dict) -> list[dict]:

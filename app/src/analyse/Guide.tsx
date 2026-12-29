@@ -617,6 +617,7 @@ const CAUTION_TITLES: Record<string, string> = {
   by_its_chance: msg('Not all of it will happen'),
   by_its_weight: msg('Some of these count for more'),
   on_every_row: msg('The same amount on several rows'),
+  already_ended: msg('Some of these have ended'),
   counted_though_off: msg('Amounts that came to nothing'),
   between_two: msg('The readings at the two ends'),
   period_dates: msg('Two dates in one answer'),

@@ -371,7 +371,7 @@ def case_list(c: Lines):
 
     only, sort, names = c.one("only"), c.one("sort"), list(dict.fromkeys(c.slots["vars"]))
     if only:
-        c.add(f"df <- df[df${name(only)} %in% {vector(sorted(the_yeses(c.ctx, only, c.ctx.frame([only], drop=False)[only])[0], key=str))}, ]")
+        c.add(f"df <- df[df${name(only)} %in% {vector(sorted(the_yeses(c.ctx, only, c.ctx.frame([only], drop=False)[only], c.o['say'])[0], key=str))}, ]")
     if sort:
         c.add(f"df <- df[order(df${name(sort)}{'' if c.o['order'] == 'up' else ', decreasing = TRUE'}), ]")
         if c.ctx.var(sort)["type"] == "text":

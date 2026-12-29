@@ -37,7 +37,7 @@ LOOKED = 400_000            # cases past which a file is not looked at for this 
 SET_ASIDE = {"sort", "same_work", "sets", "base", "split", "add_case", "delete_cases", "merge", "later", "save_from_analysis", "aggregate", "restructure", "fill_periods", "count_table"}
 WHOLE = {"standardise", "rank", "since_last", "once_for_each", "split_answers"}        # what these make for one case depends on all the others
 MAY_FAIL = {"tidy_text", "fill_down", "section_names", "first_row_names", "missing_codes", "clean_cases"}   # refused when there is nothing left to put right, which is no loss
-AS_IT_STANDS = {"in_date", "on_time", "overdue"}           # these go by a day, mostly today
+AS_IT_STANDS = {"in_date", "ends_within", "on_time", "overdue"}           # these go by a day, mostly today
 ROW = "row__in__the__download"
 ENOUGH = 0.8                # of the cases here that a later download holds too
 

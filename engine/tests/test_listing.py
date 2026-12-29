@@ -103,7 +103,7 @@ def test_the_guide_offers_it_once_they_are_counted(files, by):
     found = chooser.suggest_tried(files, s.meta, "describe", {"vars": ["overdue"], "by": by})
     second = found[1]
     assert found[0]["procedure"] != "case_list" and second["procedure"] == "case_list" and second["why"] == f"Lists the {k}, a line for each, so you can see which they are."
-    assert second["slots"] == {"vars": ["Task", *by, "Due_date", "Status"], "only": ["overdue"], "sort": ["Due_date"]}
+    assert second["slots"] == {"vars": ["Task", "Owner", "Due_date", "Status"], "only": ["overdue"], "sort": ["Due_date"]}
     if by:
         also = next(x for x in chooser.suggest_tried(files, s.meta, "groups", {"outcome": ["overdue"], "groups": by}) if x["procedure"] == "case_list")
         assert also["slots"] == second["slots"] and "refused" not in also

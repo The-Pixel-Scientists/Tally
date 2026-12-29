@@ -89,7 +89,7 @@ def cases(files: Files, meta: dict, names: list[str], in_order: bool = False) ->
 
 # Analyses whose figures go by the order of the cases: runs of them, random draws that fall on other cases, or
 # cases named by their numbers. For some it is one option's doing (its default beside it).
-BY_ORDER = {"runs_test", "mediation", "kmeans", "tree", "discriminant", "multiple_imputation", "propensity", "meta_analysis"}
+BY_ORDER = {"runs_test", "mediation", "kmeans", "tree", "discriminant", "multiple_imputation", "propensity", "meta_analysis", "case_list"}
 BY_ORDER_WITH = {"regression_linear": ("diagnostics", True), "explore": ("extremes", False)}
 
 

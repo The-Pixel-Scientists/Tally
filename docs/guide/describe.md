@@ -248,16 +248,17 @@ With a weight on, it gives weighted figures, with standard errors that follow th
 
 *Which ones are they?*
 
-Lists the cases themselves, a line for each: which tasks are overdue, which stock is due for reordering, which bills are owed the most. Name a yes or no variable to list only the ones that say yes, or set a filter for the file. Case is the row in the file, so any of them can be found again in Data. A connected assistant is never given this list.
+Lists the cases themselves, a line for each: which tasks are overdue, which stock is due for reordering, which bills are owed the most. Name a yes or no variable to list only the ones that say yes, or no, or set a filter for the file. Case is the row in the file, so any of them can be found again in Data. A connected assistant is never given this list.
 
 What goes in its boxes:
 
 - **What to show of each** (one to 12): any measure. Such as a name or a reference, and the figures or dates that matter.
-- **Only those that say yes to** (optional): any measure, numbers or text. Such as Overdue, or Due for reordering. Empty for every case.
+- **Only by a yes or no** (optional): any measure, numbers or text. Such as Overdue, or Due for reordering. Empty for every case.
 - **In the order of** (optional): any measure. Empty for the order they have in the file.
 
 Its options:
 
+- **Where that is chosen, list the ones that say**: “Yes” (to start with) or “No”.
 - **Which comes first**: “The lowest, the earliest, or A” (to start with) or “The highest, the latest, or Z”.
 - **List at most**: a number from 1 to 500; 50 to start with. Up to 500.
 

@@ -2382,6 +2382,39 @@ def in_date(meta, df, o):
     return {"df": out, "known": known, "say": say, "settled": {"on": on.date().isoformat()}}
 
 
+MOST_MONTHS = 120
+
+
+def ends_within(meta, df, o):
+    """Whether each runs out in the months from a day, given or today: the
+    contracts to renew by the spring, and the MOTs to book. What ran out
+    before that day is a no, as in_date says more of it."""
+    info = _vars(meta)
+    n = _one(meta, o.get("var"), "Choose the date something runs out on.")
+    if info[n]["type"] != "date":
+        raise Problem(f"{n} is not a date. Choose the date something runs out on.")
+    try:
+        months = int(o.get("months") or 3)
+    except (TypeError, ValueError):
+        months = 0
+    if not 1 <= months <= MOST_MONTHS:
+        raise Problem(f"Look between 1 and {MOST_MONTHS} months ahead.")
+    on = pd.to_datetime(str(o["on"]), errors="coerce", format="ISO8601") if o.get("on") else pd.Timestamp.now()
+    if pd.isna(on):
+        raise Problem("Give the day to look from as a date, such as 2025-06-30, or leave it empty for today.")
+    on = on.tz_localize(None).normalize()
+    last = on + pd.DateOffset(months=months)
+    day = pd.to_datetime(df[n], errors="coerce").dt.normalize()
+    if not day.notna().any():
+        raise Problem(f"No case has a date in {n}.")
+    out, into = df.copy(), _name(o["into"], set(df.columns) | set(info)) if o.get("into") else free_name(f"{n[:50]}_soon", [*df.columns, *info])
+    out[into] = ((day >= on) & (day <= last)).astype("float64").where(day.notna())
+    k, left = int((out[into] == 1).sum()), int(day.isna().sum())
+    say = f"{into} made: {k:,} of {_plural(int(day.notna().sum()), 'case')} with a date {'runs' if k == 1 else 'run'} out from {_day(on)} to {_day(last)}." + (f" {_plural(left, 'case')} with no date {'is' if left == 1 else 'are'} left out." if left else "")
+    return {"df": out, "known": {into: {"label": clean_name(expiry.soon_named(expiry.said_of(info[n]), _day(on), _day(last)), 400), "values": {"1": "Yes", "0": "No"}, "measure": "nominal"}},
+            "say": say, "settled": {"on": on.date().isoformat()}}
+
+
 def on_time(meta, df, o):
     """Whether each came by the day it was due: a yes on that day and before.
     What has not come yet is late once the day has gone by, on the day given
@@ -2856,7 +2889,7 @@ OPS = {
     "one_choice": one_choice.one_choice,
     "undilute": worked_out.undilute,
     "attendance": register.attendance,
-    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "in_date": in_date, "on_time": on_time, "past_limit": past_limit, "overdue": overdue, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
+    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "in_date": in_date, "ends_within": ends_within, "on_time": on_time, "past_limit": past_limit, "overdue": overdue, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 

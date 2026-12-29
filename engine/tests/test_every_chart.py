@@ -28,6 +28,8 @@ def test_every_analysis_has_a_chart(files, case):
     if case["procedure"] == "meta_analysis":
         options["corr"] = False                     # effects are logs of ratios or Fisher's z, never both: test_studies draws the correlations
     meta = Study(files, data(case["file"].removesuffix(".csv")), known=KNOWN if case["known"] else None, weight=case["weight"]).meta if case["file"] else None
+    if case["procedure"] == "case_list":
+        return                                      # the cases themselves, with nothing worked out from them to draw
     charts = [b["chart"] for b in run_procedure(case["procedure"], {"slots": case["slots"], "options": options}, files, meta)["blocks"] if b["type"] == "chart"]
     assert charts, "no chart, with every option on"
     for c in charts:
