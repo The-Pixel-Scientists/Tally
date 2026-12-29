@@ -206,9 +206,10 @@ def _separator_in(cells: list[str], times: list[int]) -> str | None:
                 uses[k] += n
                 words[k] = x
         common = [k for k in mixes if mixes[k] > 1]
-        if not 2 <= len(common) <= MOST or sum(uses[k] for k in common) < 0.8 * sum(uses.values()):
+        by_themselves = sep in ";|\n" and _all_alone(rows)               # then it matters less that Illness was never given with another
+        if not 2 <= len(common) <= MOST or not by_themselves and sum(uses[k] for k in common) < 0.8 * sum(uses.values()):
             continue
-        few = 1 if sep in ";|\n" and _all_alone(rows) else 2 if sep in ";|" and all(len(w.split()) <= 3 for w in words.values()) else 3
+        few = 1 if by_themselves else 2 if sep in ";|" and all(len(w.split()) <= 3 for w in words.values()) else 3
         if len({frozenset(text_key(x) for x in r) for r, _ in several}) < few or sum(len(words[k]) for k in common) > 80 * len(common):
             continue
         if sep == "/" and not _on_their_own(rows, times):

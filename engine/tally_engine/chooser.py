@@ -1185,6 +1185,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]
     if one := same_twice(variables, roles, slots):
         return [one]                    # whatever else is true of it, the answer is known before it is asked
+    if goal in ("relate", "predict") and (one := the_order_of_it(files, meta, variables, slots)):
+        return [one]
     if goal == "describe" and one_a_time(meta, slots):
         return []
     if goal == "describe" and not numbered and (one := row_for_each(meta, variables, names, slots)):
@@ -1344,6 +1346,33 @@ def same_twice(variables: dict[str, dict], roles: list[dict], slots: dict) -> di
             if rest or not second["min"]:
                 return {**out, "fills": {second["id"]: rest}, "fix_label": f"Take it out of “{second['label']}”"}
             return {**out, "text": f"{out['text']} Choose something else for one of the two."}
+    return None
+
+
+_AN_ELECTION = re.compile(r"\b(electorate|turn ?out|registered voters|(spoilt|spoiled|rejected|valid) (votes|ballots|papers)|ballots cast|votes cast)\b", re.I)
+_A_PLACE = re.compile(r"\b(position|pos|rank(ing)?|place|placing|order|finish(ed)?)\b", re.I)
+
+
+def the_order_of_it(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Finishing position beside finishing time: one is only the order that
+    the other puts everybody in."""
+    names = [n for role in ("vars", "outcome", "predictors") for n in as_list(slots.get(role)) if n in variables]
+    called = lambda n: str(variables[n].get("label") or n)
+    places = [n for n in names if variables[n]["type"] == "number" and _A_PLACE.search(called(n).replace("_", " "))]
+    if not places or len(names) < 2:
+        return None
+    for place in places:
+        for n in names:
+            if n in places or variables[n]["type"] != "number":
+                continue
+            df = files.read_frame(meta, [place, n]).astype("float64").dropna()
+            if len(df) < 8 or df[place].nunique() < 0.9 * len(df) or df[n].nunique() < 8 or not (ordered := df.sort_values([place])[n].diff().dropna()).le(0).all() and not ordered.ge(0).all():
+                continue
+            role = next((r for r in ("vars", "predictors") if place in as_list(slots.get(r))), None)
+            rest = [x for x in as_list(slots.get(role)) if x != place] if role else []
+            enough = len(rest) >= (2 if role == "vars" else 1)
+            return {"kind": "the_order_of_it", "variable": place, "text": f"{called(place)} is the order that {called(n)} puts them all in, so the two always go together, and finding that they do says nothing new." + ("" if enough else " Choose something else for one of the two."),
+                    **({"fills": {role: rest}, "fix_label": f"Leave out {called(place)}"} if enough else {})}
     return None
 
 
@@ -2791,6 +2820,9 @@ def parts_of_a_whole(found: list[dict], files, meta: dict, slots: dict) -> None:
     if whole is None and len(names) > 2:
         whole = next((n for n in names if makes([p for p in names if p != n], n)), None)
     if whole is None:
+        if any(_AN_ELECTION.search(f"{n} {v.get('label') or ''}".replace("_", " ")) for n, v in variables.items()) and (df[names].fillna(0) % 1 == 0).all().all() and not any(_AN_ELECTION.search(str(variables[n].get("label") or n).replace("_", " ")) for n in names):
+            found.remove(first)
+            found.insert(0, {**first, "why": "These look to be the votes for each, so this gives how many each had in all, its share of them, and its average.", "options": {**first["options"], "parts": True}})
         return
     parts = [n for n in names if n != whole]
     said = variables[whole].get("label") or whole

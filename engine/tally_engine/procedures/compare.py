@@ -17,7 +17,7 @@ from ..ratings import calendar, in_order, of_one_thing, side_by_side
 from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
 from ..results import Result, as_named, as_said, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, higher_or_lower, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
-from .describe import describe_numbers, scale_words, small_base_notice, weights_note
+from .describe import as_sound, describe_numbers, scale_words, small_base_notice, weights_note
 
 CAT = ("nominal", "ordinal")
 MEASURE = ("scale", "ordinal")
@@ -272,6 +272,8 @@ def means(ctx, slots, o):
         res.table(f"{ctx.label(name)} by {' and '.join(ctx.short(b) for b in by)}", cols, rows, [weights_note(ctx, len(df), ctx.w(df) if ctx.weighted else None)])
         if steps:
             rows.append({"g0": "Total", **tot, "_total": True})
+        if len(by) == 1 and not o["total"] and not single and (said := as_sound(ctx, name, [(str(ctx.vlabel(by[0], k[0] if isinstance(k, tuple) else k)), g[name].to_numpy(dtype="float64")) for k, g in ctx.parts(df, by)])):
+            res.notice(said)
         # Whether the groups differ at all: for the table when it is asked for, and for what the chart may claim.
         levels = ctx.levels(by[0], df[by[0]])
         enough = len(levels) > 1 and (survey.design_df(ctx.w(df)) if ctx.weighted else len(df) - 1) >= len(levels)
@@ -743,6 +745,8 @@ def anova_oneway(ctx, slots, o):
         if any(len(g) < 2 for g in groups):
             left_ones.add(name)
         df, levels, labels, groups = without_ones(ctx, res, df, by, levels, labels, groups)
+        if said := as_sound(ctx, name, [*zip(map(str, labels), groups)]):
+            res.notice(said)
         rows = group_table(ctx, df, name, by, ctx.weighted)
         res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error"), col("ci_lo", "95% CI from"), col("ci_hi", "to")], rows, [weights_note(ctx, len(df))])
         if not any(np.ptp(g) > 0 for g in groups):

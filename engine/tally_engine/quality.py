@@ -72,6 +72,7 @@ WEIGHT_NAME = re.compile(r"(^|_)(wt|wgt|wght|weights?|weighting)($|_|\d)|^wt(mec
 WEIGHT_LABEL = re.compile(r"\b(survey|sampling|design|post-?\s?strat\w*|population|cross-?sectional|longitudinal|grossing|non-?response)\b[^.]*\bweight\b|\b(interview|sample|respondent)\s+weighting\b|\b(interview|sample)\s+weight\b|\bweight(ing)?\s+(factor|variable)\b", re.I)
 _ANY_WEIGHT = re.compile(r"_?([a-z_]*?)_?(?:wt|wgt|wght|weight)s?(?:_?\d*|_([a-z]+)_?\d*)$", re.I)
 _A_SURVEYS = re.compile(r"(an|d|p|ps|psp|pop\w*|proj|final|fin|per|person|ind\w*|hh|house\w*|asec|llcp|samp\w*|survey|svy|design|rim|rak\w*|cal\w*|resp\w*|post\w*|norm\w*|trim\w*|gross\w*|cross\w*|long\w*|non\w*|eq\w*|wave\w*|scal\w*|adj\w*|comb\w*|total|all|main|core|web|phone|uk|gb|us|national|adult\w*)$", re.I)
+_WEIGHED_WHEN = re.compile(r"\bweights? (at |on |in )?(before|after|now|then|baseline|start|end|week|day|month|visit)|\b(before|after|baseline|start(ing)?|initial|(week|day|month|visit) ?\d+) weight", re.I)          # Weight before the diet
 NOT_A_SURVEY_WEIGHT = re.compile(r"\bkg\b|kilo|\blbs?\b|pound|stone|gram|body|birth|baby|height|bmi|overweight|underweight|lost|gain|current|ideal|desired|self|['’]s\b", re.I)
 # How the sample was drawn, by the names such surveys give it: SDMVSTRA and SDMVPSU, vstrat and vpsu, stratum and psu.
 STRATA_NAME = re.compile(r"(^|_)(v?strat|strata|stratum|sdmvstra|sampstrat|ststr)($|_|\d)", re.I)
@@ -549,7 +550,8 @@ def _like_a_weight(var: dict, w: pd.Series, design: bool = False) -> bool:
     if not _named_a_weight(var):
         return False
     m = _ANY_WEIGHT.match(var["name"])
-    if WEIGHT_LABEL.search(label) or not m or _A_SURVEYS.match(m[1]) or _A_SURVEYS.match(m[2] or "") or design:
+    weighed_when = not WEIGHT_LABEL.search(label) and _WEIGHED_WHEN.search(f"{var['name']} {label}".replace("_", " "))
+    if not weighed_when and (WEIGHT_LABEL.search(label) or not m or _A_SURVEYS.match(m[1]) or _A_SURVEYS.match(m[2] or "") or design):
         return True
     w = w[w.notna()].to_numpy(dtype="float64")
     if not len(w):

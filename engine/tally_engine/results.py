@@ -351,7 +351,7 @@ def chance(p, what: str = "difference", slight: bool = False) -> str:
 # What a label may give as its unit, and how a figure is said in it: £865.49, 12.3°C, 72.3 kg.
 _BEFORE_IT = ("£", "$", "€")
 _AGAINST_IT = ("%", "°C", "°F", "p")
-_AFTER_IT = frozenset("kg g mg lb lbs st oz km m cm mm miles ml l litres minutes mins min hours hrs seconds secs days weeks months years kWh mmHg mmol/l mg/l bpm mph km/h m/s kWh/m² m² ft² km² ha acres hectares kcal kJ".split()) | {"sq m", "sq ft", "sq km"}
+_AFTER_IT = frozenset("kg g mg lb lbs st oz km m cm mm miles ml l litres minutes mins min hours hrs seconds secs days weeks months years kWh mmHg mmol/l mg/l bpm mph km/h m/s kWh/m² m² ft² km² ha acres hectares kcal kJ dB dBA".split()) | {"sq m", "sq ft", "sq km"}
 _ITS_UNIT = re.compile(r"(.*\S) \(([^()]{1,8})\)")
 
 

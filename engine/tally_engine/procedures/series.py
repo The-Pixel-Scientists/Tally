@@ -101,9 +101,23 @@ THROUGH_THE_DAY = {"hour": (3600, 24), "half hour": (1800, 48), "quarter of an h
 APART = {"hour": "an hour", "half hour": "half an hour", "ten minutes": "ten minutes", "five minutes": "five minutes"}
 
 
+def night_and_morning(when: pd.Series) -> bool:
+    """A reading each morning and each evening, whatever the minute, as
+    blood pressure is taken at home. One missed would put the mornings that
+    come after it among the evenings, so there can be none."""
+    at = pd.to_datetime(when).sort_values()
+    late = (at.dt.hour >= 12).to_numpy()
+    days = at.dt.normalize().to_numpy()
+    first = int(late[0]) if len(late) else 0
+    whole = len(late) >= 10 and (late[1:] != late[:-1]).all() and (days[first:][::2][: (len(days) - first) // 2] == days[first:][1::2]).all()
+    return bool(whole and not (np.diff(days[first::2]) != np.timedelta64(1, "D")).any() and at.diff().dt.total_seconds().median() > 5 * 3600)
+
+
 def a_day(when: pd.Series) -> int:
     """How many readings a day has, where nearly every day has as many: nine
     for an office read on the hour. Nought where a day has one, or they differ."""
+    if night_and_morning(when):
+        return 2
     many = pd.to_datetime(when).dt.normalize().value_counts()
     usual = many.mode()
     return int(usual.iloc[0]) if len(many) >= 5 and usual.iloc[0] > 2 and (many == usual.iloc[0]).mean() >= 0.8 else 0
@@ -195,7 +209,7 @@ def _in_a_season(ctx, slots, o) -> tuple[int, str]:
         return periods, ""
     shut = shut_on(ctx.frame([time])[time] if ctx.var(time)["type"] == "date" else written(ctx.frame([time])[time].dropna())[0]) if unit == "day" and periods < 7 else ""
     whole = "a day" if unit in (*THROUGH_THE_DAY, "reading") else "a week" if unit == "day" and periods == 7 else "a working week" if unit == "day" and shut == "weekends" else f"a week without {shut}" if unit == "day" else "a year"
-    why = f"nearly every day has {periods} readings" if unit == "reading" else f"they are {APART.get(unit, f'a {unit}')} apart"
+    why = "each has a reading in the morning and one in the evening" if unit == "reading" and periods == 2 else f"nearly every day has {periods} readings" if unit == "reading" else f"they are {APART.get(unit, f'a {unit}')} apart"
     return periods, (f"A season was taken as {periods} periods, which is {whole}, as {why}. For another length, set it under Options.")
 
 
@@ -226,6 +240,8 @@ def names_in_season(labels: list[str], period: int) -> list[str]:
         word = None
     elif read and word is None:
         word = "%H:%M"
+    if read and period == 2 and night_and_morning(read[0]):
+        return ["Evening", "Morning"][:: -1 if read[0].iloc[0].hour < 12 else 1]
     names = list(read[0][:period].dt.strftime(word)) if read and word else []
     return names if len(set(names)) == period else [str(i + 1) for i in range(period)]
 
@@ -345,6 +361,11 @@ def next_readings(dates: pd.Series, h: int) -> list[pd.Timestamp] | None:
     """The next h readings where a day has the same few each time: after the
     last of a day comes the first of the next, and a closed day is skipped."""
     many = a_day(dates)
+    if many == 2:                       # at the usual minute of the morning, and of the evening
+        since = (dates - dates.dt.normalize()).dt.total_seconds() / 60
+        at = sorted(pd.Timedelta(minutes=5 * round(float(since[dates.dt.hour.ge(12) == late].median()) / 5)) for late in (False, True))
+        days = pd.date_range(dates.iloc[-1].normalize(), periods=h + 1)
+        return [day + x for day in days for x in at if day > dates.iloc[-1].normalize() or x.total_seconds() >= 43200 > (dates.iloc[-1] - day).total_seconds()][:h]
     if not many or many >= 24 and (dates.diff().dropna().mode().iloc[0] * many) >= pd.Timedelta(days=1):
         return None                     # round the clock: a plain step says it
     at = sorted((dates - dates.dt.normalize()).value_counts().index[:many])
@@ -400,6 +421,8 @@ def in_season(labels: list[str], at: int, period: int) -> str:
         same = dates[at::period].dt.strftime(word).value_counts(normalize=True)      # a gap or two moves some of them on
         if same.iloc[0] >= 0.8 and dates[:period].dt.strftime(word).nunique() == period:         # not where every one is a January
             return f"{ {'%A': 'on a', '%H:%M': 'at'}.get(word, 'in')} {same.index[0]}"
+    if read and period == 2 and night_and_morning(dates):
+        return "in the morning" if dates[at].hour < 12 else "in the evening"
     quarters = [QUARTER.match(x) for x in labels[:4]] if period == 4 else []
     if quarters and all(quarters) and len({q["q"] or q["r"] for q in quarters}) == 4:
         q = quarters[at]

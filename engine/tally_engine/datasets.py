@@ -587,6 +587,23 @@ def _as_the_rest_of_them(variables: list[dict]) -> None:
                 v["measure"] = "scale"
 
 
+def _named_by_its_number(variables: list[dict], asked: list[dict], df: pd.DataFrame) -> None:
+    """Preferred: 507, beside Sample 214, Sample 507 and Sample 839. It says
+    which of those columns, by the number that a taster is given to go by."""
+    for v in asked:
+        if v["type"] != "number" or v["values"] or not 2 <= (v["stats"].get("distinct") or 0) <= 12 or not 100 <= (v["stats"].get("min") or 0) <= (v["stats"].get("max") or 0) < 1900:
+            continue
+        found = {}
+        for x in sorted(df[v["name"]].dropna().unique()):
+            said = [w["label"] or w["name"] for w in variables if w is not v and re.search(rf"(?<!\d){x:g}(?!\d)", w["label"] or w["name"])]
+            if x % 1 or len(said) != 1:
+                break
+            found[code_key(x)] = said[0]
+        else:
+            if len({_ITS_FIGURE.sub("#", said) for said in found.values()}) == 1:
+                v["measure"], v["values"] = "nominal", found
+
+
 def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> list[dict]:
     """The variables list for a frame, keeping what is already known about
     each (label, value labels, missing codes, measure) and filling the rest."""
@@ -629,6 +646,7 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
             if isinstance(k.get("cuts"), list) and 0 < len(k["cuts"]) < 100 and all(isinstance(c, (int, float)) and np.isfinite(c) for c in k["cuts"]):
                 v["cuts"] = [float(c) for c in k["cuts"]]
         out.append(v)
+    _named_by_its_number(out, [v for v in out if known.get(v["name"], {}).get("measure") not in MEASURES], df)
     _as_the_rest_of_them([v for v in out if known.get(v["name"], {}).get("measure") not in MEASURES])
     return out
 

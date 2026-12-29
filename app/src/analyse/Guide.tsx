@@ -459,6 +459,7 @@ const CAUTION_TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
   no_overlap: msg('No case answers all of these'),
   constant: msg('One of these does not vary here'),
+  the_order_of_it: msg('One is only the order of the other'),
   row_for_each: msg('A row for each thing'),
   few_cases: msg('Not many cases answer all of these'),
   few_periods: msg('A short series'),
