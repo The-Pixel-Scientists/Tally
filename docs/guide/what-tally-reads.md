@@ -61,9 +61,15 @@ Some answers are read only as near as can be: `10-15` is 12.5, `about 20` is 20 
 | 3 Jan 2025, 28 Feb 2025, 14 March 2025 | 3 January 2025 |
 | w/c 06/01/2025, w/c 13/01/2025, w/c 20/01/2025 | 6 January 2025 |
 | 28/09/1971 (54), 03/02/1960 (65), 14/12/1983 (41) | 28 September 1971 |
+| 03JAN2025, 28FEB2025, 14MAR2025 | 3 January 2025 |
+| Fri Jan 3 09:30:00 2025, Fri Feb 28 14:00:00 2025, Fri Mar 14 10:15:00 2025 | 3 January 2025 |
 
 Where every day is 12 or less, nothing says whether 03/04 is in March or in April.
 Tally reads the day first, and Data check offers to swap.
+
+`25/12/19`, `25/12/20` and `25/12/21` may be Christmas Day in three years or three days in
+December 2025. Tally leaves them as they are, and Data check has a button for each way of
+reading them.
 
 `Fri 3 Jan`, with no year, takes the year in which the third of January was a Friday.
 
@@ -86,6 +92,19 @@ Three or more numbers part in the same way: `7/2/11` under K/D/A, and `E4V5M6` u
 which has its total too.
 
 One amount told twice, such as `10 miles (16 km)`, is one number, in the metric unit.
+
+## Codes that look like numbers
+
+A sample called `72E4`, section `3.10` beside section `3.1`, the code `01.12` and a phone
+number that starts with `+44` are all numbers to a computer, and wrong ones. Tally keeps
+them as they were typed.
+
+## What a workbook shows
+
+Excel and LibreOffice may show `£12.50`, `68.4%` or `00123` where the cell holds 12.5, 0.684
+or 123. Tally reads what they show: the £ goes in the label, the percentage is 68.4, and the
+code keeps its noughts. Where only some cells of a column are shown as percentages, the
+numbers are left as they are.
 
 ## A sheet set out to be read
 

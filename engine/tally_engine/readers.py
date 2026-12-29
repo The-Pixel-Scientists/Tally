@@ -183,21 +183,61 @@ def _ods_name(table: ET.Element, i: int) -> str:
     return table.get(f"{{{T}}}name") or f"Sheet{i + 1}"
 
 
+def _sheet_part(z: zipfile.ZipFile, sheet: str) -> str | None:
+    """Where in an Excel workbook a sheet is kept."""
+    book, links = z.read("xl/workbook.xml"), z.read("xl/_rels/workbook.xml.rels")
+    if b"<!DOCTYPE" in book + links:
+        return None
+    key = next(v for s in ET.fromstring(book).iter() if s.tag.endswith("}sheet") and s.get("name") == sheet for k, v in s.items() if k.endswith("}id"))
+    part = next(r.get("Target") for r in ET.fromstring(links) if r.get("Id") == key)
+    return part.lstrip("/") if part.startswith("/") else f"xl/{part}"
+
+
+def xlsx_shown(path: str, sheet: str) -> dict:
+    """What the numbers in each column of a sheet show beyond their figures
+    (shown.py), such as £. {} where that cannot be found."""
+    from . import shown
+
+    try:
+        with zipfile.ZipFile(path) as z:
+            part = _sheet_part(z, sheet)
+            return shown.in_sheet(z, part) if part and b"<!DOCTYPE" not in z.read("xl/styles.xml")[:1000] else {}
+    except (*UNREADABLE, ET.ParseError, StopIteration, KeyError, AttributeError, ValueError):
+        return {}
+
+
 def xlsx_hidden(path: str, sheet: str) -> list[tuple[int, int]]:
     """The hidden rows of a sheet of an Excel workbook, as (first, last),
     from the file itself: no reader but openpyxl says. [] where they cannot
     be found, as the sheet has been read and this only adds a note."""
     try:
         with zipfile.ZipFile(path) as z:
-            book, links = z.read("xl/workbook.xml"), z.read("xl/_rels/workbook.xml.rels")
-            if b"<!DOCTYPE" in book + links:
-                return []
-            key = next(v for s in ET.fromstring(book).iter() if s.tag.endswith("}sheet") and s.get("name") == sheet for k, v in s.items() if k.endswith("}id"))
-            part = next(r.get("Target") for r in ET.fromstring(links) if r.get("Id") == key)
-            with z.open(part.lstrip("/") if part.startswith("/") else f"xl/{part}") as f:
-                return layout.hidden_rows(f)
+            if part := _sheet_part(z, sheet):
+                with z.open(part) as f:
+                    return layout.hidden_rows(f)
+            return []
     except (*UNREADABLE, ET.ParseError, StopIteration, KeyError, AttributeError):
         return []
+
+
+def ods_shown(tables: list[ET.Element], sheet: str) -> dict:
+    """What the numbers in each column of an OpenDocument sheet show beyond
+    their figures, as xlsx_shown gives an Excel sheet's."""
+    from . import shown
+
+    def cells():
+        table = next((t for i, t in enumerate(tables) if _ods_name(t, i) == sheet), ())
+        for row in table.iter(f"{{{T}}}table-row") if len(table) else ():
+            j, again = 0, int(row.get(f"{{{T}}}number-rows-repeated") or 1)
+            for cell in row:
+                wide = int(cell.get(f"{{{T}}}number-columns-repeated") or 1)
+                if (kind := cell.get(f"{{{O}}}value-type")) in ("float", "percentage", "currency"):
+                    text = " ".join("".join(p.itertext()) for p in cell)
+                    for k in range(j, j + wide):
+                        yield k, kind, text, again
+                j += wide
+
+    return shown.in_words(cells())
 
 
 def ods_looks(tables: list[ET.Element]) -> dict[str, tuple[list[tuple[int, int, int, int]], list[tuple[int, int]]]]:

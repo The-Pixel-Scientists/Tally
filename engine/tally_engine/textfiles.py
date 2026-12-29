@@ -320,6 +320,17 @@ _CODED = re.compile(rf"(?P<out>\()?(?P<less>[-+\u2212])?\s*(?:(?P<sign>[A-Z]{{3}
 _CURRENCIES = frozenset("GBP EUR USD AUD CAD NZD CHF JPY CNY INR SEK NOK DKK PLN CZK HUF ZAR SGD HKD BRL MXN TRY AED SAR ILS KRW THB MYR IDR PHP NGN KES EGP PKR BDT LKR RON BGN ISK".split()) | {"US$", "A$", "C$", "₹", "¥"}
 
 
+def a_currency(said: str) -> str | None:
+    """£, GBP or kr as Tally writes it. None for what is no money."""
+    if said.upper() in _CURRENCIES or said in _IN:
+        return _IN.get(said.upper(), said.upper() if said.isalpha() else said)
+    return said.rstrip(".") if re.fullmatch(_SIGNS, said) and not re.fullmatch(r"[A-Z]{3}", said) else None
+
+
+def names_a_code(heading) -> bool:
+    return bool(_A_CODE.search(str(heading)))
+
+
 def currency_said(text: str) -> tuple[str, str] | None:
     """GBP 18.00 and 18.00 GBP as £18.00: the sign or the code of the
     currency, and the amount as the rest of Tally reads one. None where the
@@ -1605,6 +1616,59 @@ def in_six_or_eight(have: pd.Series) -> pd.Series | None:
     long = high > 99_12_31
     said = have.astype("int64").astype("str").str.zfill(8 if long else 6)
     return _closest([pd.to_datetime(said, format=f, errors="coerce") for f in (("%d%m%Y", "%m%d%Y") if long else ("%y%m%d", "%d%m%y", "%m%d%y"))])
+
+
+_WHEN = re.compile(r"(?<![a-z])(?:date[sd]?|dob|when|day|born|birth)(?![a-z])", re.I)
+_OF_BIRTH = re.compile(r"(?<![a-z])(?:dob|born|birth)(?![a-z])", re.I)
+_TWO_BY_TWO = re.compile(r"\s*(\d{1,2})([-/. ]?)(\d{1,2})\2(\d{2})\s*")
+_ORDERS = {"day": ("%d%m%y", "%d%m%Y"), "month": ("%m%d%y", "%m%d%Y"), "year": ("%y%m%d", "%Y%m%d")}          # which part comes first
+
+
+def _side_by_side(have: pd.Series) -> pd.Series:
+    """25/12/19, 251219 and the number 251219 as the same six figures, and
+    05042025 as eight. Missing for an answer that is neither."""
+    if pd.api.types.is_numeric_dtype(have.dtype):
+        whole = have[(have % 1 == 0) & have.between(1_01_00, 31_12_2099)]
+        return whole.astype("int64").astype("str").str.zfill(8 if len(whole) and whole.max() > 99_12_31 else 6).reindex(have.index)
+    said = {}
+    for a in have.unique():
+        if isinstance(a, str) and (m := _TWO_BY_TWO.fullmatch(a)) and (m[2] or len(m[1] + m[3]) == 4):
+            said[a] = m[1].zfill(2) + m[3].zfill(2) + m[4]
+        elif isinstance(a, str) and re.fullmatch(r"\s*\d{8}\s*", a):
+            said[a] = a.strip()
+    return have.map(said)
+
+
+def dates_in_order(s: pd.Series, first: str, heading="") -> pd.Series:
+    """Those figures as dates, with the day, the month or the year first. One
+    that would be years ahead is a hundred years ago under a heading of births."""
+    said = _side_by_side(s.dropna())
+    got = pd.Series(pd.NaT, index=said.index, dtype="datetime64[ns]")
+    for size, form in zip((6, 8), _ORDERS[first]):
+        some = said[said.str.len().eq(size).fillna(False).astype(bool)] if len(said.dropna()) else said.dropna()
+        got[some.index] = pd.to_datetime(some, format=form, errors="coerce")
+    if _OF_BIRTH.search(str(heading).replace("_", " ")):
+        got = got.where(~(got > pd.Timestamp(dt.date.today())), got - pd.DateOffset(years=100))
+    return got.reindex(s.index)
+
+
+def says_when(heading) -> bool:
+    return bool(_WHEN.search(str(heading).replace("_", " ")))
+
+
+def dates_two_ways(s: pd.Series, heading) -> dict[str, pd.Series]:
+    """The ways that 25/12/19 or 251219 can be read, where more than one
+    would do for every answer under a heading that says when: by which part
+    comes first (day, month or year), each with its dates. {} for any other."""
+    have = s.dropna()
+    if len(have) < 3 or not (at := _WHEN.search(str(heading).replace("_", " "))) or _side_by_side(have.iloc[:LOOK]).isna().any() or len(set(_side_by_side(have).str.len())) != 1:
+        return {}
+    if at[0].lower() in ("day", "birth") and (pd.api.types.is_numeric_dtype(have.dtype) or str(have.iloc[0]).strip().isdigit()):           # a birth weight, and what a day took
+        return {}
+    ways = {first: dates_in_order(have, first, heading) for first in _ORDERS}
+    likely = pd.Timestamp(1900, 1, 1), pd.Timestamp(dt.date.today()) + pd.Timedelta(days=730)
+    ways = {first: got.reindex(s.index) for first, got in ways.items() if got.notna().all() and got.between(*likely).all()}
+    return ways if len(ways) > 1 else {}
 
 
 _AND_AGE = re.compile(r"(?<=\d)\s*\((?:aged? )?\d{1,3}\s?(?:y|yo|yrs?|years?)?(?: old)?\)\s*$", re.I)

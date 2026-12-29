@@ -97,7 +97,7 @@ CHANGES = {
     "one_choice": ("A question with one answer each that has a variable of ticks or of 0 and 1 for each answer (region_north, region_south), put together as one variable of words", {"vars": ["region_north", "region_south"], "into": "region"}),
     "attendance": ("How often each person was there, as a number and a percentage, from a register: a row for each person, a column for each day or session, and marks such as P and A or / and N", {}),
     "as_numbers": ("Text that holds numbers, read as numbers", {"vars": ["word"]}),
-    "as_dates": ("Text that is dates but for a word or two (On loan, Ongoing), read as dates, with a second variable that keeps the words", {"vars": ["returned"]}),
+    "as_dates": ("Text that is dates but for a word or two (On loan, Ongoing), read as dates, with a second variable that keeps the words. first (day, month or year) reads 25/12/19 or 251219 with that part first", {"vars": ["returned"]}),
     "tidy_text": ("Trim spaces and tidy the case of text answers", {"vars": ["transport"]}),
     "fill_down": ("Blanks take the last value above them, where a group is named on its first row only", {"vars": ["region"]}),
     "mark_answers": ("Marks a quiz whose right answers are a row of the file (KEY): 1 or 0 for each question, and the number right", {}),

@@ -1174,9 +1174,31 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     variable that would put it in time order."""
     meta = as_in_use(files, meta, slots)
     files, slots = as_used(files, meta), named_by(meta, goal, slots)
+    if one := which_part_first(files, meta, slots):
+        return [one]                    # until that is settled there is no order to say any more of
     found = judged(files, meta, goal, slots)
     when = time_order(files, meta, slots) if goal == "series" and meta and not any(c["kind"] == "how_many_each" for c in found) else None
     return [when, *found] if when else found
+
+
+def which_part_first(files, meta: dict, slots: dict) -> dict | None:
+    """25/12/19, 25/12/20 and 25/12/21, which may have the day or the year
+    first: as they are they are in no order, and only the person can say."""
+    from .textfiles import dates_two_ways, says_when
+
+    chosen = {n for given in (slots or {}).values() for n in as_list(given)}
+    for v in (meta or {}).get("variables", []):
+        said = v.get("label") or v["name"]
+        if v["name"] not in chosen or v["type"] not in ("text", "number") or not says_when(f"{said} {v['name']}"):
+            continue
+        try:
+            ways = dates_two_ways(files.read_frame(meta, [v["name"]])[v["name"]], f"{said} {v['name']}")
+        except Exception:       # noqa: BLE001 — a caution must never stop the guide
+            continue
+        if ways:
+            return {"kind": "dates_two_ways", "variable": v["name"],
+                    "text": f"{said} holds dates that can be read with the {' or the '.join(ways)} first, and nothing in the file says which. Until that is settled they are in no order. Data check has a button for each way."}
+    return None
 
 
 def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:

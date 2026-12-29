@@ -492,6 +492,7 @@ const CAUTION_TITLES: Record<string, string> = {
   neither_yes_nor_no: msg('Neither yes nor no'),
   numbers_as_text: msg('Numbers stored as text'),
   dates_as_text: msg('Dates stored as text'),
+  dates_two_ways: msg('Dates that can be read more than one way'),
   gaps_or_none: msg('One answer, and gaps'),
   gaps_beside: msg('Many cases have nothing here'),
   blank_where_no: msg('Empty where the answer was no'),

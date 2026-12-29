@@ -46,7 +46,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import amounts, layout, legend, memory, parted, published, readers, same_words, sheets, textfiles
+from . import amounts, layout, legend, memory, parted, published, readers, same_words, sheets, shown, textfiles
 from .storage import Busy, now
 
 UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memory.py)
@@ -988,6 +988,28 @@ def _said_hidden(hidden: list[tuple[int, int]], first: int, rows: int, leave: se
     return [f"{n:,} row{' is' if n == 1 else 's are'} hidden in the workbook, as a filter leaves {'it' if n == 1 else 'them'}, and {'is a case' if n == 1 else 'are cases'} here like the rest. For only the rows that show, copy them to a new sheet and open that."]
 
 
+def _as_shown(book, sheet: str, df: pd.DataFrame, known: dict[str, dict] | None) -> list[str]:
+    """Puts the £, % and noughts in front that a workbook shows, and its cells
+    do not hold, in the headings and the figures (shown.py), and says so."""
+    tables = getattr(book, "tables", None)
+    if known is None or not (tables or getattr(book, "path", None)) or getattr(book, "unshown", False) or not df.columns.is_unique:
+        return []
+    units, shares, notes = shown.put(df, readers.ods_shown(tables, sheet) if tables else readers.xlsx_shown(book.path, sheet))
+    for name, unit in units.items():
+        said = (known.get(name) or {}).get("label") or str(name)
+        if (label := layout.with_unit(said, unit)) != said:
+            known.setdefault(name, {})["label"] = label
+    book.shares = {**getattr(book, "shares", {}), sheet: {sheets._plain(c) for c in shares}}
+    return notes
+
+
+def _alike_in_shares(book, parts: list[tuple]) -> bool:
+    """Whether what one sheet shows as a percentage every sheet does."""
+    held = getattr(book, "shares", {})
+    every = set().union(*held.values()) if held else set()
+    return all(c not in every or c in held.get(name, ()) or not df.iloc[:, j].notna().any() for name, df, _, _ in parts for j, c in enumerate(map(sheets._plain, df.columns)))
+
+
 def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame, known: dict[str, dict] | None = None) -> tuple[pd.DataFrame, list[str]]:
     """A sheet as read, without what was put in it for people to read
     (layout.py). above: the rows of the sheet left out so far, from 0. known:
@@ -998,8 +1020,9 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame, known: dict[s
     while first in above:
         first += 1
     if not 0 < len(df) <= layout.MOST or df.size > layout.CELLS:
+        looks = _as_shown(book, how["sheet_name"], df, known)
         hidden = book.merged.get(how["sheet_name"], ([], []))[1] if hasattr(book, "merged") else _hidden_rows(book, how["sheet_name"])
-        return _settled(df, notes := _said_hidden(hidden, first, len(df), set())), notes
+        return _settled(df, notes := _said_hidden(hidden, first, len(df), set())), [*looks, *notes]
     if hasattr(book, "merged"):             # an OpenDocument sheet
         (merged, hidden), unanswered = book.merged.get(how["sheet_name"], ([], [])), []
     elif book.engine == "calamine":
@@ -1019,7 +1042,7 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame, known: dict[s
     else:
         parts = None
     if known is not None:
-        known.update({names[j]: {"label": layout.with_unit(str(names[j]), unit)} for j, unit in units.items()})
+        known.update({names[j]: {"label": layout.with_unit((known.get(names[j]) or {}).get("label") or str(names[j]), unit)} for j, unit in units.items()})
     if leave:
         df = _cells(book, skiprows=[*above, *(first + i for i in leave)], **how).iloc[:len(rows) - len(leave)].reset_index(drop=True)
         df.columns = names
@@ -1032,6 +1055,7 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame, known: dict[s
     if unanswered:
         notes.append(f"{unanswered:,} formula{' has' if unanswered == 1 else 's have'} no answer saved in the file, so {'its cell is' if unanswered == 1 else 'their cells are'} empty here. Open it in the program it was made in, save it, and open it here again.")
     notes += _said_hidden(hidden, first, len(rows) + len(leave), leave)
+    notes += _as_shown(book, how["sheet_name"], df, known)
     if parts:
         df[parts[0]] = [x for i, x in enumerate(parts[1]) if i not in leave]
         names = list(df.columns)
@@ -1077,13 +1101,16 @@ def _cells(book, **how) -> pd.DataFrame:
         for j, i in enumerate(whole):                    # tick boxes with a gap among them, which pandas makes 1, 0 and nothing
             if any(isinstance(v, bool) for v in top.iloc[:, j]) and df.iloc[:, i].dropna().isin([0, 1]).all():
                 df.isetitem(i, df.iloc[:, i].astype("boolean"))
-        whole = [i for j, i in enumerate(whole) if any(isinstance(v, str) and v.strip().isdigit() for v in top.iloc[:, j])]
+        in_words = [[v.strip() for v in top.iloc[:, j] if isinstance(v, str) and v.strip()] for j in range(len(whole))]
+        whole = [i for i, said in zip(whole, in_words) if any(v.isdigit() for v in said) or said and textfiles.no_figures(pd.Series(said), df.columns[i], first=True)]
     if whole:
         typed = pd.read_excel(book, **how, usecols=whole, dtype=object)
         for j, i in enumerate(whole):
             s = typed.iloc[:, j]
             s = s.mask(s.isin([*textfiles.BLANKS, *textfiles.NONE]) | s.map(lambda v: isinstance(v, str) and not v.strip()))
             if textfiles.typed_codes(s.dropna()):
+                df.isetitem(i, s.str.strip())
+            elif (said := s.dropna()).map(type).eq(str).all() and textfiles.no_figures(said.str.strip(), df.columns[i]):          # 3.10 typed as text
                 df.isetitem(i, s.str.strip())
     return df
 
@@ -1096,11 +1123,12 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
         df = _cells(book, skiprows=above, **how)
         if len(both) == df.shape[1]:
             df.columns = [name for name, _ in both]
-            df, notes = _laid_out(book, how, list(range(above)), df, known := {})
-            return df, {**{name: {"label": label} for name, label in both if label != name}, **known}, [textfiles.title_note(above - 1), textfiles.TWO_ROWS, *notes]
+            df, notes = _laid_out(book, how, list(range(above)), df, known := {name: {"label": label} for name, label in both if label != name})
+            return df, known, [textfiles.title_note(above - 1), textfiles.TWO_ROWS, *notes]
     if above:
-        df, notes = _laid_out(book, how, list(range(above)), _cells(book, skiprows=above, **how), known := {})
-        return df, {**textfiles.again(first[above], list(map(str, df.columns))), **known}, [textfiles.title_note(above), *notes]
+        df = _cells(book, skiprows=above, **how)
+        df, notes = _laid_out(book, how, list(range(above)), df, known := textfiles.again(first[above], list(map(str, df.columns))))
+        return df, known, [textfiles.title_note(above), *notes]
     if first and textfiles.no_headings([r for r in first if any(textfiles._said(c) for c in r)]):
         how["header"] = None
         df = _cells(book, **how)
@@ -1117,10 +1145,10 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
         if both:
             df = _cells(book, skiprows=[1], **how)
             df.columns = [name for name, _ in both]
-            df, notes = _laid_out(book, how, [1], df, known := {})
-            return df, {**{name: {"label": label} for name, label in both if label != name}, **known}, [textfiles.TWO_ROWS, *notes]
-    df, notes = _laid_out(book, how, [], df, known := {})
-    return df, {**(textfiles.again(first[0], list(map(str, df.columns))) if first else {}), **known}, notes
+            df, notes = _laid_out(book, how, [1], df, known := {name: {"label": label} for name, label in both if label != name})
+            return df, known, [textfiles.TWO_ROWS, *notes]
+    df, notes = _laid_out(book, how, [], df, known := textfiles.again(first[0], list(map(str, df.columns))) if first else {})
+    return df, known, notes
 
 
 def _on_the_sheet(book, sheet: str) -> dict[str, tuple[list[list], list[str], int]] | None:
@@ -1164,7 +1192,7 @@ def _read_book(path: str, new: bool, merged, table: str | None, sheet: str | Non
     def by(engine: str):
         with pd.ExcelFile(path, engine=engine) as book:             # held open, it could not be moved or deleted on Windows
             if merged is not None:
-                book.merged = merged
+                book.merged, book.tables = merged
             book.path = path if new else None
             of, _, part = (table or "").partition(parted.ON)               # a table on a sheet of several
             on_sheet, wanted = (of, part) if part and of in book.sheet_names else (table, None)
@@ -1173,7 +1201,11 @@ def _read_book(path: str, new: bool, merged, table: str | None, sheet: str | Non
             if use == sheets.TOGETHER:
                 held = held[0]["sheets"]
                 more = {"sheets": list(book.sheet_names), "sheet": None, "table": use}
-                df, known, more["notes"] = sheets.together([(n, *_read_sheet(book, n)) for n in held], [n for n in book.sheet_names if n not in held])
+                parts = [(n, *_read_sheet(book, n)) for n in held]
+                if not _alike_in_shares(book, parts):              # 68.4% on one sheet and 0.684 on another would be one variable
+                    book.unshown = True
+                    parts = [(n, *_read_sheet(book, n)) for n in held]
+                df, known, more["notes"] = sheets.together(parts, [n for n in book.sheet_names if n not in held])
             else:
                 use = use if use in book.sheet_names else book.sheet_names[0]
                 more = {"sheets": list(book.sheet_names), "sheet": use, **({"table": use} if asked else {})}
@@ -1316,7 +1348,8 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
                 details["notes"] = [readers.AS_EXCEL.format(kind="text"), *read.notes]
         elif ext in readers.BOOKS:
             details["format"] = FILE_TYPES[ext]
-            merged = readers.ods_looks(readers.ods_tables(path)) if ext == "ods" else None         # first, as it refuses what is not safe to read
+            tables = readers.ods_tables(path) if ext == "ods" else None
+            merged = tables and (readers.ods_looks(tables), tables)         # first, as it refuses what is not safe to read
             df, known, more = _read_book(path, ext in ("xlsx", "xlsm"), merged, table, sheet)
             details.update(more)
             if merged is not None:

@@ -1943,9 +1943,12 @@ def as_numbers(meta, df, o):
 
 def as_dates(meta, df, o):
     """Read text that is dates but for a word or two (On loan, Ongoing) as
-    dates. The words say something too, so a variable at the end keeps them."""
+    dates. The words say something too, so a variable at the end keeps them.
+    first: which part comes first, for 25/12/19 and the like."""
     asked = _need(meta, o.get("vars"))
     info = _vars(meta)
+    if first := o.get("first"):
+        return _dates_from(meta, df, asked, str(first))
     names = [n for n in asked if info[n]["type"] == "text"]
     if not names and not (asked and all(info[n]["type"] == "date" for n in asked)):         # dates already, as a later download opens, are left so
         raise Problem("Choose the text variables to read as dates.")
@@ -1974,6 +1977,23 @@ def as_dates(meta, df, o):
         known[beside] = {"label": clean_name(f"{label}: a date, or what was written", 400), "measure": "nominal"}
         said.append(f"{beside} says which cases have a date and which have {_listed([f'“{w}”' for w in words[:3]], 'or') if len(words) <= 3 else 'a word'}")
     return {"df": out, "known": known, "say": f"{_plural(len(names), 'variable')} now read as dates." + "".join(f" {x}." for x in said)}
+
+
+def _dates_from(meta, df, names: list[str], first: str) -> dict:
+    """25/12/19 and 251219 as dates, with the day, the month or the year first, as the person says."""
+    if first not in ("day", "month", "year"):
+        raise Problem("Choose whether the day, the month or the year comes first.")
+    info, out, known, lost = _vars(meta), df.copy(), {}, 0
+    names = [n for n in names if info[n]["type"] != "date"]
+    for n in names:
+        was = df[n].mask(missing_mask(df[n], info[n]))
+        out[n] = textfiles.dates_in_order(was, first, f"{info[n].get('label') or ''} {n}")
+        had, got = int(was.notna().sum()), int(out[n].notna().sum())
+        if got <= had / 2:
+            raise Problem(f"{info[n].get('label') or n} does not hold dates with the {first} first, so it is left as it is.")
+        lost += had - got
+        known[n] = {"label": info[n].get("label") or "", "measure": "scale"}
+    return {"df": out, "known": known, "say": f"{_plural(len(names), 'variable')} now read as dates, with the {first} first." + (f" {_plural(lost, 'answer')} could not be read that way, and now {'counts' if lost == 1 else 'count'} as missing." if lost else "")}
 
 
 _DATED, _COUNTED = "Has a date", "Has a figure"
