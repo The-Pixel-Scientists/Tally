@@ -161,6 +161,19 @@ dates to describe, by team if you like, and Tally offers to work out which are i
 today, for all of them at once. Where some have no date, you choose whether that is a no
 or is left out.
 
+### Stock to order again, and anything else with a limit
+
+Where what is in stock stands beside its reorder level, or a speed beside the limit on
+that road, the averages of the two say little. Choose the stock, and Tally says how many
+are at or below their level and makes that a yes or a no for each, to count, to compare
+by supplier or to list on its own with a filter.
+
+### Money owed, by how late it is
+
+A list of unpaid invoices with the days each is overdue can be added up in bands: not
+late yet, up to 30 days, 31 to 60 and so on. Choose the amount and press **Add it up by
+how late it is**.
+
 ### Meter readings and mileage
 
 A meter only goes up, so its readings are not for adding together. Choose the reading,

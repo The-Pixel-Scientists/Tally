@@ -555,7 +555,7 @@ def bins(meta, df, o):
         if whole and not np.isinf(lo):              # nobody is 24 and a half here, so more than 24, up to 34 is 25 to 34
             labels[str(i + 1)] = f"{f(lo + 1)} or more" if np.isinf(hi) else f(hi) if hi == lo + 1 else f"{f(lo + 1)} to {f(hi)}"
             continue
-        labels[str(i + 1)] = f"{f(hi)} or less" if np.isinf(lo) else f"More than {f(lo)}" if np.isinf(hi) else f"More than {f(lo)}, up to {f(hi)}"
+        labels[str(i + 1)] = (f(hi) if whole and hi == x.min() else f"{f(hi)} or less") if np.isinf(lo) else f"More than {f(lo)}" if np.isinf(hi) else f"More than {f(lo)}, up to {f(hi)}"
     out = df.copy()
     out[name] = codes
     return {"df": out, "known": {name: {"label": f"{var.get('label') or n} (banded)", "values": labels, "measure": "ordinal", "cuts": [float(c) for c in edges[1:-1]]}}, "say": f"{name} made with {_plural(len(edges) - 1, 'band')}.{said}"}
@@ -2415,6 +2415,32 @@ def on_time(meta, df, o):
     return {"df": out, "known": known, "say": say, "settled": {"on": on.date().isoformat()}}
 
 
+def past_limit(meta, df, o):
+    """Whether each is past the limit beside it, a yes or a no: stock at or
+    below its reorder level, a speed above the limit on that road."""
+    info = _vars(meta)
+    n, limit = _one(meta, o.get("var"), "Choose what was counted or measured."), _one(meta, o.get("limit"), "Choose the limit for each.")
+    if any(info[x]["type"] != "number" for x in (n, limit)):
+        raise Problem("Choose two numbers: what each has and the limit for it.")
+    if n == limit:
+        raise Problem("Choose two different numbers.")
+    how = o.get("how") or "above"
+    ways = {"above": lambda a, b: a > b, "at_or_above": lambda a, b: a >= b, "below": lambda a, b: a < b, "at_or_below": lambda a, b: a <= b}
+    if how not in ways:
+        raise Problem("Past a limit is above, at_or_above, below or at_or_below it.")
+    a, b = (df[x].mask(missing_mask(df[x], info[x])).astype("float64") for x in (n, limit))
+    both = a.notna() & b.notna()
+    if not both.any():
+        raise Problem(f"No case has both {n} and {limit}.")
+    out, into = df.copy(), _name(o["into"], set(df.columns) | set(info)) if o.get("into") else free_name(f"{n[:40]}_{how}_limit", [*df.columns, *info])
+    out[into] = ways[how](a, b).astype("float64").where(both)
+    bare = lambda x: re.sub(r" \([^()]{1,12}\)$", "", info[x].get("label") or x)
+    k, left = int((out[into] == 1).sum()), int((~both).sum())
+    said = f"{bare(n)} {how.replace('_', ' ')} {bare(limit)}"
+    say = f"{into} made: {k:,} of {_plural(int(both.sum()), 'case')} {'has' if k == 1 else 'have'} {said}." + (f" {_plural(left, 'case')} without both {'is' if left == 1 else 'are'} left out." if left else "")
+    return {"df": out, "known": {into: {"label": clean_name(said, 400), "values": {"1": "Yes", "0": "No"}, "measure": "nominal"}}, "say": say}
+
+
 def since_last(meta, df, o):
     """What was used between one reading of a meter and the next: how far
     each is above the one before it in time, of the same meter."""
@@ -2798,7 +2824,7 @@ OPS = {
     "one_choice": one_choice.one_choice,
     "undilute": worked_out.undilute,
     "attendance": register.attendance,
-    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "in_date": in_date, "on_time": on_time, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
+    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "in_date": in_date, "on_time": on_time, "past_limit": past_limit, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 

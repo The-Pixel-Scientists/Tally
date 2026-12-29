@@ -701,7 +701,7 @@ def all_that_add_up(variables: dict[str, dict], names: list[str], by: dict | Non
     """Those of these that can be added together: Budget, and Actual in the same money beside it."""
     said = lambda n: f"{n} {variables[n].get('label') or ''}".replace("_", " ")
     unit = lambda n: m[1] if (m := re.search(r"\(([^()]*)\)\s*$", str(variables[n].get("label") or ""))) else ""
-    plainly = {n for n in names if adds_up(variables[n]) or by and time_spent(variables[n], by)}
+    plainly = {n for n in names if adds_up(variables[n]) or by and time_spent(variables[n], by) or by is None and a_timesheet(variables, variables[n])}
     units = {unit(n) for n in plainly}
     return [n for n in names if n in plainly or variables[n].get("measure") == "scale" and unit(n) in units and "%" not in said(n) and _BESIDE_AN_AMOUNT.search(said(n))]
 
@@ -716,6 +716,14 @@ def time_spent(v: dict, by: dict) -> bool:
     said = lambda x: f"{x['name']} {x.get('label') or ''}".replace("_", " ")
     return v["type"] == "number" and v.get("measure") == "scale" and bool(re.search(r"\b(hours|hrs|minutes|mins)\b", said(v), re.I) and _SPENT.search(said(v)) and _SPENT_ON.search(said(by))
                                                                                     or re.fullmatch(r"\W*(total )?(hours|hrs)\W*", str(v.get("label") or v["name"]), re.I) and dated.who_worked([str(by.get("label") or by["name"])]))
+
+
+def a_timesheet(variables: dict[str, dict], v: dict) -> bool:
+    """Whether a column of hours is a log of them: dated, with several rows
+    for each person or job. In a list of staff, a row each, Hours are those
+    of a contract."""
+    several = lambda w: 2 * (w.get("stats") or {}).get("distinct", 0) <= (w.get("stats") or {}).get("valid", 0)
+    return any(w["type"] == "date" for w in variables.values()) and any(several(w) and time_spent(v, w) for w in variables.values() if w is not v)
 
 
 A_CHART_FOR_EACH = 12            # past this many groups, one table of them all before a chart for each
@@ -1378,6 +1386,10 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered.append(one)
     if goal in ("describe", "groups") and not numbered and (one := still_in_date(files, meta, goal, variables, slots)):
         return [one]
+    if goal in ("describe", "groups", "repeated") and not numbered and (one := against_its_limit(files, meta, goal, variables, slots)):
+        return [one]
+    if goal == "describe" and not numbered and (one := how_overdue(files, meta, variables, slots)):
+        numbered.append(one)
     if goal in ("describe", "groups") and not numbered and (one := large_and_small_alike(files, meta, goal, variables, slots)):
         numbered.append(one)
     if goal in ("describe", "groups", "predict") and not numbered and (one := part_time_pay(files, meta, goal, variables, slots)):
@@ -1679,6 +1691,58 @@ def still_in_date(files, meta: dict, goal: str, variables: dict[str, dict], slot
     return {"kind": "in_date", "variable": ends[0], "text": text, "fills": fills, "fix": fix, "fix_label": f"{label}, leaving out those with no date" if blank else label,
             **({"ways": [{"fix": {**fix, "blank": "no"}, "fix_label": f"{label}, with no date as a no"}]} if blank else {}),
             **({"or": {k: or_[k] for k in ("fix", "fix_label", "becomes")}} if or_ and "fix" in or_ and or_.get("becomes") else {})}
+
+
+def against_its_limit(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """In stock, beside the level at which each is ordered again: which are
+    at it is what the list is kept for (limits.py)."""
+    from . import limits
+    from .transforms import free_name
+
+    role = {"groups": "outcome", "repeated": "measures"}.get(goal, "vars")
+    about = [n for n in as_list(slots.get(role)) if n in variables]
+    said = lambda n: re.sub(r" \([^()]{1,12}\)$", "", variables[n].get("label") or n)
+    tried = [(n, *found) for n in about if (found := limits.limit_of(variables[n], list(variables.values())))]
+    if len(tried) != 1 or set(about) - set(tried[0][:2]):
+        return None
+    n, limit, side = tried[0]
+    d = files.read_frame(meta, [n, limit]).dropna()
+    sign, how = limits.past_it(side, limits.said_of(variables[limit]))
+    if len(d) < 5:
+        return None
+    past = int({"<": d[n] < d[limit], "<=": d[n] <= d[limit], ">": d[n] > d[limit]}[sign].sum())
+    into = free_name(f"{n[:40]}_{how.replace(' ', '_')}_limit", list(variables))
+    if not past or past == len(d) or any(re.search(rf"\b{how} {re.escape(said(limit))}$", str(v.get("label") or ""), re.I) for v in variables.values()):               # none are, or it is made already
+        return None
+    fills = {"outcome": [into]} if goal == "groups" else {"vars": [into]}
+    return {"kind": "against_its_limit", "variable": n, "becomes": into, **({"goal": "describe"} if goal == "repeated" else {}), "fills": fills,
+            "text": f"{said(n)} has {said(limit)} beside it, and {past:,} of these {len(d):,} {'is' if past == 1 else 'are'} {how} it. An average does not show which. Tally can make that a yes or a no for each, to count, compare, or list only those.",
+            "fix": {"op": "past_limit", "var": n, "limit": limit, "how": how.replace(" ", "_"), "into": into}, "fix_label": f"See which are {how} it"}
+
+
+def how_overdue(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Money owed, with how many days late each bill is: added up for those
+    not yet due, up to 30 days, up to 60 and so on, as an aged debt report has it."""
+    from . import limits
+    from .transforms import free_name
+
+    about = [n for n in as_list(slots.get("vars")) if n in variables]
+    if as_list(slots.get("by")) or not 1 <= len(about) <= 2 or any(v.get("cuts") for v in variables.values()):
+        return None
+    number = [v for v in variables.values() if v["type"] == "number" and v.get("measure") == "scale"]
+    late = [v["name"] for v in number if limits.is_days_late(limits.said_of(v))]
+    owed = [v["name"] for v in number if limits.is_owed(limits.said_of(v))]
+    if len(late) != 1 or len(owed) != 1 or set(about) - {late[0], owed[0]}:
+        return None
+    days = files.read_frame(meta, late)[late[0]].dropna()
+    if len(days) < 10 or days.max() <= limits.AGES[1] or (days % 1 != 0).any():
+        return None
+    label = lambda n: re.sub(r" \([^()]{1,12}\)$", "", variables[n].get("label") or n)
+    cuts = [c for c in limits.AGES if c < days.max() and c >= days.min()]
+    into = free_name(f"{late[0][:50]}_banded", list(variables))
+    return {"kind": "how_overdue", "variable": owed[0], "fills": {"vars": owed, "by": [into]},
+            "text": f"{label(owed[0])} can be added up by how late it is: up to 30 days, 31 to 60 and so on. That is how a list of debts is mostly read.",
+            "fix": {"op": "bins", "var": late[0], "into": into, "method": "cutpoints", "cuts": cuts}, "fix_label": "Add it up by how late it is"}
 
 
 _PAID = re.compile(r"\b(salar(y|ies)|pay|wages?|earnings|remuneration)\b", re.I)

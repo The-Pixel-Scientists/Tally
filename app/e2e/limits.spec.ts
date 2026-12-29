@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// A stock list beside its reorder levels, and unpaid bills beside how many
+// days late each is: what is wanted of either is one press away.
+
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+async function open(page: Page, name: string, lines: string[]) {
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
+  await page.goto('/');
+  await expect(page.getByText('Engine ready')).toBeVisible();
+  await page.locator('input[type=file]').first().setInputFiles({ name: `${name}.csv`, mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n')) });
+  await expect(page.getByRole('button', { name }).first()).toBeVisible();
+  await page.keyboard.press('Control+2');
+}
+
+async function add(page: Page, slot: number, option: RegExp) {
+  await page.getByRole('button', { name: /^Add (a variable|another)/ }).nth(slot).click();
+  await page.getByRole('option', { name: option }).first().click();
+  await page.keyboard.press('Escape');
+}
+
+test('which of the stock is at its reorder level', async ({ page }) => {
+  const rows = Array.from({ length: 60 }, (_, i) => `Item ${i},${['Paper', 'Ink', 'Pens'][i % 3]},${(i * 7) % 90},${[20, 10, 40, 5][i % 4]}`);
+  const low = rows.filter((r) => Number(r.split(',')[2]) <= Number(r.split(',')[3])).length;
+  await open(page, 'e2e shelves', ['Item,Category,In stock,Reorder level', ...rows]);
+  await page.getByRole('button', { name: /^Describe my data/ }).click();
+  await add(page, 0, /In stock/);
+  await page.getByRole('button', { name: /^Look at/ }).click();
+  await expect(page.getByText(`In stock has Reorder level beside it, and ${low} of these 60 are at or below it.`)).toBeVisible();
+  await page.getByRole('button', { name: 'See which are at or below it' }).click();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: 'Run Frequencies' }).click();
+  await expect(page.getByText(/% of the 60 cases with an answer have “Yes” for In stock at or below Reorder level/)).toBeVisible();
+});
+
+test('what is owed, added up by how late it is', async ({ page }) => {
+  const rows = Array.from({ length: 80 }, (_, i) => `${'ABCDEFGH'[i % 8]} Ltd,${Math.max(0, ((i * 11) % 150) - 30)},${100 + i * 3.5}`);
+  await open(page, 'e2e debtors', ['Customer,Days overdue,Amount outstanding (£)', ...rows]);
+  await page.getByRole('button', { name: /^Describe my data/ }).click();
+  await add(page, 0, /Amount outstanding/);
+  await page.getByRole('button', { name: /^Look at/ }).click();
+  await page.getByRole('button', { name: 'Add it up by how late it is' }).click();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: /^Run / }).first().click();
+  await expect(page.getByText(/Added together, Amount outstanding comes to £19,060/)).toBeVisible();
+  await expect(page.getByRole('cell', { name: '31 to 60' }).or(page.getByRole('rowheader', { name: '31 to 60' })).first()).toBeVisible();
+});
