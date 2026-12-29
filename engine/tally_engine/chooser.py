@@ -56,7 +56,7 @@ def role(id, label, min=1, max=None, hint="", unless=""):
 
 GOALS = [
     {"id": "describe", "label": "Describe my data", "about": "Counts, averages, spread and charts.",
-     "roles": [role("vars", "Variables to describe"), role("by", "Separately for each group of", 0, 1)]},
+     "roles": [role("vars", "Variables to describe"), role("by", "Separately for each group of", 0, 2)]},
     {"id": "groups", "label": "Compare groups", "about": "Do men and women, or regions, differ on something?",
      "roles": [role("outcome", "What you measured"), role("groups", "The groups", 1, 3), role("allow", "Allowing for", 0, None, "What to hold steady, such as age or region")]},
     {"id": "repeated", "label": "Compare the same people at different times", "about": "Before and after, or several occasions or conditions.",
@@ -789,7 +789,20 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
     def few(n):                        # few enough answers to read as shares in a table
         return 2 <= levels(n) <= 7
 
-    if goal == "describe":
+    if goal == "describe" and len(got["by"]) == 2:             # one down the side and one across the top, which few analyses take
+        vs, by = got["vars"], got["by"]
+        num = [n for n in vs if kind(n) == "scale" and variables[n]["type"] == "number"]
+        sums = [] if weighted else [n for n in num if adds_up(variables[n]) or time_spent(variables[n], variables[by[0]])]
+        both = f"{label(by[0])} and {label(by[1])}"
+        if sums:
+            add("means", f"What {in_a_line([label(n) for n in sums])} {'adds' if len(sums) == 1 else 'add'} up to by {both}, with one down the side of the table, the other across the top, and the totals of each.",
+                {"vars": sums, "by": by}, {"total": True, "order": "total" if variables[by[0]]["type"] == "text" else "coded"})
+            out[-1]["title"] = "Totals and means"
+        if rest := [n for n in num if n not in sums]:
+            add("means", f"The average of {in_a_line([label(n) for n in rest])} by {both}, with one down the side of the table and the other across the top.", {"vars": rest, "by": by})
+        if cat := [n for n in vs if kind(n) != "scale"]:
+            add("crosstabs", f"A table of each answer by {label(by[0])} and another by {label(by[1])}, with percentages and a chi-square test.", {"rows": cat, "cols": by})
+    elif goal == "describe":
         vs, by = got["vars"], got["by"]
         cat = [n for n in vs if kind(n) != "scale"]
         num = [n for n in vs if kind(n) == "scale" and variables[n]["type"] == "number"]

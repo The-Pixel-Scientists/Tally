@@ -141,6 +141,14 @@ month, week, day of the week or hour. The groups keep their order and have their
 names, such as Mar 2025, and a month with nobody in it stays on the list. In Basic,
 choose the date itself, and Tally offers to group it.
 
+### Totals by two things at once
+
+For sales by month and product, or hours by team and month, choose the amount
+under **Describe my data** and both groupings under **Separately for each group
+of**. One goes down the side of the table and the other across the top, with the
+totals at the ends, as in a spreadsheet's pivot table. Where one of them is a date,
+Tally offers to group it by month first.
+
 ### How many there were at a time
 
 With a row for each member, member of staff, case or tenancy, and the day each

@@ -430,3 +430,47 @@ def test_a_group_told_by_a_long_decimal_has_a_short_name(study):
     close = [1.00000000011] * 6 + [1.00000000022] * 6
     said = json.dumps(study(pd.DataFrame({"cpi": close, "price": price})).run("ttest_independent", vars=["price"], by=["cpi"]).result["blocks"])
     assert "1.00000000011" in said and "1.00000000022" in said, "two groups, two names"
+
+
+SALES = pd.DataFrame({
+    "month": pd.Categorical(["Jan 2026", "Jan 2026", "Feb 2026", "Feb 2026", "Mar 2026", "Apr 2026", "Apr 2026"]).astype(str),
+    "product": ["Mugs", "Cards", "Mugs", "Mugs", "Cards", "Mugs", "Cards"], "Total (£)": [9.5, 2.75, 19.0, 9.5, 5.5, 28.5, 0.1]})
+
+
+def test_two_groupings_make_a_table_with_totals_at_its_ends(study):
+    s = study(SALES)
+    amount = s.meta["variables"][2]["name"]
+    for by in (["month", "product"], ["product", "month"]):             # months go down the side whichever was chosen first
+        out = s.run("means", {"total": True, "order": "total"}, vars=[amount], by=by)
+        table = out.table("added together")
+        assert [c["label"] for c in table["columns"]] == ["month", "Cards", "Mugs", "Total"]
+        assert [(r["g0"], r["v0"], r["v1"], r["all"]) for r in table["rows"]] == [
+            ("Jan 2026", 2.75, 9.5, 12.25), ("Feb 2026", None, 28.5, 28.5), ("Mar 2026", 5.5, None, 5.5), ("Apr 2026", 0.1, 28.5, pytest.approx(28.6)), ("Total", pytest.approx(8.35), 66.5, pytest.approx(74.85))]
+        assert {c["format"] for c in table["columns"][1:]} == {"num2"}                                                                # £28.50 under £2.75, and not 28.5
+        assert next(c["kind"] for c in out.charts()) == "line" and "A gap is where no case is in both groups." in table["footnotes"]
+        assert "Taking each by itself, the most by month is from “Apr 2026” (£28.60, 38%), and by product from “Mugs” (£66.50, 89%)." in out.plain()
+
+
+def test_an_average_at_the_end_is_of_the_cases_and_not_of_the_averages(study):
+    df = pd.DataFrame({"town": ["A", "A", "A", "B", "B"], "sex": ["f", "f", "m", "f", "m"], "score": [1.0, 3.0, 8.0, 5.0, 9.0]})
+    out = study(df).run("means", vars=["score"], by=["town", "sex"])
+    table = out.table("averages")
+    assert [(r["g0"], r["v0"], r["v1"], r["all"]) for r in table["rows"]] == [("A", 2.0, 8.0, 4.0), ("B", 5.0, 9.0, 7.0), ("All", 3.0, 8.5, pytest.approx(5.2))]
+    assert out.charts()[0]["kind"] == "bar" and not out.charts()[0]["stacked"]
+
+
+def test_the_longer_grouping_goes_down_and_two_long_ones_stay_a_list(study):
+    df = pd.DataFrame({"a": [f"a{i % 3}" for i in range(400)], "b": [f"b{i % 20:02d}" for i in range(400)], "c": [f"c{i % 14:02d}" for i in range(400)], "y": np.arange(400.0)})
+    s = study(df, known={k: {"measure": "nominal"} for k in "abc"})
+    assert len(s.run("means", vars=["y"], by=["a", "b"]).table("averages")["rows"]) == 21
+    assert not any("averages" in t["title"] for t in s.run("means", vars=["y"], by=["c", "b"]).tables())
+
+
+def test_the_guide_puts_one_grouping_across(study):
+    from tally_engine import chooser
+
+    s = study(SALES)
+    amount = s.meta["variables"][2]["name"]
+    first = chooser.suggest_tried(s.files, s.meta, "describe", {"vars": [amount], "by": ["month", "product"]})[0]
+    assert first["procedure"] == "means" and first["slots"]["by"] == ["month", "product"] and first["options"]["total"]
+    assert chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["product"], "by": ["month", "product"]}) is not None
