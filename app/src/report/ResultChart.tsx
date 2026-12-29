@@ -13,7 +13,7 @@ import { TIMES, useReading } from '../app/reading.ts';
 import { useStore } from '../app/store.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { ChartEditor } from './ChartEditor.tsx';
-import { chartPicture, svgToPng, wholePicture } from './exportImages.ts';
+import { chartPicture, dataUrlBytes, svgToPng, wholePicture } from './exportImages.ts';
 import { chartReport, savePdf } from './exportPdf.ts';
 import { fileName, pickSavePath, saveMade } from './saveFile.ts';
 import { inDesktop } from '../shell/desktop.ts';
@@ -255,7 +255,11 @@ async function chartPng(chart: Chart, size?: ChartEdits['size']): Promise<Blob> 
   const made = SIZES[size ?? 'report'];
   const picture = wholePicture(chart, made.width);
   if (!picture) throw new Error(t('This chart could not be drawn as a picture.'));
-  return (await fetch(await svgToPng(picture.svg, picture.width, picture.height, made.frame))).blob();
+  try {
+    return new Blob([dataUrlBytes(await svgToPng(picture.svg, picture.width, picture.height, made.frame))], { type: 'image/png' });
+  } catch {
+    throw new Error(t('This chart could not be drawn as a picture.'));          // what a web view says of it is no help to anybody
+  }
 }
 
 /** Puts the chart on the clipboard, to be pasted where it is wanted. */

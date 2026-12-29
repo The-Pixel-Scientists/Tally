@@ -623,6 +623,7 @@ const CAUTION_TITLES: Record<string, string> = {
   several_each: msg('Several rows from each'),
   not_all_over: msg('Some may not be over yet'),
   needs_bands: msg('A number where categories are needed'),
+  not_a_group: msg('Not a group to compare'),
   refused: msg('The usual test will not run on these'),
 };
 

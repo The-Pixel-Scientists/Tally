@@ -118,6 +118,14 @@ export async function svgToPng(svgText: string, width: number, height: number, f
   return canvasPng(svgText, width, height, frame);
 }
 
+/** The bytes in a picture's data: address. Never fetch one: the app's content rule lets pictures come from such an address and requests go only to its own engine, so in the window it fails (#507). */
+export function dataUrlBytes(url: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(url.slice(url.indexOf(',') + 1));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
 async function canvasPng(svgText: string, width: number, height: number, frame?: { width: number; height: number }): Promise<string> {
   const url = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }));
   try {

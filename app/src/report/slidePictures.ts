@@ -8,19 +8,12 @@
 import { describeChart, SIZES, type Chart, type ChartTheme } from '@tally/charts';
 
 import type { Result } from '../engine/types.ts';
-import { chartPicture, lightTheme, shownChart, svgToPng } from './exportImages.ts';
+import { chartPicture, dataUrlBytes, lightTheme, shownChart, svgToPng } from './exportImages.ts';
 import { makeZip, type ZipEntry } from './zip.ts';
 import { t } from '../i18n/index.ts';
 
 /** Words as part of a file's name. */
 export const fileSafe = (s: string) => s.replace(/["'“”‘’]/g, '').replace(/[^\p{L}\p{N} ._()-]+/gu, '_').replace(/\s+/g, ' ').trim().slice(0, 60) || 'chart';
-
-function dataUrlBytes(url: string): Uint8Array {
-  const binary = atob(url.slice(url.indexOf(',') + 1));
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
 
 export interface SlidePictures {
   zip: Uint8Array;

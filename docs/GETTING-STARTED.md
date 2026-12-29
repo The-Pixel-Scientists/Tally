@@ -139,7 +139,8 @@ A date has nearly as many answers as cases. To count or compare by when things
 happened, choose **Change**, **Values**, **Group dates**, and say by year, quarter,
 month, week, day of the week or hour. The groups keep their order and have their
 names, such as Mar 2025, and a month with nobody in it stays on the list. In Basic,
-choose the date itself, and Tally offers to group it.
+choose the date itself, and Tally offers to group it. It then counts how many there
+were each month, and says so when the first or last month is only part of one.
 
 ### Totals by two things at once
 
@@ -153,6 +154,10 @@ With a date alone and more than one year of it, Tally also offers to set one yea
 beside another, January beside January. The difference is worked out over the
 months that both years have, so a year that is not over yet is held against the
 same part of the last one.
+
+A budget and what was spent of it, chosen together, are set side by side for each
+department: what each comes to, the difference, and who went over and by how much.
+With departments and months both, a table shows where it went over and under.
 
 ### How many there were at a time
 

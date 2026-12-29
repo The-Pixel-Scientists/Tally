@@ -687,7 +687,7 @@ def test_budget_and_actual_are_added_up_side_by_side(files):
     foot = table["rows"][-1]
     assert (foot["v0"], foot["v1"], foot["gap"]) == (184000, 179350, -4650) and round(foot["of"], 2) == 97.47
     said = str(out.result["blocks"])
-    assert "which is 4,650 (2.5%) less" in said and "higher than Budget for 1 of the 5 and lower for 3" in said and "“Training”: 5,000 and 1,200" in said
+    assert "which is £4,650 (2.5%) less" in said and "1 of the 5 went over: “Travel” (by £1,650, 21%)" in said and "Furthest under is “Training” (by £3,800, 76%)" in said
     assert len(out.charts()) == 1
     shares = s.run("means", {"total": True}, vars=[budget, used], by=["Category"])          # money beside percentages has no one total
     assert len(shares.charts()) == 2
@@ -1423,3 +1423,26 @@ def test_what_the_guide_works_out_is_from_the_answers_in_use(files, left_out):
     for goal, slots, first in (("groups", {"outcome": ["Wait"], "groups": ["Site"]}, "ttest_independent"), ("predict", {"outcome": ["Wait"], "predictors": ["Site"]}, "regression_linear")):
         found = chooser.suggest_tried(files, meta, goal, slots)
         assert found[0]["procedure"] == first and not any("9,999" in s["why"] or "average is" in s["why"] for s in found)
+
+
+def test_three_who_preferred_not_to_say_are_no_group_to_compare(files):
+    r = np.random.default_rng(2)
+    said = ["Female"] * 60 + ["Male"] * 50 + ["Non-binary"] * 6 + ["Prefer not to say"] * 3
+    s = Study(files, pd.DataFrame({"Gender": said, "Salary (£)": r.normal(40000, 6000, len(said)).round(0)}))
+    pay = s.meta["variables"][1]["name"]
+    (one,) = chooser.cautions(s.files, s.meta, "groups", {"outcome": [pay], "groups": ["Gender"]})
+    assert one["kind"] == "not_a_group" and one["fix_label"] == "Leave out Prefer not to say"
+    assert one["text"] == "“Prefer not to say” is no answer to Gender, and would be compared as a group like the rest (3 cases)."
+    s.meta = transforms.apply(s.files, s.meta["id"], one["fix"]["op"], {k: v for k, v in one["fix"].items() if k != "op"})["meta"]
+    slots = {"outcome": [pay], "groups": [one["becomes"]]}
+    assert not chooser.cautions(s.files, s.meta, "groups", slots)
+    first = chooser.suggest_tried(s.files, s.meta, "groups", slots)[0]
+    assert "“Prefer not to say”" not in " ".join(s.run(first["procedure"], first["options"], **first["slots"]).plain())
+
+
+@pytest.mark.parametrize("sizes, said", [((60, 50, 2), "“C” has only 2 cases."), ((60, 50, 1), "“C” has only 1 case."), ((4, 4, 4), None), ((3, 6, 6), None), ((60, 50, 20), None)])
+def test_a_group_of_two_among_many_is_told_of_and_a_small_trial_is_not(files, sizes, said):
+    r = np.random.default_rng(3)
+    s = Study(files, pd.DataFrame({"Site": [g for g, n in zip("ABC", sizes) for _ in range(n)], "Score": r.normal(50, 9, sum(sizes)).round(2)}))
+    found = [c for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Score"], "groups": ["Site"]}) if c["kind"] == "not_a_group"]
+    assert [c["text"].startswith(said) for c in found] == ([True] if said else [])

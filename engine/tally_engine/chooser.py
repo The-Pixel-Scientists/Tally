@@ -691,6 +691,19 @@ def adds_up(v: dict) -> bool:
     return v["type"] == "number" and v.get("measure") == "scale" and amounts_to_add(f"{v['name']}\n{v.get('label') or ''}")
 
 
+# What stands beside a budget, or beside another year's: named so, it says nothing of being added up by itself.
+_BESIDE_AN_AMOUNT = re.compile(r"\b(actuals?|outturn|forecast|target|plan(ned)?|last year|this year|prior year|ytd|variance|(19|20)\d\d)\b", re.I)
+
+
+def all_that_add_up(variables: dict[str, dict], names: list[str], by: dict | None = None) -> list[str]:
+    """Those of these that can be added together: Budget, and Actual in the same money beside it."""
+    said = lambda n: f"{n} {variables[n].get('label') or ''}".replace("_", " ")
+    unit = lambda n: m[1] if (m := re.search(r"\(([^()]*)\)\s*$", str(variables[n].get("label") or ""))) else ""
+    plainly = {n for n in names if adds_up(variables[n]) or by and time_spent(variables[n], by)}
+    units = {unit(n) for n in plainly}
+    return [n for n in names if n in plainly or variables[n].get("measure") == "scale" and unit(n) in units and "%" not in said(n) and _BESIDE_AN_AMOUNT.search(said(n))]
+
+
 _SPENT = re.compile(r"\b(duration|time( spent)?|hours|hrs|minutes|mins|logged|tracked)\b", re.I)
 _SPENT_ON = re.compile(r"\b(projects?|clients?|tasks?|activit(y|ies)|matters?|jobs?|work ?(package|type|stream)|cost cent(re|er)|budget code)\b", re.I)
 
@@ -792,7 +805,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
     if goal == "describe" and len(got["by"]) == 2:             # one down the side and one across the top, which few analyses take
         vs, by = got["vars"], got["by"]
         num = [n for n in vs if kind(n) == "scale" and variables[n]["type"] == "number"]
-        sums = [] if weighted else [n for n in num if adds_up(variables[n]) or time_spent(variables[n], variables[by[0]])]
+        sums = [] if weighted else all_that_add_up(variables, num, variables[by[0]])
         both = f"{label(by[0])} and {label(by[1])}"
         if sums:
             add("means", f"What {in_a_line([label(n) for n in sums])} {'adds' if len(sums) == 1 else 'add'} up to by {both}, with one down the side of the table, the other across the top, and the totals of each.",
@@ -848,25 +861,29 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if by:
             if cat:
                 add("crosstabs", f"A table of each answer by {label(by[0])}, with percentages and a chi-square test.", {"rows": cat, "cols": by})
-            sums = [] if weighted else [n for n in num if adds_up(variables[n]) or time_spent(variables[n], variables[by[0]])]
+            sums = [] if weighted else all_that_add_up(variables, num, variables[by[0]])
             if sums and alone:
                 out[0]["options"].update(total=True, order="total")
                 out[0]["title"] = "Totals and means"
             elif sums:
                 when = _TURNS.search(f"{by[0]} {variables[by[0]].get('label') or ''}".replace("_", " ")) or variables[by[0]]["type"] != "text"
-                add("means", f"What {label(sums[0])} adds up to for each group of {label(by[0])}, with each group's share of the whole and its average.", {"vars": sums, "by": by}, {"total": True, "order": "coded" if when else "total"})
+                add("means", f"What {label(sums[0])} adds up to for each group of {label(by[0])}, with each group's share of the whole and its average." if len(sums) == 1 else
+                    f"What {in_a_line([label(n) for n in sums])} add up to for each group of {label(by[0])}, side by side{', and how far apart they are' if len(sums) == 2 else ''}.", {"vars": sums, "by": by}, {"total": True, "order": "coded" if when else "total"})
                 out[-1]["title"] = "Totals and means"
+                if 1 < len(sums) == len(vs):    # budget beside actual is asked about for what each comes to, and not for whether departments differ
+                    out.insert(0, out.pop())
             if num and not alone:
                 add("explore", f"Averages, spread, box plots and histograms for each group of {label(by[0])}.", {"vars": num, "by": by})
                 if not sums and not alone:
                     add("means", "A compact table of means and standard deviations by group.", {"vars": num, "by": by})
         else:
             if cat:
-                add("frequencies", "These are groups, so counts and percentages describe them best.", {"vars": cat},
+                when = re.fullmatch(r".* \((month|week|quarter|year)\)", str(variables[cat[0]].get("label") or "")) if len(cat) == 1 else None
+                add("frequencies", f"How many there were each {when[1]}, and which had the most." if when else "These are groups, so counts and percentages describe them best.", {"vars": cat},
                     {"order": "count"} if any(variables[n]["type"] == "text" and kind(n) == "nominal" and levels(n) > 20 for n in cat) else None)
             if num:
-                sums = [] if weighted else [n for n in num if adds_up(variables[n])]
-                add("descriptives", "These are numbers, so the mean, spread and range describe them best." + (f" {label(sums[0])} can be added up too, so its sum is there." if sums else ""), {"vars": num},
+                sums = [] if weighted else all_that_add_up(variables, num)
+                add("descriptives", "These are numbers, so the mean, spread and range describe them best." + (f" {in_a_line([label(n) for n in sums])} can be added up too, so {'its sum is' if len(sums) == 1 else 'their sums are'} there." if sums else ""), {"vars": num},
                     {"stats": ["n", "sum", "mean", "sd", "min", "max"]} if sums else None)
                 add("explore", "A fuller look: medians, percentiles, box plots, histograms and a test of normality.", {"vars": num})
             if len(cat) >= 2 and not one:
@@ -1475,7 +1492,52 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         many = next(crowded(proc, first["slots"], variables, counter(files, meta)), None)
         out.append({"kind": "refused", "text": f"{first['title']} is the usual choice for these, but it will not run on them as they are. {refused}",
                     **({"variable": many[1], **larger} if many and (larger := largest_kept(files, meta, proc, many[0], many[1], first["slots"])) else {})})
+    elif goal == "groups" and (one := not_a_group(files, meta, variables, slots)):
+        out.append(one)
     return out + empty
+
+
+def not_a_group(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
+    """Three people who preferred not to say are no group to set beside the
+    women and the men, and neither is one of four among hundreds. In a
+    trial with four in every group they are what there is."""
+    from . import ratings
+    from .datasets import code_key, missing_mask
+    from .transforms import free_name
+
+    outcomes = [n for n in as_list(slots.get("outcome")) if n in variables]
+    for n in as_list(slots.get("groups")):
+        v = variables.get(n)
+        if v is None or v["type"] not in ("text", "number") or v.get("measure") == "scale" or not 3 <= groups_in(v) <= MANY_GROUPS or v["type"] == "number" and not v.get("values"):
+            continue
+        df = files.read_frame(meta, [n, *outcomes])
+        df = df[df[n].notna() & df[outcomes].notna().any(axis=1) & ~missing_mask(df[n], v)]
+        counts = df[n].value_counts()
+        values = v.get("values") or {}
+        called = {g: str(values.get(code_key(g), g if isinstance(g, str) else code_key(g))).strip() for g in counts.index}
+        none = [g for g in counts.index if ratings.no_answer(called[g])]
+        rest = counts.drop(none)
+        usual = float(rest[rest >= FEW_IN_GROUP].median()) if (rest >= FEW_IN_GROUP).any() else 0.0
+        few = [g for g in rest.index if rest[g] < FEW_IN_GROUP and rest[g] < 0.2 * usual] if v.get("measure") == "nominal" and ratings.in_order(list(called.values())) is None else []
+        kept = [g for g in rest.index if g not in few]
+        if not none + few or len(kept) < 2:
+            continue
+        what = v.get("label") or n
+        quoted = lambda gs: in_a_line([f"“{called[g]}”" for g in gs], 4)
+        said = [f"{quoted(none)} {'is' if len(none) == 1 else 'are'} no answer to {what}, and would be compared as {'a group' if len(none) == 1 else 'groups'} like the rest ({int(counts[none].sum()):,} case{'' if int(counts[none].sum()) == 1 else 's'})."] if none else []
+        if few:
+            sizes = [int(counts[g]) for g in few]
+            said.append(f"{quoted(few)} {'has only' if len(few) == 1 else 'have only' if len(set(sizes)) == 1 else 'have'} "
+                        + (f"{sizes[0]} case{'' if sizes[0] == 1 else 's'}{'' if len(few) == 1 else ' each'}" if len(set(sizes)) == 1 else f"fewer than {FEW_IN_GROUP} cases each") + ". A figure for so few is mostly chance.")
+        away = [*none, *few]
+        rest_of = f"the {len(away)} of them" if len(away) > 2 else " and ".join(called[g] for g in away)
+        name = free_name(f"{n[:52]}_compared", [x["name"] for x in meta["variables"]])
+        together = rest_together({**meta, "variables": meta["variables"]}, v, counts.drop(none), few=FEW_IN_GROUP) if few and not none else {}
+        return {"kind": "not_a_group", "variable": n, "text": " ".join(said), "becomes": name, "fix_label": f"Leave out {rest_of}",
+                "fix": {"op": "recode", "vars": [n], "into": [name], "labels": [f"{what} ({'larger groups' if few else 'those who answered'})"],
+                        "rules": [*({"from": g if isinstance(g, str) else float(g), "to": "missing"} for g in away), {"from": "else", "to": "copy"}]},
+                **({"or": together} if together else {})}
+    return None
 
 
 _PERIOD = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\b|\bq[1-4]\b|\b(week|wk|month|day|year|quarter|period)\s*\d+\b|\b(19|20)\d\d\b", re.I)
