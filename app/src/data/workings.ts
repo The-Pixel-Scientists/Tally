@@ -114,12 +114,19 @@ export function asName(typed: string): string {
 }
 
 /** A name a formula can use that no variable has: Income less Costs (£) is income_less_costs. */
-export function freeName(words: string, variables: Variable[]): string {
+export function freeName(words: string, variables: Pick<Variable, 'name'>[], ending = ''): string {
   const bare = slug(words).toLowerCase();
-  const name = /^[a-z]/.test(bare) ? bare : `worked_out${bare ? `_${bare}` : ''}`;
+  const name = `${/^[a-z]/.test(bare) ? bare : `worked_out${bare ? `_${bare}` : ''}`}${ending}`;
   const taken = new Set(variables.map((v) => v.name.toLowerCase()));
   for (let k = 1; ; k++) {
     const tried = k === 1 ? name : `${name}_${k}`;
     if (!taken.has(tried)) return tried;
   }
+}
+
+/** The same for several at once, no two of them alike. */
+export function freeNames(from: string[], variables: Pick<Variable, 'name'>[], ending: string): string[] {
+  const names: { name: string }[] = [];
+  for (const words of from) names.push({ name: freeName(words, [...variables, ...names], ending) });
+  return names.map((n) => n.name);
 }

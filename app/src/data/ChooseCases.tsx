@@ -238,6 +238,7 @@ function OneBox({ n, of, box, file, onChange, onRemove }: { n: number; of?: numb
               {end === 'from' ? t('From') : t('To')}
               <input
                 type={v.type === 'date' ? 'date' : 'text'}
+                placeholder={v.type === 'date' ? '2025-06-30' : undefined} // shown where a box for a date is one to type in
                 inputMode={v.type === 'date' ? undefined : 'decimal'}
                 value={String(box[end] ?? '')}
                 onChange={(e) => onChange({ from: '', to: '', ...box, [end]: e.target.value })}

@@ -38,6 +38,7 @@ test('turning a scale round takes its labels along and says what the rules did',
   await list.getByRole('option', { name: / sat$/ }).click();
   await page.keyboard.press('Escape');
   await expect(list).toHaveCount(0);
+  await expect(dialog.getByText(/^Answers now 1 Very unhappy \(8\); 2 \(8\); 3 \(8\); 5 Very happy \(8\); 9 Refused \(8\)$/)).toBeVisible();
   await dialog.getByLabel('Into the same variables').check();
   for (const [n, [from, to]] of [['1', '5'], ['5', '1'], ['7', '1']].entries()) {
     if (n) await dialog.getByRole('button', { name: /Add a rule/ }).click();

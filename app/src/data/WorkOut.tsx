@@ -126,3 +126,32 @@ export function WhatBands({ file, bands }: { file: DataFile; bands: Record<strin
     </p>
   );
 }
+
+/** The answers there are now, which rules for new ones are written against. */
+export function AnswersNow({ file, of }: { file: DataFile; of: string[] }) {
+  const { engine } = useStore();
+  const [found, setFound] = useState('');
+  const names = of.join('\n');
+  useEffect(() => {
+    if (!engine || !names) return setFound('');
+    let here = true;
+    engine.choosing(file.id, { var: of[0]!, also: of.slice(1, 40), marked: true }).then(
+      (a) => {
+        if (!here || !a) return;
+        if (a.answers && a.answers.length <= 20) return setFound(a.answers.map((b) => (b.label ? t('{code} {label} ({n})', { code: b.value, label: b.label, n: b.n ?? 0 }) : t('{band} ({n})', { band: b.value, n: b.n ?? 0 }))).join('; '));
+        setFound(a.least !== undefined && a.most !== undefined ? t('From {least} to {most}.', { least: a.least.toLocaleString('en-GB'), most: a.most.toLocaleString('en-GB') }) : '');
+      },
+      () => here && setFound(''),
+    );
+    return () => {
+      here = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each choice of variables
+  }, [engine, file.id, names]);
+  if (!found) return null;
+  return (
+    <p className="text-sm wrap-anywhere text-muted">
+      <span className="font-semibold">{t('Answers now')}</span> {found}
+    </p>
+  );
+}

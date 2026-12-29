@@ -19,7 +19,7 @@ import { Icon } from '../ui/icons.tsx';
 import { SUMMARIES, measuresOf, needs, rulesOf } from './changes.ts';
 import type { Change, Field, Rule, Summary, Values } from './changes.ts';
 import { MergeAnswers } from './MergeAnswers.tsx';
-import { WhatBands, WhatItIs, WorkOut } from './WorkOut.tsx';
+import { AnswersNow, WhatBands, WhatItIs, WorkOut } from './WorkOut.tsx';
 import { asName, formulaOfWorking, workingOf } from './workings.ts';
 import { ChooseCases, HowMany, OwnGroups, Ticks, conditionOf } from './ChooseCases.tsx';
 import { t, tr } from '../i18n/index.ts';
@@ -162,7 +162,12 @@ function FieldInput({ field, file, values, set, id }: { field: Field; file: Data
         </fieldset>
       );
     case 'rules':
-      return <RulesInput rules={rulesOf(values)} onChange={(rules) => set(field.id, JSON.stringify(rules))} />;
+      return (
+        <div className="grid min-w-0 gap-3">
+          <AnswersNow file={file} of={[values.vars ?? []].flat()} />
+          <RulesInput rules={rulesOf(values)} onChange={(rules) => set(field.id, JSON.stringify(rules))} />
+        </div>
+      );
     case 'cases':
       return <ChooseCases file={file} boxes={str} formula={String(values.expr ?? '')} by={String(values.by ?? '')} set={set} />;
     case 'ticks':
@@ -171,7 +176,7 @@ function FieldInput({ field, file, values, set, id }: { field: Field; file: Data
       return (
         <label className="grid gap-1 text-sm font-semibold">
           {tr(field.label)}
-          <input type="date" value={str} onChange={(e) => set(field.id, e.target.value)} aria-describedby={described} className="min-h-control w-48 rounded-md border border-edge bg-surface px-2.5 text-sm" />
+          <input type="date" placeholder="2025-06-30" value={str} onChange={(e) => set(field.id, e.target.value)} aria-describedby={described} className="min-h-control w-48 rounded-md border border-edge bg-surface px-2.5 text-sm" />
           {hint}
         </label>
       );

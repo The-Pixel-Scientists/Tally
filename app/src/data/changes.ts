@@ -6,7 +6,7 @@
 
 import type { DataFile, Measure, VariableType } from '../engine/types.ts';
 import { msg, t, tr } from '../i18n/index.ts';
-import { formulaOfWorking, freeName, lackingOfWorking, nameOfWorking, workingOf } from './workings.ts';
+import { asName, formulaOfWorking, freeName, freeNames, lackingOfWorking, nameOfWorking, workingOf } from './workings.ts';
 import { mergingOf, settled } from './merging.ts';
 import { boxesOf, groupsOf, lacking, wholeFormula } from './conditions.ts';
 
@@ -303,15 +303,15 @@ export const CHANGES: Change[] = [
           { value: 'same', label: msg('Into the same variables'), hint: msg('Values no rule names stay as they are.') },
         ],
       },
-      { kind: 'list', id: 'names', label: msg('New names'), hint: msg('One for each variable, in order, separated by commas.'), when: (v) => one(v, 'into') === 'new' },
+      { kind: 'list', id: 'names', label: msg('New names'), hint: msg('One for each variable, in order, separated by commas. Left empty, each is named after the old one, such as q1_recoded.'), when: (v) => one(v, 'into') === 'new' },
       { kind: 'rules', id: 'rules', label: msg('Rules') },
     ],
-    body: (v) => ({
+    body: (v, file) => ({
       vars: many(v, 'vars'),
       rules: rulesOf(v)
         .filter((r) => r.from.trim() && r.to.trim())
         .map((r) => ({ from: ruleFrom(r.from), to: ruleTo(r.to) })),
-      ...(one(v, 'into') === 'new' ? { into: list(text(v, 'names')) } : {}),
+      ...(one(v, 'into') === 'new' ? { into: text(v, 'names') ? list(text(v, 'names')).map((n) => asName(String(n))) : freeNames(many(v, 'vars'), file?.variables ?? [], '_recoded') } : {}),
     }),
     verb: msg('Recode'),
   },
@@ -337,7 +337,7 @@ export const CHANGES: Change[] = [
       { kind: 'number', id: 'n', label: msg('How many bands'), min: 2, max: 20, when: (v) => one(v, 'method') !== 'cutpoints' },
       { kind: 'list', id: 'cuts', label: msg('Cut points'), numeric: true, hint: msg('The top of each band but the last, such as 24, 44, 64.'), when: (v) => one(v, 'method') === 'cutpoints' },
     ],
-    body: (v, file) => ({ var: one(v, 'var'), into: text(v, 'into') || freeName(`${one(v, 'var')} band`, file?.variables ?? []), method: one(v, 'method'), ...(one(v, 'method') === 'cutpoints' ? { cuts: list(text(v, 'cuts'), true) } : { n: Number(text(v, 'n')) }) }),
+    body: (v, file) => ({ var: one(v, 'var'), into: text(v, 'into') || freeName(one(v, 'var'), file?.variables ?? [], '_band'), method: one(v, 'method'), ...(one(v, 'method') === 'cutpoints' ? { cuts: list(text(v, 'cuts'), true) } : { n: Number(text(v, 'n')) }) }),
     verb: msg('Make bands'),
   },
   {
@@ -485,7 +485,7 @@ export const CHANGES: Change[] = [
       },
       { kind: 'vars', id: 'by', label: msg('Within groups of'), hint: msg('Optional.'), min: 0, max: 3, ...CATEGORIES },
     ],
-    body: (v, file) => ({ var: one(v, 'var'), into: text(v, 'into') || freeName(`${one(v, 'var')} rank`, file?.variables ?? []), order: one(v, 'order'), ties: one(v, 'ties'), by: many(v, 'by') }),
+    body: (v, file) => ({ var: one(v, 'var'), into: text(v, 'into') || freeName(one(v, 'var'), file?.variables ?? [], '_rank'), order: one(v, 'order'), ties: one(v, 'ties'), by: many(v, 'by') }),
     verb: msg('Rank'),
   },
   {
