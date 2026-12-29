@@ -26,6 +26,20 @@ export function boxesOf(kept: string): PickedCases[] {
 const quoted = (text: string) => JSON.stringify(text);
 const written = (value: string | number, v: Variable) => (v.type === 'number' ? String(value) : quoted(String(value)));
 
+/** A group to be made: its name, and the conditions that put a case in it. */
+export interface OwnGroup {
+  name: string;
+  boxes: PickedCases[];
+}
+export function groupsOf(kept: string): OwnGroup[] {
+  try {
+    const held = JSON.parse(kept || '[]') as OwnGroup[];
+    return held.length ? held : [{ name: '', boxes: [{ var: '' }] }];
+  } catch {
+    return [{ name: '', boxes: [{ var: '' }] }];
+  }
+}
+
 /** One box as a formula; null while it does not say enough. */
 export function formulaOf(box: PickedCases, v: Variable | undefined): string | null {
   if (!v) return null;

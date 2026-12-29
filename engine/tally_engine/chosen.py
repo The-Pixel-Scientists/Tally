@@ -78,7 +78,7 @@ class _Teller:
             return f"“{called}”"
         if isinstance(value, str):
             return f"“{value}”" if value else "blank"
-        return f"{value:,}" if isinstance(value, int) and abs(value) >= 10000 else key
+        return f"{value:,}" if isinstance(value, int) and abs(value) >= 3000 else key
 
     def beyond(self, name: str, value) -> str:
         """One end of a range. “Agree” or more: which way round the codes run is not said by the word, so the code is there too."""

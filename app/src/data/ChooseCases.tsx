@@ -7,12 +7,13 @@
 import { useEffect, useId, useState } from 'react';
 
 import { useStore } from '../app/store.tsx';
+import type { OwnGroup } from './conditions.ts';
 import type { Choosing, DataFile, PickedCases, Variable } from '../engine/types.ts';
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { plural, t } from '../i18n/index.ts';
 import { Icon } from '../ui/icons.tsx';
-import { boxesOf, wholeFormula } from './conditions.ts';
+import { boxesOf, groupsOf, wholeFormula } from './conditions.ts';
 
 const input = 'min-h-control rounded-md border border-edge bg-surface px-2.5 text-sm';
 const tick = 'mt-0.5 size-4 shrink-0 accent-(--color-accent)';
@@ -44,25 +45,7 @@ export function ChooseCases({ file, boxes, formula, by, set }: Props) {
           <input value={formula} onChange={(e) => set('expr', e.target.value)} placeholder="age >= 18 and region = 2" spellCheck={false} aria-required className={cx(input, 'w-full font-mono')} />
         </label>
       ) : (
-        <fieldset className="grid min-w-0 gap-3">
-          <legend className="mb-1 text-sm font-semibold">{t('Use the cases where')}</legend>
-          {held.map((box, i) => (
-            <OneBox
-              key={i}
-              n={i + 1}
-              box={box}
-              file={file}
-              onChange={(next) => change(held.map((b, j) => (j === i ? next : b)))}
-              onRemove={held.length > 1 ? () => change(held.filter((_, j) => j !== i)) : undefined}
-            />
-          ))}
-          <div>
-            <Button onClick={() => change([...held, { var: '' }])}>
-              <Icon name="plus" />
-              {t('And another condition')}
-            </Button>
-          </div>
-        </fieldset>
+        <Boxes legend={t('Use the cases where')} held={held} file={file} onChange={change} />
       )}
       <button
         type="button"
@@ -75,6 +58,32 @@ export function ChooseCases({ file, boxes, formula, by, set }: Props) {
         {typed ? t('Choose from lists instead') : t('Type a formula instead')}
       </button>
     </div>
+  );
+}
+
+/** Conditions that must all hold. of: the group they are for, where there are several. */
+export function Boxes({ legend, held, file, onChange, of }: { legend: string; held: PickedCases[]; file: DataFile; onChange: (list: PickedCases[]) => void; of?: number }) {
+  return (
+    <fieldset className="grid min-w-0 gap-3">
+      <legend className="mb-1 text-sm font-semibold">{legend}</legend>
+      {held.map((box, i) => (
+        <OneBox
+          key={i}
+          n={i + 1}
+          of={of}
+          box={box}
+          file={file}
+          onChange={(next) => onChange(held.map((b, j) => (j === i ? next : b)))}
+          onRemove={held.length > 1 ? () => onChange(held.filter((_, j) => j !== i)) : undefined}
+        />
+      ))}
+      <div>
+        <Button onClick={() => onChange([...held, { var: '' }])}>
+          <Icon name="plus" />
+          {t('And another condition')}
+        </Button>
+      </div>
+    </fieldset>
   );
 }
 
@@ -111,7 +120,7 @@ export function HowMany({ file, formula }: { file: DataFile; formula: string }) 
   );
 }
 
-function OneBox({ n, box, file, onChange, onRemove }: { n: number; box: PickedCases; file: DataFile; onChange: (box: PickedCases) => void; onRemove?: () => void }) {
+function OneBox({ n, of, box, file, onChange, onRemove }: { n: number; of?: number; box: PickedCases; file: DataFile; onChange: (box: PickedCases) => void; onRemove?: () => void }) {
   const { engine } = useStore();
   const id = useId();
   const v = file.variables.find((x) => x.name === box.var);
@@ -136,7 +145,7 @@ function OneBox({ n, box, file, onChange, onRemove }: { n: number; box: PickedCa
   return (
     <div className="grid min-w-0 gap-3 rounded-lg border border-divider p-3">
       <div className="flex items-center gap-2">
-        <select aria-label={t('Variable for condition {n}', { n })} value={box.var} onChange={(e) => onChange({ var: e.target.value })} className={cx(input, 'w-full min-w-0')}>
+        <select aria-label={of ? t('Variable for condition {n} of group {group}', { n, group: of }) : t('Variable for condition {n}', { n })} value={box.var} onChange={(e) => onChange({ var: e.target.value })} className={cx(input, 'w-full min-w-0')}>
           <option value="">{t('Choose a variable')}</option>
           {file.variables.map((x) => (
             <option key={x.name} value={x.name}>
@@ -149,7 +158,7 @@ function OneBox({ n, box, file, onChange, onRemove }: { n: number; box: PickedCa
           <select aria-label={t('How to choose by {name}', { name: called })} value={by ?? ''} onChange={(e) => onChange({ var: box.var, ...(box.missing ? { missing: true } : {}), ...blankOf(e.target.value as By) })} className={cx(input, 'shrink-0')}>
             {ways.map((w) => (
               <option key={w} value={w}>
-                {w === 'answers' ? t('is one of') : w === 'range' ? t('is from and to') : t('contains')}
+                {w === 'answers' ? t('is one of') : w === 'range' ? t('is from … to …') : t('contains')}
               </option>
             ))}
           </select>
@@ -206,7 +215,7 @@ const withoutCounts = (v: Variable): Choosing => ({
 });
 
 const ending = (value: string | number, v: Variable) =>
-  v.type === 'date' ? new Date(`${value}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : Number(value).toLocaleString('en-GB', { maximumFractionDigits: 6, useGrouping: Math.abs(Number(value)) >= 10000 });
+  v.type === 'date' ? new Date(`${value}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : Number(value).toLocaleString('en-GB', { maximumFractionDigits: 6, useGrouping: Math.abs(Number(value)) >= 3000 });
 
 function Answers({ box, known, called, onChange }: { box: PickedCases; known: Choosing; called: string; onChange: (box: PickedCases) => void }) {
   const [look, setLook] = useState('');
@@ -250,3 +259,39 @@ function Answers({ box, known, called, onChange }: { box: PickedCases; known: Ch
   );
 }
 
+
+/** Groups to make, each with a name, its conditions and how many cases are like that. */
+export function OwnGroups({ groups, file, onChange }: { groups: string; file: DataFile; onChange: (groups: string) => void }) {
+  const held = groupsOf(groups);
+  const change = (list: OwnGroup[]) => onChange(JSON.stringify(list));
+  const edit = (i: number, next: Partial<OwnGroup>) => change(held.map((g, j) => (j === i ? { ...g, ...next } : g)));
+  return (
+    <div className="grid min-w-0 gap-4">
+      {held.map((g, i) => (
+        <section key={i} aria-label={t('Group {n}', { n: i + 1 })} className={cx('grid min-w-0 gap-3', i > 0 && 'border-t border-divider pt-4')}>
+          <div className="flex items-end gap-2">
+            <label className="grid min-w-0 flex-1 gap-1 text-sm font-semibold">
+              {t('Name of group {n}', { n: i + 1 })}
+              <input value={g.name} onChange={(e) => edit(i, { name: e.target.value })} placeholder={t('Left empty, it is called what you choose below')} className={cx(input, 'w-full')} />
+            </label>
+            {held.length > 1 && (
+              <button type="button" onClick={() => change(held.filter((_, j) => j !== i))} className="inline-flex min-h-control min-w-control shrink-0 items-center justify-center rounded-md text-muted hover:bg-danger-soft hover:text-danger">
+                <Icon name="trash" />
+                <span className="sr-only">{t('Remove group {n}', { n: i + 1 })}</span>
+              </button>
+            )}
+          </div>
+          <Boxes legend={t('Cases where')} held={g.boxes} file={file} of={i + 1} onChange={(boxes) => edit(i, { boxes })} />
+          <HowMany file={file} formula={wholeFormula(g.boxes, file)} />
+        </section>
+      ))}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button onClick={() => change([...held, { name: '', boxes: [{ var: '' }] }])}>
+          <Icon name="plus" />
+          {t('Add a group')}
+        </Button>
+        {held.length > 1 && <p className="text-xs text-muted">{t('A case that fits more than one goes in the first.')}</p>}
+      </div>
+    </div>
+  );
+}

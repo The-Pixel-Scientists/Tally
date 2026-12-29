@@ -6,7 +6,7 @@
 
 import type { DataFile, Measure, VariableType } from '../engine/types.ts';
 import { msg, t, tr } from '../i18n/index.ts';
-import { boxesOf, lacking, wholeFormula } from './conditions.ts';
+import { boxesOf, groupsOf, lacking, wholeFormula } from './conditions.ts';
 
 export type Values = Record<string, string | string[]>;
 
@@ -21,7 +21,9 @@ export type Field =
   /** Summaries to make: a variable and a summary of it, as many as wanted. */
   | { kind: 'measures'; id: string; label: string }
   /** Which cases: conditions chosen from lists, or a formula. */
-  | { kind: 'cases'; id: string; label: string };
+  | { kind: 'cases'; id: string; label: string }
+  /** Groups to make, each with a name and conditions of its own. */
+  | { kind: 'groups'; id: string; label: string };
 
 export interface Change {
   op: string;
@@ -287,6 +289,33 @@ export const CHANGES: Change[] = [
     ],
     body: (v) => ({ var: one(v, 'var'), into: text(v, 'into'), method: one(v, 'method'), ...(one(v, 'method') === 'cutpoints' ? { cuts: list(text(v, 'cuts'), true) } : { n: Number(text(v, 'n')) }) }),
     verb: msg('Make bands'),
+  },
+  {
+    op: 'make_groups',
+    title: msg('Make your own groups'),
+    group: 'Variables',
+    about: msg('Puts cases in groups that you name, by what you tick, such as customers under 25 in the North. The groups go in a new variable, to count or to compare.'),
+    start: { rest: 'own', others: 'The rest' },
+    fields: [
+      { kind: 'text', id: 'label', label: msg('What the groups are'), placeholder: msg('Kind of customer'), required: true },
+      { kind: 'groups', id: 'groups', label: msg('Groups') },
+      {
+        kind: 'choice',
+        id: 'rest',
+        label: msg('Cases that are in none of them'),
+        options: [
+          { value: 'own', label: msg('Are a group as well') },
+          { value: 'out', label: msg('Are left out') },
+        ],
+      },
+      { kind: 'text', id: 'others', label: msg('What to call that group'), required: true, when: (v) => one(v, 'rest') !== 'out' },
+    ],
+    body: (v, file) => ({
+      label: text(v, 'label'),
+      groups: file ? groupsOf(text(v, 'groups')).map((g) => ({ name: g.name.trim(), expr: wholeFormula(g.boxes, file) })) : [],
+      rest: one(v, 'rest') === 'out' ? '' : text(v, 'others'),
+    }),
+    verb: msg('Make the groups'),
   },
   {
     op: 'date_groups',
@@ -884,6 +913,14 @@ export function needs(field: Field, v: Values, file?: DataFile): string | null {
   if (field.kind === 'vars') return many(v, field.id).length < field.min ? (field.max === 1 ? t('Choose a variable for {field}.', { field: tr(field.label) }) : t('Choose at least one variable for {field}.', { field: tr(field.label) })) : null;
   if (field.kind === 'text' && field.required && !text(v, field.id)) return t('Fill in {field}.', { field: tr(field.label) });
   if (field.kind === 'cases') return one(v, 'by') === 'formula' ? (text(v, 'expr') ? null : t('Fill in {field}.', { field: tr(field.label) })) : lacking(boxesOf(text(v, field.id)), file);
+  if (field.kind === 'groups') {
+    const groups = groupsOf(text(v, field.id));
+    for (const [i, g] of groups.entries()) {
+      const why = lacking(g.boxes, file);
+      if (why) return groups.length > 1 ? t('Group {n}: {why}', { n: i + 1, why }) : why;
+    }
+    return null;
+  }
   if (field.kind === 'rules' && !rulesOf(v).some((r) => r.from.trim() && r.to.trim())) return t('Add at least one rule: an old value and its new value.');
   if (field.kind === 'measures' && !measuresOf(v, field.id).some((m) => m.var && m.fn)) return t('Choose at least one variable to summarise.');
   const unsaid = field.kind === 'measures' ? measuresOf(v, field.id).find((m) => m.var && m.fn === 'share' && !m.is?.trim()) : undefined;

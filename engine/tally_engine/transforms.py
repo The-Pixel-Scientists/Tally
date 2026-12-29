@@ -19,7 +19,7 @@ import secrets
 import numpy as np
 import pandas as pd
 
-from . import amounts, beginnings, cells, counted, dated, duck, expiry, first_row, later, meters, once_each, one_choice, opentext, personal, published, register, repeats, same_words, studies, survey, syntax, textfiles, ticks, waves, worked_out
+from . import amounts, beginnings, cells, chosen, counted, dated, duck, expiry, first_row, later, meters, once_each, one_choice, opentext, personal, published, register, repeats, same_words, studies, survey, syntax, textfiles, ticks, waves, worked_out
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -2382,6 +2382,58 @@ def in_date(meta, df, o):
     return {"df": out, "known": known, "say": say, "settled": {"on": on.date().isoformat()}}
 
 
+MOST_GROUPS = 20
+
+
+def make_groups(meta, df, o):
+    """Groups of a person's own, each with the condition that puts a case in
+    it: under 25 and in the North, a long contract that is dear. The first
+    that fits is the one. rest: what everybody else is called, or nothing for
+    leaving them out. A case that would be in a group or out of it by an
+    answer it does not have is in none, and not with everybody else."""
+    info, asked = _vars(meta), [g for g in o.get("groups") or [] if isinstance(g, dict) and str(g.get("expr") or "").strip()]
+    if not asked:
+        raise Problem("Say which cases go in the first group.")
+    if len(asked) > MOST_GROUPS:
+        raise Problem(f"Make up to {MOST_GROUPS} groups at once.")
+    names = [clean_name(g.get("name"), 200) or (chosen.in_words(g["expr"], meta["variables"]) or "").replace("“", "").replace("”", "") or clean_name(g["expr"], 200) for g in asked]
+    rest = clean_name(o.get("rest"), 200)
+    if twice := next((n for i, n in enumerate([*names, rest]) if n and n.casefold() in {x.casefold() for x in names[:i]}), None):
+        raise Problem(f"Two groups are called “{twice}”. Give each a name of its own.")
+    there, code = apply_missing(df, meta), pd.Series(np.nan, index=df.index, dtype="float64")
+    unsure, both = pd.Series(False, index=df.index), 0
+    for i, (g, name) in enumerate(zip(asked, names), 1):
+        try:
+            fits = pd.to_numeric(pd.Series(evaluate(g["expr"], there), index=df.index), errors="coerce")
+        except FormulaError as e:
+            raise Problem(f"{name}: {e}") from None
+        yes = fits.notna() & (fits != 0)
+        both += int((yes & code.notna()).sum())
+        unsure |= fits.isna() & code.isna()              # not known of this group, so not known to be in a later one either
+        code = code.mask(yes & code.isna() & ~unsure, float(i))
+        if not yes.any():
+            raise Problem(f"No case is in “{name}”.")
+    left = code.isna()
+    if rest:
+        code = code.mask(left & ~unsure, float(len(names) + 1))
+    label = clean_name(o.get("label"), 400) or ("Groups made of " + _listed([info[n].get("label") or n for n in dict.fromkeys(n for g in asked for n in names_used(g["expr"])) if n in info], "and"))[:400]
+    out, into = df.copy(), _name(o["into"], set(df.columns) | set(info)) if o.get("into") else free_name(_as_a_name(label), [*df.columns, *info])
+    out[into] = code
+    called = [*names, *([rest] if rest and (code == len(names) + 1).any() else [])]
+    say = f"{into} made: " + ", ".join(f"{int((code == i).sum()):,} in “{n}”" for i, n in enumerate(called, 1)) + "."
+    if none := int(code.isna().sum()):
+        say += f" {_plural(none, 'case')} {'is' if none == 1 else 'are'} in no group" + (", for want of an answer." if int((left & unsure).sum()) == none else ".")
+    if both:
+        say += f" {_plural(both, 'case')} {'fits' if both == 1 else 'fit'} more than one, and {'is' if both == 1 else 'are'} in the first."
+    return {"df": out, "known": {into: {"label": label, "values": {str(i): n for i, n in enumerate(called, 1)}, "measure": "nominal"}}, "say": say}
+
+
+def _as_a_name(words: str) -> str:
+    """A name a formula can use, from words of any kind: Young in the North is young_in_the_north."""
+    bare = re.sub(r"\W+", "_", plain_letters(words).lower(), flags=re.A).strip("_")[:40].strip("_")
+    return bare if bare[:1].isalpha() and NAME_RE.match(bare) else f"group_{bare}".strip("_")
+
+
 MOST_MONTHS = 120
 
 
@@ -2889,7 +2941,7 @@ OPS = {
     "one_choice": one_choice.one_choice,
     "undilute": worked_out.undilute,
     "attendance": register.attendance,
-    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "in_date": in_date, "ends_within": ends_within, "on_time": on_time, "past_limit": past_limit, "overdue": overdue, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
+    "sort_answers": opentext.sort_answers, "once_for_each": once_for_each, "in_date": in_date, "ends_within": ends_within, "make_groups": make_groups, "on_time": on_time, "past_limit": past_limit, "overdue": overdue, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 
@@ -2927,6 +2979,11 @@ def narrow_change(files, meta: dict, op: str, o: dict, by: str | None = None) ->
         except FormulaError:
             return None
         wanted.append(str(o.get("target") or "").strip())
+    elif op == "make_groups":
+        try:
+            wanted = [n for g in o.get("groups") or [] if isinstance(g, dict) and g.get("expr") for n in names_used(str(g["expr"]))]
+        except FormulaError:
+            return None
     else:
         wanted = _named(o.get("vars")) + _named(o.get("var")) + _named(o.get("by")) + _named(o.get("into")) + _named(o.get("start")) + _named(o.get("end")) + [n for pair in (o["shifts"] if isinstance(o.get("shifts"), list) else []) for n in _named(pair)] + _named(o.get("into_event"))
         if op in ("bins", "standardise", "rank"):               # these go by the filter and the weight (_in_use)

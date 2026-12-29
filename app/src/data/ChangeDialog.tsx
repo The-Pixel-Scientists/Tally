@@ -18,7 +18,7 @@ import { SlotPicker } from '../analyse/SlotPicker.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { SUMMARIES, measuresOf, needs, rulesOf } from './changes.ts';
 import type { Change, Field, Rule, Summary, Values } from './changes.ts';
-import { ChooseCases, HowMany, conditionOf } from './ChooseCases.tsx';
+import { ChooseCases, HowMany, OwnGroups, conditionOf } from './ChooseCases.tsx';
 import { t, tr } from '../i18n/index.ts';
 
 const input = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm';
@@ -156,6 +156,8 @@ function FieldInput({ field, file, values, set, id }: { field: Field; file: Data
       return <RulesInput rules={rulesOf(values)} onChange={(rules) => set(field.id, JSON.stringify(rules))} />;
     case 'cases':
       return <ChooseCases file={file} boxes={str} formula={String(values.expr ?? '')} by={String(values.by ?? '')} set={set} />;
+    case 'groups':
+      return <OwnGroups groups={str} file={file} onChange={(groups) => set(field.id, groups)} />;
     case 'measures':
       return <SummariesInput variables={file.variables} summaries={measuresOf(values, field.id)} onChange={(list) => set(field.id, JSON.stringify(list))} />;
   }

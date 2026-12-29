@@ -74,3 +74,26 @@ test('a filter begins at the heading of the variable it goes by', async ({ page 
   await page.getByRole('button', { name: 'Clear filter' }).click();
   await expect(page.getByRole('checkbox', { name: 'Those in use first' })).toHaveCount(0);
 });
+
+test('groups of a person’s own, made by ticking, and compared', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: /^Change/ }).click();
+  await page.getByRole('menuitem', { name: /^Variables/ }).click();
+  await page.getByRole('menuitem', { name: 'Make your own groups' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Make your own groups' });
+  await dialog.getByLabel('What the groups are').fill('Kind of visitor');
+  await dialog.getByLabel('Name of group 1').fill('Younger, from Leeds');
+  await dialog.getByLabel('Variable for condition 1 of group 1').selectOption('Town');
+  await dialog.getByRole('checkbox', { name: 'Leeds 20' }).check();
+  await dialog.getByRole('button', { name: 'And another condition' }).click();
+  await dialog.getByLabel('Variable for condition 2 of group 1').selectOption('Age');
+  await dialog.getByLabel('To', { exact: true }).fill('49');
+  await expect(dialog.getByRole('status')).toHaveText('9 of 60 cases: Town is “Leeds”, and Age is 49 or less');
+  await dialog.getByRole('button', { name: 'Add a group' }).click();
+  await dialog.getByRole('button', { name: 'Make the groups' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Group 2: Choose the variable to go by.');
+  await dialog.getByLabel('Variable for condition 1 of group 2').selectOption('Town');
+  await dialog.getByRole('region', { name: 'Group 2' }).getByRole('checkbox', { name: 'York 20' }).check();
+  await dialog.getByRole('button', { name: 'Make the groups' }).click();
+  await expect(page.getByText(/kind_of_visitor made: 9 in “Younger, from Leeds”, 20 in “Town is York”, 29 in “The rest”\. 2 cases are in no group, for want of an answer\./).first()).toBeVisible();
+});
