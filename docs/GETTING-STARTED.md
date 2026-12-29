@@ -16,7 +16,7 @@ Tally asks how you would like to choose your analyses:
 
 - **Basic** walks you from your question to the right test, a step at a time,
   and explains its choice.
-- **Expert** lists all 81 analyses, with every setting in view.
+- **Expert** lists all 82 analyses, with every setting in view.
 
 You can change this at any time in Preferences (Ctrl+,).
 
@@ -456,12 +456,15 @@ a long analysis.
 Expert can keep an analysis's options as a **preset**, to use again on any file.
 Mark one as the starting point and the analysis opens with it.
 
-Six that survey work often asks for:
+Seven that survey work often asks for:
 
 - [Summary table](guide/describe.md#summary-table) describes everyone in one
   table, averages and percentages together, with a column for each group.
 - [Question grid](guide/describe.md#question-grid) puts questions that share the
   same answers in one table and one chart.
+- [Share saying yes](guide/describe.md#share-saying-yes) puts the yes or no checks of
+  an audit or an inspection in one table, and says which come up to the standard
+  you set, such as 90%.
 - [Net score](guide/describe.md#net-score) gives the high answers less the low
   ones, such as a Net Promoter Score, with an interval and a test between groups.
 - [Crosstabs](guide/describe.md#crosstabs) can put letters under each figure to

@@ -33,7 +33,7 @@ from collections import OrderedDict
 from . import amounts, beginnings, counted, dated, studies, worked_out
 from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
-from .datasets import Problem, a_questions_mark, code_key
+from .datasets import Problem, a_questions_mark, code_key, text_key
 from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
 from .occasions import a_score_each, again_and_again, one_time_only
 from .ratings import WOULD_RECOMMEND, as_asked, ends_in_words, grades, in_bands, in_order, in_steps_of_a_grade
@@ -472,6 +472,7 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             who_stayed(found, files, meta)
         if goal in ("describe", "groups"):
             what_is_ticked(found, files, meta)
+            yes_or_no_to_each(found, files, meta, goal, slots)
         if goal in ("groups", "relate"):
             by_rank_first(found, files, meta, goal, slots)
         if goal == "relate":
@@ -1407,8 +1408,9 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered.append(one)
     if goal in ("groups", "predict") and not numbered and (one := blank_where_no(files, meta, goal, variables, slots)):
         numbered.append(one)
-    by_itself = goal == "describe" and as_list(slots.get("by"))[:1]           # each is set against the groups, and never against the rest
-    together = about_together(files, meta, names, sets=[[n, *by_itself] for n in as_list(slots.get("vars")) if n in variables and n not in by_itself] if by_itself and by_itself[0] in variables else None, series=goal == "series")
+    # Each is set against the groups, and never against the rest.
+    each, with_it = ("vars", as_list(slots.get("by"))[:1]) if goal == "describe" else ("outcome", as_list(slots.get("groups")) + as_list(slots.get("allow"))) if goal == "groups" else ("", [])
+    together = about_together(files, meta, names, sets=[[n, *with_it] for n in as_list(slots.get(each)) if n in variables and n not in with_it] if with_it and all(n in variables for n in with_it) else None, series=goal == "series")
     if goal == "describe" and (not (by := as_list(slots.get("by"))) or by[0] in variables and groups_in(variables[by[0]]) == int(meta.get("rows") or 0)):         # each is described by itself, and nothing is tested
         together = [c for c in together if c["kind"] == "long_ordered"]
     if set_against(files, meta, goal, slots):               # its rows are places and not people, and three of them are enough
@@ -2936,6 +2938,42 @@ def same_choices(found: list[dict], files, meta: dict, slots: dict) -> None:
     found.insert(0, {**found[0], **first})
 
 
+STANDARD_ASKED = "If these have a standard to come up to, such as 90% for the checks of an audit, give it here. Leave it empty if there is none."
+
+
+def yes_or_no_to_each(found: list[dict], files, meta: dict, goal: str, slots: dict) -> None:
+    """The checks of an audit or an inspection, each a yes or a no: one table
+    with the share of each, before a table and a chart each. Not the boxes of
+    one tick all that apply question, which have a table of their own."""
+    from .procedures.standard import MOST, MOST_GROUPS, answers_and_none, the_yes_of
+
+    names = list(dict.fromkeys(as_list(slots.get("vars" if goal == "describe" else "outcome"))))
+    by = as_list(slots.get("by" if goal == "describe" else "groups"))
+    variables = {v["name"]: v for v in meta.get("variables", [])}
+    if not found or not 3 <= len(names) <= MOST or len(by) > 1 or by and groups_in(variables[by[0]]) > MOST_GROUPS or as_list(slots.get("allow")) or any(n not in variables or variables[n]["type"] == "date" or not 1 <= groups_in(variables[n]) <= 4 for n in names):
+        return
+    if any(len(set(names) & set(s.get("vars") or [])) > 1 for s in meta.get("sets") or []):
+        return
+    try:
+        df = files.read_frame(meta, names)
+    except Exception:       # noqa: BLE001 — a table each says the same
+        return
+    words: set[str] = set()
+    for n in names:
+        labels = {str(k): str(w) for k, w in (variables[n].get("values") or {}).items()}
+        codes = {float(m) for m in variables[n].get("missing") or [] if isinstance(m, (int, float))}
+        words |= {text_key(labels.get(code_key(x), code_key(x))) for x in df[n].dropna().unique() if x not in codes}
+    words = answers_and_none(words)[0]
+    if len(words) != 2 or words == {"0", "1"} or len(the_yes_of(words)) != 1:
+        return
+    proc = load_all()["yes_share"]
+    others = f", with the groups of {variables[by[0]].get('label') or by[0]} side by side" if by else ""
+    first = {**found[0], "procedure": proc.id, "title": proc.title, "slots": {"vars": names, "by": by}, "options": {},
+             "why": f"These are all a yes or a no, so one table and one chart can hold them, with the share of yes to each{others}.", "ask": {"option": "target", "text": STANDARD_ASKED, "optional": True}}
+    first.pop("refused", None)
+    found.insert(0, first)
+
+
 def as_one_grid(files, meta: dict, variables: dict, slots: dict) -> list[dict]:
     """Ten questions answered from Strongly disagree to Strongly agree, as a
     form gives them: ten tables, where one would do once they are numbered."""
@@ -3891,7 +3929,7 @@ def case_number(v: dict, role_id: str, goal: str = "", beside: list[dict] = ()) 
 # lacks any. These take the variables of a slot one at a time, each with its own cases...
 ONE_AT_A_TIME = {
     **dict.fromkeys(("descriptives", "explore", "means", "ttest_one", "ttest_independent", "equivalence_independent", "anova_oneway", "chisquare_gof", "binomial_test", "runs_test", "normality",
-                     "mann_whitney", "kruskal_wallis", "median_test", "question_grid", "net_score", "wave_change", "bayes_ttest_one", "bayes_ttest_independent", "bayes_anova", "bayes_proportion"), ("vars",)),
+                     "mann_whitney", "kruskal_wallis", "median_test", "question_grid", "yes_share", "net_score", "wave_change", "bayes_ttest_one", "bayes_ttest_independent", "bayes_anova", "bayes_proportion"), ("vars",)),
     "crosstabs": ("rows", "cols"), "paired_change": ("first", "second"), "bayes_crosstab": ("rows",), "roc": ("tests",),
 }
 IN_PAIRS = {"correlations": "vars", "bayes_correlation": "vars"}                                    # ... these two at a time ...

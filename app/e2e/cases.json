@@ -1499,5 +1499,21 @@
   },
   "options": {},
   "checked_by": "engine/tests/test_other_families.py::test_wilcoxon_and_friedman"
+ },
+ {
+  "procedure": "yes_share",
+  "file": "study.csv",
+  "known": false,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "satisfied",
+    "event"
+   ]
+  },
+  "options": {
+   "target": 80
+  },
+  "checked_by": "engine/tests/test_standard.py::test_wilsons_interval_as_r_gives_it"
  }
 ]

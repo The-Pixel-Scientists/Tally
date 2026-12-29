@@ -712,7 +712,8 @@ function Found({ goal, found }: { goal: Goal; found: Suggestion[] }) {
   const options = { ...defaults(procedure), ...(asked ? { [asked.id]: null } : {}), ...chosen };
   const needs = missing(procedure, featured.slots, options);
   const figure = asked && options[asked.id];
-  const waiting = asked !== undefined && (typeof figure !== 'number' || undecided(asked, options) || figure < (asked.min ?? -Infinity) || figure > (asked.max ?? Infinity));
+  const unset = asked !== undefined && ask?.optional === true && figure == null; // a standard that there need not be
+  const waiting = asked !== undefined && !unset && (typeof figure !== 'number' || undecided(asked, options) || figure < (asked.min ?? -Infinity) || figure > (asked.max ?? Infinity));
   const decide = (value: OptionValue) => setGiven((g) => ({ ...g, [procedure.id]: value }));
   const cannotReplay = engine?.kind === 'recorded' && !RECORDED.has(procedure.id);
   const expert = (s: Suggestion) => {

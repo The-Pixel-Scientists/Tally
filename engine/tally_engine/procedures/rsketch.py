@@ -344,6 +344,32 @@ def question_grid(c: Lines):
         return False
 
 
+@maker("yes_share", survey=True)
+def yes_share(c: Lines):
+    from .standard import said_yes
+
+    by, made, said = c.one("by"), c.new("yes"), said_yes(c.ctx, c.slots["vars"])[0]
+    if by:
+        c.groups(by)
+        if len(c.slots["vars"]) > 1:
+            c.unsaid.append("Holm's correction of p for the number of questions")
+    if c.weighted:
+        c.design()
+    for v in dict.fromkeys(c.slots["vars"]):
+        d = said[v]
+        if not len(d):
+            continue
+        yes, given = vector(sorted(d.loc[d["yes"], v].unique(), key=str)), vector(sorted(d[v].unique(), key=str))
+        if c.weighted:
+            c.add(f"d <- subset(update(design, {made} = {name(v)} %in% {yes}), {name(v)} %in% {given}); p <- svyciprop(~{made}, d, df = degf(d)); print(p, digits = 7); print(attr(p, \"ci\"), digits = 7)")
+            if by:
+                c.add(f"print(svyby(~{made}, ~{name(by)}, d, svymean), digits = 7); print(svychisq(~{made} + {name(by)}, d))")
+            continue
+        c.add(f"d <- df[df${name(v)} %in% {given}, ]; yes <- d${name(v)} %in% {yes}", "print(c(yes = sum(yes), n = length(yes))); print(prop.test(sum(yes), length(yes), correct = FALSE)[c(\"estimate\", \"conf.int\")])  # Wilson's interval")
+        if by:
+            c.add(f"t <- table(yes, d${name(by)}); print(100 * prop.table(t, 2), digits = 7); print(chisq.test(t, correct = FALSE)$p.value)")
+
+
 @maker("means", survey=True)
 def means(c: Lines):
     by = c.slots["by"]
