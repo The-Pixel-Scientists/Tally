@@ -851,7 +851,9 @@
     "study"
    ]
   },
-  "options": {},
+  "options": {
+   "few": false
+  },
   "checked_by": "engine/tests/test_other_families.py::test_meta_analysis"
  },
  {

@@ -853,16 +853,22 @@
   ]
  },
  "mixed": {
-  "r": "library(lme4)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$gender <- factor(df$gender)\nmodel <- lmer(score1 ~ age + gender + (1 | clinic), df, REML = TRUE)\nprint(summary(model))  # lme4 gives no p values with these\n",
-  "said": "Linear mixed model fit by REML ['lmerMod']\nFormula: score1 ~ age + gender + (1 | clinic)\n   Data: df\n\nREML criterion at convergence: 4167.6\n\nScaled residuals: \n        Min          1Q      Median          3Q         Max \n-3.15207164 -0.65028668 -0.02434313  0.59629536  3.02750497 \n\nRandom effects:\n Groups   Name        Variance  Std.Dev.\n clinic   (Intercept)  4.459375 2.111723\n Residual             63.797488 7.987333\nNumber of obs: 592, groups:  clinic, 30\n\nFixed effects:\n               Estimate  Std. Error  t value\n(Intercept) 55.28743534  1.09393316 50.54005\nage          0.07892313  0.01824842  4.32493\ngender2      2.48859323  0.67246729  3.70069\n\nCorrelation of Fixed Effects:\n        (Intr) age   \nage     -0.825       \ngender2 -0.327  0.008\n",
+  "r": "library(lmerTest)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$gender <- factor(df$gender)\nmodel <- lmer(score1 ~ age + gender + (1 | clinic), df, REML = TRUE)\nprint(summary(model))\n",
+  "said": "Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']\nFormula: score1 ~ age + gender + (1 | clinic)\n   Data: df\n\nREML criterion at convergence: 4167.6\n\nScaled residuals: \n        Min          1Q      Median          3Q         Max \n-3.15207164 -0.65028668 -0.02434313  0.59629536  3.02750497 \n\nRandom effects:\n Groups   Name        Variance  Std.Dev.\n clinic   (Intercept)  4.459375 2.111723\n Residual             63.797488 7.987333\nNumber of obs: 592, groups:  clinic, 30\n\nFixed effects:\n                Estimate   Std. Error           df  t value   Pr(>|t|)    \n(Intercept)  55.28743534   1.09393316 339.24725266 50.54005 < 2.22e-16 ***\nage           0.07892313   0.01824842 582.11289701  4.32493 1.7953e-05 ***\ngender2       2.48859323   0.67246729 586.53911751  3.70069 0.00023526 ***\n---\nSignif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1\n\nCorrelation of Fixed Effects:\n        (Intr) age   \nage     -0.825       \ngender2 -0.327  0.008\n",
   "held": [
    "Fixed effects/0/b",
+   "Fixed effects/0/df",
+   "Fixed effects/0/p",
    "Fixed effects/0/se",
    "Fixed effects/0/stat",
    "Fixed effects/1/b",
+   "Fixed effects/1/df",
+   "Fixed effects/1/p",
    "Fixed effects/1/se",
    "Fixed effects/1/stat",
    "Fixed effects/2/b",
+   "Fixed effects/2/df",
+   "Fixed effects/2/p",
    "Fixed effects/2/se",
    "Fixed effects/2/stat",
    "Variance component/0/sd",
@@ -872,12 +878,12 @@
   ]
  },
  "gee": {
-  "r": "library(geepack)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$gender <- factor(df$gender)\ndf <- df[complete.cases(df[c(\"score1\", \"age\", \"gender\", \"clinic\")]), ]\ndf <- df[order(df$clinic), ]\ndf$cluster_number <- as.integer(factor(df$clinic))\nmodel <- geeglm(score1 ~ age + gender, data = df, id = cluster_number, family = gaussian, corstr = \"exchangeable\")\nprint(summary(model))\n# geepack estimates the correlation a little differently, so its last digits can differ\n",
+  "r": "library(geepack)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$gender <- factor(df$gender)\ndf <- df[complete.cases(df[c(\"score1\", \"age\", \"gender\", \"clinic\")]), ]\ndf <- df[order(df$clinic), ]\ndf$cluster_number <- as.integer(factor(df$clinic))\nmodel <- geeglm(score1 ~ age + gender, data = df, id = cluster_number, family = gaussian, corstr = \"exchangeable\")\nprint(summary(model))\n# Tally's standard errors allow for how few clusters there are (Mancl and DeRouen), so they are a little larger\n# geepack estimates the correlation a little differently, so its last digits can differ\n",
   "said": "\nCall:\ngeeglm(formula = score1 ~ age + gender, family = gaussian, data = df, \n    id = cluster_number, corstr = \"exchangeable\")\n\n Coefficients:\n               Estimate     Std.err       Wald   Pr(>|W|)    \n(Intercept) 55.29889304  1.35309066 1670.24078 < 2.22e-16 ***\nage          0.07895315  0.01865249   17.91701 2.3075e-05 ***\ngender2      2.47436865  0.73234149   11.41567 0.00072827 ***\n---\nSignif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1\n\nCorrelation structure = exchangeable \nEstimated Scale Parameters:\n\n            Estimate  Std.err\n(Intercept) 68.01785 5.243441\n  Link = identity \n\nEstimated Correlation Parameters:\n        Estimate    Std.err\nalpha 0.07480212 0.03911628\nNumber of clusters:   30  Maximum cluster size: 30 \n",
   "held": [
    "Coefficients/0/b",
+   "Coefficients/0/p",
    "Coefficients/1/p",
-   "Coefficients/1/se",
    "Coefficients/2/b",
    "Coefficients/2/p"
   ]
@@ -1592,8 +1598,8 @@
   "held": []
  },
  "meta_analysis": {
-  "r": "library(metafor)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\nprint(rma(yi = effect, sei = error, data = df, method = \"REML\"), digits = 6)\n",
-  "said": "\nRandom-Effects Model (k = 12; tau^2 estimator: REML)\n\ntau^2 (estimated amount of total heterogeneity): 0.000001 (SE = 0.012489)\ntau (square root of estimated tau^2 value):      0.001196\nI^2 (total heterogeneity / total variability):   0.00%\nH^2 (total variability / sampling variability):  1.00\n\nTest for Heterogeneity:\nQ(df = 11) = 13.968519, p-val = 0.234740\n\nModel Results:\n\nestimate        se      zval      pval     ci.lb     ci.ub      \n0.437454  0.051711  8.459647  <.000001  0.336103  0.538805  *** \n\n---\nSignif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1\n\n",
+  "r": "library(metafor)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\nprint(rma(yi = effect, sei = error, data = df, method = \"REML\", test = \"adhoc\"), digits = 6)\n",
+  "said": "\nRandom-Effects Model (k = 12; tau^2 estimator: REML)\n\ntau^2 (estimated amount of total heterogeneity): 0.000001 (SE = 0.012489)\ntau (square root of estimated tau^2 value):      0.001196\nI^2 (total heterogeneity / total variability):   0.00%\nH^2 (total variability / sampling variability):  1.00\n\nTest for Heterogeneity:\nQ(df = 11) = 13.968519, p-val = 0.234740\n\nModel Results:\n\nestimate        se      tval  df      pval     ci.lb     ci.ub      \n0.437454  0.058271  7.507242  11  0.000012  0.309200  0.565707  *** \n\n---\nSignif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1\n\n",
   "held": [
    "Do the studies agr/0/Q",
    "Do the studies agr/0/Q_p",
@@ -2260,22 +2266,36 @@
   ]
  },
  "mixed, two together": {
-  "r": "library(lme4)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$gender <- factor(df$gender)\nmodel <- lmer(score1 ~ age + score2 + gender + age:gender + (1 | clinic), df, REML = TRUE)\nprint(summary(model))  # lme4 gives no p values with these\n",
-  "said": "Linear mixed model fit by REML ['lmerMod']\nFormula: score1 ~ age + score2 + gender + age:gender + (1 | clinic)\n   Data: df\n\nREML criterion at convergence: 3363.8\n\nScaled residuals: \n        Min          1Q      Median          3Q         Max \n-3.02078702 -0.67226338  0.02434865  0.64988906  2.52198153 \n\nRandom effects:\n Groups   Name        Variance   Std.Dev. \n clinic   (Intercept)  0.5210782 0.7218575\n Residual             18.9683926 4.3552718\nNumber of obs: 577, groups:  clinic, 30\n\nFixed effects:\n               Estimate  Std. Error  t value\n(Intercept) 13.77049764  1.36188327 10.11136\nage          0.02064842  0.01434051  1.43987\nscore2       0.72147796  0.01908253 37.80831\ngender2     -0.77204127  1.05063768 -0.73483\nage:gender2  0.03217861  0.02000559  1.60848\n\nCorrelation of Fixed Effects:\n            (Intr) age    score2 gendr2\nage         -0.464                     \nscore2      -0.828 -0.064              \ngender2     -0.368  0.670 -0.033       \nage:gender2  0.382 -0.712 -0.015 -0.936\n",
+  "r": "library(lmerTest)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$gender <- factor(df$gender)\nmodel <- lmer(score1 ~ age + score2 + gender + age:gender + (1 | clinic), df, REML = TRUE)\nprint(summary(model))\n",
+  "said": "Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']\nFormula: score1 ~ age + score2 + gender + age:gender + (1 | clinic)\n   Data: df\n\nREML criterion at convergence: 3363.8\n\nScaled residuals: \n        Min          1Q      Median          3Q         Max \n-3.02078702 -0.67226338  0.02434865  0.64988906  2.52198153 \n\nRandom effects:\n Groups   Name        Variance   Std.Dev. \n clinic   (Intercept)  0.5210782 0.7218575\n Residual             18.9683926 4.3552718\nNumber of obs: 577, groups:  clinic, 30\n\nFixed effects:\n                Estimate   Std. Error           df  t value Pr(>|t|)    \n(Intercept)  13.77049764   1.36188327 562.32791624 10.11136  < 2e-16 ***\nage           0.02064842   0.01434051 571.72369735  1.43987  0.15045    \nscore2        0.72147796   0.01908253 571.46552957 37.80831  < 2e-16 ***\ngender2      -0.77204127   1.05063768 566.34099915 -0.73483  0.46275    \nage:gender2   0.03217861   0.02000559 567.08176873  1.60848  0.10829    \n---\nSignif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1\n\nCorrelation of Fixed Effects:\n            (Intr) age    score2 gendr2\nage         -0.464                     \nscore2      -0.828 -0.064              \ngender2     -0.368  0.670 -0.033       \nage:gender2  0.382 -0.712 -0.015 -0.936\n",
   "held": [
+   "Do age and gender /0/df2",
+   "Do age and gender /0/p",
    "Fixed effects/0/b",
+   "Fixed effects/0/df",
+   "Fixed effects/0/p",
    "Fixed effects/0/se",
    "Fixed effects/0/stat",
    "Fixed effects/1/b",
+   "Fixed effects/1/df",
+   "Fixed effects/1/p",
    "Fixed effects/1/se",
    "Fixed effects/1/stat",
    "Fixed effects/2/b",
+   "Fixed effects/2/df",
+   "Fixed effects/2/lo",
+   "Fixed effects/2/p",
    "Fixed effects/2/se",
    "Fixed effects/2/stat",
    "Fixed effects/3/b",
+   "Fixed effects/3/df",
+   "Fixed effects/3/p",
    "Fixed effects/3/se",
    "Fixed effects/3/stat",
    "Fixed effects/4/b",
+   "Fixed effects/4/df",
+   "Fixed effects/4/lo",
+   "Fixed effects/4/p",
    "Fixed effects/4/se",
    "Fixed effects/4/stat",
    "Variance component/0/sd",
@@ -2350,16 +2370,13 @@
   ]
  },
  "gee, two together": {
-  "r": "library(geepack)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$gender <- factor(df$gender)\ndf <- df[complete.cases(df[c(\"satisfied\", \"age\", \"score2\", \"gender\", \"clinic\")]), ]\ndf <- df[order(df$clinic), ]\ndf$cluster_number <- as.integer(factor(df$clinic))\nmodel <- geeglm(satisfied ~ age + score2 + gender + age:gender, data = df, id = cluster_number, family = binomial, corstr = \"exchangeable\")\nprint(summary(model))\n# geepack estimates the correlation a little differently, so its last digits can differ\n",
+  "r": "library(geepack)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$gender <- factor(df$gender)\ndf <- df[complete.cases(df[c(\"satisfied\", \"age\", \"score2\", \"gender\", \"clinic\")]), ]\ndf <- df[order(df$clinic), ]\ndf$cluster_number <- as.integer(factor(df$clinic))\nmodel <- geeglm(satisfied ~ age + score2 + gender + age:gender, data = df, id = cluster_number, family = binomial, corstr = \"exchangeable\")\nprint(summary(model))\n# Tally's standard errors allow for how few clusters there are (Mancl and DeRouen), so they are a little larger\n# geepack estimates the correlation a little differently, so its last digits can differ\n",
   "said": "\nCall:\ngeeglm(formula = satisfied ~ age + score2 + gender + age:gender, \n    family = binomial, data = df, id = cluster_number, corstr = \"exchangeable\")\n\n Coefficients:\n                Estimate      Std.err     Wald   Pr(>|W|)    \n(Intercept) -4.838549134  0.814279491 35.30883 2.8135e-09 ***\nage          0.040764988  0.011899065 11.73678 0.00061277 ***\nscore2       0.023635549  0.009663770  5.98189 0.01445352 *  \ngender2      0.908497888  0.810278834  1.25713 0.26219578    \nage:gender2 -0.005663355  0.014746910  0.14748 0.70095122    \n---\nSignif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1\n\nCorrelation structure = exchangeable \nEstimated Scale Parameters:\n\n            Estimate   Std.err\n(Intercept) 1.021272 0.2556742\n  Link = identity \n\nEstimated Correlation Parameters:\n        Estimate   Std.err\nalpha 0.01411463 0.0131677\nNumber of clusters:   30  Maximum cluster size: 29 \n",
   "held": [
    "Coefficients/0/p",
-   "Coefficients/1/se",
    "Coefficients/2/p",
    "Coefficients/3/lo",
-   "Coefficients/3/se",
-   "Coefficients/4/b",
-   "Coefficients/4/se"
+   "Coefficients/4/b"
   ]
  },
  "cox, two together": {
@@ -2697,19 +2714,27 @@
   ]
  },
  "mixed, varying effect": {
-  "r": "library(lme4)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$gender <- factor(df$gender)\nmodel <- lmer(score1 ~ age + score2 + gender + (age | clinic), df, REML = FALSE)\nprint(summary(model))  # lme4 gives no p values with these\n",
-  "said": "Linear mixed model fit by maximum likelihood  ['lmerMod']\nFormula: score1 ~ age + score2 + gender + (age | clinic)\n   Data: df\n\n     AIC      BIC   logLik deviance df.resid \n  3355.2   3390.1  -1669.6   3339.2      569 \n\nScaled residuals: \n        Min          1Q      Median          3Q         Max \n-3.15406291 -0.65334012  0.01664573  0.69601577  2.62365947 \n\nRandom effects:\n Groups   Name        Variance     Std.Dev.   Corr    \n clinic   (Intercept)  5.736344282 2.39506666         \n          age          0.001192596 0.03453398 -1.00000\n Residual             18.471885353 4.29789313         \nNumber of obs: 577, groups:  clinic, 30\n\nFixed effects:\n               Estimate  Std. Error  t value\n(Intercept) 13.21368160  1.32210660  9.99441\nage          0.03636751  0.01186184  3.06593\nscore2       0.71816482  0.01892897 37.93999\ngender2      0.78903267  0.36589609  2.15644\n\nCorrelation of Fixed Effects:\n        (Intr) age    score2\nage     -0.422              \nscore2  -0.842 -0.086       \ngender2 -0.035  0.020 -0.131\noptimizer (nloptwrap) convergence code: 0 (OK)\nboundary (singular) fit: see help('isSingular')\n\n",
+  "r": "library(lmerTest)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$gender <- factor(df$gender)\nmodel <- lmer(score1 ~ age + score2 + gender + (age | clinic), df, REML = FALSE)\nprint(summary(model))\n",
+  "said": "Linear mixed model fit by maximum likelihood . t-tests use Satterthwaite's method ['lmerModLmerTest']\nFormula: score1 ~ age + score2 + gender + (age | clinic)\n   Data: df\n\n     AIC      BIC   logLik deviance df.resid \n  3355.2   3390.1  -1669.6   3339.2      569 \n\nScaled residuals: \n        Min          1Q      Median          3Q         Max \n-3.15406291 -0.65334012  0.01664573  0.69601577  2.62365947 \n\nRandom effects:\n Groups   Name        Variance     Std.Dev.   Corr    \n clinic   (Intercept)  5.736344282 2.39506666         \n          age          0.001192596 0.03453398 -1.00000\n Residual             18.471885353 4.29789313         \nNumber of obs: 577, groups:  clinic, 30\n\nFixed effects:\n                Estimate   Std. Error           df  t value   Pr(>|t|)    \n(Intercept)  13.21368160   1.32210660 261.58432935  9.99441 < 2.22e-16 ***\nage           0.03636751   0.01186184  38.71200620  3.06593  0.0039445 ** \nscore2        0.71816482   0.01892897 574.11965676 37.93999 < 2.22e-16 ***\ngender2       0.78903267   0.36589609 568.31575010  2.15644  0.0314682 *  \n---\nSignif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1\n\nCorrelation of Fixed Effects:\n        (Intr) age    score2\nage     -0.422              \nscore2  -0.842 -0.086       \ngender2 -0.035  0.020 -0.131\noptimizer (nloptwrap) convergence code: 0 (OK)\nboundary (singular) fit: see help('isSingular')\n\n",
   "held": [
    "Fixed effects/0/b",
+   "Fixed effects/0/df",
+   "Fixed effects/0/p",
    "Fixed effects/0/se",
    "Fixed effects/0/stat",
    "Fixed effects/1/b",
+   "Fixed effects/1/df",
+   "Fixed effects/1/p",
    "Fixed effects/1/se",
    "Fixed effects/1/stat",
    "Fixed effects/2/b",
+   "Fixed effects/2/df",
+   "Fixed effects/2/p",
    "Fixed effects/2/se",
    "Fixed effects/2/stat",
    "Fixed effects/3/b",
+   "Fixed effects/3/df",
+   "Fixed effects/3/p",
    "Fixed effects/3/se",
    "Fixed effects/3/stat",
    "Variance component/0/sd",
@@ -2766,18 +2791,15 @@
   ]
  },
  "gee, yes or no": {
-  "r": "library(geepack)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$gender <- factor(df$gender)\ndf <- df[complete.cases(df[c(\"satisfied\", \"age\", \"score2\", \"gender\", \"clinic\")]), ]\ndf <- df[order(df$clinic), ]\ndf$cluster_number <- as.integer(factor(df$clinic))\nmodel <- geeglm(satisfied ~ age + score2 + gender, data = df, id = cluster_number, family = binomial, corstr = \"exchangeable\")\nprint(summary(model))\n# geepack estimates the correlation a little differently, so its last digits can differ\n",
+  "r": "library(geepack)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$gender <- factor(df$gender)\ndf <- df[complete.cases(df[c(\"satisfied\", \"age\", \"score2\", \"gender\", \"clinic\")]), ]\ndf <- df[order(df$clinic), ]\ndf$cluster_number <- as.integer(factor(df$clinic))\nmodel <- geeglm(satisfied ~ age + score2 + gender, data = df, id = cluster_number, family = binomial, corstr = \"exchangeable\")\nprint(summary(model))\n# Tally's standard errors allow for how few clusters there are (Mancl and DeRouen), so they are a little larger\n# geepack estimates the correlation a little differently, so its last digits can differ\n",
   "said": "\nCall:\ngeeglm(formula = satisfied ~ age + score2 + gender, family = binomial, \n    data = df, id = cluster_number, corstr = \"exchangeable\")\n\n Coefficients:\n                Estimate      Std.err     Wald   Pr(>|W|)    \n(Intercept) -4.643611960  0.683794556 46.11695 1.1140e-11 ***\nage          0.037405311  0.006446384 33.66931 6.5323e-09 ***\nscore2       0.023550072  0.009775050  5.80426   0.015987 *  \ngender2      0.598814581  0.236614787  6.40473   0.011382 *  \n---\nSignif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1\n\nCorrelation structure = exchangeable \nEstimated Scale Parameters:\n\n            Estimate   Std.err\n(Intercept) 1.011097 0.1713192\n  Link = identity \n\nEstimated Correlation Parameters:\n        Estimate    Std.err\nalpha 0.01410081 0.01315706\nNumber of clusters:   30  Maximum cluster size: 29 \n",
   "held": [
    "Coefficients/0/b",
    "Coefficients/0/p",
-   "Coefficients/0/se",
-   "Coefficients/1/se",
    "Coefficients/2/b",
    "Coefficients/2/p",
    "Coefficients/2/se",
-   "Coefficients/3/lo",
-   "Coefficients/3/se"
+   "Coefficients/3/lo"
   ]
  },
  "summary table of everyone": {
@@ -4699,19 +4721,27 @@
   ]
  },
  "words and clusters": {
-  "r": "library(lme4)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$warmth[df$warmth %in% c(5)] <- NA  # its missing codes\ndf$warmth[which(df$warmth >= 990)] <- NA  # its missing range\ndf$place <- factor(df$place)\nmodel <- lmer(warmth ~ `T` + place + (1 | clinic), df, REML = TRUE)\nprint(summary(model))  # lme4 gives no p values with these\n",
-  "said": "Linear mixed model fit by REML ['lmerMod']\nFormula: warmth ~ T + place + (1 | clinic)\n   Data: df\n\nREML criterion at convergence: 4003.7\n\nScaled residuals: \n       Min         1Q     Median         3Q        Max \n-3.2630845 -0.6772689 -0.0343933  0.6121002  2.8049642 \n\nRandom effects:\n Groups   Name        Variance  Std.Dev.\n clinic   (Intercept)  4.941023 2.222841\n Residual             66.148442 8.133169\nNumber of obs: 566, groups:  clinic, 30\n\nFixed effects:\n                      Estimate Std. Error  t value\n(Intercept)         56.1344326  1.1751992 47.76589\nT                    0.0833651  0.0191460  4.35418\nplaceSud             0.4264859  0.8107871  0.52601\nplaceThe \"old\" town  0.3201060  0.8783889  0.36442\n\nCorrelation of Fixed Effects:\n            (Intr) T      placSd\nT           -0.803              \nplaceSud    -0.302 -0.049       \nplcTh\"ld\"tw -0.365  0.063  0.446\n",
+  "r": "library(lmerTest)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$warmth[df$warmth %in% c(5)] <- NA  # its missing codes\ndf$warmth[which(df$warmth >= 990)] <- NA  # its missing range\ndf$place <- factor(df$place)\nmodel <- lmer(warmth ~ `T` + place + (1 | clinic), df, REML = TRUE)\nprint(summary(model))\n",
+  "said": "Linear mixed model fit by REML. t-tests use Satterthwaite's method ['lmerModLmerTest']\nFormula: warmth ~ T + place + (1 | clinic)\n   Data: df\n\nREML criterion at convergence: 4003.7\n\nScaled residuals: \n       Min         1Q     Median         3Q        Max \n-3.2630845 -0.6772689 -0.0343933  0.6121002  2.8049642 \n\nRandom effects:\n Groups   Name        Variance  Std.Dev.\n clinic   (Intercept)  4.941023 2.222841\n Residual             66.148442 8.133169\nNumber of obs: 566, groups:  clinic, 30\n\nFixed effects:\n                       Estimate  Std. Error          df  t value   Pr(>|t|)    \n(Intercept)          56.1344326   1.1751992 353.5193920 47.76589 < 2.22e-16 ***\nT                     0.0833651   0.0191460 554.4712211  4.35418  1.591e-05 ***\nplaceSud              0.4264859   0.8107871 549.5036124  0.52601    0.59909    \nplaceThe \"old\" town   0.3201060   0.8783889 548.1764407  0.36442    0.71568    \n---\nSignif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1\n\nCorrelation of Fixed Effects:\n            (Intr) T      placSd\nT           -0.803              \nplaceSud    -0.302 -0.049       \nplcTh\"ld\"tw -0.365  0.063  0.446\n",
   "held": [
    "Fixed effects/0/b",
+   "Fixed effects/0/df",
+   "Fixed effects/0/p",
    "Fixed effects/0/se",
    "Fixed effects/0/stat",
    "Fixed effects/1/b",
+   "Fixed effects/1/df",
+   "Fixed effects/1/p",
    "Fixed effects/1/se",
    "Fixed effects/1/stat",
    "Fixed effects/2/b",
+   "Fixed effects/2/df",
+   "Fixed effects/2/p",
    "Fixed effects/2/se",
    "Fixed effects/2/stat",
    "Fixed effects/3/b",
+   "Fixed effects/3/df",
+   "Fixed effects/3/p",
    "Fixed effects/3/se",
    "Fixed effects/3/stat",
    "Variance component/0/sd",

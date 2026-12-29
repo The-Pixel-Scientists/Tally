@@ -7,7 +7,7 @@ The rest of this guide is in the [index](README.md).
 ## Method notes
 
 - Power and sample size cover t-tests (one, two and paired samples, including unequal groups), one-way ANOVA, correlation, two proportions (by Cohen's h) and chi-square. Each can be solved for the sample size, the power or the smallest effect, checked against R's pwr package. It needs no data file.
-- Meta-analysis gives random effects by REML or DerSimonian-Laird, and the fixed effect. It reports tau squared, I squared, H squared, Cochran's Q, a prediction interval and Egger's test, checked against metafor.
+- Meta-analysis gives random effects by REML or DerSimonian-Laird, and the fixed effect. It reports tau squared, I squared, H squared, Cochran's Q, a prediction interval and Egger's test, checked against metafor. With random effects the interval allows for how few studies there are (Hartung and Knapp, never narrower than without), and the note says what it would be otherwise.
 - Propensity score matching estimates each case's score by logistic regression. It matches one to one by nearest neighbour without reuse, largest score first, within a caliper in standard deviations of the score, as MatchIt does. It shows standardised mean differences before and after matching.
 - Weights to match a population come from raking (each variable's shares on their own) or post-stratification (the share of every combination), starting from equal weights or from a design weight. A cap is kept to while the weights are worked out, not cut in afterwards, so the population's shares still hold; if no weights can do both, it says what the lowest workable cap is. Checked against rake, postStratify and calibrate in R's survey package.
 - Weights for people who did not answer need a case for everybody who was asked. A logit model gives each person's chance of answering from what was known about them all. People are cut into groups of a similar chance, and each group's weight is one over the share of it that answered (Little 1986), or each person can have one over their own chance. The R-indicator says how alike those who answered are to everybody. Checked against glm, svyglm and quantile in R.
@@ -60,6 +60,7 @@ What goes in its boxes:
 Its options:
 
 - **Model**: “Random effects (REML): studies estimate different true effects” (to start with), “Random effects (DerSimonian-Laird)” or “Common effect: one true effect”.
+- **Allow for how few studies there are (Hartung-Knapp)**: on to start with. How much the studies differ is itself a guess, and a poor one from a handful. Without this the interval is too narrow.
 - **The effects are logs of ratios (odds, risk or hazard ratios): show the ratios**: off to start with.
 - **The effects are Fisher's z: show the correlations**: off to start with.
 - **Forest and funnel plots**: on to start with.

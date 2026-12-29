@@ -620,7 +620,7 @@ def test_power_where_whole_classes_are_allocated():
 def test_meta_analysis(study):
     r = ref("meta")
     m = study(data("studies"))
-    out = m.run("meta_analysis", effect=["yi"], se=["sei"], study=["study"])
+    out = m.run("meta_analysis", {"few": False}, effect=["yi"], se=["sei"], study=["study"])
     pooled = out.table("Pooled result")["rows"][0]
     close(pooled["est"], r["reml"]["est"], 1e-5); close(pooled["lo"], r["reml"]["lo"], 1e-5); close(pooled["pi_lo"], r["reml"]["pi_lo"], 1e-5); close(pooled["pi_hi"], r["reml"]["pi_hi"], 1e-5)
     h = out.table("agree")["rows"][0]

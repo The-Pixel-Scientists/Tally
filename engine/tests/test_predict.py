@@ -237,10 +237,10 @@ def test_gee(s):
     r = ref("gee")
     out = s.run("gee", {"structure": "independence"}, dependent=["score1"], covariates=["age"], factors=["gender"], cluster=["clinic"])
     for row, b, se in zip(coefs(out), r["b"], r["se"]):
-        close(row["b"], b, 1e-6); close(row["se"], se, 1e-5)
+        close(row["b"], b, 1e-6); assert se < row["se"] < 1.1 * se          # geepack's do not allow for there being 30 clinics (test_freedom.py)
     out = s.run("gee", {"family": "logit"}, dependent=["satisfied"], covariates=["age"], factors=["gender"], cluster=["clinic"])
     for row, b, se in zip(coefs(out), r["logit_b"], r["logit_se"]):
-        close(row["b"], b, 2e-2); close(row["se"], se, 2e-2)
+        close(row["b"], b, 2e-2); assert 0.98 * se < row["se"] < 1.1 * se
 
 
 def test_mediation(s):
