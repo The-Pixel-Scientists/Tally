@@ -297,7 +297,16 @@ def as_said(filtered: dict | None, variables: list[dict]) -> dict | None:
     if not filtered or not filtered.get("expr"):
         return filtered
     words, boxes = in_words(filtered["expr"], variables), picked(filtered["expr"], variables)
+    if gone := [n for n in _names(filtered["expr"]) if n not in {v["name"] for v in variables}]:
+        words, boxes = f"{words or filtered['expr']} (this no longer works, as there is no variable called {gone[0]})", None
     return {**filtered, **({"words": words} if words else {}), **({"picked": boxes} if boxes else {})}
+
+
+def _names(expr: str) -> list[str]:
+    try:
+        return names_used(expr)
+    except FormulaError:
+        return []
 
 
 # ---------------------------------------------------------------- which cases those are
@@ -333,7 +342,11 @@ def order(files, meta: dict, sort: int, desc: bool = False) -> np.ndarray:
     the filter sets aside."""
     if sort < len(meta["variables"]):
         return files.case_order(meta, meta["variables"][sort]["name"], desc)
-    return np.argsort(~in_use(files, meta), kind="stable").astype(np.int64)
+    try:
+        used = in_use(files, meta)
+    except (FormulaError, KeyError):            # one that no longer works sets nobody aside, and Data says so beside it (as_said)
+        return np.arange(int(meta.get("rows") or 0), dtype=np.int64)
+    return np.argsort(~used, kind="stable").astype(np.int64)
 
 
 LISTED = 200                    # answers: past this nobody ticks their way down a list
