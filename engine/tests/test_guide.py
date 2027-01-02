@@ -1079,7 +1079,8 @@ def test_no_name_is_given_to_two_patterns():
 
 
 def test_a_baby_s_age_is_in_months(files):
-    born = pd.date_range("2022-01-01", periods=40, freq="17D").repeat(3)
+    # Counted back from today: births five calendar years ago or more are aged to today, in years.
+    born = pd.date_range(pd.Timestamp.today().normalize() - pd.Timedelta(days=900), periods=40, freq="17D").repeat(3)
     s = Study(files, pd.DataFrame({"DOB": born, "Date measured": born + pd.to_timedelta(np.tile([60, 120, 180], 40), unit="D"), "Weight": np.tile([4.5, 5.9, 7.3], 40)}))
     (one,) = chooser.cautions(s.files, s.meta, "relate", {"vars": ["DOB", "Weight"]})
     assert one["kind"] == "date_of_birth" and one["fix"]["unit"] == "months"
