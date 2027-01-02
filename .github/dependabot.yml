@@ -4,13 +4,12 @@
 # ecosystem, and only for releases at least 7 days old, as in Fairfold.
 # Security fixes follow the targets in SECURITY.md, outside this schedule.
 #
-# Major versions are left out of the batches and upgraded by hand, after
-# reading the release notes.
+# Major versions of packages are left out of the batches and upgraded by hand,
+# after reading the release notes. Those of GitHub Actions are included.
 #
-# Add an entry here in the same change that adds an ecosystem's first
-# manifest: npm for the interface, cargo for the shell, and uv for the
-# engine. The engine's versions move together and only with the R checks
-# passing, so its entry should group every package into one pull request.
+# The engine's versions move together and only with the R checks passing, so
+# they come as one pull request: engine/README.md, "Moving versions", says what
+# to check before merging it.
 
 version: 2
 
@@ -23,4 +22,43 @@ updates:
       default-days: 7
     groups:
       github-actions:
+        patterns: ['*']
+
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      cargo:
+        patterns: ['*']
+
+  - package-ecosystem: npm
+    directory: /app
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      npm:
+        patterns: ['*']
+
+  - package-ecosystem: uv
+    directory: /engine
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      engine:
         patterns: ['*']
