@@ -12,10 +12,11 @@ maintainer decides what gets built and is responsible for the result.
   that the analysis behaves as it should.
 - A person does not review every change. That includes changes to an analysis,
   to rounding and to pinned libraries.
-- A second run of Claude reviews pull requests that change the most sensitive
-  code, in GitHub Actions. Its reviews are advice and block nothing.
-  The workflow holds one secret, the API key that pays for the runs.
-- Apart from that key, agents never have access to secrets, signing keys or
+- A second run of Claude, and Gemini, Google's AI model, each review pull
+  requests that change the most sensitive code, in GitHub Actions. Their
+  reviews are advice and block nothing. Each workflow holds one secret, the API
+  key that pays for its runs.
+- Apart from those keys, agents never have access to secrets, signing keys or
   real data about people.
 - Other agent configuration is kept outside the repository. The standards
   agents work to are the same ones in this repository's contributing guide and
