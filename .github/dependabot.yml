@@ -4,8 +4,8 @@
 # ecosystem, and only for releases at least 7 days old, as in Fairfold.
 # Security fixes follow the targets in SECURITY.md, outside this schedule.
 #
-# Major versions are left out of the batches and upgraded by hand, after
-# reading the release notes.
+# Major versions of packages are left out of the batches and upgraded by hand,
+# after reading the release notes. Those of GitHub Actions are included.
 #
 # The engine's versions move together and only with the R checks passing, so
 # they come as one pull request: engine/README.md, "Moving versions", says what
